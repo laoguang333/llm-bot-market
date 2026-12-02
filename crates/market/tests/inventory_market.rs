@@ -25,6 +25,73 @@ fn endowments_and_fee_bound_are_checked() {
 }
 
 #[test]
+fn percentage_fee_bounds_the_fixed_amount_at_the_lowest_admissible_quote() {
+    let mut cfg = config();
+    cfg.fees.trade_fee_bps = 2;
+    cfg.fees.min_fee_per_share = 0;
+    for s in &mut cfg.stocks {
+        s.initial_price = 10_000;
+    }
+    cfg.inventory_market.as_mut().unwrap().min_quote_cents = 5_001;
+    assert!(cfg.validate().is_ok());
+    let rules = cfg.rules(&[100; 10]);
+    assert_eq!(rules.fill_fee(5_001, 1), 2);
+    assert_eq!(rules.fill_fee(10_000, 100), 200);
+    // Maximum accrued this tick is 0.44 cent per share.
+    cfg.inventory_market.as_mut().unwrap().min_quote_cents = 2_201;
+    assert!(cfg.validate().is_ok());
+    cfg.inventory_market.as_mut().unwrap().min_quote_cents = 2_200;
+    assert!(cfg.validate().is_err());
+}
+
+#[test]
+fn minimum_quote_applies_to_resting_orders_and_market_fills_pay_two_basis_points() {
+    let mut cfg = config();
+    cfg.ticks = 3;
+    cfg.bots.truncate(5);
+    cfg.bots[4].count = 1;
+    cfg.schedule.threads = 1;
+    cfg.fees.trade_fee_bps = 2;
+    cfg.fees.min_fee_per_share = 0;
+    for stock in &mut cfg.stocks {
+        stock.initial_price = 10_000;
+    }
+    cfg.inventory_market.as_mut().unwrap().min_quote_cents = 5_001;
+    struct Probe(String);
+    impl Bot for Probe {
+        fn on_tick(&mut self, obs: &Observation) -> Vec<Action> {
+            match (self.0.as_str(), obs.tick) {
+                ("Atlas", 0) => vec![
+                    Action::limit(0, Side::Sell, 5_000, 3),
+                    Action::limit(0, Side::Sell, 5_001, 3),
+                ],
+                ("income_holder#0", 1) => vec![Action::market(0, Side::Buy, 3)],
+                _ => vec![],
+            }
+        }
+    }
+    let r = run_match(
+        &cfg,
+        24101,
+        &|_, s| {
+            assert_eq!(
+                s.rules.holder_contract.as_ref().unwrap().min_quote_cents,
+                5_001
+            );
+            Some(Box::new(Probe(s.owner.clone())))
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(r.trades, 1);
+    assert_eq!(r.accounts[0].stats.rejects, 1);
+    for i in [0, 4] {
+        assert_eq!(r.accounts[i].stats.trade_fees, 4);
+        assert_eq!(r.accounts[i].stats.volume_notional, 15_003);
+    }
+}
+
+#[test]
 fn signed_accrual_survives_sale_and_rate_changes_and_tail_matches_stepping() {
     let cfg = config();
     let contract = cfg.inventory_market.as_ref().unwrap();

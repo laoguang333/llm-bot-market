@@ -231,6 +231,7 @@ impl<'a> Shared<'a> {
                     account_rules.terminal_ticks = world.terminal_payments as Tick;
                     account_rules.holder_contract = Some(HolderContract {
                         rate_range,
+                        min_quote_cents: inventory.min_quote_cents,
                         reset_ticks: inventory.reset_ticks,
                     });
                     for (stock, rate) in account_rules.stocks.iter_mut().zip(holder.rates(0)) {
@@ -1134,7 +1135,15 @@ impl<'a> Shared<'a> {
             return self.reject(a, act, RejectReason::BadQty);
         }
         if let Some(p) = limit {
-            if p <= 0 || p > crate::config::MAX_PRICE || p % self.rules.tick_size != 0 {
+            if p <= 0
+                || p > crate::config::MAX_PRICE
+                || p % self.rules.tick_size != 0
+                || self
+                    .cfg
+                    .inventory_market
+                    .as_ref()
+                    .is_some_and(|m| p < m.min_quote_cents)
+            {
                 return self.reject(a, act, RejectReason::BadPrice);
             }
         }

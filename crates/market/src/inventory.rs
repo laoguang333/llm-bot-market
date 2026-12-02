@@ -10,9 +10,15 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct InventoryMarket {
     pub dealers: Vec<String>,
+    /// Fixed cash per share per tick, in units of 1/dividend_scale cent.
+    #[serde(rename = "dealer_dividend_units", alias = "dealer_rates")]
     pub dealer_rates: (Money, Money),
+    #[serde(rename = "retail_dividend_units", alias = "retail_rates")]
     pub retail_rates: (Money, Money),
     pub reset_ticks: Tick,
+    /// Minimum legal limit price (cents) in this scenario only.
+    #[serde(default)]
+    pub min_quote_cents: Money,
 }
 
 impl InventoryMarket {
@@ -65,12 +71,32 @@ impl InventoryMarket {
                 bail!("retail accounts must start with cash only");
             }
         }
-        // Even releasing previously accrued fractions cannot pay as much as one side's fee.
-        let max_rate =
-            i128::from(cfg.fees.min_fee_per_share - 1) * i128::from(cfg.world.dividend_scale);
+        if self.min_quote_cents < 0
+            || self.min_quote_cents > crate::config::MAX_PRICE
+            || self.min_quote_cents % cfg.market.tick_size != 0
+            || cfg
+                .stocks
+                .iter()
+                .any(|s| s.initial_price < self.min_quote_cents)
+        {
+            bail!("inventory minimum quote must be a valid tick at or below all opening prices");
+        }
+        // A fraction released from carry was already earned by the account.
+        // Percentage-only contracts compare the actual accrual for this tick.
+        let cheapest = self.min_quote_cents.max(cfg.market.tick_size);
+        let scale = i128::from(cfg.world.dividend_scale);
+        let percentage = i128::from(cheapest) * i128::from(cfg.fees.trade_fee_bps) * scale;
+        let cash_floor = i128::from(cfg.fees.min_fee_per_share - 1) * scale;
         for (low, high) in [self.dealer_rates, self.retail_rates] {
-            if low > high || i128::from(low).abs().max(i128::from(high).abs()) > max_rate {
-                bail!("private rate ranges must be ordered and leave one cent per share below the fee floor");
+            let magnitude = i128::from(low).abs().max(i128::from(high).abs());
+            let below_fee = if cfg.fees.min_fee_per_share == 0 {
+                magnitude * 10_000 < percentage
+            } else {
+                // Historical contracts bound even the rounded cash release.
+                magnitude <= cash_floor
+            };
+            if low > high || !below_fee {
+                bail!("per-share dividend bounds must be ordered and below a single side's fee");
             }
         }
         Ok(())

@@ -221,7 +221,10 @@ impl Default for DividendRiskRules {
 /// for each stock. Last effective rates persist throughout the post-close tail.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HolderContract {
+    /// Fixed cash amount per share per tick, in dividend_scale units per cent.
     pub rate_range: (Money, Money),
+    #[serde(default)]
+    pub min_quote_cents: Price,
     pub reset_ticks: Tick,
 }
 
@@ -463,7 +466,7 @@ pub struct BookView {
     pub last: Price,
     /// Mark price used for equity, leverage and the idle fee.
     pub mark: Price,
-    /// Current dividend rate per share per ordinary payment, in dividend_scale units/cent.
+    /// Cash per share per ordinary payment, in dividend_scale units/cent, independent of price.
     pub dividend: Money,
 }
 
