@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  llm-market run <scenario.toml> --out <dir> [--seed N] [--ticks N] [--threads N]\n  \
+        "usage:\n  llm-market run <scenario.toml> --out <dir> [--seed N] [--ticks N] [--threads N] [--sale-control OWNER]\n  \
          llm-market series <scenario.toml> --out <dir> [--seeds N] [--first-seed N] [--threads N]\n  \
          llm-market challenge <scenario.toml> --bot <name> --out <dir> [--seeds N] [--first-seed N] [--cash C] [--shares S] [--news-multiplier M] [--forecast-horizon T] [--forecast-coverage P] [--forecast-width W] [--params k=v,...]\n  \
          llm-market bots"
@@ -57,6 +57,22 @@ fn load(a: &Args) -> Result<Config> {
     if let Some(t) = a.flags.get("threads") {
         cfg.schedule.threads = t.parse().context("--threads")?;
     }
+    if let Some(owner) = a.flags.get("sale-control") {
+        let market = cfg
+            .inventory_market
+            .as_ref()
+            .context("--sale-control requires an inventory market")?;
+        if !market.dealers.contains(owner) {
+            bail!("unknown dealer {owner}");
+        }
+        let group = cfg
+            .bots
+            .iter_mut()
+            .find(|g| g.owner.as_ref() == Some(owner))
+            .unwrap();
+        group.bot = "inventory_seller".into();
+        group.params.retain(|key, _| key == "every");
+    }
     cfg.validate()?;
     Ok(cfg)
 }
@@ -70,6 +86,24 @@ fn print_match(r: &MatchResult) {
         r.threads,
         r.wall_seconds
     );
+    if r.treasury_after_tail.is_some() {
+        let mut dealers: Vec<_> = r
+            .accounts
+            .iter()
+            .filter(|a| a.holder.as_ref().is_some_and(|h| h.dealer))
+            .collect();
+        dealers.sort_by_key(|a| a.rank);
+        println!("dealer | close cash score | shares left | tail cash flow");
+        for a in dealers {
+            println!(
+                "{}  {:>12.2}  {:>6}  {:>10.2}",
+                a.owner,
+                a.equity as f64 / 100.0,
+                a.shares.iter().sum::<i64>(),
+                a.terminal_value as f64 / 100.0
+            );
+        }
+    }
     let failed: Vec<String> = r
         .quality
         .checks
@@ -187,7 +221,11 @@ fn main() -> Result<()> {
                 .get("shares")
                 .map(|s| s.parse())
                 .transpose()?
-                .unwrap_or(20);
+                .unwrap_or(if cfg.inventory_market.is_some() {
+                    0
+                } else {
+                    20
+                });
             g.shares = Default::default();
             cfg.bots.push(g);
             cfg.validate()?;

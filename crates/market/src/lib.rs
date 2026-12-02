@@ -4,6 +4,7 @@ mod capital;
 pub mod config;
 pub mod diagnostics;
 pub mod engine;
+pub mod inventory;
 mod pace;
 mod social;
 pub mod quality;

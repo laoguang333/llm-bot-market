@@ -218,6 +218,26 @@ impl<'a> Shared<'a> {
                         &world.opening_prices,
                     ));
                 }
+                let mut account_rules = rules.clone();
+                if let Some(inventory) = &cfg.inventory_market {
+                    let holder = inventory.holder(cfg, seed, idx, &a.owner);
+                    account_rules.objective = holder.objective().into();
+                    let rate_range = if holder.dealer {
+                        inventory.dealer_rates
+                    } else {
+                        inventory.retail_rates
+                    };
+                    account_rules.min_dividend = rate_range.0;
+                    account_rules.terminal_ticks = world.terminal_payments as Tick;
+                    account_rules.holder_contract = Some(HolderContract {
+                        rate_range,
+                        reset_ticks: inventory.reset_ticks,
+                    });
+                    for (stock, rate) in account_rules.stocks.iter_mut().zip(holder.rates(0)) {
+                        stock.initial_dividend = *rate;
+                    }
+                    a.holder = Some(holder);
+                }
                 let start = Start {
                     account: a.name.clone(),
                     owner: a.owner.clone(),
@@ -233,7 +253,7 @@ impl<'a> Shared<'a> {
                     params: g.params.clone(),
                     cash: a.cash,
                     shares: a.shares.clone(),
-                    rules: rules.clone(),
+                    rules: account_rules,
                 };
                 match catch_unwind(AssertUnwindSafe(|| factory(&g.bot, &start))) {
                     Ok(Some(b)) => a.bot = Some(b),
@@ -614,9 +634,12 @@ impl<'a> Shared<'a> {
         let mut total = 0;
         if tick > 0 && tick.is_multiple_of(period) {
             for s in 0..a.shares.len() {
-                let amt = self
-                    .rules
-                    .dividend_payment(a.shares[s], w.dividend(s, tick));
+                let amt = match &mut a.holder {
+                    Some(holder) => holder.pay(s, tick, a.shares[s], self.rules.dividend_scale),
+                    None => self
+                        .rules
+                        .dividend_payment(a.shares[s], w.dividend(s, tick)),
+                };
                 if amt != 0 {
                     total += amt;
                     a.stats.dividends += amt;
@@ -909,7 +932,10 @@ impl<'a> Shared<'a> {
             m.depth_into(Side::Sell, depth, &mut book.asks);
             book.last = m.last;
             book.mark = m.mark;
-            book.dividend = self.world.dividend(s, tick);
+            book.dividend = match &a.holder {
+                Some(holder) => holder.rates(tick)[s],
+                None => self.world.dividend(s, tick),
+            };
             let start = a.tape_seen[s].max(m.tape.len().saturating_sub(limit));
             obs.trades[s].clear();
             obs.trades[s].extend(m.tape[start..].iter().map(|e| Trade {
@@ -1155,13 +1181,12 @@ impl<'a> Shared<'a> {
         }
         a.stats.orders += 1;
         let id = self.next_order_id.fetch_add(1, Ordering::Relaxed);
-        let fee_bps = self.rules.trade_fee_bps;
         let market_buy = side == Side::Buy && limit.is_none();
         let mut cap = |price: Price, n: Qty| -> Qty {
             if !market_buy {
                 return n;
             }
-            let per = price + (price * fee_bps + 9_999) / 10_000;
+            let per = self.rules.buy_reserve_per_share(price);
             let afford = power / per;
             let take = n.min(afford);
             power -= take * per;
@@ -1201,7 +1226,7 @@ impl<'a> Shared<'a> {
         let mut filled = 0;
         for f in &fills {
             let notional = f.price * f.qty;
-            let fee = self.rules.trade_fee(notional);
+            let fee = self.rules.fill_fee(f.price, f.qty);
             filled += f.qty;
             match side {
                 Side::Buy => {

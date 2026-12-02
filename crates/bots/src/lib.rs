@@ -15,6 +15,7 @@ pub mod harbor;
 pub mod horizon;
 pub mod horizon_v1;
 pub mod horizon_v2;
+pub mod inventory;
 pub mod kestrel;
 pub mod latecomer;
 pub mod lattice;
@@ -36,6 +37,9 @@ use bot_api::{Bot, Start};
 
 pub const NAMES: &[&str] = &[
     "noise",
+    "inventory_seller",
+    "income_holder",
+    "inventory_dealer",
     "grid",
     "value",
     "momentum",
@@ -88,6 +92,9 @@ fn with_defaults(start: &Start, defaults: &[(&str, f64)]) -> Start {
 
 pub fn factory(name: &str, start: &Start) -> Option<Box<dyn Bot>> {
     Some(match name {
+        "income_holder" => Box::new(inventory::IncomeHolder::new(start)?),
+        "inventory_seller" => Box::new(inventory::InventoryDealer::new(start, false)),
+        "inventory_dealer" => Box::new(inventory::InventoryDealer::new(start, true)),
         "noise" => Box::new(baseline::Noise::new(start)),
         "harbor" => Box::new(harbor::Harbor::new(start)),
         "relay" => Box::new(relay::Relay::new(start)),

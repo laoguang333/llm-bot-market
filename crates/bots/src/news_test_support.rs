@@ -18,6 +18,7 @@ pub fn start() -> Start {
         cash: 2_000_000,
         shares: vec![20; 2],
         rules: Rules {
+            holder_contract: None,
             stocks: vec![
                 StockInfo {
                     name: "S".into(),
@@ -40,6 +41,7 @@ pub fn start() -> Start {
             combo_scale: 1,
             terminal_payment_ticks: 50,
             min_dividend: 0,
+            min_fee_per_share: 0,
             trade_fee_bps: 5,
             idle_period: 50,
             idle_rate: 0.002,

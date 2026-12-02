@@ -200,6 +200,7 @@ pub struct Account {
     pub liquidation_events: Vec<LiquidationEvent>,
     pub bot: Option<Box<dyn Bot>>,
     pub disabled: Option<String>,
+    pub holder: Option<crate::inventory::Holder>,
     pub initial_cash: Money,
     pub initial_shares: Vec<Qty>,
 }
@@ -220,6 +221,7 @@ impl Account {
             owner,
             strategy,
             cash,
+            holder: None,
             initial_cash: cash,
             initial_shares: shares.clone(),
             shares,

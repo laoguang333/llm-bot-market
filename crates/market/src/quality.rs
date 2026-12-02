@@ -166,7 +166,7 @@ pub fn measure(shared: &Shared) -> Quality {
             pass,
         }
     };
-    let checks = vec![
+    let mut checks = vec![
         check("trade_coverage", coverage, 0.9, true),
         check("max_gap_ticks", gaps, 200.0, false),
         check("two_sided_share", two_sided, 0.95, true),
@@ -177,6 +177,15 @@ pub fn measure(shared: &Shared) -> Quality {
         check("value_crossings", crossings, 2.0, true),
         check("abs_return_autocorr", clustering, 0.05, true),
     ];
+    if shared.cfg.inventory_market.is_some() {
+        // There is no common hold value against which a price deviation is defined.
+        checks.retain(|c| {
+            !matches!(
+                c.name,
+                "median_abs_log_dev" | "share_beyond_2x" | "value_crossings"
+            )
+        });
+    }
     Quality {
         pass: checks.iter().all(|c| c.pass),
         checks,

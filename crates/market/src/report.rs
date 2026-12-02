@@ -24,6 +24,8 @@ pub struct AccountResult {
     pub deferred_idle_fee: Money,
     pub shares: Vec<Qty>,
     pub terminal_value: Money,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holder: Option<crate::inventory::HolderResult>,
     pub equity: Money,
     /// Initial cash plus initial shares at the opening prices.
     pub initial_equity: Money,
@@ -71,6 +73,8 @@ pub struct MatchResult {
     pub final_marks: Vec<Price>,
     pub shares_burned: Vec<Qty>,
     pub treasury: Money,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub treasury_after_tail: Option<Money>,
     pub trades: usize,
     pub quality: crate::quality::Quality,
     pub world_diagnostics: crate::diagnostics::WorldDiagnostics,
@@ -189,7 +193,24 @@ pub fn run_match_observed(
     }
     for (i, acc) in shared.accounts.iter().enumerate() {
         let a = acc.lock();
-        let tv = rules.terminal_value(&a.shares, &final_div, shared.world.terminal_payments);
+        let tv = match &a.holder {
+            Some(h) => h.tail(
+                &a.shares,
+                shared.world.terminal_payments,
+                rules.dividend_scale,
+            )?,
+            None => rules.terminal_value(&a.shares, &final_div, shared.world.terminal_payments),
+        };
+        let after_tail = a.cash.checked_add(tv).context("post-close cash overflow")?;
+        let holder = a.holder.as_ref().map(|h| {
+            let cash = if h.dealer { a.cash } else { after_tail };
+            crate::inventory::HolderResult {
+                dealer: h.dealer,
+                cash_after_tail: after_tail,
+                score: cash - a.stats.bad_debt,
+            }
+        });
+        let equity = holder.as_ref().map_or(after_tail, |h| h.score);
         accounts.push(AccountResult {
             account: a.name.clone(),
             owner: a.owner.clone(),
@@ -214,9 +235,10 @@ pub fn run_match_observed(
             deferred_idle_fee: a.idle_fee_carry,
             shares: a.shares.clone(),
             terminal_value: tv,
-            equity: a.cash + tv,
+            holder,
+            equity,
             initial_equity: initial_equity(&shared, &a),
-            return_ratio: (a.cash + tv) as f64 / initial_equity(&shared, &a).max(1) as f64,
+            return_ratio: equity as f64 / initial_equity(&shared, &a).max(1) as f64,
             initial_cash: a.initial_cash,
             initial_shares: a.initial_shares.clone(),
             rank: 0,
@@ -227,19 +249,24 @@ pub fn run_match_observed(
             notional_by_counterparty: std::mem::take(&mut by_cp[i]),
         });
     }
-    // rank by return on the opening endowment (same order as final equity when endowments match)
-    let ranks = rank_percentiles(
-        &accounts
-            .iter()
-            .map(|a| {
-                (a.cash + a.terminal_value) as i128 * 1_000_000 / a.initial_equity.max(1) as i128
-            })
-            .map(|x| x as Money)
-            .collect::<Vec<_>>(),
-    );
-    for (a, (r, p)) in accounts.iter_mut().zip(ranks) {
-        a.rank = r;
-        a.percentile = p;
+    // In inventory worlds dealers compete on closing cash, retail on return
+    // after runoff. Historical worlds retain a single return-ranked population.
+    let mut cohorts: BTreeMap<bool, Vec<(usize, Money)>> = BTreeMap::new();
+    for (i, a) in accounts.iter().enumerate() {
+        let dealer = a.holder.as_ref().is_some_and(|h| h.dealer);
+        let value = if dealer {
+            a.equity
+        } else {
+            (i128::from(a.equity) * 1_000_000 / i128::from(a.initial_equity.max(1))) as Money
+        };
+        cohorts.entry(dealer).or_default().push((i, value));
+    }
+    for cohort in cohorts.values() {
+        let values: Vec<_> = cohort.iter().map(|&(_, v)| v).collect();
+        for (&(i, _), (rank, percentile)) in cohort.iter().zip(rank_percentiles(&values)) {
+            accounts[i].rank = rank;
+            accounts[i].percentile = percentile;
+        }
     }
     for (acc, r) in shared.accounts.iter().zip(&accounts) {
         let mut a = acc.lock();
@@ -270,7 +297,11 @@ pub fn run_match_observed(
         news_events: shared.world.events.len(),
         dragon: shared.world.dragon.clone(),
         season_changes: shared.world.season_changes.len(),
-        final_dividends: final_div,
+        final_dividends: if cfg.inventory_market.is_some() {
+            Vec::new()
+        } else {
+            final_div
+        },
         final_marks: shared.marks(),
         shares_burned: shared
             .burned
@@ -278,10 +309,24 @@ pub fn run_match_observed(
             .map(|b| b.load(Ordering::Relaxed))
             .collect(),
         treasury: shared.treasury.load(Ordering::Relaxed),
+        treasury_after_tail: if cfg.inventory_market.is_some() {
+            let payouts = accounts
+                .iter()
+                .map(|a| i128::from(a.terminal_value))
+                .sum::<i128>();
+            Some(Money::try_from(
+                i128::from(shared.treasury.load(Ordering::Relaxed)) - payouts,
+            )?)
+        } else {
+            None
+        },
         trades: n_trades,
         quality: crate::quality::measure(&shared),
         world_diagnostics: crate::diagnostics::world(cfg, &shared.world),
-        by_strategy: group(&accounts, |a| a.strategy.clone()),
+        by_strategy: group(&accounts, |a| match &a.holder {
+            Some(h) => format!("{}/{}", if h.dealer { "dealer" } else { "retail" }, a.strategy),
+            None => a.strategy.clone(),
+        }),
         by_owner: group(&accounts, |a| a.owner.clone()),
         accounts,
     };
@@ -345,15 +390,19 @@ fn write_outputs(cfg: &Config, shared: &Shared, result: &MatchResult, dir: &Path
         .collect();
     for t in 0..cfg.ticks as usize {
         for (s, b) in per_stock.iter().enumerate() {
-            let d = shared.world.dividend(s, t as Tick);
-            let cents = shared.rules.dividend_cents(d);
             match &b[t] {
-                Some(b) => writeln!(
+                Some(b) => write!(
                     csv,
-                    "{t},{},{},{},{},{},{},{},{d},{cents}",
+                    "{t},{},{},{},{},{},{},{},",
                     names[s], b.open, b.high, b.low, b.close, b.volume, b.notional
                 )?,
-                None => writeln!(csv, "{t},{},,,,,0,0,{d},{cents}", names[s])?,
+                None => write!(csv, "{t},{},,,,,0,0,", names[s])?,
+            }
+            if cfg.inventory_market.is_some() {
+                writeln!(csv, ",")?;
+            } else {
+                let d = shared.world.dividend(s, t as Tick);
+                writeln!(csv, "{d},{}", shared.rules.dividend_cents(d))?;
             }
         }
     }
@@ -467,6 +516,9 @@ fn write_outputs(cfg: &Config, shared: &Shared, result: &MatchResult, dir: &Path
         )?;
     }
     std::fs::write(dir.join("accounts.csv"), csv)?;
+    if cfg.inventory_market.is_some() {
+        crate::inventory::write_evidence(shared, dir)?;
+    }
     std::fs::write(dir.join("report.html"), report_html(cfg, shared, result)?)?;
     Ok(())
 }
@@ -586,10 +638,25 @@ fn report_html(cfg: &Config, shared: &Shared, result: &MatchResult) -> Result<St
         .iter()
         .map(|(t, s)| serde_json::json!([t, s]))
         .collect();
+    let dealers: Vec<_> = result
+        .accounts
+        .iter()
+        .filter(|a| a.holder.as_ref().is_some_and(|h| h.dealer))
+        .map(|a| {
+            serde_json::json!([
+                a.rank,
+                a.owner,
+                a.equity,
+                a.shares.iter().sum::<Qty>(),
+                a.stats.dividends,
+                a.terminal_value
+            ])
+        })
+        .collect();
     let data = serde_json::json!({
         "seed": result.seed, "ticks": cfg.ticks, "width": cw, "stocks": stocks, "corr": corr, "combos": combos,
         "seasons": seasons, "by_strategy": result.by_strategy, "wall": result.wall_seconds, "threads": result.threads,
-        "combo_period": result.combo_period,
+        "combo_period": result.combo_period, "dealers": dealers,
         "accounts": result.accounts.len(), "trades": result.trades,
     });
     Ok(include_str!("report.html").replace("/*DATA*/null", &serde_json::to_string(&data)?))

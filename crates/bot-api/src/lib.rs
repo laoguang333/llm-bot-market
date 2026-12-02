@@ -217,8 +217,18 @@ impl Default for DividendRiskRules {
     }
 }
 
+/// Known distribution for this holder. Each reset independently draws a rate
+/// for each stock. Last effective rates persist throughout the post-close tail.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HolderContract {
+    pub rate_range: (Money, Money),
+    pub reset_ticks: Tick,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Rules {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder_contract: Option<HolderContract>,
     pub stocks: Vec<StockInfo>,
     pub sectors: Vec<String>,
     pub combos: Vec<ComboRule>,
@@ -235,6 +245,9 @@ pub struct Rules {
     pub terminal_payment_ticks: Tick,
     pub min_dividend: Money,
     pub trade_fee_bps: i64,
+    /// Cents per share per side, including fills at the lowest permitted price.
+    #[serde(default)]
+    pub min_fee_per_share: Money,
     pub idle_period: Tick,
     pub idle_rate: f64,
     pub credit_ratio: f64,
@@ -288,7 +301,7 @@ pub struct Rules {
     /// `[low, low + width]` that contains the true number of terminal payments, with the
     /// truth at a random position. Ranges are delivered in `Observation::terminal_hints`.
     pub terminal_hints: Vec<(Tick, i64)>,
-    /// Always "rank_percentile": accounts are ranked by final equity.
+    /// Inventory-market accounts receive their own dealer_close_cash or retail_tail_cash objective.
     pub objective: String,
 }
 
@@ -308,10 +321,10 @@ impl Rules {
         rate as f64 / self.dividend_scale as f64
     }
 
-    /// Round the account's whole position once, half up. Ordinary rates are nonnegative.
+    /// Single payment estimate to the nearest cent. Private contracts keep
+    /// fractional carry on the account/stock ledger across ticks and sales.
     pub fn dividend_payment(&self, shares: Qty, rate: Money) -> Money {
-        ((shares as i128 * rate as i128 + (self.dividend_scale / 2) as i128)
-            / self.dividend_scale as i128) as Money
+        rounded_combo(i128::from(shares) * i128::from(rate), self.dividend_scale)
     }
 
     pub fn terminal_dividend_payments(&self, units: f64) -> f64 {
@@ -339,12 +352,18 @@ impl Rules {
         self.ticks_total.saturating_sub(1)
     }
 
+    /// Percentage component only. Use fill_fee for the full charge.
     pub fn trade_fee(&self, notional: Money) -> Money {
         ((notional as i128 * self.trade_fee_bps as i128 + 9_999) / 10_000) as Money
     }
-    /// Cash reserved per share by a buy order at `price` (price plus worst-case fee).
+    /// Single-side charge for one execution.
+    pub fn fill_fee(&self, price: Price, qty: Qty) -> Money {
+        self.trade_fee(price * qty).max(self.min_fee_per_share * qty)
+    }
+
+    /// Cash reserved per share by a buy order (price plus worst-case fee).
     pub fn buy_reserve_per_share(&self, price: Price) -> Money {
-        price + (price * self.trade_fee_bps + 9_999) / 10_000
+        price + ((price * self.trade_fee_bps + 9_999) / 10_000).max(self.min_fee_per_share)
     }
     /// Value at the end of the game of holding these shares with the given dividends and
     /// `n` terminal-payment units. Ordinary and combo cash flows use their own periods.
@@ -354,8 +373,7 @@ impl Rules {
             .iter()
             .zip(dividends)
             .map(|(s, d)| {
-                ((i128::from(*s) * i128::from(*d) * payments + (self.dividend_scale / 2) as i128)
-                    / self.dividend_scale as i128) as Money
+                rounded_combo(i128::from(*s) * i128::from(*d) * payments, self.dividend_scale)
             })
             .sum();
         for c in &self.combos {

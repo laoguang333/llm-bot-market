@@ -34,6 +34,7 @@ pub struct Config {
     /// Optional, conserved redistribution before bots receive Start.
     #[serde(default)]
     pub capital_redistribution: Option<CapitalRedistributionCfg>,
+    pub inventory_market: Option<crate::inventory::InventoryMarket>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -74,6 +75,7 @@ impl Default for MarketCfg {
 #[serde(deny_unknown_fields, default)]
 pub struct FeesCfg {
     pub trade_fee_bps: i64,
+    pub min_fee_per_share: Money,
     pub idle_period: Tick,
     pub idle_rate: f64,
     pub credit_ratio: f64,
@@ -83,6 +85,7 @@ impl Default for FeesCfg {
     fn default() -> Self {
         Self {
             trade_fee_bps: 5,
+            min_fee_per_share: 0,
             idle_period: 50,
             idle_rate: 0.002,
             credit_ratio: 0.01,
@@ -780,6 +783,12 @@ impl Config {
         if max_accounts == 0 || max_accounts > u32::MAX as usize {
             bail!("total bot population must be in 1..=u32::MAX");
         }
+        if !(0..=MAX_PRICE).contains(&self.fees.min_fee_per_share) {
+            bail!("fees.min_fee_per_share out of range");
+        }
+        if let Some(inventory) = &self.inventory_market {
+            inventory.validate(self)?;
+        }
         crate::capital::validate(self)?;
         Ok(())
     }
@@ -835,6 +844,7 @@ impl Config {
             change_sd: l.change_sd,
         };
         Rules {
+            holder_contract: None,
             stocks: self
                 .stocks
                 .iter()
@@ -872,6 +882,7 @@ impl Config {
             terminal_payment_ticks: self.terminal_payment_ticks(),
             min_dividend: self.world.min_dividend,
             trade_fee_bps: self.fees.trade_fee_bps,
+            min_fee_per_share: self.fees.min_fee_per_share,
             idle_period: self.fees.idle_period,
             idle_rate: self.fees.idle_rate,
             credit_ratio: self.fees.credit_ratio,

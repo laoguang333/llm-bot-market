@@ -35,6 +35,9 @@ th:first-child, td:first-child { text-align: left; }
 <h1>行情报告</h1>
 <div class="meta" id="meta"></div>
 
+<section id="dealers" hidden><h2>大户出清成绩</h2>
+<div class="panel scroll"><table><thead><tr><th>名次</th><th>大户</th><th>停盘现金成绩（元）</th><th>剩余股数</th><th>局内股息（元）</th><th>尾段股息（元）</th></tr></thead><tbody></tbody></table></div>
+<p><a href="inventory_flows.csv">每百 tick 筹码流向</a> · <a href="trades.csv">逐笔成交</a> · <a href="holder_rates.csv">赛后私人股息记录</a></p></section>
 <h2>各策略平均排名百分位</h2>
 <div class="panel scroll"><table id="strategies"></table></div>
 
@@ -53,6 +56,18 @@ document.getElementById('kh').textContent = `个股（${D.width} tick K 线）`;
 document.getElementById('meta').textContent =
   `种子 ${D.seed} · ${D.ticks} tick · ${D.accounts} 个账户 · ${D.trades} 笔成交 · ${D.threads} 线程 · 墙钟 ${D.wall.toFixed(2)} 秒`;
 
+if (D.dealers.length) {
+  const section = document.getElementById('dealers');
+  section.hidden = false;
+  const body = section.querySelector('tbody');
+  for (const [rank, name, score, shares, dividends, tail] of D.dealers.sort((a,b) => a[0]-b[0])) {
+    const row = body.insertRow();
+    for (const value of [rank, name, (score/100).toFixed(2), shares, (dividends/100).toFixed(2), (tail/100).toFixed(2)]) {
+      row.insertCell().textContent = value;
+    }
+  }
+  document.querySelector('#kh + .legend').textContent = '成交价与成交量。各账户按自己的持仓分红率结算。';
+}
 const st = Object.entries(D.by_strategy).sort((a, b) => b[1].mean_percentile - a[1].mean_percentile);
 document.getElementById('strategies').innerHTML = '<tr><th>策略</th><th>账户数</th><th>平均百分位</th><th>平均权益</th></tr>' +
   st.map(([k, v]) => `<tr><td>${k}</td><td>${v.accounts}</td><td>${v.mean_percentile.toFixed(1)}</td><td>${(v.mean_equity / 100).toLocaleString(undefined, {maximumFractionDigits: 0})}</td></tr>`).join('');
@@ -73,7 +88,8 @@ function draw(canvas, s) {
   let lo = Infinity, hi = -Infinity, vmax = 1;
   for (const k of c) {
     if (k[1] !== null) { lo = Math.min(lo, k[2]); hi = Math.max(hi, k[1]); }
-    lo = Math.min(lo, k[3], k[5]); hi = Math.max(hi, k[3], k[5]); vmax = Math.max(vmax, k[4]);
+    lo = Math.min(lo, k[3]); hi = Math.max(hi, k[3]);
+    if (!D.dealers.length) { lo = Math.min(lo, k[5]); hi = Math.max(hi, k[5]); } vmax = Math.max(vmax, k[4]);
   }
   const pad = (hi - lo) * 0.05 || 1; lo -= pad; hi += pad;
   const x = i => padL + (i + 0.5) * (w - padL - padR) / n;
@@ -98,7 +114,7 @@ function draw(canvas, s) {
     g.fillText((p / 100).toFixed(0), 2, yy + 4);
   }
   g.setLineDash([4, 3]); g.strokeStyle = css('--ref'); g.lineWidth = 1.5; g.beginPath();
-  c.forEach((k, i) => i ? g.lineTo(x(i), y(k[5])) : g.moveTo(x(i), y(k[5]))); g.stroke(); g.setLineDash([]);
+  if (!D.dealers.length) c.forEach((k, i) => i ? g.lineTo(x(i), y(k[5])) : g.moveTo(x(i), y(k[5]))); g.stroke(); g.setLineDash([]);
   g.lineWidth = 1;
   for (let i = 1; i < n; i++) {
     g.strokeStyle = c[i][0] === null ? css('--grid') : css('--text-2');
