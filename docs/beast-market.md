@@ -8,10 +8,20 @@
 
 ```powershell
 python -c "import subprocess; from tools.build_release import windows_build_budget; n=windows_build_budget(); subprocess.run(['cargo','build','--release','-p','beast-market','--jobs',str(n)],check=True)"
-.\target\release\beast-market.exe --seed 91001 --out runs/beast-v9-91001
+.\target\release\beast-market.exe --seed 101001 --out runs/beast-v10-101001
 ```
 
-模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 91001`。程序默认内置 [v9 场景](../crates/beast-market/scenarios/v9.toml)，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。
+模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 [v10 场景](../crates/beast-market/scenarios/v10.toml)，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。
+
+## v10 金额、配方和库存估值
+
+每人带 33,000 元和五种基础装各两件。每桌系统奖金 8,000 元，可押 0、200、500、1,000、2,000、4,000、8,000 或 16,000 元。押金战力公式里的半饱和金额为 1,200 元。鼠、豹、虎、狮、象的开局参考价为 800、1,000、1,200、1,400、1,600 元。最小报价为 0.01 元，双方各付成交额的 0.02%，每笔分别向上取整到分。
+
+前七次升级额外需要 1、1、2、5、9、12、16 件同款满耐久基础装。加工费前两次分别为 25、50 元，以后每级 75 元。从零培养到 6 级共用 31 件和 375 元。永久化费用随等级上升，0 级 500 元、2 级 2,000 元、4 级 3,750 元、6 级 6,500 元。绑定件免磨损，不能再升级或出售。
+
+前半季四强各拿一件基础装。后半季冠军多拿一件，每桌共五件。押金入池后冠军先取回自己的本金，余款加系统奖金按 45%、25%、15%、15% 分给四强。风向、克制、五选三专长、5 tick 使用冷却和 10 tick 参赛锁定沿用 v9。
+
+场内决策先看最近 30 tick 的成交，不满 10 件时再看近 600 tick。赛末按每种具体品种、等级和耐久分别核算可交易库存。近期成交量支持近期中位价，超出的库存参考长窗口成交价和赛末有资金预留的买单。相同买单只计一次，账户自己的买单不能给自己加分。没有可用成交或买盘支持的余货在财富榜上计零。`valuations.csv` 列出窗口内的毛成交价、成交量、现货量和采用的买盘。`holdings.csv` 的 `value_cents` 是每户计入排名的库存价值，显示单价向下取整。[长季对照实验](beast-economy-v10.md)
 
 ## v9 培养装备
 

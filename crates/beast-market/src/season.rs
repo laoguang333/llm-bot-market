@@ -45,7 +45,8 @@ fn initial(cfg: &Config) -> (Exchange, [i64; 5], i64) {
             let asset = Asset::Gear(Gear::new(k));
             a.add(asset, cfg.opening_per_kind);
             mass[k as usize] += cfg.opening_per_kind * asset.points();
-            a.opening += cfg.opening_per_kind * asset.reference();
+            a.opening +=
+                cfg.opening_per_kind * cfg.recipe().reference(asset, &cfg.base_prices_cents);
         }
         accounts.push(a);
     }
@@ -239,6 +240,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     let (mut ex, mass, money) = initial(cfg);
     ex.adaptive = cfg.adaptive_market;
     ex.recipe = cfg.recipe();
+    ex.base_prices = cfg.base_prices_cents;
     ex.trace_routes = cfg.championship.is_some();
     if ex.adaptive {
         let mut traits = ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x8a11_246f);
@@ -447,6 +449,8 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
         l.produced_units == l.extracted_units,
         "unsettled equipment drops"
     );
+    let closing =
+        (cfg.valuation_history_ticks > 0).then(|| crate::valuation::closing_marks(&ex, cfg));
     for id in 0..ex.accounts.len() {
         ex.cancel_all(id);
     }
@@ -500,17 +504,62 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     }
     items.sort_unstable();
     items.dedup();
-    let marks = crate::valuation::MarketMarks::new(&ex, cfg, cfg.ticks);
+    let legacy_marks = closing
+        .is_none()
+        .then(|| crate::valuation::MarketMarks::new(&ex, cfg, cfg.ticks));
     let mut valuations = file("valuations.csv")?;
-    writeln!(valuations, "asset,unit_cents,recent_units,method")?;
+    let extra = if closing.is_some() {
+        ",recent_unit_cents,history_unit_cents,history_units,stock_units,bid_units,bid_proceeds_cents"
+    } else {
+        ""
+    };
+    writeln!(valuations, "asset,unit_cents,recent_units,method{extra}")?;
     for asset in items {
-        let (price, volume, method) = marks.estimate(asset);
-        prices.insert(asset, price);
-        writeln!(valuations, "{},{price},{volume},{method}", asset.label())?;
+        if let Some(closing_marks) = &closing {
+            let pool = &closing_marks[&asset];
+            let unit = pool.unit();
+            prices.insert(asset, unit);
+            writeln!(
+                valuations,
+                "{},{unit},{},{},{},{},{},{},{},{}",
+                asset.label(),
+                pool.recent_units,
+                pool.method,
+                pool.recent_price,
+                pool.history_price,
+                pool.history_units,
+                pool.stock,
+                pool.bid_units,
+                pool.bid_proceeds
+            )?;
+        } else {
+            let (price, volume, method) = legacy_marks.as_ref().unwrap().estimate(asset);
+            prices.insert(asset, price);
+            writeln!(valuations, "{},{price},{volume},{method}", asset.label())?;
+        }
     }
     valuations.flush()?;
     let mut ranking = Vec::new();
     if cfg.championship.is_some() {
+        let mut flows = file("routes-by-kind.csv")?;
+        writeln!(flows, "kind,policy,bought,used,fielded")?;
+        for k in KINDS {
+            for (i, policy) in ["all", "project"].into_iter().enumerate() {
+                let mut sum = crate::routes::Flow::default();
+                for a in &ex.accounts {
+                    let f = a.routes[i].by_kind[k as usize];
+                    sum.bought += f.bought;
+                    sum.used += f.used;
+                    sum.fielded += f.fielded;
+                }
+                writeln!(
+                    flows,
+                    "{k:?},{policy},{},{},{}",
+                    sum.bought, sum.used, sum.fielded
+                )?;
+            }
+        }
+        flows.flush()?;
         let mut route_file = file("routes.csv")?;
         writeln!(route_file,"account,policy,cheap_bought,used_base,fielded,first_species,example_kind,level,permanent,first_buy_tick,last_buy_tick,min_price_cents,max_price_cents,upgrade_tick,entry_tick")?;
         for (id, a) in ex.accounts.iter().enumerate() {
@@ -563,7 +612,12 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
         "account,asset,quantity,unit_cents,value_cents,ready_qty,waiting_qty"
     )?;
     for (id, a) in ex.accounts.iter().enumerate() {
+        let mut inventory = 0;
         for (asset, n) in &a.bag {
+            let value = closing
+                .as_ref()
+                .map_or_else(|| prices[asset] * n, |v| v[asset].holding(id, *n));
+            inventory += value;
             let ready = match *asset {
                 Asset::Gear(g) => a.ready_gear(g),
                 Asset::Material(_) => *n,
@@ -572,16 +626,11 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                 holdings,
                 "{id},{},{n},{},{},{ready},{}",
                 asset.label(),
-                prices[asset],
-                prices[asset] * n,
+                value / n,
+                value,
                 n - ready
             )?;
         }
-        let inventory = a
-            .bag
-            .iter()
-            .map(|(asset, n)| prices[asset] * n)
-            .sum::<i64>();
         ranking.push((std::cmp::Reverse(a.cash + inventory), id, inventory));
     }
     ranking.sort_unstable();
@@ -628,6 +677,9 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
         "treasury_cents":ex.treasury,"trade_fees_cents":ex.fees,"upgrade_fees_cents":ex.upgrade_fees,"forge_fees_cents":ex.forge_fees,"binding_fees_cents":ex.binding_fees,"upgrade_wear_points":ex.upgrade_waste,
         "trades":tape.len(),"trades_during_tables":overlap,"participants":ex.accounts.iter().filter(|a|a.stats.starts>0).count(),
         "upgrades":ex.accounts.iter().map(|a|u64::from(a.stats.upgrades)).sum::<u64>(),"winner":winner,"winner_assets_cents":best});
+    if cfg.championship.is_some() {
+        report["upgrade_purchase_seller_cents"] = json!(ex.project_seller_receipts);
+    }
     if cfg.adaptive_market {
         report["adaptive_quotes"] = serde_json::to_value(ex.quote_stats)?;
     }

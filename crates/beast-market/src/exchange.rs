@@ -19,7 +19,9 @@ pub fn fee(notional: i64) -> i64 {
 
 pub struct Exchange {
     pub recipe: Recipe,
+    pub base_prices: [i64; 5],
     pub trace_routes: bool,
+    pub project_seller_receipts: [i64; 5],
     pub binding_fees: i64,
     pub mean_stake: i64,
     pub accounts: Vec<Account>,
@@ -41,7 +43,9 @@ impl Exchange {
     pub fn new(accounts: Vec<Account>, treasury: i64, purchase_delay_ticks: u32) -> Self {
         Self {
             recipe: Recipe::Doubling,
+            base_prices: default_base_prices(),
             trace_routes: false,
+            project_seller_receipts: [0; 5],
             binding_fees: 0,
             mean_stake: 0,
             accounts,
@@ -59,6 +63,9 @@ impl Exchange {
             purchase_delay_ticks,
             flow: BTreeMap::new(),
         }
+    }
+    pub fn reference(&self, asset: Asset) -> i64 {
+        self.recipe.reference(asset, &self.base_prices)
     }
     pub fn best(&self, asset: Asset, side: Side) -> Option<i64> {
         self.books.get(&asset)?.best(side)
@@ -147,10 +154,9 @@ impl Exchange {
             Side::Buy => self.accounts[id].cash -= reserve,
             Side::Sell => self.accounts[id].add(asset, -qty),
         }
-        let book = self
-            .books
-            .entry(asset)
-            .or_insert_with(|| StockMarket::new(self.recipe.reference(asset), 1));
+        let book = self.books.entry(asset).or_insert_with(|| {
+            StockMarket::new(self.recipe.reference(asset, &self.base_prices), 1)
+        });
         let fills = book.take(side, Some(price), qty, id as u32, tick, &mut |_, n| n);
         let mut left = qty;
         for f in fills {
@@ -208,13 +214,16 @@ impl Exchange {
                 }
             }
             if let Asset::Gear(g) = asset {
+                if for_upgrade {
+                    self.project_seller_receipts[g.kind as usize] += amount - charge;
+                }
                 if self.trace_routes {
                     for r in &mut self.accounts[seller].routes {
                         r.sold(g, f.qty);
                     }
                     if side == Side::Buy
                         && g == Gear::new(g.kind)
-                        && amount + charge <= (g.kind.base_price() / 2) * f.qty
+                        && amount + charge <= (self.base_prices[g.kind as usize] / 2) * f.qty
                     {
                         let a = &mut self.accounts[buyer];
                         let origin = crate::routes::Origin::purchase(

@@ -8,6 +8,10 @@ pub struct Championship {
     pub small_steps: bool,
     #[serde(default)]
     pub plan_progression: bool,
+    #[serde(default)]
+    pub material_intensive: bool,
+    #[serde(default = "default_wagers")]
+    pub wagers_cents: [i64; 8],
     pub wind_ticks: u32,
     pub wind_bonus: f64,
     pub stake_scale_cents: i64,
@@ -16,6 +20,34 @@ pub struct Championship {
     pub binding_access_percent: u8,
     pub crown_seekers_percent: u8,
     pub late_drop_multiplier: u8,
+    #[serde(default)]
+    pub late_awards: Option<Awards>,
+    #[serde(default)]
+    pub early_awards: Option<Awards>,
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Awards {
+    pub top_four: u8,
+    pub champion_extra: u8,
+}
+impl Awards {
+    pub fn count(self, rank: usize) -> i64 {
+        i64::from(rank < 4) * i64::from(self.top_four)
+            + i64::from(rank == 0) * i64::from(self.champion_extra)
+    }
+    pub fn expected_value(self, first_win: f64, crown: f64, unit_value: f64) -> f64 {
+        if self.top_four == self.champion_extra {
+            (first_win + crown) * (f64::from(self.top_four) * unit_value)
+        } else {
+            (first_win * f64::from(self.top_four) + crown * f64::from(self.champion_extra))
+                * unit_value
+        }
+    }
+    pub fn total(self) -> i128 {
+        4 * i128::from(self.top_four) + i128::from(self.champion_extra)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -34,6 +66,10 @@ impl From<Loadout> for Entry {
     }
 }
 
+pub fn default_wagers() -> [i64; 8] {
+    [0, 200, 500, 1000, 2000, 4000, 8000, 16000]
+}
+
 impl Championship {
     pub fn wind(self, tick: u32) -> Kind {
         let cycle = [
@@ -45,11 +81,17 @@ impl Championship {
         ];
         cycle[(tick / self.wind_ticks) as usize % cycle.len()]
     }
-    pub fn drops(self, tick: u32, ticks: u32) -> i64 {
+    pub fn drops(self, tick: u32, ticks: u32) -> Awards {
         if tick >= ticks.div_ceil(2) {
-            i64::from(self.late_drop_multiplier)
+            self.late_awards.unwrap_or(Awards {
+                top_four: self.late_drop_multiplier,
+                champion_extra: self.late_drop_multiplier,
+            })
         } else {
-            1
+            self.early_awards.unwrap_or(Awards {
+                top_four: 1,
+                champion_extra: 1,
+            })
         }
     }
     pub fn bind_fee(self, g: Gear) -> i64 {
@@ -59,7 +101,12 @@ impl Championship {
         } else {
             1 + l
         };
-        self.binding_fee_cents * factor
+        if self.material_intensive && l > 2 {
+            // Preserve the early fees; charge half of later increments.
+            4 * self.binding_fee_cents + (factor - 4) * self.binding_fee_cents / 2
+        } else {
+            self.binding_fee_cents * factor
+        }
     }
     fn boost(self, gear: Loadout, stake: f64, wind: Kind) -> f64 {
         let (cap, field) = match gear {

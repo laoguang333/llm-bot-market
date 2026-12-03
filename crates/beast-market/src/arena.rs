@@ -93,7 +93,7 @@ pub struct Table {
     pub stakes: i64,
     pub wind: Option<Kind>,
     championship: Option<Championship>,
-    drop_lots: i64,
+    drop_lots: crate::championship::Awards,
     bonus: f64,
     pub rules: ArenaRules,
     pub beast_loot: bool,
@@ -203,7 +203,10 @@ impl Table {
             stakes,
             wind: cfg.championship.map(|c| c.wind(tick)),
             championship: cfg.championship,
-            drop_lots: cfg.championship.map_or(0, |c| c.drops(tick, cfg.ticks)),
+            drop_lots: cfg
+                .championship
+                .map(|c| c.drops(tick, cfg.ticks))
+                .unwrap_or_default(),
             bonus: if featured {
                 cfg.featured_level_bonus
             } else {
@@ -250,7 +253,7 @@ impl Table {
         let top = seat.stake as f64
             + 0.45 * (pool - seat.stake as f64)
             + a.crown_value
-            + self.drop_lots as f64
+            + f64::from(self.drop_lots.champion_extra)
                 * crate::adaptive::expected_drop(
                     ex.drop_history.values(crate::adaptive::cargo_prices(ex)),
                     a.patience,
@@ -262,7 +265,7 @@ impl Table {
                 let asset = Asset::Gear(g);
                 let price = ex
                     .best(asset, bot_api::Side::Buy)
-                    .unwrap_or(self.recipe.reference(asset));
+                    .unwrap_or(ex.reference(asset));
                 price as f64 / f64::from(g.durability)
                     * (win + (1. - win) * f64::from((g.durability - wins).min(2)))
             }
@@ -471,7 +474,7 @@ impl Table {
         for (rank, &i) in self.out.iter().enumerate() {
             let s = &mut self.seats[i];
             if self.championship.is_some() && rank < 4 {
-                let count = self.drop_lots * if rank == 0 { 2 } else { 1 };
+                let count = self.drop_lots.count(rank);
                 for _ in 0..count {
                     let kind = if rng.gen_bool(self.leopard_drop_chance) {
                         Kind::Leopard

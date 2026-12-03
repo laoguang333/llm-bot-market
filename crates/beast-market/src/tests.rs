@@ -843,6 +843,125 @@ fn resale_marks_ignore_the_open_tick_and_isolated_extreme_print() {
 }
 
 #[test]
+fn v10_reference_prices_wagers_and_material_costs_match_the_game_rules() {
+    let old: Config = toml::from_str(include_str!("../scenarios/v9.toml")).unwrap();
+    let cfg: Config = toml::from_str(include_str!("../scenarios/v10.toml")).unwrap();
+    cfg.validate().unwrap();
+    let c = cfg.championship.unwrap();
+    let old_c = old.championship.unwrap();
+    let gear = |level| Gear {
+        level,
+        ..Gear::new(Kind::Mouse)
+    };
+    let r = cfg.recipe();
+    assert_eq!(
+        cfg.base_prices_cents,
+        old.base_prices_cents.map(|x| x * 100)
+    );
+    assert_eq!(c.wagers_cents, old_c.wagers_cents.map(|x| x * 100));
+    let entry = |stake| crate::championship::Entry {
+        gear: Loadout::Equipped(gear(3)),
+        permanent: false,
+        stake,
+    };
+    assert_eq!(
+        c.odds(entry(50000), entry(200000), Kind::Mouse, 0.35),
+        old_c.odds(entry(500), entry(2000), Kind::Mouse, 0.35)
+    );
+    assert_eq!(
+        (0..7).map(|l| r.copies(gear(l))).collect::<Vec<_>>(),
+        [1, 1, 2, 5, 9, 12, 16]
+    );
+    for l in 0..100 {
+        assert_eq!(r.invested(l + 1) - r.invested(l), r.copies(gear(l)));
+    }
+    assert_eq!(r.invested(6), 31);
+    assert_eq!(cfg.upgrade_charge(gear(5)), 7500);
+    assert_eq!(c.bind_fee(gear(6)), 650000);
+    assert_eq!(
+        (0..5)
+            .map(|rank| c.drops(1199, 2400).count(rank))
+            .collect::<Vec<_>>(),
+        [1, 1, 1, 1, 0]
+    );
+    assert_eq!(
+        (0..5)
+            .map(|rank| c.drops(1200, 2400).count(rank))
+            .collect::<Vec<_>>(),
+        [2, 1, 1, 1, 0]
+    );
+    assert_eq!(old_c.drops(1200, 2400).total(), 10);
+}
+
+#[test]
+fn closing_value_uses_observed_turnover_and_each_funded_bid_only_once() {
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v10.toml")).unwrap();
+    cfg.ticks = 700;
+    let asset = Asset::Gear(Gear::new(Kind::Tiger));
+    let cold = Asset::Gear(Gear::new(Kind::Lion));
+    let mut ex = Exchange::new((0..3).map(|_| Account::new(100000)).collect(), 0, 0);
+    ex.accounts[0].add(asset, 40);
+    ex.accounts[0].add(cold, 2);
+    assert!(ex.quote(0, 130, asset, Side::Sell, 303, 10));
+    assert!(ex.quote(1, 130, asset, Side::Buy, 303, 10));
+    assert!(ex.quote(0, 697, asset, Side::Sell, 600, 6)); // escrow also belongs to the owner
+    assert!(ex.quote(2, 698, asset, Side::Buy, 400, 5));
+    assert!(ex.quote(1, 698, asset, Side::Buy, 201, 3));
+    assert_eq!(
+        crate::valuation::MarketMarks::new(&ex, &cfg, 700).estimate(asset),
+        (303, 10, "history_median")
+    );
+    let marks = crate::valuation::closing_marks(&ex, &cfg);
+    let m = &marks[&asset];
+    assert_eq!(
+        (
+            m.stock,
+            m.recent_units,
+            m.history_units,
+            m.history_price,
+            m.bid_units
+        ),
+        (40, 0, 10, 303, 8)
+    );
+    assert_eq!(m.bid_proceeds, 5 * 302 + 3 * 200);
+    assert_eq!(m.holding(0, 30), (10 * 302 + 5 * 302 + 3 * 200) * 30 / 40);
+    assert_eq!(m.holding(1, 10), (10 * 302 + 5 * 302) * 10 / 40); // excludes its own bid
+    assert_eq!(marks[&cold].holding(0, 2), 0);
+    assert!(ex.quote(2, 699, cold, Side::Buy, 502, 1));
+    let depth_only = crate::valuation::closing_marks(&ex, &cfg);
+    assert_eq!(depth_only[&cold].holding(0, 2), 501);
+}
+
+#[test]
+fn a_recent_price_spike_reprices_only_the_quantity_that_traded() {
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v10.toml")).unwrap();
+    cfg.ticks = 700;
+    let g = Asset::Gear(Gear::new(Kind::Lion));
+    let mut ex = Exchange::new(vec![Account::new(100000), Account::new(100000)], 0, 0);
+    ex.accounts[0].add(g, 100);
+    for (tick, price, qty) in [(200, 3, 90), (690, 501, 10)] {
+        assert!(ex.quote(0, tick, g, Side::Sell, price, qty));
+        assert!(ex.quote(1, tick, g, Side::Buy, price, qty));
+    }
+    let marks = crate::valuation::closing_marks(&ex, &cfg);
+    let m = &marks[&g];
+    assert_eq!((m.recent_price, m.history_price), (501, 3));
+    assert_eq!(m.holding(1, 100), 10 * 500 + 90 * 2);
+}
+
+#[test]
+fn owners_cannot_mark_to_their_own_bid_but_can_use_the_next_external_bid() {
+    let cfg: Config = toml::from_str(include_str!("../scenarios/v10.toml")).unwrap();
+    let g = Asset::Gear(Gear::new(Kind::Lion));
+    let mut ex = Exchange::new(vec![Account::new(100000), Account::new(100000)], 0, 0);
+    ex.accounts[0].add(g, 4);
+    assert!(ex.quote(0, 2, g, Side::Buy, 1000, 5));
+    assert!(ex.quote(1, 2, g, Side::Buy, 200, 2));
+    let marks = crate::valuation::closing_marks(&ex, &cfg);
+    assert_eq!(marks[&g].holding(0, 4), 2 * 199);
+}
+
+#[test]
 fn live_order_counts_distinguish_price_quantity_and_own_liquidity() {
     use crate::adaptive::View;
     let g = Asset::Gear(Gear::new(Kind::Mouse));

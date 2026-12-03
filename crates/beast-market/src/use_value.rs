@@ -11,7 +11,6 @@ use rand::{seq::IteratorRandom, Rng};
 use std::collections::{BTreeMap, VecDeque};
 
 pub type Appearances = BTreeMap<Option<(Kind, u32)>, u64>;
-const STAKES: [i64; 8] = [0, 200, 500, 1000, 2000, 4000, 8000, 16000];
 
 fn fighter_key(loadout: Loadout) -> Option<(Kind, u32)> {
     match loadout {
@@ -74,7 +73,10 @@ impl History {
             championship: cfg.championship,
             wind: cfg.championship.map_or(Kind::Leopard, |c| c.wind(tick)),
             mean_stake: ex.mean_stake,
-            drop_lots: cfg.championship.map_or(0, |c| c.drops(tick, cfg.ticks)),
+            drop_lots: cfg
+                .championship
+                .map(|c| c.drops(tick, cfg.ticks))
+                .unwrap_or_default(),
             stake_odds: BTreeMap::new(),
             unarmed_base: cfg.unarmed_win_chance,
             unarmed: None,
@@ -148,7 +150,7 @@ pub struct Prices {
     championship: Option<Championship>,
     wind: Kind,
     mean_stake: i64,
-    drop_lots: i64,
+    drop_lots: crate::championship::Awards,
     stake_odds: BTreeMap<Option<(Kind, u32)>, [f64; 8]>,
     field: Vec<(Loadout, f64)>,
     rules: ArenaRules,
@@ -193,8 +195,8 @@ impl Prices {
             / total
     }
     fn cache_stakes(&mut self, fighter: Loadout) {
-        if self.championship.is_some() {
-            let odds = STAKES.map(|s| self.win_probability(fighter, s));
+        if let Some(c) = self.championship {
+            let odds = c.wagers_cents.map(|s| self.win_probability(fighter, s));
             self.stake_odds.insert(fighter_key(fighter), odds);
         }
     }
@@ -214,7 +216,7 @@ impl Prices {
             wear: (2. - p) * (1. + p + final_prob),
             // A played-through bracket has seven defeated opponents' drops in the final bag.
             reward_weight: if self.championship.is_some() {
-                (p + p.powi(3)) * self.drop_lots as f64
+                self.drop_lots.expected_value(p, p.powi(3), 1.)
             } else if self.beast_loot {
                 7. * p.powi(3)
             } else {
@@ -348,10 +350,13 @@ impl Prices {
     ) -> (Entry, f64) {
         let key = fighter_key(gear);
         let cached = self.stake_odds.get(&key);
-        let unit = expected_drop(self.drops, a.patience) * self.drop_lots as f64;
+        let drop_value = expected_drop(self.drops, a.patience);
         let other = self.mean_stake as f64;
         let mut best = (Entry::from(gear), f64::NEG_INFINITY);
-        for (idx, stake) in STAKES
+        for (idx, stake) in self
+            .championship
+            .expect("wagering rules")
+            .wagers_cents
             .into_iter()
             .enumerate()
             .take_while(|&(_, s)| s <= a.cash)
@@ -374,7 +379,10 @@ impl Prices {
                 }
                 _ => 0.,
             };
-            let score = payout - stake as f64 + crown * a.crown_value + (p + crown) * unit - wear;
+            let score = payout - stake as f64
+                + crown * a.crown_value
+                + self.drop_lots.expected_value(p, crown, drop_value)
+                - wear;
             if score > best.1 {
                 best = (
                     Entry {
@@ -732,10 +740,9 @@ impl Prices {
         let copies = cfg.recipe().invested(target) - cfg.recipe().invested(start.level)
             + i64::from(main.is_none());
         let missing = (copies + i64::from(main == Some(base)) - a.owned_gear(base)).max(0);
-        let fees = cfg.upgrade_fee_cents
-            * i64::from(steps)
-            * (1 + i64::from(target) + i64::from(start.level))
-            / 2;
+        let fees = (start.level..target)
+            .map(|level| cfg.upgrade_charge(Gear { level, ..start }))
+            .sum::<i64>();
         if fees > a.cash {
             return None;
         }

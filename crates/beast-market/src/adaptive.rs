@@ -192,7 +192,7 @@ pub fn cargo_prices(ex: &Exchange) -> [i64; 5] {
                     .filter(|b| !b.tape.is_empty())
                     .map(|b| b.last)
             })
-            .unwrap_or(k.base_price() * 3 / 4)
+            .unwrap_or(ex.base_prices[k as usize] * 3 / 4)
     })
 }
 

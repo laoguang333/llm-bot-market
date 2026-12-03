@@ -34,10 +34,17 @@ impl Origin {
         }
     }
 }
+#[derive(Default, Clone, Copy)]
+pub struct Flow {
+    pub bought: i64,
+    pub used: i64,
+    pub fielded: u32,
+}
 #[derive(Default)]
 pub struct Route {
     stock: BTreeMap<Gear, (i64, Origin)>,
     bound: BTreeMap<Gear, Origin>,
+    pub by_kind: [Flow; 5],
     pub buys: i64,
     pub used_base: i64,
     pub fielded: u32,
@@ -55,6 +62,7 @@ impl Route {
             .or_insert((n, origin));
     }
     pub fn bought(&mut self, g: Gear, n: i64, origin: Origin) {
+        self.by_kind[g.kind as usize].bought += n;
         self.buys += n;
         self.add(g, n, origin);
     }
@@ -81,6 +89,7 @@ impl Route {
         let base = Gear::new(g.kind);
         let feed = self.take(base, copies + i64::from(g == base), owned_base);
         if let Some((n, _)) = feed {
+            self.by_kind[g.kind as usize].used += n;
             self.used_base += n;
         }
         let mut origin = feed.map(|(_, o)| o);
@@ -115,6 +124,7 @@ impl Route {
             self.take(g, 1, owned).map(|(_, o)| o)
         };
         if let Some(o) = origin.filter(|_| g.level > 0) {
+            self.by_kind[g.kind as usize].fielded += 1;
             self.fielded += 1;
             self.first_species +=
                 u32::from(o.new_kind && prior_kinds != 0 && prior_kinds & (1 << g.kind as u8) == 0);

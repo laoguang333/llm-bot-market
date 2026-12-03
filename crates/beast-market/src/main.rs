@@ -41,7 +41,7 @@ fn main() -> Result<()> {
         Some(path) => {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?
         }
-        None => include_str!("../scenarios/v9.toml").to_owned(),
+        None => include_str!("../scenarios/v10.toml").to_owned(),
     };
     let mut cfg: Config = toml::from_str(&source)?;
     if let Some(s) = seed {
@@ -49,7 +49,12 @@ fn main() -> Result<()> {
     }
     cfg.validate()?;
     let dir = output.unwrap_or_else(|| {
-        let version = if cfg.recipe() == model::Recipe::SmallSteps {
+        let version = if cfg.recipe() == model::Recipe::MaterialIntensive
+            || cfg.valuation_history_ticks > 0
+            || cfg.base_prices_cents != model::default_base_prices()
+        {
+            "v10"
+        } else if cfg.recipe() == model::Recipe::SmallSteps {
             "v9"
         } else if cfg.championship.is_some() {
             "v8"

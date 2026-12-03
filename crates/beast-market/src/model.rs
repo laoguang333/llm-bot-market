@@ -29,10 +29,8 @@ pub const KINDS: [Kind; 5] = [
     Kind::Elephant,
 ];
 
-impl Kind {
-    pub fn base_price(self) -> i64 {
-        [800, 1000, 1200, 1400, 1600][self as usize]
-    }
+pub fn default_base_prices() -> [i64; 5] {
+    [800, 1000, 1200, 1400, 1600]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -60,19 +58,30 @@ pub enum Recipe {
     #[default]
     Doubling,
     SmallSteps,
+    MaterialIntensive,
 }
 impl Recipe {
     pub fn copies(self, gear: Gear) -> i64 {
         match self {
             Self::Doubling => 1_i64 << gear.level,
             Self::SmallSteps => 1 + i64::from(gear.level) / 2,
+            Self::MaterialIntensive => {
+                1 + i64::from(gear.level) / 2 + 3 * i64::from(gear.level.saturating_sub(2))
+            }
         }
     }
     pub fn invested(self, level: u32) -> i64 {
         let l = i64::from(level);
         match self {
             Self::Doubling => 1_i64 << level,
-            Self::SmallSteps => 1 + ((l + 1) / 2) * ((l + 2) / 2),
+            Self::SmallSteps | Self::MaterialIntensive => {
+                let extra = if self == Self::MaterialIntensive {
+                    (l - 3).max(0)
+                } else {
+                    0
+                };
+                1 + ((l + 1) / 2) * ((l + 2) / 2) + 3 * extra * (extra + 1) / 2
+            }
         }
     }
     pub fn points(self, asset: Asset) -> i64 {
@@ -81,8 +90,8 @@ impl Recipe {
             Asset::Gear(g) => 2 * i64::from(g.durability) * self.invested(g.level),
         }
     }
-    pub fn reference(self, asset: Asset) -> i64 {
-        asset.kind().base_price() * self.points(asset) / 8
+    pub fn reference(self, asset: Asset, base_prices: &[i64; 5]) -> i64 {
+        base_prices[asset.kind() as usize] * self.points(asset) / 8
     }
 }
 
@@ -104,9 +113,6 @@ impl Asset {
             Self::Gear(g) => g.points(),
             Self::Material(_) => 1,
         }
-    }
-    pub fn reference(self) -> i64 {
-        self.kind().base_price() * self.points() / Gear::new(self.kind()).points()
     }
     pub fn label(self) -> String {
         match self {
@@ -202,6 +208,10 @@ pub struct Config {
     #[serde(default = "default_leopard_drop_chance")]
     pub leopard_drop_chance: f64,
     pub featured_level_bonus: f64,
+    #[serde(default = "default_base_prices")]
+    pub base_prices_cents: [i64; 5],
+    #[serde(default)]
+    pub valuation_history_ticks: u32,
     pub valuation_ticks: u32,
     pub valuation_min_units: i64,
 }
@@ -212,7 +222,9 @@ pub fn full_access() -> u8 {
 
 impl Config {
     pub fn recipe(&self) -> Recipe {
-        if self.championship.is_some_and(|c| c.small_steps) {
+        if self.championship.is_some_and(|c| c.material_intensive) {
+            Recipe::MaterialIntensive
+        } else if self.championship.is_some_and(|c| c.small_steps) {
             Recipe::SmallSteps
         } else {
             Recipe::Doubling
@@ -220,24 +232,37 @@ impl Config {
     }
     pub fn upgrade_charge(&self, g: Gear) -> i64 {
         self.upgrade_fee_cents
-            * if self.beast_loot {
+            * if self.recipe() == Recipe::MaterialIntensive {
+                i64::from(g.level.min(2)) + 1
+            } else if self.beast_loot {
                 i64::from(g.level) + 1
             } else {
                 1
             }
     }
     pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.base_prices_cents.iter().all(|p| *p > 0)
+                && (self.valuation_history_ticks == 0
+                    || self.valuation_history_ticks >= self.valuation_ticks),
+            "invalid reference prices or valuation history window"
+        );
         let open = self.arena_rules == ArenaRules::Open;
         if let Some(c) = self.championship {
             ensure!(
                 self.beast_loot
+                    && (!c.material_intensive || c.small_steps)
+                    && c.wagers_cents[0] == 0
+                    && c.wagers_cents.windows(2).all(|w| w[0] < w[1])
                     && c.wind_ticks > 0
                     && (0.0..=5.).contains(&c.wind_bonus)
                     && c.stake_scale_cents > 0
                     && (1..=i64::MAX / 128).contains(&c.binding_fee_cents)
                     && c.crown_seekers_percent <= 100
                     && c.binding_access_percent <= 100
-                    && c.late_drop_multiplier > 0,
+                    && c.late_drop_multiplier > 0
+                    && c.late_awards.is_none_or(|a| a.top_four > 0)
+                    && c.early_awards.is_none_or(|a| a.top_four > 0),
                 "invalid championship parameters"
             );
         }
@@ -309,10 +334,22 @@ impl Config {
                 * self
                     .championship
                     .map_or(if self.beast_loot { 112 } else { 24 }, |c| {
-                        40 * i128::from(c.late_drop_multiplier)
+                        8 * c
+                            .drops(self.ticks, self.ticks)
+                            .total()
+                            .max(c.drops(0, self.ticks).total())
                     });
         let max_prizes = max_tables * i128::from(self.purse_cents);
         let circulating = opening_cash + if open { max_prizes } else { 0 };
+        let max_reference = i128::from(*self.base_prices_cents.iter().max().unwrap());
+        let limit = i128::from(i64::MAX) / 128;
+        ensure!(
+            max_tables < i128::from(u32::MAX) / 8
+                && opening_cash + max_prizes <= i128::from(i64::MAX)
+                && circulating < limit
+                && max_points <= (limit - 1 - circulating) / max_reference,
+            "scenario exceeds integer accounting range"
+        );
         if self.championship.is_some() {
             ensure!(
                 circulating * (i128::from(self.ticks / self.lock_ticks) + 1) + max_prizes
@@ -320,12 +357,6 @@ impl Config {
                 "cumulative stake accounting overflow"
             );
         }
-        ensure!(
-            max_tables < i128::from(u32::MAX) / 8
-                && opening_cash + max_prizes <= i128::from(i64::MAX)
-                && circulating + max_points * 1600 < i128::from(i64::MAX) / 128,
-            "scenario exceeds integer accounting range"
-        );
         if let Some(c) = self.championship.filter(|c| c.small_steps) {
             // Invested copies grow as L²/4. Include the bot's next hypothetical grade
             // and leave room for adding recipe costs and binding quotes.
