@@ -487,6 +487,22 @@ mod tests {
     use crate::arena::{Ledger, Table};
 
     #[test]
+    fn a_scheduled_purse_changes_delivery_value_inside_one_wind() {
+        let (mut cfg, ex) = setup();
+        cfg.purse_range_cents = Some([600_000, 1_000_000]);
+        let tick = 1;
+        let now = History::default().prices(&Appearances::new(), tick, &cfg, &ex);
+        let future = now.at_delivery(tick, &cfg).unwrap();
+        assert_eq!(now.wind, future.wind);
+        assert_eq!(future.purse, cfg.purse_at(tick + cfg.purchase_delay_ticks));
+        let value = |p: &Prices| {
+            p.wager_with(Loadout::Unarmed, Some(0.), &ex.accounts[0], &cfg, 0, false)
+                .1
+        };
+        assert!(value(&future) > value(&now));
+    }
+
+    #[test]
     fn probe_uses_completed_volume_and_funded_demand_beyond_the_last_price() {
         let base = Recipe::FiveLevelTiers.base(Kind::Mouse);
         let asset = Asset::Gear(base);
@@ -615,7 +631,7 @@ mod tests {
             .unwrap();
         assert!(plan.target >= 5);
         assert_eq!(plan.missing, cfg.recipe().invested(plan.target) - 1);
-        ex.cancel(1, Asset::Gear(base));
+        ex.cancel(1, Asset::Gear(base), 0);
         ex.quote(1, 0, Asset::Gear(base), Side::Sell, 2, 1);
         let p = History::default().prices(&field, 0, &cfg, &ex);
         assert!(p

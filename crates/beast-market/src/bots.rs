@@ -43,7 +43,7 @@ pub fn entry(
             .zip(field)
             .map(|(k, &n)| probability(g, Gear::new(k), bonus) * (f64::from(n) + 1.) / total)
             .sum();
-        let expected_cash = cfg.purse_cents as f64 * (0.04 + 0.36 * p.powi(3) + 0.18 * p);
+        let expected_cash = cfg.purse_at(tick) as f64 * (0.04 + 0.36 * p.powi(3) + 0.18 * p);
         let wear = mark(ex, *asset) as f64 / f64::from(g.durability);
         let score = expected_cash - cfg.entry_fee_cents as f64 - wear * 1.24;
         if score > best_score {

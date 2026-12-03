@@ -98,12 +98,12 @@ fn fifo_and_partial_fill_reservations_reconcile() {
         "1,Lion-L0-D4,0,1050,0,2,6,0,6,0"
     );
     assert_eq!(ex.accounts[2].cash, 50_000 - 6300 - 2);
-    ex.cancel_all(1);
+    ex.cancel_all(1, 1);
     assert_eq!(ex.accounts[1].qty(asset), 2);
     assert!(ex.quote(2, 2, asset, Side::Buy, 1010, 3));
     assert!(!ex.quote(2, 2, asset, Side::Buy, 100_000, 1));
     assert!(ex.quote(1, 3, asset, Side::Sell, 1000, 2));
-    ex.cancel_all(2);
+    ex.cancel_all(2, 3);
     assert_eq!(ex.accounts[2].cash, 50_000 - 6300 - 2 - 2020 - 1);
     assert_eq!(
         ex.accounts.iter().map(|a| a.cash).sum::<i64>() + ex.treasury,
@@ -124,7 +124,7 @@ fn purchases_age_from_fill_and_resales_restart_the_clock() {
     assert!(!ex.upgrade(1, 2, g, Some(g), 10));
     assert!(ex.quote(1, 3, asset, Side::Sell, 101, 2));
     assert_eq!(ex.accounts[1].ready_gear(g), 1);
-    ex.cancel_all(1);
+    ex.cancel_all(1, 3);
     assert_eq!(ex.accounts[1].ready_gear(g), 1);
     assert!(ex.quote(1, 4, asset, Side::Sell, 100, 1));
     assert!(ex.quote(2, 4, asset, Side::Buy, 100, 1));
@@ -245,6 +245,89 @@ fn five_level_bands_reconcile_materials_binding_and_durability() {
             assert!(rules.bind_fee(result) - rules.bind_fee(main) > rules.binding_fee_cents);
         }
     }
+}
+
+#[test]
+fn rising_purse_is_public_and_locked_at_table_open() {
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v13.toml")).unwrap();
+    cfg.purse_range_cents = Some([600000, 1000000]);
+    cfg.validate().unwrap();
+    let last = cfg.ticks - cfg.lock_ticks;
+    assert_eq!(
+        [
+            cfg.purse_at(0),
+            cfg.purse_at(last / 2),
+            cfg.purse_at(last + 1)
+        ],
+        [600000, 800000, 1000000]
+    );
+    let mut ex = Exchange::new((0..8).map(|_| Account::new(0)).collect(), 0, 1);
+    let seats: Vec<_> = (0..8).map(|id| (id, Loadout::Unarmed)).collect();
+    let mut ledger = Ledger::default();
+    let table = Table::open(1, last - 2, &seats, &mut ex, &cfg, &mut ledger);
+    assert_eq!(table.purse, cfg.purse_at(last - 2));
+    assert_eq!(ledger.minted_cash_cents, table.purse);
+    assert_ne!(table.purse, cfg.purse_at(table.unlock));
+}
+
+#[test]
+fn actual_passive_basket_excludes_crossed_units_and_traces_confirmed_material() {
+    let cfg: Config = toml::from_str(include_str!("../scenarios/v13.toml")).unwrap();
+    let mut ex = Exchange::new((0..8).map(|_| Account::new(100000)).collect(), 0, 1);
+    ex.adaptive = true;
+    ex.recipe = cfg.recipe();
+    ex.trace_routes = true;
+    ex.baskets = Some(Default::default());
+    let g = ex.recipe.base(Kind::Mouse);
+    let asset = Asset::Gear(g);
+    ex.accounts[1].add(asset, 80);
+    assert!(ex.quote(1, 2, asset, Side::Sell, 7, 5));
+    assert!(ex.buy_for_upgrade(0, 2, g, 7, 25));
+    assert!(ex.buy_for_upgrade(0, 3, g, 7, 20)); // Same order retains priority.
+    assert!(ex.quote(1, 4, asset, Side::Sell, 7, 8));
+    ex.accounts[0].mature(5);
+    assert!(ex.upgrade_with_copies(0, 5, g, &cfg)); // Two may have come from the partial basket.
+    assert!(ex.quote(1, 6, asset, Side::Sell, 7, 12));
+    assert_eq!(
+        ex.accounts[0].basket_sample.as_ref().unwrap().route.buys,
+        18
+    );
+    ex.accounts[0].mature(7);
+    let eighth = ex.recipe.at_level(g, 8);
+    ex.accounts[0].add(Asset::Gear(eighth), 1);
+    assert!(ex.upgrade_with_copies(0, 7, eighth, &cfg));
+    let main = ex.recipe.at_level(eighth, 9);
+    let mut seats: Vec<_> = (0..8).map(|id| (id, Loadout::Unarmed)).collect();
+    seats[0].1 = Loadout::Equipped(main);
+    Table::open(1, 7, &seats, &mut ex, &cfg, &mut Ledger::default());
+    assert!(ex.buy_for_upgrade(2, 12, g, 7, 20));
+    assert!(ex.quote(1, 13, asset, Side::Sell, 7, 3));
+    assert!(ex.buy_for_upgrade(2, 14, g, 8, 20));
+    let mut output = Vec::new();
+    ex.baskets
+        .as_ref()
+        .unwrap()
+        .write(&ex.accounts, 15, &mut output)
+        .unwrap();
+    let log = String::from_utf8(output).unwrap();
+    assert!(log.contains(",2,20,7,4,6,complete,20,1,18,"));
+    assert!(log.contains(",12,20,7,13,14,cancelled,3,0,"));
+    assert!(log.contains(",14,20,8,,15,close,0,0,"));
+    assert!(ex.buy_for_upgrade(2, 16, g, 9, 17));
+    assert!(ex.quote(1, 17, asset, Side::Sell, 9, 17));
+    let mut goals = Vec::new();
+    ex.baskets
+        .as_ref()
+        .unwrap()
+        .write_goals(18, &mut goals)
+        .unwrap();
+    let goals = String::from_utf8(goals).unwrap();
+    assert_eq!(goals.lines().count(), 3);
+    assert!(goals.lines().last().unwrap().ends_with(",17,20,2,true"));
+    assert_eq!(
+        ex.accounts[0].basket_sample.as_ref().unwrap().route.fielded,
+        1
+    );
 }
 
 #[test]
@@ -557,7 +640,7 @@ fn permanent_pieces_leave_the_market_and_keep_their_grade_and_condition() {
         ex.accounts[id].mature(5);
         assert!(ex.quote(id, 5, asset, Side::Sell, 25000, 1));
         assert!(!ex.bind(id, 5, g, &cfg));
-        ex.cancel_all(id);
+        ex.cancel_all(id, 5);
         assert!(ex.bind(id, 5, g, &cfg));
         assert!(!ex.quote(id, 5, asset, Side::Sell, 25000, 1));
         assert!(!ex.upgrade_with_copies(id, 5, g, &cfg));
@@ -1127,7 +1210,7 @@ fn live_order_counts_distinguish_price_quantity_and_own_liquidity() {
         (Some(950), 3, 53)
     );
     assert_eq!((view.bids.near_orders, view.bids.near_units), (2, 3));
-    ex.cancel(1, g);
+    ex.cancel(1, g, 0);
     ex.accounts[4].add(g, 2);
     ex.quote(4, 1, g, Side::Sell, 950, 2);
     let next = View::read(&ex, 4, g, 1000);
@@ -1211,7 +1294,7 @@ fn planner_compares_all_ready_recipes_to_keeping_or_selling_the_inputs() {
     assert_eq!(decision(&ex), upgrade);
     assert!(ex.quote(3, tick, asset, Side::Buy, 950, 2));
     assert_eq!(decision(&ex), None);
-    ex.cancel(3, asset);
+    ex.cancel(3, asset, tick);
     ex.accounts[0].record_purchase(mouse, tick + 5, 1);
     assert_eq!(decision(&ex), None);
 }

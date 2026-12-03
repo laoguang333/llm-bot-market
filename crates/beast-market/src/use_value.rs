@@ -68,6 +68,7 @@ impl History {
             .unwrap_or(0);
         let mut estimates = Prices {
             tick,
+            purse: cfg.purse_at(tick),
             field,
             bonus,
             rules: cfg.arena_rules,
@@ -146,14 +147,18 @@ impl Prices {
         }
         let wind = c.wind(ready);
         let lots = c.drops(ready, cfg.ticks);
-        if wind == self.wind && lots == self.drop_lots {
+        let purse = cfg.purse_at(ready);
+        if wind == self.wind && lots == self.drop_lots && purse == self.purse {
             return None;
         }
         let mut future = self.clone();
+        future.purse = purse;
         future.wind = wind;
         future.drop_lots = lots;
-        let max_level = self.cache.keys().map(|(_, l)| *l).max().unwrap_or(0);
-        future.fill_cache(max_level);
+        if wind != self.wind || lots != self.drop_lots {
+            let max_level = self.cache.keys().map(|(_, l)| *l).max().unwrap_or(0);
+            future.fill_cache(max_level);
+        }
         Some(future)
     }
 }
@@ -167,6 +172,7 @@ struct Outlook {
 #[derive(Clone)]
 pub struct Prices {
     tick: u32,
+    purse: i64,
     championship: Option<Championship>,
     wind: Kind,
     mean_stake: i64,
@@ -315,10 +321,10 @@ impl Prices {
         let equipped = self.outlook(g);
         let incremental = match self.unarmed {
             Some(bare) => {
-                (equipped.prize_share - bare.prize_share) * cfg.purse_cents as f64
+                (equipped.prize_share - bare.prize_share) * self.purse as f64
                     + (equipped.reward_weight - bare.reward_weight) * drop_bid
             }
-            None => cfg.purse_cents as f64 * equipped.prize_share - cfg.entry_fee_cents as f64,
+            None => self.purse as f64 * equipped.prize_share - cfg.entry_fee_cents as f64,
         };
         incremental.max(0.) * f64::from(g.durability) / equipped.wear
     }
@@ -350,7 +356,7 @@ impl Prices {
         }
         let drop_bid = expected_drop(self.drops, a.patience);
         let mut best = self.unarmed.map_or(0., |o| {
-            o.prize_share * cfg.purse_cents as f64 + o.reward_weight * drop_bid
+            o.prize_share * self.purse as f64 + o.reward_weight * drop_bid
         });
         let mut choice = self.unarmed.map(|_| Loadout::Unarmed);
         for &asset in a.bag.keys() {
@@ -376,7 +382,7 @@ impl Prices {
                     |price| price as f64,
                 )
             };
-            let score = cfg.purse_cents as f64 * o.prize_share - cfg.entry_fee_cents as f64
+            let score = self.purse as f64 * o.prize_share - cfg.entry_fee_cents as f64
                 + o.reward_weight * drop_bid
                 - exit * (o.wear / f64::from(g.durability)).min(1.);
             if score > best {
@@ -439,7 +445,7 @@ impl Prices {
                 |odds| odds[idx],
             );
             let crown = p * p * p;
-            let pot = cfg.purse_cents as f64 + 7. * other + stake as f64;
+            let pot = self.purse as f64 + 7. * other + stake as f64;
             let lesser_share = 0.25 * p * p * (1. - p) + 0.15 * p * (1. - p);
             let payout =
                 crown * (stake as f64 + 0.45 * (pot - stake as f64)) + lesser_share * (pot - other);
@@ -658,7 +664,7 @@ impl Prices {
         }
         let bare = self.unarmed.expect("planners compete in open tournaments");
         let o = self.outlook(g);
-        let extra = (o.prize_share - bare.prize_share) * cfg.purse_cents as f64
+        let extra = (o.prize_share - bare.prize_share) * self.purse as f64
             + (o.reward_weight - bare.reward_weight) * expected_drop(self.drops, a.patience);
         (extra - exit as f64 * (o.wear / f64::from(g.durability)).min(1.)).max(0.)
     }
@@ -1020,7 +1026,7 @@ impl Prices {
                 })
                 .collect();
             for asset in stale {
-                ex.cancel(id, asset);
+                ex.cancel(id, asset, self.tick);
             }
         }
     }

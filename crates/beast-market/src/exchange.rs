@@ -25,6 +25,7 @@ enum Intent {
 }
 
 pub struct Exchange {
+    pub baskets: Option<crate::baskets::BasketStudy>,
     pub recipe: Recipe,
     pub base_prices: [i64; 5],
     pub trace_routes: bool,
@@ -49,6 +50,7 @@ pub struct Exchange {
 impl Exchange {
     pub fn new(accounts: Vec<Account>, treasury: i64, purchase_delay_ticks: u32) -> Self {
         Self {
+            baskets: None,
             recipe: Recipe::Doubling,
             base_prices: default_base_prices(),
             trace_routes: false,
@@ -77,11 +79,14 @@ impl Exchange {
     pub fn best(&self, asset: Asset, side: Side) -> Option<i64> {
         self.books.get(&asset)?.best(side)
     }
-    pub(crate) fn cancel(&mut self, id: usize, asset: Asset) {
+    pub(crate) fn cancel(&mut self, id: usize, asset: Asset, tick: u32) {
         let Some(o) = self.accounts[id].orders.remove(&asset) else {
             return;
         };
         let qty = self.books.get_mut(&asset).unwrap().cancel(o.id);
+        if let Some(i) = o.basket {
+            self.baskets.as_mut().unwrap().cancel(i, tick);
+        }
         assert_eq!(qty, o.qty);
         if o.raised_after_fill {
             self.quote_stats.raised_units_cancelled += qty;
@@ -91,10 +96,10 @@ impl Exchange {
             Side::Sell => self.accounts[id].add(asset, qty),
         }
     }
-    pub fn cancel_all(&mut self, id: usize) {
+    pub fn cancel_all(&mut self, id: usize, tick: u32) {
         let assets: Vec<_> = self.accounts[id].orders.keys().copied().collect();
         for a in assets {
-            self.cancel(id, a);
+            self.cancel(id, a, tick);
         }
     }
     // One replaceable quote per account and exact SKU. Both sides reserve before matching.
@@ -163,15 +168,17 @@ impl Exchange {
         }
         if self.adaptive && old.is_some_and(|o| (o.side, o.price, o.qty) == (side, price, qty)) {
             if for_upgrade {
-                self.accounts[id]
-                    .orders
-                    .get_mut(&asset)
-                    .unwrap()
-                    .for_upgrade = true;
+                let o = self.accounts[id].orders.get_mut(&asset).unwrap();
+                if !o.for_upgrade {
+                    if let (Some(study), Asset::Gear(gear)) = (&mut self.baskets, asset) {
+                        o.basket = study.post(o.id, id, gear, tick, qty, price);
+                    }
+                    o.for_upgrade = true;
+                }
             }
             return true; // Keep the original time priority and the actual waiting time.
         }
-        self.cancel(id, asset);
+        self.cancel(id, asset, tick);
         if intent == Intent::Probe {
             self.quote_stats.volume_probes += 1;
             self.accounts[id].last_probe[asset.kind() as usize] = Some(tick);
@@ -189,6 +196,15 @@ impl Exchange {
             let maker = f.account as usize;
             let maker_account = &mut self.accounts[maker];
             let maker_order = maker_account.orders.get_mut(&asset).unwrap();
+            if let (Some(i), Asset::Gear(g)) = (maker_order.basket, asset) {
+                let study = self.baskets.as_mut().unwrap();
+                if study.fill(i, &mut maker_order.basket_retained, f.qty, tick)
+                    && maker_account.basket_sample.is_none()
+                {
+                    maker_account.basket_sample =
+                        Some(study.sample(i, maker_order.basket_retained, g));
+                }
+            }
             let upgrade_fill = for_upgrade
                 || (self.recipe == Recipe::FiveLevelTiers
                     && side == Side::Sell
@@ -198,6 +214,9 @@ impl Exchange {
                 && maker_order.for_upgrade
             {
                 self.quote_stats.passive_project_units += f.qty;
+                if let Some(study) = &mut self.baskets {
+                    study.passive_fill(maker, asset.kind(), maker_order.id, f.qty, tick);
+                }
             }
             if maker_account.unlock > tick {
                 self.quote_stats.locked_maker_units += f.qty;
@@ -286,7 +305,7 @@ impl Exchange {
                     self.project_seller_receipts[g.kind as usize] += amount - charge;
                 }
                 if self.trace_routes {
-                    for r in &mut self.accounts[seller].routes {
+                    for r in self.accounts[seller].material_routes() {
                         r.sold(g, f.qty);
                     }
                     if (side == Side::Buy || upgrade_fill)
@@ -326,6 +345,13 @@ impl Exchange {
                 self.quote_stats.raised_units_offered += left;
             }
             let order = Order {
+                basket: match (&mut self.baskets, asset) {
+                    (Some(study), Asset::Gear(g)) if for_upgrade => {
+                        study.post(self.next_order, id, g, tick, left, price)
+                    }
+                    _ => None,
+                },
+                basket_retained: 0,
                 posted: tick,
                 raised_after_fill,
                 volume_probe: intent == Intent::Probe,
@@ -442,7 +468,7 @@ impl Exchange {
         if self.trace_routes {
             let owned_main = a.owned_gear(main);
             let owned_base = a.owned_gear(base);
-            for r in &mut a.routes {
+            for r in a.material_routes() {
                 r.upgrade(recipe, main, product, owned_main, owned_base, tick);
             }
         }
@@ -476,7 +502,7 @@ impl Exchange {
         }
         if self.trace_routes {
             let owned = a.owned_gear(gear) + 1;
-            for r in &mut a.routes {
+            for r in a.material_routes() {
                 r.bind(gear, owned);
             }
         }

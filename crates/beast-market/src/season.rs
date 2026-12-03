@@ -250,6 +250,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     ex.recipe = cfg.recipe();
     ex.base_prices = cfg.base_prices_cents;
     ex.trace_routes = cfg.championship.is_some();
+    ex.baskets = cfg.observe_procurement.then(Default::default);
     if ex.adaptive {
         let mut traits = ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x8a11_246f);
         for a in &mut ex.accounts {
@@ -437,6 +438,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                                 row["entries"] = json!(applications);
                                 row["wind"] = json!(t.wind);
                                 row["stakes_cents"] = json!(t.stakes);
+                                row["purse_cents"] = json!(t.purse);
                             }
                             event(&mut log, row)?;
                             tables.push(t);
@@ -526,8 +528,12 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     );
     let closing =
         (cfg.valuation_history_ticks > 0).then(|| crate::valuation::closing_marks(&ex, cfg));
+    if let Some(study) = &ex.baskets {
+        study.write(&ex.accounts, cfg.ticks, &mut file("advance-bids.csv")?)?;
+        study.write_goals(cfg.ticks, &mut file("procurement-goals.csv")?)?;
+    }
     for id in 0..ex.accounts.len() {
-        ex.cancel_all(id);
+        ex.cancel_all(id, cfg.ticks);
     }
     audit(&ex, &tables, &l, mass, money, cfg.ticks)?;
     l.audits += 1;

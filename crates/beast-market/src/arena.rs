@@ -136,7 +136,7 @@ impl Table {
                 }
             }
             if ex.recipe != Recipe::FiveLevelTiers {
-                ex.cancel_all(account);
+                ex.cancel_all(account, tick);
             }
             let a = &mut ex.accounts[account];
             assert!(a.unlock <= tick);
@@ -149,8 +149,9 @@ impl Table {
                     }
                     if ex.trace_routes {
                         let owned = a.owned_gear(g);
-                        for r in &mut a.routes {
-                            r.enter(g, permanent, owned, tick, a.fielded_kinds);
+                        let prior = a.fielded_kinds;
+                        for r in a.material_routes() {
+                            r.enter(g, permanent, owned, tick, prior);
                         }
                         a.fielded_kinds |= 1 << g.kind as u8;
                     }
@@ -192,8 +193,9 @@ impl Table {
         }
         ledger.entry_fees += cfg.entry_fee_cents * 8;
         ledger.staked_cents += stakes;
+        let purse = cfg.purse_at(tick);
         if cfg.arena_rules == ArenaRules::Open {
-            ledger.minted_cash_cents += cfg.purse_cents;
+            ledger.minted_cash_cents += purse;
         } else {
             ex.treasury -= cfg.table_subsidy();
         }
@@ -208,7 +210,7 @@ impl Table {
             rules: cfg.arena_rules,
             beast_loot: cfg.beast_loot,
             unarmed_base: cfg.unarmed_win_chance,
-            purse: cfg.purse_cents,
+            purse,
             stakes,
             wind: cfg.championship.map(|c| c.wind(tick)),
             championship: cfg.championship,

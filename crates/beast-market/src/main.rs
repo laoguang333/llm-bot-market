@@ -1,5 +1,6 @@
 mod adaptive;
 mod arena;
+mod baskets;
 mod bots;
 mod championship;
 mod exchange;

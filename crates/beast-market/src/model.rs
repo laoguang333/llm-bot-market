@@ -240,6 +240,10 @@ pub struct Config {
     pub opening_per_kind: i64,
     pub treasury_cents: i64,
     pub purse_cents: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purse_range_cents: Option<[i64; 2]>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub observe_procurement: bool,
     #[serde(default)]
     pub arena_rules: ArenaRules,
     #[serde(default = "default_unarmed_win_chance")]
@@ -291,6 +295,16 @@ pub fn full_access() -> u8 {
 }
 
 impl Config {
+    pub fn purse_at(&self, tick: u32) -> i64 {
+        let Some([start, end]) = self.purse_range_cents else {
+            return self.purse_cents;
+        };
+        let last = self.ticks - self.lock_ticks;
+        let at = tick.min(last);
+        let numerator =
+            i128::from(start) * i128::from(last - at) + i128::from(end) * i128::from(at);
+        ((numerator + i128::from(last / 2)) / i128::from(last)) as i64
+    }
     pub fn recipe(&self) -> Recipe {
         if self.championship.is_some_and(|c| c.base_market) {
             Recipe::FiveLevelTiers
@@ -344,6 +358,15 @@ impl Config {
             "base market requires graded championship progression"
         );
         let open = self.arena_rules == ArenaRules::Open;
+        ensure!(
+            self.purse_range_cents
+                .is_none_or(|range| open && range.iter().all(|v| (7..=i64::MAX / 100).contains(v))),
+            "invalid open-arena purse schedule"
+        );
+        ensure!(
+            !self.observe_procurement || self.recipe() == Recipe::FiveLevelTiers,
+            "procurement observation requires a base equipment market"
+        );
         if let Some(c) = self.championship {
             ensure!(
                 self.beast_loot
@@ -436,7 +459,10 @@ impl Config {
                             .total()
                             .max(c.drops(0, self.ticks).total())
                     });
-        let max_prizes = max_tables * i128::from(self.purse_cents);
+        let peak_purse = self
+            .purse_range_cents
+            .map_or(self.purse_cents, |[a, b]| a.max(b));
+        let max_prizes = max_tables * i128::from(peak_purse);
         let circulating = opening_cash + if open { max_prizes } else { 0 };
         let max_reference = i128::from(*self.base_prices_cents.iter().max().unwrap());
         let limit = i128::from(i64::MAX) / 128;
@@ -503,6 +529,8 @@ impl Config {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Order {
+    pub basket: Option<usize>,
+    pub basket_retained: i64,
     pub id: u64,
     pub posted: u32,
     pub raised_after_fill: bool,
@@ -536,6 +564,7 @@ pub struct BoundRecord {
     pub crowns: u32,
 }
 pub struct Account {
+    pub basket_sample: Option<Box<crate::baskets::Sample>>,
     pub routes: [crate::routes::Route; 2],
     pub fielded_kinds: u8,
     pub equipment_planner: bool,
@@ -566,6 +595,7 @@ pub struct Account {
 impl Account {
     pub fn new(cash: i64) -> Self {
         Self {
+            basket_sample: None,
             specialties: 0b11111,
             routes: Default::default(),
             fielded_kinds: 0,
@@ -607,6 +637,11 @@ impl Account {
     }
     pub fn can_equip(&self, k: Kind) -> bool {
         self.specialties & (1 << k as u8) != 0
+    }
+    pub fn material_routes(&mut self) -> impl Iterator<Item = &mut crate::routes::Route> {
+        self.routes
+            .iter_mut()
+            .chain(self.basket_sample.iter_mut().map(|s| &mut s.route))
     }
     pub fn can_feed_copies(&self, main: Gear, recipe: Recipe) -> bool {
         let base = recipe.base(main.kind);
@@ -670,6 +705,11 @@ impl Account {
         }
     }
     pub fn add(&mut self, a: Asset, q: i64) {
+        if q < 0 {
+            if let Some(order) = self.orders.get_mut(&a).filter(|o| o.basket.is_some()) {
+                order.basket_retained = (order.basket_retained + q).max(0);
+            }
+        }
         let n = self.qty(a) + q;
         assert!(n >= 0);
         if n == 0 {
