@@ -145,7 +145,7 @@ pub fn closing_marks(ex: &Exchange, cfg: &Config) -> BTreeMap<Asset, ClosingMark
         for (&asset, &qty) in &a.bag {
             marks.entry(asset).or_default().stock += qty;
         }
-        for (&asset, o) in &a.orders {
+        for (&(asset, _), o) in &a.orders {
             match o.side {
                 Side::Buy => bids.entry(asset).or_default().push((
                     std::cmp::Reverse(o.price),

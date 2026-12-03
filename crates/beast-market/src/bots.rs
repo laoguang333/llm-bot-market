@@ -198,7 +198,7 @@ pub fn forge_choice(a: &Account, cfg: &Config) -> Option<Kind> {
         let offered: i64 = a
             .orders
             .iter()
-            .filter_map(|(s, o)| match s {
+            .filter_map(|((s, _), o)| match s {
                 Asset::Gear(g) if g.kind == k && o.side == Side::Sell => {
                     Some(i64::from(g.durability) * o.qty)
                 }

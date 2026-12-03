@@ -33,11 +33,7 @@ impl Market<'_> {
         {
             return value;
         }
-        let own_bid = self
-            .account
-            .orders
-            .get(&asset)
-            .filter(|o| o.side == Side::Buy);
+        let own_bid = self.account.orders.get(&(asset, Side::Buy));
         let mut left = qty;
         for (price, depth, _) in book.price_levels(Side::Buy).rev() {
             let premium = price - fee(price) - mark;

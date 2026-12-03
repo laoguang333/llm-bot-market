@@ -41,7 +41,8 @@ impl Supply {
     pub(super) fn probe_price(
         &self,
         book: &market::book::StockMarket,
-        own: Option<&Order>,
+        bid: Option<&Order>,
+        ask: Option<&Order>,
         last_fill: crate::adaptive::AskFill,
         floor: i64,
     ) -> Option<i64> {
@@ -58,14 +59,14 @@ impl Supply {
                     .max(1),
             )
             .max(floor)
-            .max(outside(book, Side::Buy, own).unwrap_or(0).saturating_add(1));
+            .max(outside(book, Side::Buy, bid).unwrap_or(0).saturating_add(1));
         let low = self.lifted.partition_point(|&(p, _)| p < candidate);
         let paid_above = volume - low.checked_sub(1).map_or(0, |i| self.lifted[i].1);
         let ahead: i64 = book
             .price_levels(Side::Sell)
             .take_while(|&(p, _, _)| p <= candidate)
             .map(|(p, n, _)| {
-                n - own
+                n - ask
                     .filter(|o| o.side == Side::Sell && o.price == p)
                     .map_or(0, |o| o.qty)
             })
@@ -79,7 +80,7 @@ impl Supply {
             .rev()
             .take_while(|&(p, _, _)| p >= last_fill.price)
             .map(|(p, n, _)| {
-                n - own
+                n - bid
                     .filter(|o| o.side == Side::Buy && o.price == p)
                     .map_or(0, |o| o.qty)
             })
@@ -182,7 +183,8 @@ fn liquidation(
 pub(super) fn material_order(
     p: &UpgradeProject,
     book: &market::book::StockMarket,
-    own: Option<&Order>,
+    bid: Option<&Order>,
+    ask_order: Option<&Order>,
     cash: i64,
     ask: i64,
     depth: i64,
@@ -190,12 +192,12 @@ pub(super) fn material_order(
     let (spend, limit) = acquisition(
         book.price_levels(Side::Sell).map(|(p, n, _)| (p, n)),
         p.missing,
-        own,
+        ask_order,
     )?;
     let forgone = liquidation(
         book.price_levels(Side::Buy).rev().map(|(p, n, _)| (p, n)),
         p.copies - p.missing,
-        own,
+        bid,
     );
     let gain = p.unit_budget * p.copies as f64 - spend as f64 - forgone as f64;
     let budget = cash - p.reserve_fee;
@@ -242,11 +244,12 @@ impl Prices {
         let Some(book) = ex.books.get(&asset) else {
             return receipt.unwrap_or(0);
         };
-        let own = a.orders.get(&asset);
-        let bid = outside(book, Side::Buy, own).unwrap_or(0);
+        let bid_order = a.orders.get(&(asset, Side::Buy));
+        let ask_order = a.orders.get(&(asset, Side::Sell));
+        let bid = outside(book, Side::Buy, bid_order).unwrap_or(0);
         let (mark, _, method) = self.resale.estimate(asset);
         let observed = receipt.or_else(|| (method != "discounted_material").then_some(mark));
-        let replace = outside(book, Side::Sell, own);
+        let replace = outside(book, Side::Sell, ask_order);
         let wear = observed
             .map(|v| replace.map_or(v, |r| v.min(r)))
             .unwrap_or(0);
@@ -273,7 +276,7 @@ impl Prices {
             if g.level == 0 || !a.can_equip(g.kind) || a.owned_gear(g) != 0 {
                 continue;
             }
-            let Some(ask) = outside(book, Side::Sell, a.orders.get(&asset)) else {
+            let Some(ask) = outside(book, Side::Sell, a.orders.get(&(asset, Side::Sell))) else {
                 continue;
             };
             let cost = ask + fee(ask);
@@ -327,10 +330,11 @@ impl Prices {
         let start = main.unwrap_or(base);
         let asset = Asset::Gear(base);
         let supply = &self.supplies[kind as usize];
-        let own = a.orders.get(&asset);
+        let bid_order = a.orders.get(&(asset, Side::Buy));
+        let ask_order = a.orders.get(&(asset, Side::Sell));
         let held = a.owned_gear(base) - i64::from(main == Some(base));
         let budget = a.cash
-            + own
+            + bid_order
                 .filter(|o| c.base_market && o.side == Side::Buy)
                 .map_or(0, |o| (o.price + fee(o.price)) * o.qty);
         let bound = a
@@ -368,7 +372,7 @@ impl Prices {
         } else {
             None
         };
-        let material_exit = |qty| liquidation(supply.bids.iter().copied(), qty, own);
+        let material_exit = |qty| liquidation(supply.bids.iter().copied(), qty, bid_order);
         let keep = main.map_or(0., |g| {
             let advantage = (value(Loadout::Equipped(g), a.cash) - baseline).max(0.);
             let (mark, _, method) = self.resale.estimate(Asset::Gear(g));
@@ -406,7 +410,7 @@ impl Prices {
                     .copied()
                     .take_while(|&(p, _)| patient_price.is_none_or(|cap| p <= cap)),
                 missing,
-                own,
+                ask_order,
             ) else {
                 break;
             };
@@ -518,6 +522,7 @@ mod tests {
             supplies(ex, true, tick)[Kind::Mouse as usize].probe_price(
                 &ex.books[&asset],
                 None,
+                None,
                 previous,
                 4,
             )
@@ -603,10 +608,10 @@ mod tests {
             net_gain: Some(49.),
         };
         assert_eq!(
-            material_order(&project, &ex.books[&asset], None, 151, 50, 1),
+            material_order(&project, &ex.books[&asset], None, None, 151, 50, 1),
             Some((50, 1, 49.))
         );
-        assert!(material_order(&project, &ex.books[&asset], None, 150, 50, 1).is_none());
+        assert!(material_order(&project, &ex.books[&asset], None, None, 150, 50, 1).is_none());
     }
 
     #[test]
@@ -701,7 +706,7 @@ mod tests {
         let field = Appearances::from([(Some((Kind::Lion, 6)), 100)]);
         let p = History::default().prices(&field, 1000, &cfg, &ex);
         p.prepare_entry(&p, 0, &mut ex, &cfg, true);
-        let order = ex.accounts[0].orders[&asset];
+        let order = ex.accounts[0].orders[&(asset, Side::Buy)];
         assert!(order.for_upgrade && order.side == Side::Buy && order.price == 4);
         assert_eq!(ex.accounts[0].cash, cfg.opening_cash_cents - order.qty * 5);
         assert_eq!(ex.accounts[0].owned_gear(base), 0);

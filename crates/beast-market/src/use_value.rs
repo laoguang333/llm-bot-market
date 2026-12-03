@@ -923,7 +923,7 @@ impl Prices {
                 let gear = cfg.recipe().base(kind);
                 let asset = Asset::Gear(gear);
                 let book = ex.books.get(&asset)?;
-                let own = a.orders.get(&asset);
+                let own = a.orders.get(&(asset, Side::Sell));
                 let (ask, depth) = book.price_levels(Side::Sell).find_map(|(price, qty, _)| {
                     let outside = qty
                         - own
@@ -937,8 +937,15 @@ impl Prices {
                     return None;
                 }
                 if a.equipment_planner {
-                    let (limit, qty, gain) =
-                        equipment::material_order(&p, book, own, a.cash, ask, depth)?;
+                    let (limit, qty, gain) = equipment::material_order(
+                        &p,
+                        book,
+                        a.orders.get(&(asset, Side::Buy)),
+                        own,
+                        a.cash,
+                        ask,
+                        depth,
+                    )?;
                     return Some((gear, limit, qty, gain));
                 }
                 // Value all inputs, including stock we could sell or feed elsewhere.
@@ -1016,17 +1023,17 @@ impl Prices {
             let stale: Vec<_> = ex.accounts[id]
                 .orders
                 .iter()
-                .filter_map(|(&asset, o)| {
+                .filter_map(|(&(asset, side), o)| {
                     let mark = self.resale.estimate(asset).0;
                     let bad = match o.side {
                         Side::Buy => o.price + fee(o.price) > mark,
                         Side::Sell => o.price - fee(o.price) < mark,
                     };
-                    bad.then_some(asset)
+                    bad.then_some((asset, side))
                 })
                 .collect();
-            for asset in stale {
-                ex.cancel(id, asset, self.tick);
+            for (asset, side) in stale {
+                ex.cancel_side(id, asset, side, self.tick);
             }
         }
     }
@@ -1048,7 +1055,10 @@ impl Prices {
             .filter_map(|kind| {
                 let gear = cfg.recipe().base(kind);
                 let asset = Asset::Gear(gear);
-                if a.orders.contains_key(&asset) {
+                if [Side::Buy, Side::Sell]
+                    .iter()
+                    .any(|&s| a.orders.contains_key(&(asset, s)))
+                {
                     return None;
                 }
                 let owned = a.qty(asset);
@@ -1121,19 +1131,18 @@ impl Prices {
             |(asset, _)| asset,
         );
         if cfg.recipe() == Recipe::FiveLevelTiers
-            && a.orders.get(&asset).is_some_and(|o| {
-                (o.for_upgrade && tick - o.posted < cfg.lock_ticks)
-                    || (o.volume_probe && tick - o.posted < 2)
-            })
+            && [Side::Buy, Side::Sell]
+                .into_iter()
+                .filter_map(|side| a.orders.get(&(asset, side)))
+                .any(|o| {
+                    (o.for_upgrade && tick - o.posted < cfg.lock_ticks)
+                        || (o.volume_probe && tick - o.posted < 2)
+                })
         {
             return;
         }
         let k = asset.kind();
-        let owned = a.qty(asset)
-            + a.orders
-                .get(&asset)
-                .filter(|o| o.side == Side::Sell)
-                .map_or(0, |o| o.qty);
+        let owned = a.qty(asset) + a.orders.get(&(asset, Side::Sell)).map_or(0, |o| o.qty);
         let kind_gears: i64 = a
             .bag
             .iter()
@@ -1142,7 +1151,9 @@ impl Prices {
             .sum::<i64>()
             + a.orders
                 .iter()
-                .filter(|(s, o)| o.side == Side::Sell && matches!(s,Asset::Gear(g) if g.kind==k))
+                .filter(|((s, _), o)| {
+                    o.side == Side::Sell && matches!(s,Asset::Gear(g) if g.kind==k)
+                })
                 .map(|(_, o)| o.qty)
                 .sum::<i64>();
         let lot = match asset {
@@ -1215,7 +1226,8 @@ impl Prices {
                     .and_then(|f| {
                         self.supplies[k as usize].probe_price(
                             ex.books.get(&asset)?,
-                            a.orders.get(&asset),
+                            a.orders.get(&(asset, Side::Buy)),
+                            a.orders.get(&(asset, Side::Sell)),
                             *f,
                             ask,
                         )

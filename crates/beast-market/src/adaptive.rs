@@ -98,15 +98,25 @@ pub struct View {
 }
 impl View {
     pub fn read(ex: &Exchange, id: usize, asset: Asset, anchor: i64) -> Self {
-        let own = ex.accounts[id].orders.get(&asset);
+        let orders = &ex.accounts[id].orders;
         let Some(book) = ex.books.get(&asset) else {
             return Self {
                 bids: SideDepth::default(),
                 asks: SideDepth::default(),
             };
         };
-        let bids = SideDepth::read(book, Side::Buy, (anchor * 9 / 10).max(1), own);
-        let asks = SideDepth::read(book, Side::Sell, (anchor * 11 / 10).max(1), own);
+        let bids = SideDepth::read(
+            book,
+            Side::Buy,
+            (anchor * 9 / 10).max(1),
+            orders.get(&(asset, Side::Buy)),
+        );
+        let asks = SideDepth::read(
+            book,
+            Side::Sell,
+            (anchor * 11 / 10).max(1),
+            orders.get(&(asset, Side::Sell)),
+        );
         Self { bids, asks }
     }
 
@@ -120,7 +130,7 @@ impl View {
         let bid = self.bids.best.unwrap_or(0);
         let pressure = self.pressure();
         let patient = a.cash >= cash_buffer;
-        let old = a.orders.get(&asset).filter(|o| o.side == Side::Sell);
+        let old = a.orders.get(&(asset, Side::Sell));
         let fresh_fill = a.last_ask_fill.get(&asset).filter(|s| s.recent_fast(tick));
         // Lock in an unusually good executable price before it is withdrawn.
         let premium = 0.04 + 0.12 * a.patience;

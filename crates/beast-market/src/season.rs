@@ -73,6 +73,9 @@ fn initial(cfg: &Config) -> (Exchange, [i64; 5], i64) {
             }
         }
     }
+    if let Some(m) = cfg.market_makers {
+        m.endow(cfg, &mut accounts, &mut mass);
+    }
     let money = cfg.treasury_cents + accounts.iter().map(|a| a.cash).sum::<i64>();
     (
         Exchange::new(accounts, cfg.treasury_cents, cfg.purchase_delay_ticks),
@@ -147,7 +150,7 @@ fn audit(
         for (&asset, &n) in &a.bag {
             points[asset.kind() as usize] += ex.recipe.points(asset) * n;
         }
-        for (&asset, o) in &a.orders {
+        for (&(asset, _), o) in &a.orders {
             let bid = o.side == Side::Buy;
             *expected.entry((asset, bid, o.price)).or_insert(0) += o.qty;
             if bid {
@@ -244,9 +247,15 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     if cfg.recipe() == Recipe::FiveLevelTiers {
         write!(books, ",buy20_max_fee_cents")?;
     }
+    if cfg.observe_block_orders {
+        write!(books, ",best_ask_qty,block_requests,block_depth,block_marketable,block_got20,ioc_requests,ioc_got20,ioc_exact20,ioc_exact20_filled")?;
+    }
     writeln!(books)?;
     let (mut ex, mass, money) = initial(cfg);
     ex.adaptive = cfg.adaptive_market;
+    ex.two_sided = cfg.two_sided_quotes;
+    ex.observe_blocks = cfg.observe_block_orders;
+    ex.competitors = cfg.players;
     ex.recipe = cfg.recipe();
     ex.base_prices = cfg.base_prices_cents;
     ex.trace_routes = cfg.championship.is_some();
@@ -261,7 +270,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     let mut arena_rng = ChaCha8Rng::seed_from_u64(cfg.seed ^ 0xdb21_783a);
     let mut tables: Vec<Table> = Vec::new();
     let mut l = Ledger::default();
-    let mut order: Vec<_> = (0..ex.accounts.len()).collect();
+    let mut order: Vec<_> = (0..cfg.players).collect();
     let mut use_value = vec![false; cfg.players];
     let count = (cfg.players as u64 * u64::from(cfg.use_value_percent) / 100) as usize;
     use_value[..count].fill(true);
@@ -324,6 +333,9 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
             }
         }
         if tick < cfg.ticks {
+            if let Some(m) = cfg.market_makers {
+                m.quote(&mut ex, tick, 0);
+            }
             order.shuffle(&mut bots_rng);
             let prices =
                 (open || count > 0).then(|| history.prices(&l.public_loadouts, tick, cfg, &ex));
@@ -449,6 +461,9 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                 if seats > 0 && cfg.championship.is_some() {
                     ex.mean_stake = (4 * ex.mean_stake + public_stakes / seats) / 5;
                 }
+            }
+            if let Some(m) = cfg.market_makers {
+                m.quote(&mut ex, tick, 1);
             }
             let before: usize = ex.books.values().map(|b| b.tape.len()).sum();
             for &id in &order {
@@ -712,7 +727,34 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                 n - ready
             )?;
         }
-        ranking.push((std::cmp::Reverse(a.cash + inventory), id, inventory));
+        if id < cfg.players {
+            ranking.push((std::cmp::Reverse(a.cash + inventory), id, inventory));
+        }
+    }
+    if let Some(m) = cfg.market_makers {
+        let mut dealers = file("dealers.csv")?;
+        writeln!(dealers, "account,asset,opening_cash_cents,opening_units,cash_cents,units,closing_net_unit_cents,active_vs_hold_cents,buys,sells")?;
+        for (offset, a) in ex.accounts[cfg.players..].iter().enumerate() {
+            let id = cfg.players + offset;
+            let kind = KINDS[offset / usize::from(m.per_kind)];
+            let asset = Asset::Gear(cfg.recipe().base(kind));
+            let units = a.qty(asset);
+            let mark = &closing.as_ref().expect("dealer closing marks")[&asset];
+            let value = |n| mark.holding(id, n);
+            let pnl = a.cash - m.cash_cents + value(units) - value(m.inventory);
+            writeln!(
+                dealers,
+                "{id},{},{},{},{},{units},{},{pnl},{},{}",
+                asset.label(),
+                m.cash_cents,
+                m.inventory,
+                a.cash,
+                value(100) / 100,
+                a.stats.buys,
+                a.stats.sells
+            )?;
+        }
+        dealers.flush()?;
     }
     ranking.sort_unstable();
     holdings.flush()?;
@@ -765,6 +807,9 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
         "upgrades":ex.accounts.iter().map(|a|u64::from(a.stats.upgrades)).sum::<u64>(),"winner":winner,"winner_assets_cents":best});
     if cfg.championship.is_some() {
         report["upgrade_purchase_seller_cents"] = json!(ex.project_seller_receipts);
+    }
+    if cfg.observe_block_orders {
+        report["last_multi_seller_ioc20"] = json!(ex.last_sweep20);
     }
     if cfg.adaptive_market {
         report["adaptive_quotes"] = serde_json::to_value(ex.quote_stats)?;

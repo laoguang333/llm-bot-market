@@ -18,6 +18,70 @@ fn config() -> Config {
 }
 
 #[test]
+fn opposing_quotes_have_independent_escrow_and_time_priority() {
+    let asset = Asset::Gear(Gear::new(Kind::Leopard));
+    let mut ex = Exchange::new((0..3).map(|_| Account::new(10_000)).collect(), 0, 1);
+    ex.two_sided = true;
+    ex.adaptive = true;
+    ex.accounts[0].add(asset, 6);
+    ex.accounts[1].add(asset, 6);
+    assert!(ex.quote(0, 0, asset, Side::Sell, 120, 6));
+    assert!(ex.quote(1, 1, asset, Side::Sell, 120, 6));
+    assert!(ex.quote(0, 2, asset, Side::Buy, 90, 4));
+    assert!(!ex.quote(0, 2, asset, Side::Buy, 120, 1000));
+    assert_eq!(ex.accounts[0].orders.len(), 2);
+    assert_eq!(ex.accounts[0].cash, 10_000 - 91 * 4);
+    assert!(ex.quote(2, 3, asset, Side::Buy, 120, 5));
+    assert_eq!(ex.books[&asset].tape[0].maker, 0);
+    assert_eq!(ex.accounts[0].orders[&(asset, Side::Sell)].qty, 1);
+    assert_eq!(ex.accounts[0].orders[&(asset, Side::Buy)].posted, 2);
+    // Cancel the one remaining own ask before reaching the next external seller.
+    assert!(ex.quote(0, 4, asset, Side::Buy, 120, 2));
+    assert_eq!(ex.books[&asset].tape.len(), 2);
+    assert_eq!(ex.books[&asset].tape[1].maker, 1);
+    assert!(ex.accounts[0].orders.is_empty());
+    assert_eq!(ex.accounts[0].qty(asset), 3);
+    assert_eq!(ex.accounts[0].cash, 10_000 + 599 - 241);
+    ex.cancel_all(1, 4);
+    assert_eq!(ex.accounts.iter().map(|a| a.qty(asset)).sum::<i64>(), 12);
+    assert_eq!(
+        ex.accounts.iter().map(|a| a.cash).sum::<i64>() + ex.treasury,
+        30_000
+    );
+}
+
+#[test]
+fn single_immediate_order_sweeps_external_fifo_with_budget_and_no_resting_remainder() {
+    let gear = Gear::new(Kind::Lion);
+    let asset = Asset::Gear(gear);
+    let mut ex = Exchange::new((0..4).map(|_| Account::new(20_000)).collect(), 0, 1);
+    ex.two_sided = true;
+    ex.observe_blocks = true;
+    for (id, price, qty) in [(1, 100, 7), (2, 100, 8), (3, 101, 12)] {
+        ex.accounts[id].add(asset, qty);
+        ex.quote(id, 0, asset, Side::Sell, price, qty);
+    }
+    assert!(ex.buy_now(0, 1, gear, i64::MAX, 20, 2_008));
+    let tape = &ex.books[&asset].tape;
+    assert_eq!(
+        tape.iter().map(|f| (f.maker, f.qty)).collect::<Vec<_>>(),
+        [(1, 7), (2, 8), (3, 5)]
+    );
+    assert_eq!(ex.accounts[0].cash, 20_000 - 2_008);
+    let receipt = serde_json::to_value(&ex.last_sweep20).unwrap();
+    assert_eq!(receipt["cost_with_fees_cents"], 2_008);
+    assert_eq!(receipt["legs"].as_array().unwrap().len(), 3);
+    assert_eq!(ex.accounts[0].ready_gear(gear), 0);
+    assert!(!ex.buy_now(0, 1, gear, i64::MAX, 20, 101));
+    assert!(ex.buy_now(0, 1, gear, i64::MAX, 20, 203));
+    assert!(ex.accounts[0].orders.is_empty());
+    assert_eq!(ex.accounts[0].cash, 20_000 - 2_008 - 203);
+    ex.accounts[0].mature(2);
+    assert_eq!(ex.accounts[0].ready_gear(gear), 22);
+    assert_eq!(ex.fees, 8);
+}
+
+#[test]
 fn grade_and_counter_odds() {
     let m = Gear::new(Kind::Mouse);
     let e = Gear::new(Kind::Elephant);
@@ -1242,7 +1306,7 @@ fn fast_passive_sale_guides_only_the_same_sellers_next_matching_item() {
     assert_eq!(view.ask(&ex.accounts[0], g, 27, 1000, 4000), 1000);
     ex.quote(0, 3, g, Side::Sell, ask, 1);
     ex.quote(0, 4, g, Side::Sell, ask, 1);
-    assert_eq!(ex.accounts[0].orders[&g].posted, 3);
+    assert_eq!(ex.accounts[0].orders[&(g, Side::Sell)].posted, 3);
     assert!(view.ask(&ex.accounts[0], g, 6, 1000, 4000) < ask);
     ex.quote(2, 8, g, Side::Buy, ask, 1);
     assert_eq!(ex.quote_stats.raised_units_filled, 1);

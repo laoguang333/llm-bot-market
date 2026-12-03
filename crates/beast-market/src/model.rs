@@ -244,6 +244,12 @@ pub struct Config {
     pub purse_range_cents: Option<[i64; 2]>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub observe_procurement: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub two_sided_quotes: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub observe_block_orders: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub market_makers: Option<crate::dealers::Settings>,
     #[serde(default)]
     pub arena_rules: ArenaRules,
     #[serde(default = "default_unarmed_win_chance")]
@@ -445,11 +451,36 @@ impl Config {
                 && (open || (self.opening_cash_cents > 0 && self.opening_per_kind > 0)),
             "invalid opening endowment"
         );
-        let opening_cash = i128::from(self.treasury_cents)
+        let (dealer_cash, dealer_points) = match self.market_makers {
+            Some(m) => {
+                ensure!(
+                    self.two_sided_quotes
+                        && self.valuation_history_ticks > 0
+                        && self.recipe() == Recipe::FiveLevelTiers
+                        && m.per_kind > 0
+                        && m.lot >= 20
+                        && m.inventory >= m.lot
+                        && m.cash_cents > 0
+                        && (1..=4_999).contains(&m.min_half_spread_bps)
+                        && (self.players as u128 + u128::from(m.per_kind) * 5)
+                            <= u128::from(u32::MAX),
+                    "invalid dealer configuration"
+                );
+                let count = i128::from(m.per_kind) * 5;
+                (
+                    count * i128::from(m.cash_cents),
+                    count * i128::from(m.inventory) * 8,
+                )
+            }
+            None => (0, 0),
+        };
+        let opening_cash = dealer_cash
+            + i128::from(self.treasury_cents)
             + self.players as i128 * i128::from(self.opening_cash_cents);
         let max_tables =
             self.players as i128 * i128::from(self.ticks) / i128::from(self.lock_ticks) / 8;
-        let max_points = self.players as i128 * i128::from(self.opening_per_kind) * 5 * 8
+        let max_points = dealer_points
+            + self.players as i128 * i128::from(self.opening_per_kind) * 5 * 8
             + max_tables
                 * self
                     .championship
@@ -582,7 +613,7 @@ pub struct Account {
     pub specialties: u8,
     pub cash: i64,
     pub bag: BTreeMap<Asset, i64>,
-    pub orders: BTreeMap<Asset, Order>,
+    pub orders: BTreeMap<(Asset, bot_api::Side), Order>,
     // Includes units reserved by a sell order. Batches are ordered by maturity.
     pub waiting: BTreeMap<Gear, VecDeque<(u32, i64)>>,
     pub unlock: u32,
@@ -656,8 +687,7 @@ impl Account {
         self.qty(asset)
             + self
                 .orders
-                .get(&asset)
-                .filter(|o| o.side == bot_api::Side::Sell)
+                .get(&(asset, bot_api::Side::Sell))
                 .map_or(0, |o| o.qty)
     }
     pub fn ready_gear(&self, g: Gear) -> i64 {
@@ -706,7 +736,11 @@ impl Account {
     }
     pub fn add(&mut self, a: Asset, q: i64) {
         if q < 0 {
-            if let Some(order) = self.orders.get_mut(&a).filter(|o| o.basket.is_some()) {
+            if let Some(order) = self
+                .orders
+                .get_mut(&(a, bot_api::Side::Buy))
+                .filter(|o| o.basket.is_some())
+            {
                 order.basket_retained = (order.basket_retained + q).max(0);
             }
         }

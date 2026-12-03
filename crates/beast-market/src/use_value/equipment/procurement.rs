@@ -7,6 +7,7 @@ enum EntryPlan {
         limit: i64,
         qty: i64,
         partial: bool,
+        immediate_budget: Option<i64>,
     },
     BuyFinished {
         gear: Gear,
@@ -48,7 +49,8 @@ impl Prices {
         }
         let base = cfg.recipe().base(kind);
         let asset = Asset::Gear(base);
-        let own = a.orders.get(&asset);
+        let bid = a.orders.get(&(asset, Side::Buy));
+        let ask = a.orders.get(&(asset, Side::Sell));
         if cfg.recipe() == Recipe::FiveLevelTiers {
             let supply = &self.supplies[kind as usize];
             let usual = supply
@@ -57,7 +59,7 @@ impl Prices {
                 .unwrap_or_else(|| self.mark(asset))
                 .max(1);
             let cash = a.cash
-                + own
+                + bid
                     .filter(|o| o.side == Side::Buy)
                     .map_or(0, |o| (o.price + fee(o.price)) * o.qty)
                 - p.reserve_fee;
@@ -84,7 +86,7 @@ impl Prices {
                     acquisition(
                         b.price_levels(Side::Sell).map(|(p, n, _)| (p, n)),
                         next_missing,
-                        own,
+                        ask,
                     )
                 })
                 .filter(|&(cost, worst)| {
@@ -100,7 +102,7 @@ impl Prices {
             let expected = immediate.map_or(0, |(cost, _)| cost)
                 + (p.missing - if immediate.is_some() { next_missing } else { 0 })
                     * (limit + fee(limit));
-            let forgone = liquidation(supply.bids.iter().copied(), p.copies - p.missing, own);
+            let forgone = liquidation(supply.bids.iter().copied(), p.copies - p.missing, bid);
             let gain = p.unit_budget * p.copies as f64 - (expected + forgone) as f64 - wait_cost;
             return Some((
                 EntryPlan::BuyMaterials {
@@ -108,6 +110,7 @@ impl Prices {
                     limit: price,
                     qty: order_qty,
                     partial: order_qty < p.missing,
+                    immediate_budget: immediate.map(|(cost, _)| cost),
                 },
                 gain,
             ));
@@ -116,7 +119,7 @@ impl Prices {
         let (spend, limit, qty) = sweep(
             book.price_levels(Side::Sell).map(|(p, n, _)| (p, n)),
             p.missing,
-            own,
+            ask,
         )?;
         if qty == 0 {
             return None;
@@ -135,7 +138,7 @@ impl Prices {
         let forgone = liquidation(
             book.price_levels(Side::Buy).rev().map(|(p, n, _)| (p, n)),
             p.copies - p.missing,
-            own,
+            bid,
         );
         let gain = p.unit_budget * p.copies as f64
             - (expected + forgone) as f64
@@ -146,7 +149,7 @@ impl Prices {
         } else {
             book.price_levels(Side::Sell)
                 .find_map(|(price, depth, _)| {
-                    let own_qty = own
+                    let own_qty = ask
                         .filter(|o| o.side == Side::Sell && o.price == price)
                         .map_or(0, |o| o.qty);
                     let n = (depth - own_qty).min(qty).min(cash / (price + fee(price)));
@@ -159,6 +162,7 @@ impl Prices {
                 limit,
                 qty,
                 partial: qty < p.missing,
+                immediate_budget: None,
             },
             gain,
         ))
@@ -187,7 +191,11 @@ impl Prices {
                     return None;
                 }
                 let asset = Asset::Gear(g);
-                let ask = outside(&ex.books[&asset], Side::Sell, a.orders.get(&asset))?;
+                let ask = outside(
+                    &ex.books[&asset],
+                    Side::Sell,
+                    a.orders.get(&(asset, Side::Sell)),
+                )?;
                 let cost = ask + fee(ask);
                 if cost > a.cash {
                     return None;
@@ -283,7 +291,12 @@ impl Prices {
                 limit,
                 qty,
                 partial,
-            }) if ex.buy_for_upgrade(id, tick, base, limit, qty) => {
+                immediate_budget,
+            }) if match immediate_budget {
+                Some(cash) if cfg.two_sided_quotes => ex.buy_now(id, tick, base, limit, qty, cash),
+                _ => ex.buy_for_upgrade(id, tick, base, limit, qty),
+            } =>
+            {
                 let a = &mut ex.accounts[id];
                 a.partial_purchases += u32::from(partial);
                 a.workshop = Some((base.kind, tick + delay.max(1)));

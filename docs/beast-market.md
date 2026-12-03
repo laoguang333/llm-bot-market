@@ -8,10 +8,16 @@
 
 ```powershell
 python -c "import subprocess; from tools.build_release import windows_build_budget; n=windows_build_budget(); subprocess.run(['cargo','build','--release','-p','beast-market','--jobs',str(n)],check=True)"
-.\target\release\beast-market.exe --seed 101001 --out runs/beast-v13-101001
+.\target\release\beast-market.exe --seed 101001 --out runs/beast-v14-101001
 ```
 
-模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 v13，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。[默认场景](../crates/beast-market/scenarios/v13.toml)
+模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 v14，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。[默认场景](../crates/beast-market/scenarios/v14.toml)
+
+## v14 双边报价和做市商
+
+每个账户在一个品种可以保留一张买单和一张卖单，分别托管现金和现货。改动一边保留另一边的排队顺序。可能打到自己时，交易所先撤销本人的反向单。限价单的余量进入盘口。急用材料的参赛者可以用一张带总预算和最高价的即时单扫多个卖家，剩余件数自动取消。
+
+每种装备有三个专职做市商。每人以 192,000 元现金和专营品种的 160 件现货起步，每边最多报 40 件，持仓上限 320 件。每 tick 在报名采购前和常规交易前各看一次公开成交均价、买一、卖一和自己的库存。库存不足时提高报价吸引卖家，库存多时降低报价加快出售。做市账户承担手续费和库存涨跌，单独记录盈亏。场景中移除 `[market_makers]` 即可单独研究双边挂单。[20 件盘口、成交与收益对照](beast-dealers-v14.md)
 
 ## v13 五种基础装市场
 

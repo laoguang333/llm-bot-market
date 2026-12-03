@@ -13,7 +13,9 @@ pub type Qty = i64;
 pub type OrderId = u64;
 pub type Tick = u32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default,
+)]
 pub enum Side {
     #[default]
     Buy,
