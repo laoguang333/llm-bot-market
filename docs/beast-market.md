@@ -8,10 +8,18 @@
 
 ```powershell
 python -c "import subprocess; from tools.build_release import windows_build_budget; n=windows_build_budget(); subprocess.run(['cargo','build','--release','-p','beast-market','--jobs',str(n)],check=True)"
-.\target\release\beast-market.exe --seed 101001 --out runs/beast-v10-101001
+.\target\release\beast-market.exe --seed 101001 --out runs/beast-v11-101001
 ```
 
-模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 [v10 场景](../crates/beast-market/scenarios/v10.toml)，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。
+模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 [v11 场景](../crates/beast-market/scenarios/v11.toml)，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。
+
+## v11 克制和装备采购
+
+双方同级、同押金、风向均无加成时，上位品种对下位胜率 60%，同品种 50%。鼠对象胜率 75%，象对鼠 25%。品种顺序是鼠、豹、虎、狮、象。加上等级、押金和本桌风向后仍会出现翻盘。无装备参赛沿用跑刀规则。场景沿用 v10 的金额、用料、永久化费用和掉落件数。
+
+新版 bot 查看公开的成品卖单，比较交割可用时的风向、自己已经能带的装备、买后一桌的预期收益与可押现金。一点耐久的普通装备也能参加完整一桌。bot 为本次采购保留一件普通装备，成熟后会主动申请座位。它也从目标等级倒推所需材料，按可见卖单深度计价，以预期参赛次数分别估计普通与永久装备的收益。一次比较六个候选目标，随后随盘口和库存变化重新计算。长期培养使用中性风向估算。
+
+以夺冠为目标的新版 bot 更频繁申请座位。它按两笔最高押金计算现金缓冲，结合剩余参赛机会，用超出缓冲的现金提高争冠预算。以资产为目标的账户继续按现金与可交易库存计分。在场景中设 `equipment_planner_percent` 可以改变新版 bot 所占比例。`accounts.csv` 中的 `match_buys` 是主动购买普通成品用于参赛的次数，`match_uses` 是在跟踪期限内带同规格普通装备上场的次数。[新旧策略长季对照](beast-matchups-v11.md)
 
 ## v10 金额、配方和库存估值
 

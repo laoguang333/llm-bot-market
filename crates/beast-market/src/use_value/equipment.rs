@@ -1,0 +1,432 @@
+use super::*;
+
+#[derive(Clone, Default)]
+pub(super) struct Supply {
+    asks: Vec<(i64, i64)>,
+    bids: Vec<(i64, i64)>,
+}
+
+pub(super) fn supplies(ex: &Exchange, enabled: bool) -> [Supply; 5] {
+    KINDS.map(|kind| {
+        if enabled {
+            if let Some(book) = ex.books.get(&Asset::Gear(Gear::new(kind))) {
+                return Supply {
+                    asks: book
+                        .price_levels(Side::Sell)
+                        .map(|(p, n, _)| (p, n))
+                        .collect(),
+                    bids: book
+                        .price_levels(Side::Buy)
+                        .rev()
+                        .map(|(p, n, _)| (p, n))
+                        .collect(),
+                };
+            }
+        }
+        Supply::default()
+    })
+}
+
+// Include fees on every possible partial fill and exclude the buyer's own offer.
+pub(super) fn acquisition(
+    levels: impl Iterator<Item = (i64, i64)>,
+    mut missing: i64,
+    own: Option<&Order>,
+) -> Option<(i64, i64)> {
+    let mut cost = 0i64;
+    let mut limit = 0;
+    for (price, qty) in levels {
+        if missing == 0 {
+            break;
+        }
+        let own = own.filter(|o| o.side == Side::Sell && o.price == price);
+        let take = missing.min((qty - own.map_or(0, |o| o.qty)).max(0));
+        if take > 0 {
+            cost = cost.checked_add(take.checked_mul(price.checked_add(fee(price))?)?)?;
+            limit = price;
+            missing -= take;
+        }
+    }
+    (missing == 0).then_some((cost, limit))
+}
+// Inventory committed to a recipe forgoes only proceeds backed by external bids.
+fn liquidation(
+    levels: impl Iterator<Item = (i64, i64)>,
+    mut left: i64,
+    own: Option<&Order>,
+) -> i64 {
+    let mut proceeds = 0;
+    for (price, qty) in levels {
+        if left == 0 {
+            break;
+        }
+        let own = own.filter(|o| o.side == Side::Buy && o.price == price);
+        let take = left.min((qty - own.map_or(0, |o| o.qty)).max(0));
+        proceeds += (price - fee(price)) * take;
+        left -= take;
+    }
+    proceeds
+}
+
+pub(super) fn material_order(
+    p: &UpgradeProject,
+    book: &market::book::StockMarket,
+    own: Option<&Order>,
+    cash: i64,
+    ask: i64,
+    depth: i64,
+) -> Option<(i64, i64, f64)> {
+    let (spend, limit) = acquisition(
+        book.price_levels(Side::Sell).map(|(p, n, _)| (p, n)),
+        p.missing,
+        own,
+    )?;
+    let forgone = liquidation(
+        book.price_levels(Side::Buy).rev().map(|(p, n, _)| (p, n)),
+        p.copies - p.missing,
+        own,
+    );
+    let gain = p.unit_budget * p.copies as f64 - spend as f64 - forgone as f64;
+    let budget = cash - p.reserve_fee;
+    if gain <= 0. || spend > budget {
+        return None;
+    }
+    // Matching reserves the whole order at its limit before refunding improvement.
+    if p.missing <= budget / (limit + fee(limit)) {
+        return Some((limit, p.missing, gain));
+    }
+    let qty = p.missing.min(depth).min(budget / (ask + fee(ask)));
+    (qty > 0).then_some((ask, qty, gain))
+}
+
+fn outside(book: &market::book::StockMarket, side: Side, own: Option<&Order>) -> Option<i64> {
+    let best = book.best(side)?;
+    let Some(own) = own.filter(|o| o.side == side && o.price == best) else {
+        return Some(best);
+    };
+    let mut levels = book.price_levels(side);
+    let mut next = || {
+        if side == Side::Sell {
+            levels.next()
+        } else {
+            levels.next_back()
+        }
+    };
+    if next()?.1 > own.qty {
+        Some(best)
+    } else {
+        next().map(|l| l.0)
+    }
+}
+
+impl Prices {
+    // Replacement and resale are priced from observations available to this player.
+    // An illiquid grade's opening material reference cannot be cashed out.
+    pub(super) fn equipment_exit(&self, a: &Account, ex: &Exchange, g: Gear) -> i64 {
+        let asset = Asset::Gear(g);
+        let receipt = a
+            .match_purchase
+            .filter(|(bought, _, _)| *bought == g)
+            .map(|(_, cost, _)| cost);
+        let Some(book) = ex.books.get(&asset) else {
+            return receipt.unwrap_or(0);
+        };
+        let own = a.orders.get(&asset);
+        let bid = outside(book, Side::Buy, own).unwrap_or(0);
+        let (mark, _, method) = self.resale.estimate(asset);
+        let observed = receipt.or_else(|| (method != "discounted_material").then_some(mark));
+        let replace = outside(book, Side::Sell, own);
+        let wear = observed
+            .map(|v| replace.map_or(v, |r| v.min(r)))
+            .unwrap_or(0);
+        (bid - fee(bid)).max(wear)
+    }
+
+    pub(super) fn buy_match_gear(
+        &self,
+        id: usize,
+        ex: &mut Exchange,
+        cfg: &Config,
+        tick: u32,
+        project_gain: f64,
+    ) -> bool {
+        let a = &ex.accounts[id];
+        if a.match_purchase.is_some() {
+            return false;
+        }
+        let baseline = self.owned_entry(a, ex, cfg).1;
+        let mut best = None;
+        let mut best_gain = project_gain;
+        for (&asset, book) in &ex.books {
+            let Asset::Gear(g) = asset else { continue };
+            if g.level == 0 || !a.can_equip(g.kind) || a.owned_gear(g) != 0 {
+                continue;
+            }
+            let Some(ask) = outside(book, Side::Sell, a.orders.get(&asset)) else {
+                continue;
+            };
+            let cost = ask + fee(ask);
+            if cost > a.cash {
+                continue;
+            }
+            // Charge the entire purchase to one game. Even a one-durability piece
+            // can play the complete bracket. Re-evaluate with the cash left for a wager.
+            let (_, play) =
+                self.wager_with(Loadout::Equipped(g), Some(0.), a, cfg, a.cash - cost, false);
+            let gain = play - baseline - cost as f64;
+            if gain > best_gain {
+                best_gain = gain;
+                best = Some((g, ask, cost));
+            }
+        }
+        let Some((g, ask, cost)) = best else {
+            return false;
+        };
+        if !ex.quote(id, tick, Asset::Gear(g), Side::Buy, ask, 1) {
+            return false;
+        }
+        let a = &mut ex.accounts[id];
+        a.match_buys += 1;
+        a.match_purchase = Some((
+            g,
+            cost,
+            tick.saturating_add(cfg.purchase_delay_ticks)
+                .saturating_add(cfg.lock_ticks.saturating_mul(2)),
+        ));
+        true
+    }
+
+    // Compare complete routes, including the lower grades which can be
+    // unattractive in isolation. A lasting upgrade is valued at neutral wind.
+    pub(super) fn equipment_route(
+        &self,
+        a: &Account,
+        kind: Kind,
+        cfg: &Config,
+        c: Championship,
+    ) -> Option<UpgradeProject> {
+        if !a.can_equip(kind) {
+            return None;
+        }
+        let base = Gear::new(kind);
+        let main = self.owned_main(a, kind);
+        if main.is_some() && a.match_purchase.is_some_and(|(g, _, _)| Some(g) == main) {
+            return None;
+        }
+        let start = main.unwrap_or(base);
+        let asset = Asset::Gear(base);
+        let supply = &self.supplies[kind as usize];
+        let own = a.orders.get(&asset);
+        let held = a.owned_gear(base) - i64::from(main == Some(base));
+        let bound = a
+            .permanent
+            .keys()
+            .filter(|g| g.kind == kind)
+            .map(|g| g.level)
+            .max();
+        let first = (start.level + 1).max(bound.map_or(1, |l| l + 1));
+        let value = |gear, cash| self.wager_with(gear, None, a, cfg, cash, true).1;
+        let baseline = a
+            .permanent
+            .keys()
+            .map(|&g| value(Loadout::Equipped(g), a.cash))
+            .fold(value(Loadout::Unarmed, a.cash), f64::max);
+        let remaining = self.future_uses(a, cfg, 0);
+        let life = |g: Gear| (f64::from(g.durability) / self.outlook(g).wear).max(1.);
+        let material_exit = |qty| liquidation(supply.bids.iter().copied(), qty, own);
+        let keep = main.map_or(0., |g| {
+            let advantage = (value(Loadout::Equipped(g), a.cash) - baseline).max(0.);
+            let (mark, _, method) = self.resale.estimate(Asset::Gear(g));
+            let sale = if g == base {
+                material_exit(1)
+            } else if method == "discounted_material" {
+                0
+            } else {
+                mark
+            };
+            let usual = (sale as f64).max(advantage * remaining.min(life(g)));
+            if a.may_bind && bound.is_none_or(|l| g.level > l) && c.bind_fee(g) <= a.cash {
+                usual.max(advantage * remaining - c.bind_fee(g) as f64)
+            } else {
+                usual
+            }
+        });
+        let mut best = None;
+        let mut best_gain = 0.;
+        let mut fees: i64 = (start.level..first)
+            .map(|level| cfg.upgrade_charge(Gear { level, ..start }))
+            .sum();
+        for target in first..=first + 5 {
+            let goal = Gear {
+                level: target,
+                ..start
+            };
+            let copies = cfg.recipe().invested(target) - cfg.recipe().invested(start.level)
+                + i64::from(main.is_none());
+            let missing = (copies - held).max(0);
+            let Some((procurement, _)) = acquisition(supply.asks.iter().copied(), missing, own)
+            else {
+                break;
+            };
+            if procurement > a.cash - fees {
+                break;
+            }
+            let steps = target - start.level;
+            let last_start = cfg.ticks - cfg.lock_ticks;
+            let ready = self
+                .tick
+                .saturating_add(if missing > 0 {
+                    cfg.purchase_delay_ticks
+                } else {
+                    0
+                })
+                .saturating_add(steps);
+            if ready > last_start {
+                break;
+            }
+            // Workshop continuation runs each free tick with all material on hand.
+            let games =
+                remaining.min(1. + f64::from(last_start - ready) / f64::from(cfg.lock_ticks));
+            let invested = procurement as f64 + material_exit(copies - missing) as f64;
+            for (reserve, uses) in [
+                (fees, games.min(life(goal))),
+                (fees + c.bind_fee(goal), games),
+            ] {
+                if (reserve != fees && !a.may_bind) || procurement > a.cash - reserve {
+                    continue;
+                }
+                let play =
+                    value(Loadout::Equipped(goal), a.cash - reserve - procurement) - baseline;
+                let total = play * uses - keep - reserve as f64;
+                let gain = total - invested;
+                if gain > best_gain {
+                    best_gain = gain;
+                    best = Some(UpgradeProject {
+                        main,
+                        copies,
+                        missing,
+                        reserve_fee: reserve,
+                        unit_budget: total / copies as f64,
+                        target,
+                        net_gain: Some(gain),
+                    });
+                }
+            }
+            fees += cfg.upgrade_charge(goal);
+        }
+        best
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::arena::{Ledger, Table};
+
+    fn setup() -> (Config, Exchange) {
+        let mut cfg: Config = toml::from_str(include_str!("../../scenarios/v11.toml")).unwrap();
+        cfg.ticks = 2400;
+        let mut ex = Exchange::new(
+            (0..8)
+                .map(|_| Account::new(cfg.opening_cash_cents))
+                .collect(),
+            0,
+            5,
+        );
+        ex.recipe = cfg.recipe();
+        ex.base_prices = cfg.base_prices_cents;
+        ex.accounts[0].equipment_planner = true;
+        (cfg, ex)
+    }
+
+    #[test]
+    fn a_cheap_one_durability_finished_piece_can_be_bought_for_the_final_table() {
+        let (cfg, mut ex) = setup();
+        let gear = Gear {
+            level: 6,
+            durability: 1,
+            kind: Kind::Leopard,
+        };
+        ex.accounts[1].add(Asset::Gear(gear), 1);
+        let buy_tick = cfg.ticks - cfg.lock_ticks - 5;
+        ex.quote(1, buy_tick, Asset::Gear(gear), Side::Sell, 7, 1);
+        let p = History::default().prices(&Appearances::new(), buy_tick, &cfg, &ex);
+        assert!(!p.source_upgrade(0, &mut ex, &cfg, buy_tick + 1));
+        assert!(p.source_upgrade(0, &mut ex, &cfg, buy_tick));
+        assert_eq!(ex.accounts[0].cash, cfg.opening_cash_cents - 8);
+        assert_eq!(ex.accounts[0].ready_gear(gear), 0);
+        ex.accounts[0].mature(buy_tick + 5);
+        let choice = p.owned_entry(&ex.accounts[0], &ex, &cfg).0;
+        assert_eq!(choice.gear, Loadout::Equipped(gear));
+        assert!(!choice.permanent);
+        let mut seats: Vec<_> = (0..8)
+            .map(|id| (id, Entry::from(Loadout::Unarmed)))
+            .collect();
+        seats[0].1 = choice;
+        Table::open(
+            1,
+            buy_tick + 5,
+            &seats,
+            &mut ex,
+            &cfg,
+            &mut Ledger::default(),
+        );
+        assert_eq!(
+            (ex.accounts[0].match_buys, ex.accounts[0].match_uses),
+            (1, 1)
+        );
+    }
+
+    #[test]
+    fn last_missing_copy_is_affordable_when_the_whole_project_pays() {
+        let (_, mut ex) = setup();
+        let g = Gear::new(Kind::Tiger);
+        let asset = Asset::Gear(g);
+        ex.accounts[1].add(asset, 1);
+        assert!(ex.quote(1, 1, asset, Side::Sell, 50, 1));
+        let project = UpgradeProject {
+            main: Some(g),
+            copies: 5,
+            missing: 1,
+            unit_budget: 20.,
+            reserve_fee: 100,
+            target: 4,
+            net_gain: Some(49.),
+        };
+        assert_eq!(
+            material_order(&project, &ex.books[&asset], None, 151, 50, 1),
+            Some((50, 1, 49.))
+        );
+        assert!(material_order(&project, &ex.books[&asset], None, 150, 50, 1).is_none());
+    }
+
+    #[test]
+    fn plan_can_cross_uncompetitive_grades_and_accounts_for_limited_depth() {
+        let (cfg, mut ex) = setup();
+        let base = Gear::new(Kind::Leopard);
+        ex.accounts[0].add(Asset::Gear(base), 1);
+        ex.accounts[0].permanent.insert(
+            Gear {
+                level: 3,
+                ..Gear::new(Kind::Lion)
+            },
+            BoundRecord::default(),
+        );
+        ex.accounts[0].crown_value = (cfg.purse_cents * 2) as f64;
+        ex.accounts[1].add(Asset::Gear(base), 40);
+        ex.quote(1, 0, Asset::Gear(base), Side::Sell, 2, 40);
+        let field = Appearances::from([(Some((Kind::Lion, 3)), 100)]);
+        let p = History::default().prices(&field, 0, &cfg, &ex);
+        let plan = p
+            .upgrade_project(&ex.accounts[0], Kind::Leopard, &cfg)
+            .unwrap();
+        assert!(plan.target >= 5);
+        assert_eq!(plan.missing, cfg.recipe().invested(plan.target) - 1);
+        ex.cancel(1, Asset::Gear(base));
+        ex.quote(1, 0, Asset::Gear(base), Side::Sell, 2, 1);
+        let p = History::default().prices(&field, 0, &cfg, &ex);
+        assert!(p
+            .upgrade_project(&ex.accounts[0], Kind::Leopard, &cfg)
+            .is_none());
+    }
+}

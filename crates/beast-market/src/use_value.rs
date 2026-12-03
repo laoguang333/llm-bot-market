@@ -10,6 +10,8 @@ use bot_api::Side;
 use rand::{seq::IteratorRandom, Rng};
 use std::collections::{BTreeMap, VecDeque};
 
+mod equipment;
+
 pub type Appearances = BTreeMap<Option<(Kind, u32)>, u64>;
 
 fn fighter_key(loadout: Loadout) -> Option<(Kind, u32)> {
@@ -78,6 +80,9 @@ impl History {
                 .map(|c| c.drops(tick, cfg.ticks))
                 .unwrap_or_default(),
             stake_odds: BTreeMap::new(),
+            planning_odds: BTreeMap::new(),
+            plan_equipment: cfg.equipment_planner_percent > 0,
+            supplies: equipment::supplies(ex, cfg.equipment_planner_percent > 0),
             unarmed_base: cfg.unarmed_win_chance,
             unarmed: None,
             cache: BTreeMap::new(),
@@ -96,7 +101,11 @@ impl History {
                 }
             },
         };
-        estimates.fill_cache(last_level.saturating_add(2));
+        estimates.fill_cache(last_level.saturating_add(if estimates.plan_equipment {
+            6
+        } else {
+            2
+        }));
         estimates
     }
 }
@@ -152,6 +161,9 @@ pub struct Prices {
     mean_stake: i64,
     drop_lots: crate::championship::Awards,
     stake_odds: BTreeMap<Option<(Kind, u32)>, [f64; 8]>,
+    planning_odds: BTreeMap<Option<(Kind, u32)>, [f64; 8]>,
+    plan_equipment: bool,
+    supplies: [equipment::Supply; 5],
     field: Vec<(Loadout, f64)>,
     rules: ArenaRules,
     beast_loot: bool,
@@ -168,13 +180,23 @@ struct UpgradeProject {
     copies: i64,
     unit_budget: f64,
     reserve_fee: i64,
+    target: u32,
+    net_gain: Option<f64>,
 }
 impl Prices {
     fn win_probability(&self, fighter: Loadout, stake: i64) -> f64 {
+        self.field_probability(fighter, stake, self.championship)
+    }
+    fn field_probability(
+        &self,
+        fighter: Loadout,
+        stake: i64,
+        championship: Option<Championship>,
+    ) -> f64 {
         let total: f64 = self.field.iter().map(|(_, n)| n).sum();
         self.field
             .iter()
-            .map(|&(op, n)| match self.championship {
+            .map(|&(op, n)| match championship {
                 Some(c) => {
                     c.odds(
                         Entry {
@@ -197,7 +219,18 @@ impl Prices {
     fn cache_stakes(&mut self, fighter: Loadout) {
         if let Some(c) = self.championship {
             let odds = c.wagers_cents.map(|s| self.win_probability(fighter, s));
-            self.stake_odds.insert(fighter_key(fighter), odds);
+            let key = fighter_key(fighter);
+            self.stake_odds.insert(key, odds);
+            if self.plan_equipment && !self.planning_odds.contains_key(&key) {
+                let neutral = Championship {
+                    wind_bonus: 0.,
+                    ..c
+                };
+                let odds = c
+                    .wagers_cents
+                    .map(|s| self.field_probability(fighter, s, Some(neutral)));
+                self.planning_odds.insert(key, odds);
+            }
         }
     }
     fn compute(&self, fighter: Loadout) -> Outlook {
@@ -348,10 +381,27 @@ impl Prices {
         a: &Account,
         cfg: &Config,
     ) -> (Entry, f64) {
+        self.wager_with(gear, (!permanent).then_some(exit), a, cfg, a.cash, false)
+    }
+    fn wager_with(
+        &self,
+        gear: Loadout,
+        resale: Option<f64>,
+        a: &Account,
+        cfg: &Config,
+        cash: i64,
+        neutral: bool,
+    ) -> (Entry, f64) {
         let key = fighter_key(gear);
-        let cached = self.stake_odds.get(&key);
+        let cached = if neutral {
+            &self.planning_odds
+        } else {
+            &self.stake_odds
+        }
+        .get(&key);
         let drop_value = expected_drop(self.drops, a.patience);
         let other = self.mean_stake as f64;
+        let crown_value = a.title_value(cash, self.tick, cfg);
         let mut best = (Entry::from(gear), f64::NEG_INFINITY);
         for (idx, stake) in self
             .championship
@@ -359,16 +409,25 @@ impl Prices {
             .wagers_cents
             .into_iter()
             .enumerate()
-            .take_while(|&(_, s)| s <= a.cash)
+            .take_while(|&(_, s)| s <= cash)
         {
-            let p = cached.map_or_else(|| self.win_probability(gear, stake), |odds| odds[idx]);
+            let p = cached.map_or_else(
+                || {
+                    let mut c = self.championship;
+                    if neutral {
+                        c.as_mut().unwrap().wind_bonus = 0.;
+                    }
+                    self.field_probability(gear, stake, c)
+                },
+                |odds| odds[idx],
+            );
             let crown = p * p * p;
             let pot = cfg.purse_cents as f64 + 7. * other + stake as f64;
             let lesser_share = 0.25 * p * p * (1. - p) + 0.15 * p * (1. - p);
             let payout =
                 crown * (stake as f64 + 0.45 * (pot - stake as f64)) + lesser_share * (pot - other);
-            let wear = match gear {
-                Loadout::Equipped(g) if !permanent => {
+            let wear = match (gear, resale) {
+                (Loadout::Equipped(g), Some(exit)) => {
                     let amount = match g.durability {
                         1 => 1.,
                         2 => 2.,
@@ -380,14 +439,14 @@ impl Prices {
                 _ => 0.,
             };
             let score = payout - stake as f64
-                + crown * a.crown_value
+                + crown * crown_value
                 + self.drop_lots.expected_value(p, crown, drop_value)
                 - wear;
             if score > best.1 {
                 best = (
                     Entry {
                         gear,
-                        permanent,
+                        permanent: resale.is_none(),
                         stake,
                     },
                     score,
@@ -416,22 +475,41 @@ impl Prices {
         cfg: &Config,
         rng: &mut impl Rng,
     ) -> Option<Entry> {
-        if !rng.gen_ratio(1, 4) {
+        let bought_ready = a
+            .match_purchase
+            .is_some_and(|(g, _, _)| a.ready_gear(g) > 0);
+        // The purchase has matured. Seek the advertised match while its wind is still available.
+        // Crown-focused players also spend less idle time between tables.
+        let interval = if cfg.active_campaign && bought_ready {
+            1
+        } else if cfg.active_campaign && a.equipment_planner && a.crown_value > 0. {
+            2
+        } else {
+            4
+        };
+        if !rng.gen_ratio(1, interval) {
             return None;
         }
+        Some(self.owned_entry(a, ex, cfg).0)
+    }
+    fn owned_entry(&self, a: &Account, ex: &Exchange, cfg: &Config) -> (Entry, f64) {
         let mut best = self.permanent_option(a, cfg);
         for &asset in a.bag.keys() {
             let Asset::Gear(g) = asset else { continue };
             if !a.can_equip(g.kind) || a.ready_gear(g) == 0 {
                 continue;
             }
-            let exit = self.mark(asset).max(ex.best(asset, Side::Buy).unwrap_or(0));
+            let exit = if a.equipment_planner {
+                self.equipment_exit(a, ex, g)
+            } else {
+                self.mark(asset).max(ex.best(asset, Side::Buy).unwrap_or(0))
+            };
             let choice = self.best_wager(Loadout::Equipped(g), false, exit as f64, a, cfg);
             if choice.1 > best.1 {
                 best = choice;
             }
         }
-        Some(best.0)
+        best
     }
     pub fn binding_choice(
         &self,
@@ -457,6 +535,9 @@ impl Prices {
                     .keys()
                     .any(|b| b.kind == g.kind && b.level >= g.level)
             {
+                continue;
+            }
+            if a.match_purchase.is_some_and(|(bought, _, _)| bought == g) {
                 continue;
             }
             let sell = self.mark(asset).max(ex.best(asset, Side::Buy).unwrap_or(0));
@@ -520,6 +601,13 @@ impl Prices {
                 }
             }
             if gain > best_gain {
+                if a.equipment_planner
+                    && self
+                        .upgrade_project(a, g.kind, cfg)
+                        .is_some_and(|p| p.main == Some(g) && p.target > g.level)
+                {
+                    continue;
+                }
                 best_gain = gain;
                 best = Some(g);
             }
@@ -627,6 +715,9 @@ impl Prices {
     // chain from a separate ordinary piece, including a fresh main if needed.
     fn upgrade_project(&self, a: &Account, kind: Kind, cfg: &Config) -> Option<UpgradeProject> {
         let c = self.championship?;
+        if a.equipment_planner {
+            return self.equipment_route(a, kind, cfg, c);
+        }
         if c.plan_progression {
             return self.progression(a, kind, cfg, c);
         }
@@ -681,6 +772,8 @@ impl Prices {
             missing,
             unit_budget: surplus / copies as f64,
             reserve_fee: fees,
+            target,
+            net_gain: None,
         })
     }
     // Estimate future entries from this bot's own participation. Rotating winds,
@@ -783,6 +876,8 @@ impl Prices {
             missing,
             unit_budget,
             reserve_fee,
+            target,
+            net_gain: None,
         })
     }
     pub(crate) fn source_upgrade(
@@ -793,7 +888,11 @@ impl Prices {
         tick: u32,
     ) -> bool {
         if ex.accounts[id].workshop.is_some()
-            || tick + cfg.purchase_delay_ticks >= cfg.ticks - cfg.lock_ticks
+            || if ex.accounts[id].equipment_planner {
+                tick.saturating_add(cfg.purchase_delay_ticks.max(1)) > cfg.ticks - cfg.lock_ticks
+            } else {
+                tick + cfg.purchase_delay_ticks >= cfg.ticks - cfg.lock_ticks
+            }
         {
             return false;
         }
@@ -814,8 +913,13 @@ impl Prices {
                 })?;
                 let p = self.upgrade_project(a, kind, cfg)?;
                 let cost = ask + fee(ask);
-                if p.missing <= 0 || p.unit_budget < cost as f64 {
+                if p.missing <= 0 || (!a.equipment_planner && p.unit_budget < cost as f64) {
                     return None;
+                }
+                if a.equipment_planner {
+                    let (limit, qty, gain) =
+                        equipment::material_order(&p, book, own, a.cash, ask, depth)?;
+                    return Some((gear, limit, qty, gain));
                 }
                 // Value all inputs, including stock we could sell or feed elsewhere.
                 let held_cost = self.mark(asset).max(ex.best(asset, Side::Buy).unwrap_or(0));
@@ -826,6 +930,11 @@ impl Prices {
                 (surplus > 0. && qty > 0).then_some((gear, ask, qty, surplus))
             })
             .max_by(|a, b| a.3.total_cmp(&b.3));
+        if a.equipment_planner
+            && self.buy_match_gear(id, ex, cfg, tick, best.as_ref().map_or(0., |x| x.3))
+        {
+            return true;
+        }
         if let Some((g, ask, qty, _)) = best {
             if ex.buy_for_upgrade(id, tick, g, ask, qty) {
                 ex.accounts[id].workshop = Some((g.kind, tick + cfg.purchase_delay_ticks.max(1)));
@@ -847,6 +956,9 @@ impl Prices {
             return None;
         }
         let base = Asset::Gear(Gear::new(kind));
+        if let Some(gain) = project.net_gain {
+            return Some((main, gain));
+        }
         let opportunity = self.mark(base).max(ex.best(base, Side::Buy).unwrap_or(0));
         let gain = (project.unit_budget - opportunity as f64) * project.copies as f64;
         (gain > 0.).then_some((main, gain))
@@ -1035,6 +1147,11 @@ impl Prices {
             .then(|| View::read(ex, id, asset, reservation.max(1)));
         let (side, limit, qty) = if sell {
             // Each partial execution can be one unit and incur a whole cent in fees.
+            if a.match_purchase
+                .is_some_and(|(g, _, _)| asset == Asset::Gear(g) && a.owned_gear(g) == 1)
+            {
+                return;
+            }
             let net = reservation.max(1);
             let ask = gross_ask(net);
             let price = if let Some(view) = &view {

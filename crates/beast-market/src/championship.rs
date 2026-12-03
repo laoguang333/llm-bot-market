@@ -7,6 +7,10 @@ pub struct Championship {
     #[serde(default)]
     pub small_steps: bool,
     #[serde(default)]
+    pub uniform_matchups: bool,
+    #[serde(default = "standard_advantage")]
+    pub mouse_counter_chance: f64,
+    #[serde(default)]
     pub plan_progression: bool,
     #[serde(default)]
     pub material_intensive: bool,
@@ -64,6 +68,10 @@ impl From<Loadout> for Entry {
             stake: 0,
         }
     }
+}
+
+fn standard_advantage() -> f64 {
+    0.60
 }
 
 pub fn default_wagers() -> [i64; 8] {
@@ -136,8 +144,20 @@ impl Championship {
         };
         let (ga, la) = normalized(a.gear);
         let (gb, lb) = normalized(b.gear);
-        let base = bout_probability(ga, gb, 0., unarmed);
-        let advantage = la - lb + self.boost(a.gear, a.stake as f64, wind)
+        let (base, levels) = match (ga, gb) {
+            (Loadout::Equipped(x), Loadout::Equipped(y)) if self.uniform_matchups => {
+                let base = match (x.kind, y.kind) {
+                    (Kind::Mouse, Kind::Elephant) => self.mouse_counter_chance,
+                    (Kind::Elephant, Kind::Mouse) => 1. - self.mouse_counter_chance,
+                    (x, y) if x > y => standard_advantage(),
+                    (x, y) if x < y => 1. - standard_advantage(),
+                    _ => 0.50,
+                };
+                (base, f64::from(x.level) - f64::from(y.level))
+            }
+            _ => (bout_probability(ga, gb, 0., unarmed), 0.),
+        };
+        let advantage = levels + la - lb + self.boost(a.gear, a.stake as f64, wind)
             - self.boost(b.gear, b.stake as f64, wind);
         // The fight's probability cap still applies at arbitrarily large grade gaps.
         if self.small_steps && advantage.abs() > 100. {

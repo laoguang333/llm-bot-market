@@ -260,6 +260,14 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
         use_value.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x429f_87ca));
     }
     let planners = planner_cohort(&use_value, cfg);
+    if cfg.equipment_planner_percent > 0 {
+        let mut ids: Vec<_> = (0..cfg.players).filter(|&i| use_value[i]).collect();
+        ids.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x2ecb_f006));
+        let n = cfg.players as u64 * u64::from(cfg.equipment_planner_percent) / 100;
+        for &id in &ids[..n as usize] {
+            ex.accounts[id].equipment_planner = true;
+        }
+    }
     let mut market_access = vec![true; cfg.players];
     if cfg.market_access_percent < 100 {
         let count = (cfg.players as u64 * u64::from(cfg.market_access_percent) / 100) as usize;
@@ -278,6 +286,12 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
         }
         for account in &mut ex.accounts {
             account.mature(tick);
+            if account
+                .match_purchase
+                .is_some_and(|(_, _, expires)| tick > expires)
+            {
+                account.match_purchase = None;
+            }
         }
         let mut i = 0;
         while i < tables.len() {
@@ -636,11 +650,11 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     ranking.sort_unstable();
     holdings.flush()?;
     let mut accounts = file("accounts.csv")?;
-    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops,entry_fees_cents,forges,forge_fees_cents,strategy,equip_mask,market_access,staked_cents,binding_fees_cents,crown_seeker,permanent_count,binding_access")?;
+    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops,entry_fees_cents,forges,forge_fees_cents,strategy,equip_mask,market_access,staked_cents,binding_fees_cents,crown_seeker,permanent_count,binding_access,equipment_planner,match_buys,match_uses")?;
     for (i, &(std::cmp::Reverse(total), id, inv)) in ranking.iter().enumerate() {
         let a = &ex.accounts[id];
         let s = &a.stats;
-        writeln!(
+        write!(
             accounts,
             "{},{id},{},{},{inv},{total},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
             i + 1,
@@ -669,6 +683,11 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
             },
             a.specialties,
             market_access[id], s.staked, s.bind_fees, a.crown_value > 0., a.permanent.len(),a.may_bind
+        )?;
+        writeln!(
+            accounts,
+            ",{},{},{}",
+            a.equipment_planner, a.match_buys, a.match_uses
         )?;
     }
     accounts.flush()?;

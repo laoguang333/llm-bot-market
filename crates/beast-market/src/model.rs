@@ -161,6 +161,10 @@ fn zero_percent(p: &u8) -> bool {
     *p == 0
 }
 
+fn default_campaign() -> bool {
+    true
+}
+
 fn default_unarmed_win_chance() -> f64 {
     0.35
 }
@@ -194,6 +198,10 @@ pub struct Config {
     pub planner_percent: u8,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mirror_planners: bool,
+    #[serde(default, skip_serializing_if = "zero_percent")]
+    pub equipment_planner_percent: u8,
+    #[serde(default = "default_campaign")]
+    pub active_campaign: bool,
     pub upgrade_fee_cents: i64,
     #[serde(default)]
     pub beast_loot: bool,
@@ -247,6 +255,15 @@ impl Config {
                     || self.valuation_history_ticks >= self.valuation_ticks),
             "invalid reference prices or valuation history window"
         );
+        ensure!(
+            self.equipment_planner_percent <= self.use_value_percent
+                && (self.equipment_planner_percent == 0
+                    || self.adaptive_market
+                        && self
+                            .championship
+                            .is_some_and(|c| c.plan_progression && c.material_intensive)),
+            "equipment planners require the adaptive championship progression market"
+        );
         let open = self.arena_rules == ArenaRules::Open;
         if let Some(c) = self.championship {
             ensure!(
@@ -254,6 +271,7 @@ impl Config {
                     && (!c.material_intensive || c.small_steps)
                     && c.wagers_cents[0] == 0
                     && c.wagers_cents.windows(2).all(|w| w[0] < w[1])
+                    && (0.5..=0.96).contains(&c.mouse_counter_chance)
                     && c.wind_ticks > 0
                     && (0.0..=5.).contains(&c.wind_bonus)
                     && c.stake_scale_cents > 0
@@ -439,6 +457,11 @@ pub struct BoundRecord {
 pub struct Account {
     pub routes: [crate::routes::Route; 2],
     pub fielded_kinds: u8,
+    pub equipment_planner: bool,
+    // Pending match purchase: exact gear, fee-inclusive cost, and last tick to attribute its use.
+    pub match_purchase: Option<(Gear, i64, u32)>,
+    pub match_buys: u32,
+    pub match_uses: u32,
     // Revisit a paid-for or just-crafted project at the first available workshop tick.
     pub workshop: Option<(Kind, u32)>,
     pub may_bind: bool,
@@ -462,6 +485,10 @@ impl Account {
             specialties: 0b11111,
             routes: Default::default(),
             fielded_kinds: 0,
+            equipment_planner: false,
+            match_purchase: None,
+            match_buys: 0,
+            match_uses: 0,
             workshop: None,
             may_bind: true,
             permanent: BTreeMap::new(),
@@ -476,6 +503,20 @@ impl Account {
             patience: 0.5,
             last_ask_fill: BTreeMap::new(),
         }
+    }
+    pub fn title_value(&self, cash: i64, tick: u32, cfg: &Config) -> f64 {
+        if !self.equipment_planner || !cfg.active_campaign || self.crown_value == 0. {
+            return self.crown_value;
+        }
+        let max_stake = cfg
+            .championship
+            .expect("equipment planner championship")
+            .wagers_cents[7] as f64;
+        // Keep two full wagers liquid and spread discretionary funds over expected remaining crowns.
+        let games = f64::from(cfg.ticks.saturating_sub(tick)) / f64::from(cfg.lock_ticks);
+        let title_rate = (f64::from(self.stats.crowns) + 1.) / (f64::from(self.stats.starts) + 8.);
+        let surplus = (cash as f64 - 2. * max_stake).max(0.);
+        self.crown_value + (surplus / (games * title_rate).max(1.)).min(max_stake)
     }
     pub fn can_equip(&self, k: Kind) -> bool {
         self.specialties & (1 << k as u8) != 0

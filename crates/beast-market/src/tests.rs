@@ -31,6 +31,44 @@ fn grade_and_counter_odds() {
 }
 
 #[test]
+fn uniform_matchups_cover_every_order_and_the_mouse_counter() {
+    use crate::championship::Entry;
+    let cfg: Config = toml::from_str(include_str!("../scenarios/v11.toml")).unwrap();
+    let mut c = cfg.championship.unwrap();
+    let entry = |kind, level, stake| Entry {
+        gear: Loadout::Equipped(Gear {
+            level,
+            ..Gear::new(kind)
+        }),
+        permanent: false,
+        stake,
+    };
+    for x in KINDS {
+        for y in KINDS {
+            let wind = KINDS.into_iter().find(|&k| k != x && k != y).unwrap();
+            let expected = match (x, y) {
+                (Kind::Mouse, Kind::Elephant) => 0.75,
+                (Kind::Elephant, Kind::Mouse) => 0.25,
+                _ if x == y => 0.5,
+                _ if x > y => 0.6,
+                _ => 0.4,
+            };
+            let p = c.odds(entry(x, 3, 20000), entry(y, 3, 20000), wind, 0.35);
+            assert!((p - expected).abs() < 1e-12);
+        }
+    }
+    let leopard = entry(Kind::Leopard, 0, 0);
+    assert!(c.odds(entry(Kind::Tiger, 0, 0), leopard, Kind::Leopard, 0.35) < 0.6);
+    assert!(c.odds(entry(Kind::Tiger, 1, 0), leopard, Kind::Mouse, 0.35) > 0.6);
+    assert!(c.odds(entry(Kind::Tiger, 0, 20000), leopard, Kind::Mouse, 0.35) > 0.6);
+    c.uniform_matchups = false;
+    assert!(
+        c.odds(entry(Kind::Tiger, 0, 0), leopard, Kind::Mouse, 0.35)
+            < c.odds(entry(Kind::Lion, 0, 0), leopard, Kind::Mouse, 0.35)
+    );
+}
+
+#[test]
 fn fifo_and_partial_fill_reservations_reconcile() {
     let asset = Asset::Gear(Gear::new(Kind::Lion));
     let mut ex = Exchange::new((0..3).map(|_| Account::new(50_000)).collect(), 0, 0);

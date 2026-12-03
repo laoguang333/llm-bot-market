@@ -71,6 +71,7 @@ struct Seat {
     permanent: bool,
     stake: i64,
     start_points: i64,
+    title_value: f64,
     cargo: [i64; 5],
 }
 impl Seat {
@@ -140,6 +141,10 @@ impl Table {
             match gear {
                 Loadout::Equipped(g) => {
                     assert!(a.can_equip(g.kind) && g.durability > 0);
+                    if !permanent && a.match_purchase.is_some_and(|(bought, _, _)| bought == g) {
+                        a.match_uses += 1;
+                        a.match_purchase = None;
+                    }
                     if ex.trace_routes {
                         let owned = a.owned_gear(g);
                         for r in &mut a.routes {
@@ -164,6 +169,7 @@ impl Table {
                 }
             }
             assert!(stake <= a.cash - cfg.entry_fee_cents);
+            let title_value = a.title_value(a.cash, tick, cfg);
             a.cash -= cfg.entry_fee_cents + stake;
             a.stats.staked += stake;
             stakes += stake;
@@ -174,6 +180,7 @@ impl Table {
                 gear,
                 permanent,
                 stake,
+                title_value,
                 start_points: match gear {
                     Loadout::Equipped(g) => cfg.recipe().points(Asset::Gear(g)),
                     Loadout::Unarmed => 0,
@@ -252,7 +259,7 @@ impl Table {
         let pool = (self.purse + self.stakes) as f64;
         let top = seat.stake as f64
             + 0.45 * (pool - seat.stake as f64)
-            + a.crown_value
+            + seat.title_value
             + f64::from(self.drop_lots.champion_extra)
                 * crate::adaptive::expected_drop(
                     ex.drop_history.values(crate::adaptive::cargo_prices(ex)),
@@ -263,9 +270,16 @@ impl Table {
         let wear = |wins: u8| match seat.gear {
             Loadout::Equipped(g) if !seat.permanent && g.durability > wins => {
                 let asset = Asset::Gear(g);
-                let price = ex
-                    .best(asset, bot_api::Side::Buy)
-                    .unwrap_or(ex.reference(asset));
+                let price = ex.best(asset, bot_api::Side::Buy).unwrap_or_else(|| {
+                    if a.equipment_planner {
+                        ex.books
+                            .get(&asset)
+                            .and_then(|b| b.tape.last())
+                            .map_or(0, |t| t.price)
+                    } else {
+                        ex.reference(asset)
+                    }
+                });
                 price as f64 / f64::from(g.durability)
                     * (win + (1. - win) * f64::from((g.durability - wins).min(2)))
             }

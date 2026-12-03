@@ -203,6 +203,14 @@ impl Exchange {
             let charge = fee(amount);
             self.accounts[buyer].cash += bid_reserve * f.qty - amount - charge;
             self.accounts[buyer].add(asset, f.qty);
+            if let Asset::Gear(g) = asset {
+                let a = &mut self.accounts[seller];
+                if a.match_purchase.is_some_and(|(bought, _, _)| bought == g)
+                    && a.owned_gear(g) == 0
+                {
+                    a.match_purchase = None;
+                }
+            }
             if self.purchase_delay_ticks > 0 {
                 if let Asset::Gear(g) = asset {
                     self.accounts[seller].record_sale(g, f.qty);
@@ -387,6 +395,9 @@ impl Exchange {
             return false;
         }
         a.add(Asset::Gear(gear), -1);
+        if a.match_purchase.is_some_and(|(g, _, _)| g == gear) {
+            a.match_purchase = None;
+        }
         if self.trace_routes {
             let owned = a.owned_gear(gear) + 1;
             for r in &mut a.routes {
@@ -436,6 +447,9 @@ impl Exchange {
     fn finish_upgrade(&mut self, id: usize, main: Gear, charge: i64) {
         let a = &mut self.accounts[id];
         a.add(Asset::Gear(main), -1);
+        if a.match_purchase.is_some_and(|(g, _, _)| g == main) {
+            a.match_purchase = None;
+        }
         a.add(
             Asset::Gear(Gear {
                 level: main.level + 1,
