@@ -25,10 +25,14 @@ pub fn probability(a: Gear, b: Gear, leopard_bonus: f64) -> f64 {
 
 #[derive(Default, Serialize)]
 pub struct Ledger {
+    #[serde(skip)]
+    pub public_gear: crate::use_value::Appearances,
     pub minted_points: [i64; 5],
     pub worn_points: [i64; 5],
     pub recovered_points: [i64; 5],
     pub base_prizes: i64,
+    pub entry_fees: i64,
+    pub forged: u64,
     pub tables: u32,
     pub duels: u32,
     pub duels_by_round: [u32; 3],
@@ -52,7 +56,7 @@ pub struct Table {
     next_round: u32,
     pub purse: i64,
     bonus: f64,
-    leopard_drops: bool,
+    leopard_drop_chance: f64,
     seats: Vec<Seat>,
     alive: Vec<usize>,
     out: Vec<usize>,
@@ -69,13 +73,15 @@ impl Table {
         ledger: &mut Ledger,
     ) -> Self {
         assert_eq!(players.len(), 8);
-        assert!(ex.treasury >= cfg.purse_cents);
+        assert!(ex.treasury >= cfg.table_subsidy());
         let mut seats = Vec::with_capacity(8);
         for &(account, gear) in players {
             ex.cancel_all(account);
             let a = &mut ex.accounts[account];
             assert!(a.unlock <= tick);
             assert!(a.ready_gear(gear) > 0);
+            assert!(a.cash >= cfg.entry_fee_cents);
+            a.cash -= cfg.entry_fee_cents;
             a.add(Asset::Gear(gear), -1);
             a.unlock = tick + cfg.lock_ticks;
             a.stats.starts += 1;
@@ -85,7 +91,8 @@ impl Table {
                 start_points: gear.points(),
             });
         }
-        ex.treasury -= cfg.purse_cents;
+        ledger.entry_fees += cfg.entry_fee_cents * 8;
+        ex.treasury -= cfg.table_subsidy();
         ledger.tables += 1;
         let featured = cfg.leopard_event(tick);
         Self {
@@ -99,7 +106,11 @@ impl Table {
             } else {
                 0.
             },
-            leopard_drops: featured,
+            leopard_drop_chance: if featured {
+                cfg.leopard_drop_chance
+            } else {
+                0.
+            },
             seats,
             alive: (0..8).collect(),
             out: Vec::new(),
@@ -181,6 +192,9 @@ impl Table {
             ledger.recovered_points[lost.gear.kind as usize] += recovered;
             ledger.field[ga.kind as usize] += 1;
             ledger.field[gb.kind as usize] += 1;
+            for g in [ga, gb] {
+                *ledger.public_gear.entry((g.kind, g.level)).or_default() += 1;
+            }
             ledger.duels += 1;
             ledger.duels_by_round[(self.next_round - 1) as usize] += 1;
             ledger.eliminations += 1;
@@ -227,11 +241,12 @@ impl Table {
                 }
             }
             let drop = if rank < 3 {
-                let kind = if self.leopard_drops && rng.gen_bool(0.75) {
-                    Kind::Leopard
-                } else {
-                    *KINDS.choose(rng).unwrap()
-                };
+                let kind =
+                    if self.leopard_drop_chance > 0. && rng.gen_bool(self.leopard_drop_chance) {
+                        Kind::Leopard
+                    } else {
+                        *KINDS.choose(rng).unwrap()
+                    };
                 let gear = Gear::new(kind);
                 a.add(Asset::Gear(gear), 1);
                 ledger.minted_points[kind as usize] += gear.points();

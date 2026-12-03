@@ -22,6 +22,7 @@ pub struct Exchange {
     pub treasury: i64,
     pub fees: i64,
     pub upgrade_fees: i64,
+    pub forge_fees: i64,
     next_order: u64,
     purchase_delay_ticks: u32,
     flow: BTreeMap<Asset, QuoteFlow>,
@@ -34,6 +35,7 @@ impl Exchange {
             treasury,
             fees: 0,
             upgrade_fees: 0,
+            forge_fees: 0,
             next_order: 0,
             purchase_delay_ticks,
             flow: BTreeMap::new(),
@@ -192,6 +194,29 @@ impl Exchange {
             )?;
         }
         Ok(())
+    }
+
+    pub fn forge(&mut self, id: usize, tick: u32, kind: Kind, cfg: &Config) -> bool {
+        let a = &mut self.accounts[id];
+        let g = Gear::new(kind);
+        let mat = Asset::Material(kind);
+        if !cfg.allow_forging
+            || a.unlock > tick
+            || a.cash < cfg.upgrade_fee_cents
+            || a.qty(mat) < g.points()
+        {
+            return false;
+        }
+        a.add(mat, -g.points());
+        a.add(Asset::Gear(g), 1);
+        if self.purchase_delay_ticks > 0 {
+            a.record_purchase(g, tick + self.purchase_delay_ticks, 1);
+        }
+        a.cash -= cfg.upgrade_fee_cents;
+        self.treasury += cfg.upgrade_fee_cents;
+        self.forge_fees += cfg.upgrade_fee_cents;
+        a.stats.forges += 1;
+        true
     }
 
     // Same-kind fodder can be loose material, a spare piece, or both.

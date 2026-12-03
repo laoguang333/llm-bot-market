@@ -129,7 +129,14 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     let mut tables: Vec<Table> = Vec::new();
     let mut l = Ledger::default();
     let mut order: Vec<_> = (0..ex.accounts.len()).collect();
+    let mut use_value = vec![false; cfg.players];
+    let count = (cfg.players as u64 * u64::from(cfg.use_value_percent) / 100) as usize;
+    use_value[..count].fill(true);
+    if count > 0 && count < cfg.players {
+        use_value.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x429f_87ca));
+    }
     let mut overlap = 0usize;
+    let mut history = crate::use_value::History::default();
     for tick in 0..=cfg.ticks {
         for account in &mut ex.accounts {
             account.mature(tick);
@@ -147,13 +154,21 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
         }
         if tick < cfg.ticks {
             order.shuffle(&mut bots_rng);
+            let prices = (count > 0).then(|| history.prices(&l.public_gear, tick, cfg, &ex));
             if tick <= cfg.ticks - cfg.lock_ticks {
                 let mut applications = Vec::with_capacity(8);
                 for &id in &order {
-                    if ex.treasury < cfg.purse_cents {
+                    if ex.treasury < cfg.table_subsidy() {
                         break;
                     }
-                    if let Some(g) = bots::entry(id, tick, &ex, cfg, &l.field, &mut bots_rng) {
+                    if ex.accounts[id].unlock > tick {
+                        continue;
+                    }
+                    let choice = match prices.as_ref().filter(|_| use_value[id]) {
+                        Some(p) => p.entry(&ex.accounts[id], &ex, cfg, &mut bots_rng),
+                        None => bots::entry(id, tick, &ex, cfg, &l.field, &mut bots_rng),
+                    };
+                    if let Some(g) = choice {
                         applications.push((id, g));
                         if applications.len() == 8 {
                             let t = Table::open(
@@ -180,7 +195,15 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                     continue;
                 }
                 if bots_rng.gen_ratio(1, 9) {
-                    if let Some((main, feed)) = bots::upgrade_choice(id, &ex) {
+                    if let Some(kind) = bots::forge_choice(&ex.accounts[id], cfg) {
+                        if ex.forge(id, tick, kind, cfg) {
+                            l.forged += 1;
+                            event(
+                                &mut log,
+                                json!({"event":"forge","tick":tick,"account":id,"kind":kind,"fee_cents":cfg.upgrade_fee_cents}),
+                            )?;
+                        }
+                    } else if let Some((main, feed)) = bots::upgrade_choice(id, &ex) {
                         if ex.upgrade(id, tick, main, feed, cfg.upgrade_fee_cents) {
                             event(
                                 &mut log,
@@ -189,7 +212,10 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                         }
                     }
                 }
-                bots::trade(id, tick, &mut ex, &mut bots_rng);
+                match prices.as_ref().filter(|_| use_value[id]) {
+                    Some(p) => p.trade(id, tick, &mut ex, cfg, &mut bots_rng),
+                    None => bots::trade(id, tick, &mut ex, &mut bots_rng),
+                }
             }
             if !tables.is_empty() {
                 overlap += ex.books.values().map(|b| b.tape.len()).sum::<usize>() - before;
@@ -208,7 +234,9 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     audit(&ex, &tables, &l, mass, money, cfg.ticks)?;
     l.audits += 1;
     ensure!(
-        ex.treasury == cfg.treasury_cents + ex.fees + ex.upgrade_fees - l.base_prizes,
+        ex.treasury
+            == cfg.treasury_cents + ex.fees + ex.upgrade_fees + ex.forge_fees + l.entry_fees
+                - l.base_prizes,
         "treasury reconciliation"
     );
     let mut trades = file("trades.csv")?;
@@ -240,10 +268,11 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     }
     items.sort_unstable();
     items.dedup();
+    let marks = crate::valuation::MarketMarks::new(&ex, cfg, cfg.ticks);
     let mut valuations = file("valuations.csv")?;
     writeln!(valuations, "asset,unit_cents,recent_units,method")?;
     for asset in items {
-        let (price, volume, method) = valuation(asset, &ex, cfg);
+        let (price, volume, method) = marks.estimate(asset);
         prices.insert(asset, price);
         writeln!(valuations, "{},{price},{volume},{method}", asset.label())?;
     }
@@ -279,13 +308,13 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     ranking.sort_unstable();
     holdings.flush()?;
     let mut accounts = file("accounts.csv")?;
-    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops")?;
+    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops,entry_fees_cents,forges,forge_fees_cents,strategy")?;
     for (i, &(std::cmp::Reverse(total), id, inv)) in ranking.iter().enumerate() {
         let a = &ex.accounts[id];
         let s = &a.stats;
         writeln!(
             accounts,
-            "{},{id},{},{},{inv},{total},{},{},{},{},{},{},{},{},{},{},{}",
+            "{},{id},{},{},{inv},{total},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
             i + 1,
             a.opening,
             a.cash,
@@ -299,13 +328,21 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
             s.crowns,
             s.prize_cents,
             s.loot_points,
-            s.drops
+            s.drops,
+            i64::from(s.starts) * cfg.entry_fee_cents,
+            s.forges,
+            i64::from(s.forges) * cfg.upgrade_fee_cents,
+            if use_value[id] {
+                "use_value"
+            } else {
+                "reference"
+            }
         )?;
     }
     accounts.flush()?;
     let (std::cmp::Reverse(best), winner, _) = ranking[0];
     let report = json!({"config":cfg,"ledger":l,"initial_cash_with_treasury_cents":money,"initial_material_points":mass,
-        "treasury_cents":ex.treasury,"trade_fees_cents":ex.fees,"upgrade_fees_cents":ex.upgrade_fees,
+        "treasury_cents":ex.treasury,"trade_fees_cents":ex.fees,"upgrade_fees_cents":ex.upgrade_fees,"forge_fees_cents":ex.forge_fees,
         "trades":tape.len(),"trades_during_tables":overlap,"participants":ex.accounts.iter().filter(|a|a.stats.starts>0).count(),
         "upgrades":ex.accounts.iter().map(|a|u64::from(a.stats.upgrades)).sum::<u64>(),"winner":winner,"winner_assets_cents":best});
     fs::write(
@@ -313,46 +350,4 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
         serde_json::to_vec_pretty(&report)?,
     )?;
     Ok(report)
-}
-
-fn recent(asset: Asset, ex: &Exchange, cfg: &Config) -> (Option<i64>, i64) {
-    let mut prices = Vec::new();
-    if let Some(b) = ex.books.get(&asset) {
-        let start = cfg.ticks.saturating_sub(cfg.valuation_ticks);
-        for t in b.tape.iter().rev().take_while(|t| t.tick >= start) {
-            prices.push((t.price, t.qty));
-        }
-    }
-    let n: i64 = prices.iter().map(|v| v.1).sum();
-    if n < cfg.valuation_min_units {
-        return (None, n);
-    }
-    prices.sort_unstable();
-    let mut seen = 0;
-    (
-        prices
-            .into_iter()
-            .find(|(_, q)| {
-                seen += q;
-                seen >= n.div_euclid(2) + n % 2
-            })
-            .map(|(p, _)| p),
-        n,
-    )
-}
-
-fn valuation(asset: Asset, ex: &Exchange, cfg: &Config) -> (i64, i64, &'static str) {
-    let (price, n) = recent(asset, ex, cfg);
-    if let Some(p) = price {
-        return (p, n, "volume_weighted_median");
-    }
-    let base = Gear::new(asset.kind());
-    let reference = recent(Asset::Gear(base), ex, cfg)
-        .0
-        .unwrap_or(asset.kind().base_price());
-    (
-        reference * asset.points() * 3 / (base.points() * 4),
-        n,
-        "discounted_material",
-    )
 }

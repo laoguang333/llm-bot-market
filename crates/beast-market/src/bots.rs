@@ -19,7 +19,7 @@ pub fn entry(
     rng: &mut impl Rng,
 ) -> Option<Gear> {
     let a = &ex.accounts[id];
-    if tick < a.unlock || !rng.gen_ratio(1, 4) {
+    if tick < a.unlock || a.cash < cfg.entry_fee_cents || !rng.gen_ratio(1, 4) {
         return None;
     }
     let bonus = if cfg.leopard_event(tick) {
@@ -42,7 +42,7 @@ pub fn entry(
             .sum();
         let expected_cash = cfg.purse_cents as f64 * (0.04 + 0.36 * p.powi(3) + 0.18 * p);
         let wear = mark(ex, *asset) as f64 / f64::from(g.durability);
-        let score = expected_cash - wear * 1.24;
+        let score = expected_cash - cfg.entry_fee_cents as f64 - wear * 1.24;
         if score > best_score {
             best_score = score;
             choice = Some(g);
@@ -111,6 +111,37 @@ pub fn upgrade_choice(id: usize, ex: &Exchange) -> Option<(Gear, Option<Gear>)> 
         }
     }
     None
+}
+
+pub fn forge_choice(a: &Account, cfg: &Config) -> Option<Kind> {
+    if !cfg.allow_forging || a.cash < cfg.upgrade_fee_cents {
+        return None;
+    }
+    KINDS.into_iter().find(|&k| {
+        let base = Gear::new(k);
+        if a.qty(Asset::Material(k)) < base.points() {
+            return false;
+        }
+        let free: i64 = a
+            .bag
+            .iter()
+            .filter_map(|(s, n)| match s {
+                Asset::Gear(g) if g.kind == k => Some(i64::from(g.durability) * n),
+                _ => None,
+            })
+            .sum();
+        let offered: i64 = a
+            .orders
+            .iter()
+            .filter_map(|(s, o)| match s {
+                Asset::Gear(g) if g.kind == k && o.side == Side::Sell => {
+                    Some(i64::from(g.durability) * o.qty)
+                }
+                _ => None,
+            })
+            .sum();
+        free + offered < i64::from(DURABILITY)
+    })
 }
 
 pub fn trade(id: usize, tick: u32, ex: &mut Exchange, rng: &mut impl Rng) {

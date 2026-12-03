@@ -146,7 +146,19 @@ fn lock_cancels_both_sides_and_upgrade_preserves_wear() {
 // Independently replay the public files to catch ordering/locking bugs that aggregate audits miss.
 #[test]
 fn season_outputs_reconcile_every_table_and_trade() {
-    let cfg = config();
+    replay_season(config());
+}
+
+#[test]
+fn use_value_season_outputs_reconcile_every_table_and_trade() {
+    let mut cfg = config();
+    cfg.entry_fee_cents = 500;
+    cfg.allow_forging = true;
+    cfg.use_value_percent = 100;
+    replay_season(cfg);
+}
+
+fn replay_season(cfg: Config) {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -205,7 +217,7 @@ fn season_outputs_reconcile_every_table_and_trade() {
                     *sum += n.as_i64().unwrap();
                 }
             }
-            "upgrade" => {
+            "upgrade" | "forge" => {
                 let id = r["account"].as_u64().unwrap();
                 assert!(locks
                     .get(&id)
@@ -228,6 +240,10 @@ fn season_outputs_reconcile_every_table_and_trade() {
     {
         let c: Vec<_> = line.split(',').collect();
         let t: u64 = c[0].parse().unwrap();
+        if cfg.use_value_percent == 100 {
+            let notional = c[2].parse::<i64>().unwrap() * c[3].parse::<i64>().unwrap();
+            assert!(notional > crate::exchange::fee(notional));
+        }
         for col in [4, 5] {
             let id = c[col].parse::<u64>().unwrap();
             assert!(locks
@@ -245,4 +261,72 @@ fn season_outputs_reconcile_every_table_and_trade() {
         fs::remove_file(entry.unwrap().path()).unwrap();
     }
     fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn table_can_open_with_only_the_subsidy_in_treasury() {
+    let mut cfg = config();
+    cfg.entry_fee_cents = 500;
+    cfg.treasury_cents = cfg.purse_cents - 8 * cfg.entry_fee_cents;
+    assert!(cfg.validate().is_ok());
+    let g = Gear::new(Kind::Elephant);
+    let entrants: Vec<_> = (0..8).map(|i| (i, g)).collect();
+    let mut ex = Exchange::new(
+        (0..8).map(|_| Account::new(500)).collect(),
+        cfg.treasury_cents,
+        5,
+    );
+    for a in &mut ex.accounts {
+        a.add(Asset::Gear(g), 1);
+    }
+    let mut ledger = Ledger::default();
+    let table = Table::open(1, 0, &entrants, &mut ex, &cfg, &mut ledger);
+    assert_eq!(table.purse, 8000);
+    assert_eq!(ledger.entry_fees, 4000);
+    assert_eq!(ex.treasury, 0);
+    assert!(ex.accounts.iter().all(|a| a.cash == 0));
+    cfg.entry_fee_cents = 1001;
+    assert!(cfg.validate().is_err());
+}
+
+#[test]
+fn forged_gear_preserves_material_mass_and_matures_before_use() {
+    let mut cfg = config();
+    let g = Gear::new(Kind::Tiger);
+    let mat = Asset::Material(g.kind);
+    let mut ex = Exchange::new(vec![Account::new(150)], 0, 5);
+    ex.accounts[0].add(mat, 8);
+    assert!(!ex.forge(0, 0, g.kind, &cfg));
+    cfg.allow_forging = true;
+    ex.accounts[0].unlock = 3;
+    assert!(!ex.forge(0, 2, g.kind, &cfg));
+    assert_eq!(ex.accounts[0].qty(mat), 8);
+    assert!(ex.forge(0, 3, g.kind, &cfg));
+    assert_eq!(ex.accounts[0].qty(mat), 0);
+    assert_eq!(ex.accounts[0].qty(Asset::Gear(g)) * g.points(), 8);
+    assert_eq!(
+        (ex.accounts[0].cash, ex.treasury, ex.forge_fees),
+        (0, 150, 150)
+    );
+    ex.accounts[0].mature(7);
+    assert_eq!(ex.accounts[0].ready_gear(g), 0);
+    ex.accounts[0].mature(8);
+    assert_eq!(ex.accounts[0].ready_gear(g), 1);
+}
+
+#[test]
+fn resale_marks_ignore_the_open_tick_and_isolated_extreme_print() {
+    let cfg = config();
+    let gear = Asset::Gear(Gear::new(Kind::Tiger));
+    let mut ex = Exchange::new(vec![Account::new(0), Account::new(50000)], 0, 5);
+    ex.accounts[0].add(gear, 11);
+    for (tick, price, qty) in [(1, 250, 10), (2, 6000, 1)] {
+        assert!(ex.quote(0, tick, gear, Side::Sell, price, qty));
+        assert!(ex.quote(1, tick, gear, Side::Buy, price, qty));
+    }
+    let mark = |tick| crate::valuation::MarketMarks::new(&ex, &cfg, tick).estimate(gear);
+    assert_eq!(mark(1).2, "discounted_material");
+    assert_eq!(mark(2), (250, 10, "volume_weighted_median"));
+    assert_eq!(mark(3), (250, 11, "volume_weighted_median"));
+    assert_eq!(mark(32).2, "discounted_material");
 }

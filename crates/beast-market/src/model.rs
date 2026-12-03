@@ -4,6 +4,10 @@ use std::collections::{BTreeMap, VecDeque};
 
 pub const DURABILITY: u8 = 4;
 
+fn default_leopard_drop_chance() -> f64 {
+    0.75
+}
+
 fn default_purchase_delay() -> u32 {
     5
 }
@@ -94,9 +98,17 @@ pub struct Config {
     pub opening_per_kind: i64,
     pub treasury_cents: i64,
     pub purse_cents: i64,
+    #[serde(default)]
+    pub entry_fee_cents: i64,
+    #[serde(default)]
+    pub allow_forging: bool,
+    #[serde(default)]
+    pub use_value_percent: u8,
     pub upgrade_fee_cents: i64,
     pub leopard_start: u32,
     pub leopard_end: u32,
+    #[serde(default = "default_leopard_drop_chance")]
+    pub leopard_drop_chance: f64,
     pub featured_level_bonus: f64,
     pub valuation_ticks: u32,
     pub valuation_min_units: i64,
@@ -104,6 +116,14 @@ pub struct Config {
 
 impl Config {
     pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.use_value_percent <= 100,
+            "use_value_percent must be 0..=100"
+        );
+        ensure!(
+            (0..=self.purse_cents / 8).contains(&self.entry_fee_cents),
+            "entry fees exceed the purse or are negative"
+        );
         ensure!(
             self.ticks.checked_add(self.purchase_delay_ticks).is_some(),
             "equipment maturity tick overflow"
@@ -117,8 +137,8 @@ impl Config {
             "require at least eight players with representable IDs"
         );
         ensure!(
-            0 < self.purse_cents && self.purse_cents <= self.treasury_cents,
-            "treasury must cover the first purse"
+            0 < self.purse_cents && self.table_subsidy() <= self.treasury_cents,
+            "treasury must cover the first table subsidy"
         );
         ensure!(
             self.opening_cash_cents > 0 && self.opening_per_kind > 0,
@@ -132,6 +152,7 @@ impl Config {
             self.players as i128 * i128::from(self.opening_per_kind) * 5 * 8 + max_tables * 24;
         ensure!(
             max_tables < i128::from(u32::MAX) / 8
+                && opening_cash + max_tables * i128::from(self.purse_cents) <= i128::from(i64::MAX)
                 && opening_cash + max_points * 1600 < i128::from(i64::MAX) / 128,
             "scenario exceeds integer accounting range"
         );
@@ -148,6 +169,10 @@ impl Config {
             "invalid leopard event interval"
         );
         ensure!(
+            (0.0..=1.0).contains(&self.leopard_drop_chance),
+            "invalid leopard drop chance"
+        );
+        ensure!(
             self.featured_level_bonus.is_finite() && self.featured_level_bonus.abs() <= 10.,
             "invalid event strength"
         );
@@ -155,6 +180,9 @@ impl Config {
     }
     pub fn leopard_event(&self, tick: u32) -> bool {
         (self.leopard_start..self.leopard_end).contains(&tick)
+    }
+    pub fn table_subsidy(&self) -> i64 {
+        self.purse_cents - 8 * self.entry_fee_cents
     }
 }
 
@@ -171,6 +199,7 @@ pub struct Stats {
     pub buys: i64,
     pub sells: i64,
     pub upgrades: u32,
+    pub forges: u32,
     pub starts: u32,
     pub retreats: u32,
     pub eliminations: u32,

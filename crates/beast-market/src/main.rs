@@ -5,6 +5,8 @@ mod model;
 mod season;
 #[cfg(test)]
 mod tests;
+mod use_value;
+mod valuation;
 
 use anyhow::{bail, Context, Result};
 use model::Config;
@@ -35,14 +37,22 @@ fn main() -> Result<()> {
         Some(path) => {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?
         }
-        None => include_str!("../scenarios/v2.toml").to_owned(),
+        None => include_str!("../scenarios/v3.toml").to_owned(),
     };
     let mut cfg: Config = toml::from_str(&source)?;
     if let Some(s) = seed {
         cfg.seed = s
     }
     cfg.validate()?;
-    let dir = output.unwrap_or_else(|| PathBuf::from(format!("runs/beast-v2-{}", cfg.seed)));
+    let dir = output.unwrap_or_else(|| {
+        let version =
+            if cfg.use_value_percent == 0 && !cfg.allow_forging && cfg.entry_fee_cents == 0 {
+                "v2"
+            } else {
+                "v3"
+            };
+        PathBuf::from(format!("runs/beast-{version}-{}", cfg.seed))
+    });
     let summary = season::run(&cfg, &dir)?;
     println!(
         "{} tables, {} trades, {} upgrades; report in {}",
