@@ -6,13 +6,112 @@ use super::*;
 pub(super) struct Supply {
     asks: Vec<(i64, i64)>,
     bids: Vec<(i64, i64)>,
+    // Cumulative traded quantities by price, from the eight previous completed ticks.
+    prints: Vec<(i64, i64)>,
+    lifted: Vec<(i64, i64)>,
 }
 
-pub(super) fn supplies(ex: &Exchange, enabled: bool) -> [Supply; 5] {
+fn cumulative(prices: BTreeMap<i64, i64>) -> Vec<(i64, i64)> {
+    let mut volume = 0;
+    prices
+        .into_iter()
+        .map(|(price, qty)| {
+            volume += qty;
+            (price, volume)
+        })
+        .collect()
+}
+
+impl Supply {
+    fn restock_ticks(&self, qty: i64, limit: i64) -> u32 {
+        let end = self.prints.partition_point(|&(price, _)| price <= limit);
+        let units = end.checked_sub(1).map_or(0, |i| self.prints[i].1);
+        if units == 0 {
+            return u32::MAX;
+        }
+        u32::try_from((qty * 8 + units - 1) / units).unwrap_or(u32::MAX)
+    }
+    pub(super) fn wait_price(&self, qty: i64, wait: u32) -> Option<i64> {
+        let volume = self.prints.last()?.1;
+        // Target the price at which enough volume normally trades within the waiting window.
+        let needed = (qty * 8 / i64::from(wait.max(1))).clamp((volume / 4).max(1), volume);
+        Some(self.prints[self.prints.partition_point(|&(_, n)| n < needed)].0)
+    }
+
+    pub(super) fn probe_price(
+        &self,
+        book: &market::book::StockMarket,
+        own: Option<&Order>,
+        last_fill: crate::adaptive::AskFill,
+        floor: i64,
+    ) -> Option<i64> {
+        let volume = self.lifted.last()?.1;
+        // Try one unit. A fivefold step at four cents is only sixteen additional cents.
+        let candidate = last_fill
+            .price
+            .saturating_add(
+                last_fill
+                    .price
+                    .saturating_mul(4)
+                    .min(16)
+                    .max(last_fill.price / 12)
+                    .max(1),
+            )
+            .max(floor)
+            .max(outside(book, Side::Buy, own).unwrap_or(0).saturating_add(1));
+        let low = self.lifted.partition_point(|&(p, _)| p < candidate);
+        let paid_above = volume - low.checked_sub(1).map_or(0, |i| self.lifted[i].1);
+        let ahead: i64 = book
+            .price_levels(Side::Sell)
+            .take_while(|&(p, _, _)| p <= candidate)
+            .map(|(p, n, _)| {
+                n - own
+                    .filter(|o| o.side == Side::Sell && o.price == p)
+                    .map_or(0, |o| o.qty)
+            })
+            .sum();
+        let at_last = self.lifted.partition_point(|&(p, _)| p < last_fill.price);
+        let recently_bought = volume - at_last.checked_sub(1).map_or(0, |i| self.lifted[i].1);
+        // A busy low-priced book can discover a new price even before the first
+        // higher print. Require both turnover and still-funded demand near the last sale.
+        let bids: i64 = book
+            .price_levels(Side::Buy)
+            .rev()
+            .take_while(|&(p, _, _)| p >= last_fill.price)
+            .map(|(p, n, _)| {
+                n - own
+                    .filter(|o| o.side == Side::Buy && o.price == p)
+                    .map_or(0, |o| o.qty)
+            })
+            .sum();
+        (paid_above >= 4 * (ahead + 1) || (recently_bought >= 8 * (ahead + 1) && bids > ahead))
+            .then_some(candidate)
+    }
+}
+
+pub(super) fn supplies(ex: &Exchange, enabled: bool, tick: u32) -> [Supply; 5] {
     KINDS.map(|kind| {
         if enabled {
-            if let Some(book) = ex.books.get(&Asset::Gear(Gear::new(kind))) {
+            if let Some(book) = ex.books.get(&Asset::Gear(ex.recipe.base(kind))) {
+                let mut prints = BTreeMap::new();
+                let mut lifted = BTreeMap::new();
+                if ex.recipe == Recipe::FiveLevelTiers {
+                    for trade in book
+                        .tape
+                        .iter()
+                        .rev()
+                        .take_while(|t| t.tick >= tick.saturating_sub(8))
+                        .filter(|t| t.tick < tick)
+                    {
+                        *prints.entry(trade.price).or_default() += trade.qty;
+                        if trade.aggressor == Side::Buy {
+                            *lifted.entry(trade.price).or_default() += trade.qty;
+                        }
+                    }
+                }
                 return Supply {
+                    prints: cumulative(prints),
+                    lifted: cumulative(lifted),
                     asks: book
                         .price_levels(Side::Sell)
                         .map(|(p, n, _)| (p, n))
@@ -220,7 +319,7 @@ impl Prices {
         if !a.can_equip(kind) {
             return None;
         }
-        let base = Gear::new(kind);
+        let base = cfg.recipe().base(kind);
         let main = self.owned_main(a, kind);
         if main.is_some() && a.match_purchase.is_some_and(|(g, _, _)| Some(g) == main) {
             return None;
@@ -230,6 +329,10 @@ impl Prices {
         let supply = &self.supplies[kind as usize];
         let own = a.orders.get(&asset);
         let held = a.owned_gear(base) - i64::from(main == Some(base));
+        let budget = a.cash
+            + own
+                .filter(|o| c.base_market && o.side == Side::Buy)
+                .map_or(0, |o| (o.price + fee(o.price)) * o.qty);
         let bound = a
             .permanent
             .keys()
@@ -293,20 +396,29 @@ impl Prices {
             let copies = cfg.recipe().invested(target) - cfg.recipe().invested(start.level)
                 + i64::from(main.is_none());
             let missing = (copies - held).max(0);
-            let Some((mut procurement, last, filled)) =
-                sweep(supply.asks.iter().copied(), missing, own)
-            else {
+            let patient_price = (cfg.recipe() == Recipe::FiveLevelTiers)
+                .then(|| supply.wait_price(missing, cfg.lock_ticks))
+                .flatten();
+            let Some((mut procurement, last, filled)) = sweep(
+                supply
+                    .asks
+                    .iter()
+                    .copied()
+                    .take_while(|&(p, _)| patient_price.is_none_or(|cap| p <= cap)),
+                missing,
+                own,
+            ) else {
                 break;
             };
             if filled < missing {
-                if !a.procurement || filled == 0 {
+                if !a.procurement || filled == 0 && patient_price.is_none() {
                     break;
                 }
                 // A partial basket is an estimate. Reprice the unfilled part each visit.
-                let price = self.restock_price(asset, last);
+                let price = patient_price.unwrap_or_else(|| self.restock_price(asset, last));
                 procurement += (missing - filled) * (price + fee(price));
             }
-            if procurement > a.cash - fees {
+            if procurement > budget - fees {
                 break;
             }
             let steps = target - start.level;
@@ -320,7 +432,11 @@ impl Prices {
                 })
                 .saturating_add(steps);
             let ready = if filled < missing {
-                ready.saturating_add(cfg.purchase_delay_ticks.max(1))
+                ready.saturating_add(
+                    patient_price.map_or(cfg.purchase_delay_ticks.max(1), |limit| {
+                        supply.restock_ticks(missing - filled, limit)
+                    }),
+                )
             } else {
                 ready
             };
@@ -335,11 +451,11 @@ impl Prices {
                 (fees, games.min(life(goal))),
                 (fees + c.bind_fee(goal), games),
             ] {
-                if (reserve != fees && !a.may_bind) || procurement > a.cash - reserve {
+                if (reserve != fees && !a.may_bind) || procurement > budget - reserve {
                     continue;
                 }
                 let play =
-                    value(Loadout::Equipped(goal), a.cash - reserve - procurement) - baseline;
+                    value(Loadout::Equipped(goal), budget - reserve - procurement) - baseline;
                 let displaced = alternative.map_or(0., |(premium, lifetime)| {
                     let overlap = (uses + lifetime - games).max(0.).min(uses.min(lifetime));
                     play.max(0.).min(premium) * overlap
@@ -369,6 +485,36 @@ impl Prices {
 mod tests {
     use super::*;
     use crate::arena::{Ledger, Table};
+
+    #[test]
+    fn probe_uses_completed_volume_and_funded_demand_beyond_the_last_price() {
+        let base = Recipe::FiveLevelTiers.base(Kind::Mouse);
+        let asset = Asset::Gear(base);
+        let mut ex = Exchange::new((0..4).map(|_| Account::new(10000)).collect(), 0, 1);
+        ex.recipe = Recipe::FiveLevelTiers;
+        ex.adaptive = true;
+        ex.accounts[0].add(asset, 20);
+        assert!(ex.quote(0, 0, asset, Side::Sell, 4, 10));
+        assert!(ex.quote(1, 0, asset, Side::Buy, 4, 10));
+        assert!(ex.quote(2, 0, asset, Side::Buy, 4, 5));
+        let previous = ex.accounts[0].last_ask_fill[&asset];
+        let probe = |ex: &Exchange, tick| {
+            supplies(ex, true, tick)[Kind::Mouse as usize].probe_price(
+                &ex.books[&asset],
+                None,
+                previous,
+                4,
+            )
+        };
+        assert_eq!(probe(&ex, 0), None);
+        assert_eq!(probe(&ex, 1), Some(20));
+        assert!(ex.probe(0, 1, asset, 20));
+        assert_eq!(probe(&ex, 2), None); // Even one unit ahead is too much for this flow.
+        assert!(ex.quote(3, 3, asset, Side::Buy, 20, 1));
+        assert_eq!(ex.quote_stats.volume_probes, 1);
+        assert_eq!(ex.quote_stats.volume_probe_fills_within_two, 1);
+        assert_eq!(probe(&ex, 12), None);
+    }
 
     fn setup() -> (Config, Exchange) {
         let mut cfg: Config = toml::from_str(include_str!("../../scenarios/v11.toml")).unwrap();
@@ -512,6 +658,37 @@ mod tests {
         );
         assert!(ex.upgrade_with_copies(0, 1010, main, &cfg));
         assert_eq!(ex.accounts[0].ready_gear(ex.recipe.at_level(main, 7)), 1);
+    }
+
+    #[test]
+    fn workshop_can_fund_a_bid_before_there_is_another_seller() {
+        let cfg: Config = toml::from_str(include_str!("../../scenarios/v13.toml")).unwrap();
+        let mut ex = Exchange::new(
+            (0..8)
+                .map(|_| Account::new(cfg.opening_cash_cents))
+                .collect(),
+            0,
+            1,
+        );
+        ex.recipe = cfg.recipe();
+        ex.adaptive = true;
+        let base = ex.recipe.base(Kind::Leopard);
+        let main = ex.recipe.at_level(base, 6);
+        let asset = Asset::Gear(base);
+        ex.accounts[0].procurement = true;
+        ex.accounts[0].equipment_planner = true;
+        ex.accounts[0].add(Asset::Gear(main), 1);
+        ex.accounts[1].add(asset, 100);
+        assert!(ex.quote(1, 999, asset, Side::Sell, 4, 100));
+        assert!(ex.quote(2, 999, asset, Side::Buy, 4, 100));
+        assert_eq!(ex.best(asset, Side::Sell), None);
+        let field = Appearances::from([(Some((Kind::Lion, 6)), 100)]);
+        let p = History::default().prices(&field, 1000, &cfg, &ex);
+        p.prepare_entry(&p, 0, &mut ex, &cfg, true);
+        let order = ex.accounts[0].orders[&asset];
+        assert!(order.for_upgrade && order.side == Side::Buy && order.price == 4);
+        assert_eq!(ex.accounts[0].cash, cfg.opening_cash_cents - order.qty * 5);
+        assert_eq!(ex.accounts[0].owned_gear(base), 0);
     }
 
     #[test]

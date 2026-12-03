@@ -46,10 +46,73 @@ impl Prices {
         if p.missing <= 0 {
             return None;
         }
-        let base = Gear::new(kind);
+        let base = cfg.recipe().base(kind);
         let asset = Asset::Gear(base);
-        let book = ex.books.get(&asset)?;
         let own = a.orders.get(&asset);
+        if cfg.recipe() == Recipe::FiveLevelTiers {
+            let supply = &self.supplies[kind as usize];
+            let usual = supply
+                .wait_price(p.missing, cfg.lock_ticks)
+                .or_else(|| ex.best(asset, Side::Sell))
+                .unwrap_or_else(|| self.mark(asset))
+                .max(1);
+            let cash = a.cash
+                + own
+                    .filter(|o| o.side == Side::Buy)
+                    .map_or(0, |o| (o.price + fee(o.price)) * o.qty)
+                - p.reserve_fee;
+            let main = p.main.unwrap_or(base);
+            let next = cfg.recipe().at_level(main, main.level + 1);
+            let next_play = self
+                .wager_with(Loadout::Equipped(next), Some(0.), a, cfg, a.cash, false)
+                .1;
+            let one_table = (next_play - entry_value).max(0.) as i64;
+            let limit = (p.unit_budget.floor() as i64).min(usual).max(0);
+            if limit < 1 || cash < limit + fee(limit) {
+                return None;
+            }
+            let qty = p.missing.min(cash / (limit + fee(limit)));
+            // Pay a premium only if it buys an earlier playable grade. Test the entire
+            // premium over a patient bid, not the value of every future tournament.
+            let next_missing = (cfg.recipe().copies(main)
+                + i64::from(p.main.is_none() || main == base)
+                - a.owned_gear(base))
+            .max(0);
+            let book = ex.books.get(&asset);
+            let immediate = if next_missing > 0 && next_missing <= qty {
+                book.and_then(|b| {
+                    acquisition(
+                        b.price_levels(Side::Sell).map(|(p, n, _)| (p, n)),
+                        next_missing,
+                        own,
+                    )
+                })
+                .filter(|&(cost, worst)| {
+                    cost <= next_missing * (limit + fee(limit)) + one_table
+                        && cost <= (p.unit_budget * next_missing as f64) as i64
+                        && worst + fee(worst) <= cash / next_missing
+                })
+            } else {
+                None
+            };
+            let (price, order_qty) =
+                immediate.map_or((limit, qty), |(_, price)| (price, next_missing));
+            let expected = immediate.map_or(0, |(cost, _)| cost)
+                + (p.missing - if immediate.is_some() { next_missing } else { 0 })
+                    * (limit + fee(limit));
+            let forgone = liquidation(supply.bids.iter().copied(), p.copies - p.missing, own);
+            let gain = p.unit_budget * p.copies as f64 - (expected + forgone) as f64 - wait_cost;
+            return Some((
+                EntryPlan::BuyMaterials {
+                    base,
+                    limit: price,
+                    qty: order_qty,
+                    partial: order_qty < p.missing,
+                },
+                gain,
+            ));
+        }
+        let book = ex.books.get(&asset)?;
         let (spend, limit, qty) = sweep(
             book.price_levels(Side::Sell).map(|(p, n, _)| (p, n)),
             p.missing,
@@ -143,7 +206,7 @@ impl Prices {
     }
 
     fn stocked_for_next_step(&self, a: &Account, kind: Kind, cfg: &Config) -> bool {
-        let base = Gear::new(kind);
+        let base = cfg.recipe().base(kind);
         let main = self.owned_main(a, kind).unwrap_or(base);
         a.owned_gear(base) >= cfg.recipe().copies(main) + i64::from(main == base)
     }

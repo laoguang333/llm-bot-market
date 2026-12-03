@@ -1,6 +1,6 @@
 use crate::{
     exchange::{fee, Exchange},
-    model::{Account, Asset, Gear, Order, KINDS},
+    model::{Account, Asset, Order, KINDS},
 };
 use bot_api::Side;
 use market::book::StockMarket;
@@ -78,6 +78,12 @@ pub struct RaisedFill {
 
 #[derive(Default, Serialize)]
 pub struct QuoteStats {
+    pub volume_probes: u64,
+    pub volume_probe_fills: u64,
+    pub volume_probe_fills_within_two: u64,
+    pub volume_probe_example: Option<RaisedFill>,
+    pub passive_project_units: i64,
+    pub locked_maker_units: i64,
     pub raised_orders: u64,
     pub raised_units_offered: i64,
     pub raised_units_filled: i64,
@@ -179,12 +185,15 @@ impl DropHistory {
 }
 
 pub fn drop_bids(ex: &Exchange) -> [i64; 5] {
-    KINDS.map(|k| ex.best(Asset::Gear(Gear::new(k)), Side::Buy).unwrap_or(0))
+    KINDS.map(|k| {
+        ex.best(Asset::Gear(ex.recipe.base(k)), Side::Buy)
+            .unwrap_or(0)
+    })
 }
 
 pub fn cargo_prices(ex: &Exchange) -> [i64; 5] {
     KINDS.map(|k| {
-        let asset = Asset::Gear(Gear::new(k));
+        let asset = Asset::Gear(ex.recipe.base(k));
         ex.best(asset, Side::Buy)
             .or_else(|| {
                 ex.books

@@ -1,6 +1,9 @@
 use crate::{arena::probability, exchange::Exchange, model::*};
 use bot_api::Side;
-use rand::{seq::SliceRandom, Rng};
+use rand::{
+    seq::{IteratorRandom, SliceRandom},
+    Rng,
+};
 
 // Benchmark players observe their own free inventory, public prints/book, and published bouts.
 fn mark(ex: &Exchange, asset: Asset) -> i64 {
@@ -209,12 +212,15 @@ pub fn forge_choice(a: &Account, cfg: &Config) -> Option<Kind> {
 pub fn trade(id: usize, tick: u32, ex: &mut Exchange, cfg: &Config, rng: &mut impl Rng) {
     let a = &ex.accounts[id];
     if !a.bag.is_empty() && rng.gen_ratio(1, 4) {
-        let (asset, qty) = a
-            .bag
-            .iter()
-            .nth(rng.gen_range(0..a.bag.len()))
-            .map(|(&k, &n)| (k, n))
-            .unwrap();
+        let offer = if ex.recipe == Recipe::FiveLevelTiers {
+            a.bag
+                .iter()
+                .filter(|(asset, _)| ex.recipe.tradable(**asset))
+                .choose(rng)
+        } else {
+            a.bag.iter().nth(rng.gen_range(0..a.bag.len()))
+        };
+        let Some((&asset, &qty)) = offer else { return };
         let floor = ex.reference(asset) * 77 / 100;
         let price = ex
             .best(asset, Side::Buy)
@@ -264,6 +270,8 @@ pub fn trade(id: usize, tick: u32, ex: &mut Exchange, cfg: &Config, rng: &mut im
     };
     let asset = if let Some(a) = listed {
         a
+    } else if cfg.recipe() == Recipe::FiveLevelTiers {
+        Asset::Gear(cfg.recipe().base(kind))
     } else if !cfg.beast_loot && rng.gen_ratio(1, 9) {
         Asset::Material(kind)
     } else if rng.gen_ratio(1, 5) {

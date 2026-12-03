@@ -42,9 +42,9 @@ fn initial(cfg: &Config) -> (Exchange, [i64; 5], i64) {
     for _ in 0..cfg.players {
         let mut a = Account::new(cfg.opening_cash_cents);
         for k in KINDS {
-            let asset = Asset::Gear(Gear::new(k));
+            let asset = Asset::Gear(cfg.recipe().base(k));
             a.add(asset, cfg.opening_per_kind);
-            mass[k as usize] += cfg.opening_per_kind * asset.points();
+            mass[k as usize] += cfg.opening_per_kind * cfg.recipe().points(asset);
             a.opening +=
                 cfg.opening_per_kind * cfg.recipe().reference(asset, &cfg.base_prices_cents);
         }
@@ -129,7 +129,8 @@ fn audit(
     let mut expected = BTreeMap::new();
     for a in &ex.accounts {
         ensure!(
-            a.cash >= 0 && (a.unlock <= tick || a.orders.is_empty()),
+            a.cash >= 0
+                && (ex.recipe == Recipe::FiveLevelTiers || a.unlock <= tick || a.orders.is_empty()),
             "wallet/lock at {tick}"
         );
         cash += a.cash;
@@ -236,7 +237,14 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     let file = |name: &str| -> Result<_> { Ok(BufWriter::new(File::create(dir.join(name))?)) };
     let mut log = file("events.jsonl")?;
     let mut books = file("books.csv")?;
-    writeln!(books,"tick,asset,best_bid,best_ask,bid_qty,ask_qty,buy_units,sell_units,bought_on_arrival,sold_on_arrival{}",if cfg.adaptive_market {",bid_orders,ask_orders"} else {""})?;
+    write!(books,"tick,asset,best_bid,best_ask,bid_qty,ask_qty,buy_units,sell_units,bought_on_arrival,sold_on_arrival")?;
+    if cfg.adaptive_market {
+        write!(books, ",bid_orders,ask_orders")?;
+    }
+    if cfg.recipe() == Recipe::FiveLevelTiers {
+        write!(books, ",buy20_max_fee_cents")?;
+    }
+    writeln!(books)?;
     let (mut ex, mass, money) = initial(cfg);
     ex.adaptive = cfg.adaptive_market;
     ex.recipe = cfg.recipe();

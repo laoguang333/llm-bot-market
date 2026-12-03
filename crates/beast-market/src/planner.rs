@@ -149,7 +149,7 @@ pub fn choose(
             if fee > a.cash || !a.can_feed_copies(g, cfg.recipe()) {
                 continue;
             }
-            let base = Gear::new(g.kind);
+            let base = cfg.recipe().base(g.kind);
             let copies = cfg.recipe().copies(g);
             let consumed = |gear| i64::from(gear == g) + i64::from(gear == base) * copies;
             let inputs = if g == base {

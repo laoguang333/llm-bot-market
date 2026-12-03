@@ -17,6 +17,13 @@ pub fn fee(notional: i64) -> i64 {
     notional / 5000 + i64::from(notional % 5000 != 0)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Intent {
+    Quote(Side),
+    Upgrade,
+    Probe,
+}
+
 pub struct Exchange {
     pub recipe: Recipe,
     pub base_prices: [i64; 5],
@@ -100,7 +107,10 @@ impl Exchange {
         price: i64,
         qty: i64,
     ) -> bool {
-        self.submit(id, tick, asset, (side, false), price, qty)
+        self.submit(id, tick, asset, Intent::Quote(side), price, qty)
+    }
+    pub fn probe(&mut self, id: usize, tick: u32, asset: Asset, price: i64) -> bool {
+        self.submit(id, tick, asset, Intent::Probe, price, 1)
     }
     pub fn buy_for_upgrade(
         &mut self,
@@ -110,20 +120,25 @@ impl Exchange {
         price: i64,
         qty: i64,
     ) -> bool {
-        self.submit(id, tick, Asset::Gear(gear), (Side::Buy, true), price, qty)
+        self.submit(id, tick, Asset::Gear(gear), Intent::Upgrade, price, qty)
     }
     fn submit(
         &mut self,
         id: usize,
         tick: u32,
         asset: Asset,
-        intent: (Side, bool),
+        intent: Intent,
         price: i64,
         qty: i64,
     ) -> bool {
-        let (side, for_upgrade) = intent;
+        let side = match intent {
+            Intent::Quote(s) => s,
+            Intent::Probe => Side::Sell,
+            Intent::Upgrade => Side::Buy,
+        };
+        let for_upgrade = intent == Intent::Upgrade;
         let a = &self.accounts[id];
-        if tick < a.unlock || price <= 0 || qty <= 0 {
+        if !self.recipe.tradable(asset) || tick < a.unlock || price <= 0 || qty <= 0 {
             return false;
         }
         let Some(unit) = price.checked_add(fee(price)) else {
@@ -147,9 +162,20 @@ impl Exchange {
             return false;
         }
         if self.adaptive && old.is_some_and(|o| (o.side, o.price, o.qty) == (side, price, qty)) {
+            if for_upgrade {
+                self.accounts[id]
+                    .orders
+                    .get_mut(&asset)
+                    .unwrap()
+                    .for_upgrade = true;
+            }
             return true; // Keep the original time priority and the actual waiting time.
         }
         self.cancel(id, asset);
+        if intent == Intent::Probe {
+            self.quote_stats.volume_probes += 1;
+            self.accounts[id].last_probe[asset.kind() as usize] = Some(tick);
+        }
         match side {
             Side::Buy => self.accounts[id].cash -= reserve,
             Side::Sell => self.accounts[id].add(asset, -qty),
@@ -163,8 +189,42 @@ impl Exchange {
             let maker = f.account as usize;
             let maker_account = &mut self.accounts[maker];
             let maker_order = maker_account.orders.get_mut(&asset).unwrap();
+            let upgrade_fill = for_upgrade
+                || (self.recipe == Recipe::FiveLevelTiers
+                    && side == Side::Sell
+                    && maker_order.for_upgrade);
+            if self.recipe == Recipe::FiveLevelTiers
+                && side == Side::Sell
+                && maker_order.for_upgrade
+            {
+                self.quote_stats.passive_project_units += f.qty;
+            }
+            if maker_account.unlock > tick {
+                self.quote_stats.locked_maker_units += f.qty;
+            }
+            if intent == Intent::Probe || maker_order.volume_probe {
+                self.quote_stats.volume_probe_fills += 1;
+                self.quote_stats.volume_probe_fills_within_two +=
+                    u64::from(intent == Intent::Probe || tick - maker_order.posted <= 2);
+            }
             if self.adaptive && side == Side::Buy {
                 let delay = tick - maker_order.posted;
+                if maker_order.volume_probe
+                    && maker_order.posted >= 60
+                    && self.quote_stats.volume_probe_example.is_none()
+                {
+                    let previous = maker_account.last_ask_fill[&asset];
+                    self.quote_stats.volume_probe_example = Some(RaisedFill {
+                        seller: maker,
+                        asset: asset.label(),
+                        previous_ask_tick: previous.tick - previous.delay,
+                        previous_fill_tick: previous.tick,
+                        previous_cents: previous.price,
+                        next_ask_tick: maker_order.posted,
+                        next_fill_tick: tick,
+                        next_cents: f.price,
+                    });
+                }
                 self.quote_stats.fast_ask_units += if delay <= 1 { f.qty } else { 0 };
                 if maker_order.raised_after_fill {
                     self.quote_stats.raised_units_filled += f.qty;
@@ -222,15 +282,15 @@ impl Exchange {
                 }
             }
             if let Asset::Gear(g) = asset {
-                if for_upgrade {
+                if upgrade_fill {
                     self.project_seller_receipts[g.kind as usize] += amount - charge;
                 }
                 if self.trace_routes {
                     for r in &mut self.accounts[seller].routes {
                         r.sold(g, f.qty);
                     }
-                    if side == Side::Buy
-                        && g == Gear::new(g.kind)
+                    if (side == Side::Buy || upgrade_fill)
+                        && g == self.recipe.base(g.kind)
                         && amount + charge <= (self.base_prices[g.kind as usize] / 2) * f.qty
                     {
                         let a = &mut self.accounts[buyer];
@@ -240,7 +300,7 @@ impl Exchange {
                             crate::routes::newly_tried(a.fielded_kinds, g.kind),
                         );
                         a.routes[0].bought(g, f.qty, origin);
-                        if for_upgrade {
+                        if upgrade_fill {
                             a.routes[1].bought(g, f.qty, origin);
                         }
                     }
@@ -268,6 +328,8 @@ impl Exchange {
             let order = Order {
                 posted: tick,
                 raised_after_fill,
+                volume_probe: intent == Intent::Probe,
+                for_upgrade,
                 id: self.next_order,
                 qty: left,
                 price,
@@ -301,27 +363,44 @@ impl Exchange {
         for (&asset, book) in &self.books {
             let f = self.flow.remove(&asset).unwrap_or_default();
             let depth = |side| {
-                book.depth(side, usize::MAX)
-                    .iter()
-                    .map(|l| l.qty)
-                    .sum::<i64>()
+                book.price_levels(side)
+                    .fold((0_i64, 0_usize), |(units, orders), (_, n, count)| {
+                        (units + n, orders + count)
+                    })
             };
+            let (bid_qty, bid_orders) = depth(Side::Buy);
+            let (ask_qty, ask_orders) = depth(Side::Sell);
             write!(
                 out,
                 "{tick},{},{},{},{},{},{},{},{},{}",
                 asset.label(),
                 book.best(Side::Buy).unwrap_or(0),
                 book.best(Side::Sell).unwrap_or(0),
-                depth(Side::Buy),
-                depth(Side::Sell),
+                bid_qty,
+                ask_qty,
                 f.buy_units,
                 f.sell_units,
                 f.bought_on_arrival,
                 f.sold_on_arrival
             )?;
             if self.adaptive {
-                let orders = |side| book.price_levels(side).map(|(_, _, n)| n).sum::<usize>();
-                write!(out, ",{},{}", orders(Side::Buy), orders(Side::Sell))?;
+                write!(out, ",{bid_orders},{ask_orders}")?;
+            }
+            if self.recipe == Recipe::FiveLevelTiers {
+                let mut left = 20;
+                let mut cost = 0_i128;
+                for (price, qty, _) in book.price_levels(Side::Sell) {
+                    let take = left.min(qty);
+                    cost += i128::from(take) * i128::from(price + fee(price));
+                    left -= take;
+                    if left == 0 {
+                        break;
+                    }
+                }
+                write!(out, ",")?;
+                if left == 0 {
+                    write!(out, "{cost}")?;
+                }
             }
             writeln!(out)?;
         }
@@ -357,21 +436,14 @@ impl Exchange {
         if a.unlock > tick || a.cash < charge || !a.can_feed_copies(main, cfg.recipe()) {
             return false;
         }
-        let base = Gear::new(main.kind);
+        let base = cfg.recipe().base(main.kind);
         let recipe = cfg.recipe();
         let product = recipe.at_level(main, main.level + 1);
         if self.trace_routes {
             let owned_main = a.owned_gear(main);
             let owned_base = a.owned_gear(base);
             for r in &mut a.routes {
-                r.upgrade(
-                    main,
-                    product,
-                    cfg.recipe().copies(main),
-                    owned_main,
-                    owned_base,
-                    tick,
-                );
+                r.upgrade(recipe, main, product, owned_main, owned_base, tick);
             }
         }
         a.add(Asset::Gear(base), -cfg.recipe().copies(main));

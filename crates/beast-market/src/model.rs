@@ -60,11 +60,39 @@ pub enum Recipe {
     SmallSteps,
     MaterialIntensive,
     GradedDurability,
+    FiveLevelTiers,
 }
 impl Recipe {
+    // (starting band offset, cost at the milestone, subsequent per-grade increment).
+    const TIER_PREMIUMS: [(i64, i64, i64); 3] = [(0, 3, 0), (1, 35, 15), (2, 180, 45)];
+    pub fn base(self, kind: Kind) -> Gear {
+        Gear {
+            durability: if self == Self::FiveLevelTiers {
+                8
+            } else {
+                DURABILITY
+            },
+            ..Gear::new(kind)
+        }
+    }
+    pub fn tradable(self, asset: Asset) -> bool {
+        self != Self::FiveLevelTiers || asset == Asset::Gear(self.base(asset.kind()))
+    }
     pub fn copies(self, gear: Gear) -> i64 {
         match self {
             Self::Doubling => 1_i64 << gear.level,
+            Self::FiveLevelTiers => {
+                let target = i64::from(gear.level) + 1;
+                let tier = target / 5;
+                1 + target % 5 / 2
+                    + Self::TIER_PREMIUMS
+                        .iter()
+                        .map(|(offset, cost, step)| {
+                            let bands = (tier - offset).max(0);
+                            cost * bands.pow(2) + target % 5 * step * bands
+                        })
+                        .sum::<i64>()
+            }
             Self::SmallSteps => 1 + i64::from(gear.level) / 2,
             Self::MaterialIntensive | Self::GradedDurability => {
                 1 + i64::from(gear.level) / 2 + 3 * i64::from(gear.level.saturating_sub(2))
@@ -75,6 +103,20 @@ impl Recipe {
         let l = i64::from(level);
         match self {
             Self::Doubling => 1_i64 << level,
+            Self::FiveLevelTiers => {
+                let tier = l / 5;
+                let within = l % 5;
+                // Sum complete five-grade bands and the partial final band, including the main.
+                let premium: i64 = Self::TIER_PREMIUMS
+                    .iter()
+                    .map(|(offset, cost, step)| {
+                        let h = (tier - offset).max(0);
+                        cost * (5 * ((h - 1) * h * (2 * h - 1) / 6) + (within + 1) * h * h)
+                            + step * (5 * (h - 1) * h + within * (within + 1) / 2 * h)
+                    })
+                    .sum();
+                9 * tier + within + 1 + within * within / 4 + premium
+            }
             Self::SmallSteps | Self::MaterialIntensive | Self::GradedDurability => {
                 let extra = if matches!(self, Self::MaterialIntensive | Self::GradedDurability) {
                     (l - 3).max(0)
@@ -86,7 +128,9 @@ impl Recipe {
         }
     }
     pub fn at_level(self, main: Gear, level: u32) -> Gear {
-        let extra = if self == Self::GradedDurability {
+        let extra = if self == Self::FiveLevelTiers {
+            4 * (level - main.level)
+        } else if self == Self::GradedDurability {
             level - main.level
         } else {
             0
@@ -100,10 +144,12 @@ impl Recipe {
     pub fn points(self, asset: Asset) -> i64 {
         match asset {
             Asset::Material(_) => 1,
-            Asset::Gear(g) if self == Self::GradedDurability => {
+            Asset::Gear(g) if matches!(self, Self::GradedDurability | Self::FiveLevelTiers) => {
                 // A pristine piece contains exactly the full material cost at every grade.
                 let full = 8 * i128::from(self.invested(g.level));
-                (full * i128::from(g.durability) / i128::from(DURABILITY + g.level)) as i64
+                (full * i128::from(g.durability)
+                    / i128::from(self.at_level(self.base(g.kind), g.level).durability))
+                    as i64
             }
             Asset::Gear(g) => 2 * i64::from(g.durability) * self.invested(g.level),
         }
@@ -124,12 +170,6 @@ impl Asset {
         match self {
             Self::Gear(g) => g.kind,
             Self::Material(k) => k,
-        }
-    }
-    pub fn points(self) -> i64 {
-        match self {
-            Self::Gear(g) => g.points(),
-            Self::Material(_) => 1,
         }
     }
     pub fn label(self) -> String {
@@ -252,7 +292,9 @@ pub fn full_access() -> u8 {
 
 impl Config {
     pub fn recipe(&self) -> Recipe {
-        if self.graded_durability {
+        if self.championship.is_some_and(|c| c.base_market) {
+            Recipe::FiveLevelTiers
+        } else if self.graded_durability {
             Recipe::GradedDurability
         } else if self.championship.is_some_and(|c| c.material_intensive) {
             Recipe::MaterialIntensive
@@ -292,6 +334,14 @@ impl Config {
         ensure!(
             !self.graded_durability || self.championship.is_some_and(|c| c.material_intensive),
             "graded durability requires the material-intensive championship"
+        );
+        ensure!(
+            self.recipe() != Recipe::FiveLevelTiers
+                || self.graded_durability
+                    && self
+                        .championship
+                        .is_some_and(|c| c.material_intensive && c.plan_progression),
+            "base market requires graded championship progression"
         );
         let open = self.arena_rules == ArenaRules::Open;
         if let Some(c) = self.championship {
@@ -456,6 +506,8 @@ pub struct Order {
     pub id: u64,
     pub posted: u32,
     pub raised_after_fill: bool,
+    pub volume_probe: bool,
+    pub for_upgrade: bool,
     pub side: bot_api::Side,
     pub qty: i64,
     pub price: i64,
@@ -509,6 +561,7 @@ pub struct Account {
     pub stats: Stats,
     pub patience: f64,
     pub last_ask_fill: BTreeMap<Asset, crate::adaptive::AskFill>,
+    pub last_probe: [Option<u32>; 5],
 }
 impl Account {
     pub fn new(cash: i64) -> Self {
@@ -535,6 +588,7 @@ impl Account {
             stats: Stats::default(),
             patience: 0.5,
             last_ask_fill: BTreeMap::new(),
+            last_probe: [None; 5],
         }
     }
     pub fn title_value(&self, cash: i64, tick: u32, cfg: &Config) -> f64 {
@@ -555,7 +609,7 @@ impl Account {
         self.specialties & (1 << k as u8) != 0
     }
     pub fn can_feed_copies(&self, main: Gear, recipe: Recipe) -> bool {
-        let base = Gear::new(main.kind);
+        let base = recipe.base(main.kind);
         self.ready_gear(main) > 0
             && self.ready_gear(base) >= recipe.copies(main) + i64::from(main == base)
     }

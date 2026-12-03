@@ -1,6 +1,6 @@
 //! Lower bounds for a buyer's own buy -> upgrade -> arena path. No item IDs or
 //! FIFO assumptions: an input counts only when all unmarked copies cannot cover it.
-use crate::model::{Gear, Kind};
+use crate::model::{Gear, Kind, Recipe};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug)]
@@ -87,15 +87,15 @@ impl Route {
     }
     pub fn upgrade(
         &mut self,
+        recipe: Recipe,
         g: Gear,
         product: Gear,
-        copies: i64,
         owned_main: i64,
         owned_base: i64,
         tick: u32,
     ) {
-        let base = Gear::new(g.kind);
-        let feed = self.take(base, copies + i64::from(g == base), owned_base);
+        let base = recipe.base(g.kind);
+        let feed = self.take(base, recipe.copies(g) + i64::from(g == base), owned_base);
         if let Some((n, _)) = feed {
             self.by_kind[g.kind as usize].used += n;
             self.used_base += n;

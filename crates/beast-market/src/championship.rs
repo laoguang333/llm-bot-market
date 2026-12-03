@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 pub struct Championship {
     #[serde(default)]
     pub small_steps: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub base_market: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub volume_probing: bool,
     #[serde(default)]
     pub uniform_matchups: bool,
     #[serde(default = "standard_advantage")]
@@ -104,6 +108,10 @@ impl Championship {
     }
     pub fn bind_fee(self, g: Gear) -> i64 {
         let l = i64::from(g.level);
+        if self.base_market {
+            let tier = l / 5;
+            return self.binding_fee_cents * (4 + 20 * tier * tier + l % 5) / 4;
+        }
         let factor = if self.small_steps {
             1 + l * (l + 1) / 2
         } else {

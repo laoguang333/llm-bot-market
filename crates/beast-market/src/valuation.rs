@@ -85,18 +85,21 @@ impl MarketMarks {
         }
     }
     pub fn estimate(&self, asset: Asset) -> (i64, i64, &'static str) {
+        if !self.recipe.tradable(asset) {
+            return (0, 0, "personal_equipment");
+        }
         let (sample, method) = self.observed.get(&asset).copied().unwrap_or_default();
         if let Some(price) = sample.price {
             return (price, sample.volume, method);
         }
-        let base = Gear::new(asset.kind());
+        let base = self.recipe.base(asset.kind());
         let reference = self
             .observed
             .get(&Asset::Gear(base))
             .and_then(|(s, _)| s.price)
             .unwrap_or(self.base_prices[asset.kind() as usize]);
         (
-            reference * self.recipe.points(asset) * 3 / (base.points() * 4),
+            reference * self.recipe.points(asset) * 3 / (self.recipe.points(Asset::Gear(base)) * 4),
             sample.volume,
             "discounted_material",
         )
@@ -155,6 +158,10 @@ pub fn closing_marks(ex: &Exchange, cfg: &Config) -> BTreeMap<Asset, ClosingMark
         }
     }
     for (&asset, mark) in &mut marks {
+        if !cfg.recipe().tradable(asset) {
+            mark.method = "personal_equipment";
+            continue;
+        }
         let long = prints(
             ex,
             asset,

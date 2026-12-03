@@ -181,6 +181,90 @@ fn lock_cancels_both_sides_and_upgrade_preserves_wear() {
     assert_eq!(ex.accounts[0].cash, 850);
 }
 
+#[test]
+fn base_only_market_keeps_funded_orders_live_during_play() {
+    let cfg: Config = toml::from_str(include_str!("../scenarios/v13.toml")).unwrap();
+    let recipe = cfg.recipe();
+    let base = recipe.base(Kind::Mouse);
+    let asset = Asset::Gear(base);
+    let mut ex = Exchange::new((0..9).map(|_| Account::new(1000)).collect(), 0, 1);
+    ex.recipe = recipe;
+    ex.adaptive = true;
+    ex.accounts[8].add(asset, 3);
+    assert!(ex.buy_for_upgrade(0, 0, base, 20, 2));
+    assert_eq!(ex.accounts[0].cash, 958);
+    for unlisted in [
+        Asset::Material(Kind::Mouse),
+        Asset::Gear(Gear {
+            durability: 7,
+            ..base
+        }),
+        Asset::Gear(recipe.at_level(base, 1)),
+    ] {
+        ex.accounts[8].add(unlisted, 1);
+        assert!(!ex.quote(8, 0, unlisted, Side::Sell, 1, 1));
+        assert!(!ex.quote(0, 0, unlisted, Side::Buy, 1, 1));
+    }
+    let entrants: Vec<_> = (0..8).map(|id| (id, Loadout::Unarmed)).collect();
+    Table::open(1, 1, &entrants, &mut ex, &cfg, &mut Ledger::default());
+    assert!(!ex.quote(0, 2, asset, Side::Buy, 50, 2));
+    assert!(ex.quote(8, 2, asset, Side::Sell, 15, 2));
+    assert_eq!(ex.accounts[0].cash, 959);
+    assert_eq!(ex.accounts[8].cash, 1039);
+    assert_eq!(ex.fees, 2);
+    assert_eq!(ex.quote_stats.locked_maker_units, 2);
+    assert_eq!(ex.quote_stats.passive_project_units, 2);
+    assert_eq!(ex.accounts[0].ready_gear(base), 0);
+    ex.accounts[0].mature(3);
+    assert_eq!(ex.accounts[0].ready_gear(base), 2);
+    assert!(!ex.upgrade_with_copies(0, 3, base, &cfg));
+    assert!(ex.accounts[0].orders.is_empty());
+    let marks = crate::valuation::closing_marks(&ex, &cfg);
+    assert_eq!(
+        marks[&Asset::Gear(recipe.at_level(base, 1))].method,
+        "personal_equipment"
+    );
+}
+
+#[test]
+fn five_level_bands_reconcile_materials_binding_and_durability() {
+    let cfg: Config = toml::from_str(include_str!("../scenarios/v13.toml")).unwrap();
+    let r = cfg.recipe();
+    let base = r.base(Kind::Leopard);
+    let mut invested = 1;
+    let rules = cfg.championship.unwrap();
+    for target in 1..=50 {
+        let main = r.at_level(base, target - 1);
+        let result = r.at_level(base, target);
+        invested += r.copies(main);
+        assert_eq!(r.invested(target), invested);
+        assert_eq!(r.points(Asset::Gear(result)), 8 * invested);
+        assert_eq!(result.durability, 8 + 4 * target);
+        if target % 5 == 0 {
+            assert!(r.copies(main) > r.copies(r.at_level(base, target - 2)));
+            assert!(rules.bind_fee(result) - rules.bind_fee(main) > rules.binding_fee_cents);
+        }
+    }
+}
+
+#[test]
+fn visible_twenty_piece_cost_consumes_multiple_ask_levels() {
+    let recipe = Recipe::FiveLevelTiers;
+    let asset = Asset::Gear(recipe.base(Kind::Tiger));
+    let mut ex = Exchange::new(vec![Account::new(0), Account::new(0)], 0, 1);
+    ex.recipe = recipe;
+    ex.accounts[0].add(asset, 7);
+    ex.accounts[1].add(asset, 25);
+    assert!(ex.quote(0, 0, asset, Side::Sell, 4, 7));
+    let mut snapshot = Vec::new();
+    ex.record_books(0, &mut snapshot).unwrap();
+    assert!(snapshot.ends_with(b",\n"));
+    snapshot.clear();
+    assert!(ex.quote(1, 1, asset, Side::Sell, 20, 25));
+    ex.record_books(1, &mut snapshot).unwrap();
+    assert!(snapshot.ends_with(b",308\n")); // 7 × 5 cents + 13 × 21 cents.
+}
+
 // Independently replay the public files to catch ordering/locking bugs that aggregate audits miss.
 #[test]
 fn season_outputs_reconcile_every_table_and_trade() {
@@ -308,12 +392,12 @@ fn mixed_stock_and_resales_do_not_create_completed_routes() {
     let base = Gear::new(Kind::Tiger);
     let product = Gear { level: 1, ..base };
     r.bought(base, 1, Origin::purchase(2, 100, false));
-    r.upgrade(base, product, 1, 3, 3, 10);
+    r.upgrade(Recipe::Doubling, base, product, 3, 3, 10);
     r.enter(product, false, 1, 11, 0);
     assert_eq!((r.used_base, r.fielded), (0, 0));
     r.bought(base, 2, Origin::purchase(12, 100, false));
     r.sold(base, 1);
-    r.upgrade(base, product, 1, 2, 2, 20);
+    r.upgrade(Recipe::Doubling, base, product, 2, 2, 20);
     r.bind(product, 1);
     r.enter(product, true, 0, 21, 0);
     r.enter(product, true, 0, 31, 0);

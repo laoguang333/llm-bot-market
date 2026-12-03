@@ -135,7 +135,9 @@ impl Table {
                     ledger.unarmed_with_ready_gear += 1;
                 }
             }
-            ex.cancel_all(account);
+            if ex.recipe != Recipe::FiveLevelTiers {
+                ex.cancel_all(account);
+            }
             let a = &mut ex.accounts[account];
             assert!(a.unlock <= tick);
             match gear {
@@ -497,7 +499,8 @@ impl Table {
                     };
                     s.cargo[kind as usize] += 1;
                     ledger.produced_units[kind as usize] += 1;
-                    ledger.minted_points[kind as usize] += Gear::new(kind).points();
+                    ledger.minted_points[kind as usize] +=
+                        self.recipe.points(Asset::Gear(self.recipe.base(kind)));
                 }
             }
             let a = &mut ex.accounts[s.id];
@@ -510,11 +513,11 @@ impl Table {
             a.stats.prize_cents += cash[rank];
             for (k, n) in KINDS.into_iter().zip(s.cargo) {
                 if n > 0 {
-                    a.add(Asset::Gear(Gear::new(k)), n);
+                    a.add(Asset::Gear(self.recipe.base(k)), n);
                     ledger.extracted_units[k as usize] += n;
                     ledger.drops_by_kind[k as usize] += n as u64;
                     a.stats.drops += n as u64;
-                    a.stats.loot_points += n * Gear::new(k).points();
+                    a.stats.loot_points += n * self.recipe.points(Asset::Gear(self.recipe.base(k)));
                 }
             }
             let loot = materials.map(|shares| shares[rank]);

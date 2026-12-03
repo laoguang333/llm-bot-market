@@ -8,10 +8,16 @@
 
 ```powershell
 python -c "import subprocess; from tools.build_release import windows_build_budget; n=windows_build_budget(); subprocess.run(['cargo','build','--release','-p','beast-market','--jobs',str(n)],check=True)"
-.\target\release\beast-market.exe --seed 101001 --out runs/beast-v12-101001
+.\target\release\beast-market.exe --seed 101001 --out runs/beast-v13-101001
 ```
 
-模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 [v12 场景](../crates/beast-market/scenarios/v12.toml)，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。
+模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 v13，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。[默认场景](../crates/beast-market/scenarios/v13.toml)
+
+## v13 五种基础装市场
+
+只有零级、满 8 点耐久的普通装备可以交易。每种动物一个盘口。买入后等 1 tick 可使用，参赛占用 4 tick，已托管的买单和卖单在比赛期间继续撮合。普通装满耐久为 `8 + 4 × 等级`。升到 5、10、15 等级时，同款材料数量和永久化的现金费用都上一个台阶。赛程延长到 4,800 tick，前半季每桌发 16 件基础装，后半季发 20 件。
+
+卖家结合最近八个已结束 tick 的成交量、当前各档挂单件数和自己的成交速度，一次拿一件试探更高卖价。买家可以先挂限价单，再带已有装备上场。期末排名把自用装备按零转售价计入。逐品种价格和实际出场等级见[长赛季实验](beast-base-market-v13.md)。
 
 ## v12 分级耐久和报名前采购
 

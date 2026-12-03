@@ -82,7 +82,7 @@ impl History {
             stake_odds: BTreeMap::new(),
             planning_odds: BTreeMap::new(),
             plan_equipment: cfg.equipment_planner_percent > 0,
-            supplies: equipment::supplies(ex, cfg.equipment_planner_percent > 0),
+            supplies: equipment::supplies(ex, cfg.equipment_planner_percent > 0, tick),
             finished_offers: if cfg.procurement_percent > 0 {
                 ex.books
                     .iter()
@@ -527,7 +527,7 @@ impl Prices {
                 continue;
             }
             if Some(g) == main && a.ready_gear(g) == 1
-                || reserve == Some(g.kind) && g == Gear::new(g.kind)
+                || reserve == Some(g.kind) && g == cfg.recipe().base(g.kind)
             {
                 continue;
             }
@@ -591,9 +591,9 @@ impl Prices {
             };
             let gain = (bound - baseline) * uses - keep_value - c.bind_fee(g) as f64;
             // Keep the option to upgrade this particular piece before locking its grade.
-            let base = Asset::Gear(Gear::new(g.kind));
+            let base = Asset::Gear(cfg.recipe().base(g.kind));
             let missing = (cfg.recipe().copies(g) + i64::from(asset == base)
-                - a.owned_gear(Gear::new(g.kind)))
+                - a.owned_gear(cfg.recipe().base(g.kind)))
             .max(0);
             if gain > best_gain
                 && (a.can_feed_copies(g, cfg.recipe())
@@ -602,7 +602,7 @@ impl Prices {
                 let next = cfg.recipe().at_level(g, g.level + 1);
                 let extra_fee = cfg.upgrade_charge(g) + c.bind_fee(next);
                 if extra_fee <= a.cash {
-                    let base = Asset::Gear(Gear::new(g.kind));
+                    let base = Asset::Gear(cfg.recipe().base(g.kind));
                     let fodder = cfg.recipe().copies(g)
                         * self.mark(base).max(ex.best(base, Side::Buy).unwrap_or(0));
                     let higher = self.best_wager(Loadout::Equipped(next), true, 0., a, cfg).1;
@@ -669,7 +669,7 @@ impl Prices {
         {
             return true;
         }
-        let base = Gear::new(kind);
+        let base = cfg.recipe().base(kind);
         worth_processing(
             self.resale.estimate(Asset::Gear(base)).0,
             base.points() * self.resale.estimate(Asset::Material(kind)).0,
@@ -684,7 +684,7 @@ impl Prices {
         if cfg.beast_loot {
             return worth_processing(
                 value(cfg.recipe().at_level(main, main.level + 1)),
-                value(main) + cfg.recipe().copies(main) * value(Gear::new(main.kind)),
+                value(main) + cfg.recipe().copies(main) * value(cfg.recipe().base(main.kind)),
                 cfg.upgrade_charge(main),
             );
         }
@@ -698,7 +698,7 @@ impl Prices {
     }
 
     fn base_demand(&self, a: &Account, kind: Kind, cfg: &Config, drop_bid: f64) -> f64 {
-        let base = Gear::new(kind);
+        let base = cfg.recipe().base(kind);
         let play = self.account_use(a, base, cfg, drop_bid);
         if !cfg.beast_loot {
             return play;
@@ -756,7 +756,7 @@ impl Prices {
                 _ => None,
             })
             .max_by_key(|g| (g.level, std::cmp::Reverse(g.durability)));
-        let base = Gear::new(kind);
+        let base = cfg.recipe().base(kind);
         let start = main.unwrap_or(base);
         if start.level >= target {
             return None;
@@ -828,7 +828,7 @@ impl Prices {
         if !a.can_equip(kind) {
             return None;
         }
-        let base = Gear::new(kind);
+        let base = cfg.recipe().base(kind);
         let main = self.owned_main(a, kind);
         let start = main.unwrap_or(base);
         let bound_level = a
@@ -914,7 +914,7 @@ impl Prices {
         let best = KINDS
             .into_iter()
             .filter_map(|kind| {
-                let gear = Gear::new(kind);
+                let gear = cfg.recipe().base(kind);
                 let asset = Asset::Gear(gear);
                 let book = ex.books.get(&asset)?;
                 let own = a.orders.get(&asset);
@@ -969,7 +969,7 @@ impl Prices {
         if !a.can_feed_copies(main, cfg.recipe()) {
             return None;
         }
-        let base = Asset::Gear(Gear::new(kind));
+        let base = Asset::Gear(cfg.recipe().base(kind));
         if let Some(gain) = project.net_gain {
             return Some((main, gain));
         }
@@ -1004,7 +1004,7 @@ impl Prices {
 
     pub fn cancel_stale_at_close(&self, ex: &mut Exchange, eligible: &[bool]) {
         for (id, &active) in eligible.iter().enumerate() {
-            if !active {
+            if !active || ex.accounts[id].unlock > self.tick {
                 continue;
             }
             let stale: Vec<_> = ex.accounts[id]
@@ -1040,7 +1040,7 @@ impl Prices {
         KINDS
             .into_iter()
             .filter_map(|kind| {
-                let gear = Gear::new(kind);
+                let gear = cfg.recipe().base(kind);
                 let asset = Asset::Gear(gear);
                 if a.orders.contains_key(&asset) {
                     return None;
@@ -1104,7 +1104,24 @@ impl Prices {
         } else {
             None
         };
-        let asset = opportunity.map_or_else(|| pick_asset(k, a, ex, cfg, rng), |(asset, _)| asset);
+        let asset = opportunity.map_or_else(
+            || {
+                if cfg.recipe() == Recipe::FiveLevelTiers {
+                    Asset::Gear(cfg.recipe().base(k))
+                } else {
+                    pick_asset(k, a, ex, cfg, rng)
+                }
+            },
+            |(asset, _)| asset,
+        );
+        if cfg.recipe() == Recipe::FiveLevelTiers
+            && a.orders.get(&asset).is_some_and(|o| {
+                (o.for_upgrade && tick - o.posted < cfg.lock_ticks)
+                    || (o.volume_probe && tick - o.posted < 2)
+            })
+        {
+            return;
+        }
         let k = asset.kind();
         let owned = a.qty(asset)
             + a.orders
@@ -1124,7 +1141,7 @@ impl Prices {
                 .sum::<i64>();
         let lot = match asset {
             Asset::Gear(_) => 1,
-            Asset::Material(_) => Gear::new(k).points(),
+            Asset::Material(_) => cfg.recipe().base(k).points(),
         };
         let lots = owned as f64 / lot as f64;
         let sell = opportunity.map_or_else(
@@ -1134,7 +1151,7 @@ impl Prices {
         let play_prices = if sell { self } else { delivery };
         let use_price = if !a.can_equip(k) {
             self.mark(asset) as f64 * if sell { 0.95 } else { 0.80 }
-        } else if cfg.beast_loot && asset == Asset::Gear(Gear::new(k)) {
+        } else if cfg.beast_loot && asset == Asset::Gear(cfg.recipe().base(k)) {
             play_prices.base_demand(a, k, cfg, drop_bid)
         } else if let Asset::Gear(g) = asset {
             play_prices.account_use(a, g, cfg, drop_bid)
@@ -1163,7 +1180,7 @@ impl Prices {
         let (side, limit, qty) = if sell {
             if a.procurement
                 && a.workshop.is_some_and(|(kind, _)| asset.kind() == kind)
-                && (asset == Asset::Gear(Gear::new(k))
+                && (asset == Asset::Gear(cfg.recipe().base(k))
                     || self
                         .owned_main(a, k)
                         .is_some_and(|g| asset == Asset::Gear(g) && a.owned_gear(g) == 1))
@@ -1178,6 +1195,30 @@ impl Prices {
             }
             let net = reservation.max(1);
             let ask = gross_ask(net);
+            if cfg
+                .championship
+                .is_some_and(|c| c.base_market && c.volume_probing)
+                && owned > 1
+            {
+                if let Some(price) = a
+                    .last_ask_fill
+                    .get(&asset)
+                    .filter(|f| {
+                        f.recent_fast(tick) && a.last_probe[k as usize].is_none_or(|t| f.tick > t)
+                    })
+                    .and_then(|f| {
+                        self.supplies[k as usize].probe_price(
+                            ex.books.get(&asset)?,
+                            a.orders.get(&asset),
+                            *f,
+                            ask,
+                        )
+                    })
+                {
+                    ex.probe(id, tick, asset, price);
+                    return;
+                }
+            }
             let price = if let Some(view) = &view {
                 view.ask(a, asset, tick, ask, cfg.purse_cents / 2)
             } else {
@@ -1185,7 +1226,15 @@ impl Prices {
                     .filter(|&p| p - fee(p) >= net)
                     .unwrap_or(ask)
             };
-            (Side::Sell, price, owned.min(lot))
+            (
+                Side::Sell,
+                price,
+                if cfg.recipe() == Recipe::FiveLevelTiers {
+                    (1 + owned / 4).min(20).min(owned)
+                } else {
+                    owned.min(lot)
+                },
+            )
         } else {
             let reservation = if let Some(view) = &view {
                 let adjustment = 0.06 * (1. - a.patience) * use_weight * view.pressure();
@@ -1215,7 +1264,7 @@ fn pick_asset(k: Kind, a: &Account, ex: &Exchange, cfg: &Config, rng: &mut impl 
             _ => None,
         })
         .collect();
-    let base = Asset::Gear(Gear::new(k));
+    let base = Asset::Gear(cfg.recipe().base(k));
     if !cfg.beast_loot && rng.gen_ratio(1, 4) {
         Asset::Material(k)
     } else if !held.is_empty() && rng.gen_bool(0.5) {
