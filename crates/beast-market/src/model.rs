@@ -85,6 +85,45 @@ impl Asset {
     }
 }
 
+/// Public event logs represent an unarmed seat as null and an equipped seat as its gear.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum Loadout {
+    Unarmed,
+    Equipped(Gear),
+}
+
+impl Loadout {
+    pub fn broken(self) -> bool {
+        matches!(self, Self::Equipped(g) if g.durability == 0)
+    }
+    pub fn points(self) -> i64 {
+        match self {
+            Self::Unarmed => 0,
+            Self::Equipped(g) => g.points(),
+        }
+    }
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArenaRules {
+    #[default]
+    Treasury,
+    Open,
+}
+impl ArenaRules {
+    pub fn shares(self) -> [i64; 8] {
+        match self {
+            Self::Treasury => [40, 24, 16, 8, 4, 4, 2, 2],
+            Self::Open => [45, 25, 15, 15, 0, 0, 0, 0],
+        }
+    }
+}
+fn default_unarmed_win_chance() -> f64 {
+    0.35
+}
+
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -98,6 +137,10 @@ pub struct Config {
     pub opening_per_kind: i64,
     pub treasury_cents: i64,
     pub purse_cents: i64,
+    #[serde(default)]
+    pub arena_rules: ArenaRules,
+    #[serde(default = "default_unarmed_win_chance")]
+    pub unarmed_win_chance: f64,
     #[serde(default)]
     pub entry_fee_cents: i64,
     #[serde(default)]
@@ -116,6 +159,19 @@ pub struct Config {
 
 impl Config {
     pub fn validate(&self) -> Result<()> {
+        let open = self.arena_rules == ArenaRules::Open;
+        ensure!(
+            !open || self.entry_fee_cents == 0,
+            "open tournaments have free entry"
+        );
+        ensure!(
+            self.unarmed_win_chance > 0. && self.unarmed_win_chance < 1.,
+            "unarmed win chance against ordinary base gear must be between 0 and 1"
+        );
+        ensure!(
+            !open || self.purse_cents >= 7,
+            "each of the top four must receive at least one cent"
+        );
         ensure!(
             self.use_value_percent <= 100,
             "use_value_percent must be 0..=100"
@@ -141,7 +197,9 @@ impl Config {
             "treasury must cover the first table subsidy"
         );
         ensure!(
-            self.opening_cash_cents > 0 && self.opening_per_kind > 0,
+            self.opening_cash_cents >= 0
+                && self.opening_per_kind >= 0
+                && (open || (self.opening_cash_cents > 0 && self.opening_per_kind > 0)),
             "invalid opening endowment"
         );
         let opening_cash = i128::from(self.treasury_cents)
@@ -150,10 +208,12 @@ impl Config {
             self.players as i128 * i128::from(self.ticks) / i128::from(self.lock_ticks) / 8;
         let max_points =
             self.players as i128 * i128::from(self.opening_per_kind) * 5 * 8 + max_tables * 24;
+        let max_prizes = max_tables * i128::from(self.purse_cents);
+        let circulating = opening_cash + if open { max_prizes } else { 0 };
         ensure!(
             max_tables < i128::from(u32::MAX) / 8
-                && opening_cash + max_tables * i128::from(self.purse_cents) <= i128::from(i64::MAX)
-                && opening_cash + max_points * 1600 < i128::from(i64::MAX) / 128,
+                && opening_cash + max_prizes <= i128::from(i64::MAX)
+                && circulating + max_points * 1600 < i128::from(i64::MAX) / 128,
             "scenario exceeds integer accounting range"
         );
         ensure!(
@@ -182,7 +242,10 @@ impl Config {
         (self.leopard_start..self.leopard_end).contains(&tick)
     }
     pub fn table_subsidy(&self) -> i64 {
-        self.purse_cents - 8 * self.entry_fee_cents
+        match self.arena_rules {
+            ArenaRules::Open => 0,
+            ArenaRules::Treasury => self.purse_cents - 8 * self.entry_fee_cents,
+        }
     }
 }
 

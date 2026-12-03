@@ -1,5 +1,5 @@
 use crate::{
-    arena::probability,
+    arena::bout_probability,
     exchange::{fee, Exchange},
     model::*,
     valuation::MarketMarks,
@@ -8,7 +8,7 @@ use bot_api::Side;
 use rand::{seq::IteratorRandom, Rng};
 use std::collections::{BTreeMap, VecDeque};
 
-pub type Appearances = BTreeMap<(Kind, u8), u64>;
+pub type Appearances = BTreeMap<Option<(Kind, u8)>, u64>;
 
 // All accounts share the same estimates, built once from the last 20 public ticks.
 #[derive(Default)]
@@ -18,22 +18,27 @@ pub struct History {
 impl History {
     pub fn prices(&mut self, seen: &Appearances, tick: u32, cfg: &Config, ex: &Exchange) -> Prices {
         let prev = (self.snapshots.len() == 20).then(|| self.snapshots.pop_front().unwrap());
-        let mut field: Vec<_> = KINDS.into_iter().map(|k| (Gear::new(k), 1.)).collect();
-        for (&(kind, level), &n) in seen {
+        let mut field: Vec<_> = KINDS
+            .into_iter()
+            .map(|k| (Loadout::Equipped(Gear::new(k)), 1.))
+            .collect();
+        if cfg.arena_rules == ArenaRules::Open {
+            field.push((Loadout::Unarmed, 1.));
+        }
+        for (&key, &n) in seen {
             let recent = n - prev
                 .as_ref()
-                .and_then(|m| m.get(&(kind, level)))
+                .and_then(|m| m.get(&key))
                 .copied()
                 .unwrap_or(0);
             if recent > 0 {
-                field.push((
-                    Gear {
-                        kind,
+                let fighter = key.map_or(Loadout::Unarmed, |(kind, level)| {
+                    Loadout::Equipped(Gear {
                         level,
                         ..Gear::new(kind)
-                    },
-                    recent as f64,
-                ));
+                    })
+                });
+                field.push((fighter, recent as f64));
             }
         }
         self.snapshots.push_back(seen.clone());
@@ -42,10 +47,20 @@ impl History {
         } else {
             0.
         };
-        let last_level = field.iter().map(|(g, _)| g.level).max().unwrap_or(0);
+        let last_level = field
+            .iter()
+            .filter_map(|(s, _)| match s {
+                Loadout::Equipped(g) => Some(g.level),
+                Loadout::Unarmed => None,
+            })
+            .max()
+            .unwrap_or(0);
         let mut estimates = Prices {
             field,
             bonus,
+            rules: cfg.arena_rules,
+            unarmed_base: cfg.unarmed_win_chance,
+            unarmed: None,
             cache: BTreeMap::new(),
             resale: MarketMarks::new(ex, cfg, tick),
             drop_bid: KINDS
@@ -60,55 +75,97 @@ impl History {
                     level,
                     ..Gear::new(k)
                 };
-                estimates.cache.insert((k, level), estimates.compute(g));
+                estimates
+                    .cache
+                    .insert((k, level), estimates.compute(Loadout::Equipped(g)));
             }
+        }
+        if cfg.arena_rules == ArenaRules::Open {
+            estimates.unarmed = Some(estimates.compute(Loadout::Unarmed));
         }
         estimates
     }
 }
 #[derive(Clone, Copy)]
 struct Outlook {
+    win: f64,
     prize_share: f64,
     wear: f64,
     top_three: f64,
 }
 pub struct Prices {
-    field: Vec<(Gear, f64)>,
+    field: Vec<(Loadout, f64)>,
+    rules: ArenaRules,
+    unarmed_base: f64,
+    unarmed: Option<Outlook>,
     bonus: f64,
     cache: BTreeMap<(Kind, u8), Outlook>,
     resale: MarketMarks,
     drop_bid: f64,
 }
 impl Prices {
-    fn compute(&self, g: Gear) -> Outlook {
+    fn compute(&self, fighter: Loadout) -> Outlook {
         let total: f64 = self.field.iter().map(|(_, n)| n).sum();
         let p = self
             .field
             .iter()
-            .map(|&(op, n)| probability(g, op, self.bonus) * n)
+            .map(|&(op, n)| bout_probability(fighter, op, self.bonus, self.unarmed_base) * n)
             .sum::<f64>()
             / total;
         let final_prob = p * p;
         let top_three = final_prob + 0.5 * p * (1. - p);
-        let prize_share = 0.03 * (1. - p) + 0.12 * p * (1. - p) + final_prob * (0.24 + 0.16 * p);
+        let w = self.rules.shares();
+        let opening_loss = (w[4] + w[5] + w[6] + w[7]) as f64 / 400.;
+        let semi_loss = (w[2] + w[3]) as f64 / 200.;
+        let prize_share = opening_loss * (1. - p)
+            + semi_loss * p * (1. - p)
+            + final_prob * (w[1] as f64 / 100. + (w[0] - w[1]) as f64 / 100. * p);
         Outlook {
+            win: p,
             prize_share,
             wear: (2. - p) * (1. + p + final_prob),
             top_three,
         }
     }
     fn outlook(&self, g: Gear) -> Outlook {
-        self.cache
+        let mut o = self
+            .cache
             .get(&(g.kind, g.level))
             .copied()
-            .unwrap_or_else(|| self.compute(g))
-    }
-    fn net_purse(&self, g: Gear, cfg: &Config) -> f64 {
-        let o = self.outlook(g);
-        cfg.purse_cents as f64 * o.prize_share - cfg.entry_fee_cents as f64
+            .unwrap_or_else(|| self.compute(Loadout::Equipped(g)));
+        if self.rules == ArenaRules::Open {
+            let w = self.rules.shares();
+            let p = o.win;
+            // After the last usable win, a broken piece normally retires next round.
+            match g.durability {
+                1 => {
+                    o.prize_share = p * w[3] as f64 / 100.;
+                    o.top_three = 0.;
+                    o.wear = 1.;
+                }
+                2 => {
+                    o.prize_share =
+                        p * (1. - p) * (w[2] + w[3]) as f64 / 200. + p * p * w[1] as f64 / 100.;
+                    o.wear = 2.;
+                }
+                3 => {
+                    o.wear -= p * p * (1. - p);
+                }
+                _ => {}
+            }
+        }
+        o
     }
     fn use_value(&self, g: Gear, cfg: &Config) -> f64 {
-        self.net_purse(g, cfg).max(0.) * f64::from(g.durability) / self.outlook(g).wear
+        let equipped = self.outlook(g);
+        let incremental = match self.unarmed {
+            Some(bare) => {
+                (equipped.prize_share - bare.prize_share) * cfg.purse_cents as f64
+                    + (equipped.top_three - bare.top_three) * self.drop_bid
+            }
+            None => cfg.purse_cents as f64 * equipped.prize_share - cfg.entry_fee_cents as f64,
+        };
+        incremental.max(0.) * f64::from(g.durability) / equipped.wear
     }
     fn value(&self, asset: Asset, cfg: &Config) -> f64 {
         match asset {
@@ -132,26 +189,40 @@ impl Prices {
         ex: &Exchange,
         cfg: &Config,
         rng: &mut impl Rng,
-    ) -> Option<Gear> {
+    ) -> Option<Loadout> {
         if a.cash < cfg.entry_fee_cents || !rng.gen_ratio(1, 4) {
             return None;
         }
-        let mut best = 0.;
-        let mut choice = None;
+        let mut best = self.unarmed.map_or(0., |o| {
+            o.prize_share * cfg.purse_cents as f64 + o.top_three * self.drop_bid
+        });
+        let mut choice = self.unarmed.map(|_| Loadout::Unarmed);
         for &asset in a.bag.keys() {
             let Asset::Gear(g) = asset else { continue };
             if a.ready_gear(g) == 0 {
                 continue;
             }
             let o = self.outlook(g);
-            let exit = ex
-                .best(asset, Side::Buy)
-                .map_or_else(|| self.use_value(g, cfg) * 0.65, |bid| bid as f64);
-            let score = self.net_purse(g, cfg) + o.top_three * self.drop_bid
+            let bid = ex.best(asset, Side::Buy);
+            let exit = if self.rules == ArenaRules::Open {
+                let mark = self.resale.estimate(asset).0;
+                // Keep the option to replace the last copy at an executable ask.
+                // Surplus copies can be sold to a standing bid or retained at their mark.
+                let replacement = if a.owned_gear(g) == 1 {
+                    ex.best(asset, Side::Sell)
+                } else {
+                    None
+                };
+                bid.unwrap_or(0).max(mark).max(replacement.unwrap_or(0)) as f64
+            } else {
+                bid.map_or_else(|| self.use_value(g, cfg) * 0.65, |price| price as f64)
+            };
+            let score = cfg.purse_cents as f64 * o.prize_share - cfg.entry_fee_cents as f64
+                + o.top_three * self.drop_bid
                 - exit * (o.wear / f64::from(g.durability)).min(1.);
             if score > best {
                 best = score;
-                choice = Some(g);
+                choice = Some(Loadout::Equipped(g));
             }
         }
         choice

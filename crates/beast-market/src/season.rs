@@ -106,7 +106,11 @@ fn audit(
         cash += t.purse;
         t.inventory(&mut points);
     }
-    ensure!(cash == money, "cash at tick {tick}: {cash} != {money}");
+    let expected_cash = money + l.minted_cash_cents;
+    ensure!(
+        cash == expected_cash,
+        "cash at tick {tick}: {cash} != {expected_cash}"
+    );
     for i in 0..5 {
         ensure!(
             points[i] == mass[i] + l.minted_points[i] - l.worn_points[i] + l.recovered_points[i],
@@ -135,6 +139,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     if count > 0 && count < cfg.players {
         use_value.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x429f_87ca));
     }
+    let open = cfg.arena_rules == ArenaRules::Open;
     let mut overlap = 0usize;
     let mut history = crate::use_value::History::default();
     for tick in 0..=cfg.ticks {
@@ -154,7 +159,8 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
         }
         if tick < cfg.ticks {
             order.shuffle(&mut bots_rng);
-            let prices = (count > 0).then(|| history.prices(&l.public_gear, tick, cfg, &ex));
+            let prices =
+                (open || count > 0).then(|| history.prices(&l.public_loadouts, tick, cfg, &ex));
             if tick <= cfg.ticks - cfg.lock_ticks {
                 let mut applications = Vec::with_capacity(8);
                 for &id in &order {
@@ -164,9 +170,10 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                     if ex.accounts[id].unlock > tick {
                         continue;
                     }
-                    let choice = match prices.as_ref().filter(|_| use_value[id]) {
+                    let choice = match prices.as_ref().filter(|_| open || use_value[id]) {
                         Some(p) => p.entry(&ex.accounts[id], &ex, cfg, &mut bots_rng),
-                        None => bots::entry(id, tick, &ex, cfg, &l.field, &mut bots_rng),
+                        None => bots::entry(id, tick, &ex, cfg, &l.field, &mut bots_rng)
+                            .map(Loadout::Equipped),
                     };
                     if let Some(g) = choice {
                         applications.push((id, g));
@@ -236,8 +243,12 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     ensure!(
         ex.treasury
             == cfg.treasury_cents + ex.fees + ex.upgrade_fees + ex.forge_fees + l.entry_fees
-                - l.base_prizes,
+                - (l.base_prizes - l.minted_cash_cents),
         "treasury reconciliation"
+    );
+    ensure!(
+        l.minted_cash_cents == if open { l.base_prizes } else { 0 },
+        "prize issuance reconciliation"
     );
     let mut trades = file("trades.csv")?;
     writeln!(trades, "tick,asset,price_cents,qty,taker,maker,side")?;

@@ -130,7 +130,7 @@ fn lock_cancels_both_sides_and_upgrade_preserves_wear() {
     }
     assert!(ex.quote(0, 0, asset, Side::Sell, 100, 1));
     assert!(ex.quote(0, 0, Asset::Material(g.kind), Side::Buy, 5, 4));
-    let entrants: Vec<_> = (0..8).map(|i| (i, g)).collect();
+    let entrants: Vec<_> = (0..8).map(|i| (i, Loadout::Equipped(g))).collect();
     let _t = Table::open(1, 3, &entrants, &mut ex, &cfg, &mut Ledger::default());
     assert!(ex.accounts[0].orders.is_empty());
     assert_eq!(ex.accounts[0].cash, 1000);
@@ -158,6 +158,76 @@ fn use_value_season_outputs_reconcile_every_table_and_trade() {
     replay_season(cfg);
 }
 
+#[test]
+fn empty_accounts_can_bootstrap_under_both_trading_strategies() {
+    let mut cfg = open_config();
+    cfg.opening_cash_cents = 0;
+    cfg.opening_per_kind = 0;
+    cfg.use_value_percent = 50;
+    replay_season(cfg);
+}
+
+fn open_config() -> Config {
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v4.toml")).unwrap();
+    cfg.players = 80;
+    cfg
+}
+
+#[test]
+fn unarmed_bout_odds_respect_grade_field_and_symmetry() {
+    use crate::arena::bout_probability;
+    let bare = Loadout::Unarmed;
+    let leopard = Gear::new(Kind::Leopard);
+    let odds = |a, b, bonus| bout_probability(a, b, bonus, 0.25);
+    assert_eq!(odds(bare, bare, 1.), 0.5);
+    for (level, bonus, expected) in [
+        (0, 0., 0.25),
+        (1, 0., 0.10),
+        (0, 1., 0.10),
+        (2, 0., 1. / 28.),
+    ] {
+        let g = Loadout::Equipped(Gear { level, ..leopard });
+        assert!((odds(bare, g, bonus) - expected).abs() < 1e-12);
+        assert_eq!(odds(bare, g, bonus) + odds(g, bare, bonus), 1.);
+    }
+    let mut cfg = open_config();
+    cfg.entry_fee_cents = 1;
+    assert!(cfg.validate().is_err());
+}
+
+#[test]
+fn all_unarmed_table_pays_the_four_survivors_and_creates_no_scrap() {
+    use rand::SeedableRng;
+    let cfg = open_config();
+    let mut ex = Exchange::new((0..8).map(|_| Account::new(0)).collect(), 0, 5);
+    let players: Vec<_> = (0..8).map(|id| (id, Loadout::Unarmed)).collect();
+    let mut ledger = Ledger::default();
+    let mut table = Table::open(1, 0, &players, &mut ex, &cfg, &mut ledger);
+    assert_eq!(ledger.minted_cash_cents, 8000);
+    assert_eq!(ex.treasury, 0);
+    assert!(ex.accounts.iter().all(|a| a.cash == 0 && a.unlock == 10));
+    let mut log = Vec::new();
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(1);
+    for t in 1..10 {
+        table
+            .advance(t, &mut ex, &mut ledger, &mut rng, &mut log)
+            .unwrap();
+    }
+    table
+        .finish(10, &mut ex, &mut ledger, &mut rng, &mut log)
+        .unwrap();
+    let mut cash: Vec<_> = ex.accounts.iter().map(|a| a.cash).collect();
+    cash.sort_unstable();
+    assert_eq!(cash, [0, 0, 0, 0, 1200, 1200, 2000, 3600]);
+    assert_eq!(ledger.duels_by_round, [4, 2, 1]);
+    assert_eq!(ledger.retreats, 0);
+    assert_eq!(ledger.entry_fees, 0);
+    assert_eq!(ledger.worn_points, [0; 5]);
+    assert_eq!(ledger.recovered_points, [0; 5]);
+    assert_eq!(ledger.drops_by_kind.iter().sum::<u32>(), 3);
+    assert_eq!(ex.accounts.iter().map(|a| a.stats.crowns).sum::<u32>(), 1);
+}
+
 fn replay_season(cfg: Config) {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -170,6 +240,7 @@ fn replay_season(cfg: Config) {
     let mut locks: BTreeMap<u64, Vec<(u64, u64)>> = BTreeMap::new();
     let mut awards: BTreeMap<u64, (BTreeSet<u64>, i64, [i64; 5])> = BTreeMap::new();
     let mut loot: BTreeMap<u64, [i64; 5]> = BTreeMap::new();
+    let mut first_losers = BTreeSet::new();
     let mut members: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
     for line in fs::read_to_string(dir.join("events.jsonl"))
         .unwrap()
@@ -192,19 +263,30 @@ fn replay_season(cfg: Config) {
                 assert_eq!(members[&table].len(), 8);
             }
             "duel" => {
-                assert!(
-                    r["gear_a"]["durability"].as_u64().unwrap() > 0
-                        && r["gear_b"]["durability"].as_u64().unwrap() > 0
-                );
+                for gear in [&r["gear_a"], &r["gear_b"]] {
+                    if gear.is_null() {
+                        assert_eq!(cfg.arena_rules, ArenaRules::Open);
+                    } else {
+                        assert!(gear["durability"].as_u64().unwrap() > 0);
+                    }
+                }
                 let (a, b) = (r["a"].as_u64().unwrap(), r["b"].as_u64().unwrap());
-                let losing = if r["winner"] == a {
-                    &r["gear_b"]
+                let (loser, losing) = if r["winner"] == a {
+                    (b, &r["gear_b"])
                 } else {
                     assert_eq!(r["winner"], b);
-                    &r["gear_a"]
+                    (a, &r["gear_a"])
                 };
-                let k: Kind = serde_json::from_value(losing["kind"].clone()).unwrap();
-                loot.entry(table).or_default()[k as usize] += r["recovered"].as_i64().unwrap();
+                if r["round"] == 1 {
+                    first_losers.insert((table, loser));
+                }
+                let recovered = r["recovered"].as_i64().unwrap();
+                if losing.is_null() {
+                    assert_eq!(recovered, 0);
+                } else {
+                    let k: Kind = serde_json::from_value(losing["kind"].clone()).unwrap();
+                    loot.entry(table).or_default()[k as usize] += recovered;
+                }
             }
             "award" => {
                 let id = r["account"].as_u64().unwrap();
@@ -212,6 +294,15 @@ fn replay_season(cfg: Config) {
                 assert_eq!(locks[&id].last().unwrap().1, t);
                 let (ranks, cash, points) = awards.entry(table).or_default();
                 assert!(ranks.insert(r["rank"].as_u64().unwrap()));
+                if cfg.arena_rules == ArenaRules::Open {
+                    let first_loss = first_losers.contains(&(table, id));
+                    assert_eq!(first_loss, r["rank"].as_u64().unwrap() > 4);
+                    assert_eq!(first_loss, r["cash_cents"] == 0);
+                    if first_loss {
+                        assert!(r["drop"].is_null());
+                        assert!(r["material"].as_array().unwrap().iter().all(|n| *n == 0));
+                    }
+                }
                 *cash += r["cash_cents"].as_i64().unwrap();
                 for (sum, n) in points.iter_mut().zip(r["material"].as_array().unwrap()) {
                     *sum += n.as_i64().unwrap();
@@ -231,7 +322,7 @@ fn replay_season(cfg: Config) {
         assert_eq!(ranks, (1..=8).collect());
         assert!(members[&table].is_empty());
         assert_eq!(cash, cfg.purse_cents);
-        assert_eq!(points, loot[&table]);
+        assert_eq!(points, loot.get(&table).copied().unwrap_or_default());
     }
     for line in fs::read_to_string(dir.join("trades.csv"))
         .unwrap()
@@ -270,7 +361,7 @@ fn table_can_open_with_only_the_subsidy_in_treasury() {
     cfg.treasury_cents = cfg.purse_cents - 8 * cfg.entry_fee_cents;
     assert!(cfg.validate().is_ok());
     let g = Gear::new(Kind::Elephant);
-    let entrants: Vec<_> = (0..8).map(|i| (i, g)).collect();
+    let entrants: Vec<_> = (0..8).map(|i| (i, Loadout::Equipped(g))).collect();
     let mut ex = Exchange::new(
         (0..8).map(|_| Account::new(500)).collect(),
         cfg.treasury_cents,

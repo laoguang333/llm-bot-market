@@ -52,35 +52,50 @@ pub fn entry(
 }
 
 pub fn withdraw(
-    g: Gear,
-    field: &[Gear],
-    bonus: f64,
-    purse: i64,
-    pool: &[i64; 5],
+    loadout: Loadout,
+    field: &[Loadout],
+    table: &crate::arena::Table,
     ex: &Exchange,
 ) -> bool {
+    let Loadout::Equipped(g) = loadout else {
+        return false;
+    };
     if g.durability == 0 {
         return true;
     }
     let win = (field
         .iter()
-        .map(|&other| probability(g, other, bonus))
+        .map(|&other| table.odds(Loadout::Equipped(g), other))
         .sum::<f64>()
         - 0.5)
         / (field.len() - 1) as f64;
     let loot_value: i64 = KINDS
         .into_iter()
-        .zip(pool)
+        .zip(&table.pool)
         .map(|(k, &n)| n * mark(ex, Asset::Material(k)))
         .sum();
     // Expected final payout share above the rank secured by withdrawing now.
-    let final_share = 0.24 + 0.16 * win;
+    let [first, second, third, fourth, ..] = table.rules.shares();
+    let final_gain = (first - second) as f64 / 100.;
+    let final_share = second as f64 / 100. + final_gain * win;
     let gain = match field.len() {
-        4 => win * final_share + (1. - win) * 0.12 - 0.08,
-        3 => (1. / 3. + 2. * win / 3.) * (final_share - 0.16),
-        _ => 0.16 * win,
+        4 => {
+            win * final_share + (1. - win) * ((third + fourth) as f64 / 200.) - fourth as f64 / 100.
+        }
+        3 => (1. / 3. + 2. * win / 3.) * (final_share - third as f64 / 100.),
+        _ => final_gain * win,
     };
-    let benefit = gain * (purse + loot_value) as f64;
+    let drop_gain = if field.len() == 4 && table.rules == ArenaRules::Open {
+        let mean_bid = KINDS
+            .into_iter()
+            .map(|k| ex.best(Asset::Gear(Gear::new(k)), Side::Buy).unwrap_or(0))
+            .sum::<i64>() as f64
+            / KINDS.len() as f64;
+        (0.5 + 0.5 * win) * mean_bid
+    } else {
+        0.
+    };
+    let benefit = gain * (table.purse + loot_value) as f64 + drop_gain;
     let exposure = mark(ex, Asset::Gear(g)) as f64 / f64::from(g.durability) * (2. - win);
     benefit < exposure * 1.14
 }
