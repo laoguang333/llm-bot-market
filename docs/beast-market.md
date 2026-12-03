@@ -60,4 +60,4 @@ python -c "import subprocess; from tools.build_release import windows_build_budg
 
 自定义场景可以用 `use_value_percent` 设置用途报价策略占玩家的整数百分比，余下账户按 v2 的参考价策略报价。在开放赛中，两类 bot 都会比较带装和空手的入场收益。混合策略实验按独立随机顺序分组，每个账户领取同样的开局资产。比赛的报名费和锻造规则对所有组一致。
 
-跑刀及 2,400 tick 赛季的结果见[开放赛研究](beast-open-v4.md)。[v3 场景](../crates/beast-market/scenarios/v3.toml)继续采用有限金库和报名费，可复跑[旧版报价与长赛季对照](beast-economy-v3.md)。[v2 场景](../crates/beast-market/scenarios/v2.toml)对应[早期健康度调查](beast-health-v2.md)。
+跑刀及 2,400 tick 赛季的结果见[开放赛研究](beast-open-v4.md)。成交深度、活动价格对照和逐户决策见[v4 交易健康度审计](beast-trading-audit-v4.md)。[v3 场景](../crates/beast-market/scenarios/v3.toml)继续采用有限金库和报名费，可复跑[旧版报价与长赛季对照](beast-economy-v3.md)。[v2 场景](../crates/beast-market/scenarios/v2.toml)对应[早期健康度调查](beast-health-v2.md)。
