@@ -52,6 +52,7 @@ pub fn entry(
 }
 
 pub fn withdraw(
+    id: usize,
     loadout: Loadout,
     field: &[Loadout],
     table: &crate::arena::Table,
@@ -86,11 +87,12 @@ pub fn withdraw(
         _ => final_gain * win,
     };
     let drop_gain = if field.len() == 4 && table.rules == ArenaRules::Open {
-        let mean_bid = KINDS
-            .into_iter()
-            .map(|k| ex.best(Asset::Gear(Gear::new(k)), Side::Buy).unwrap_or(0))
-            .sum::<i64>() as f64
-            / KINDS.len() as f64;
+        let bids = crate::adaptive::drop_bids(ex);
+        let mean_bid = if ex.adaptive {
+            crate::adaptive::expected_drop(ex.drop_history.values(bids), ex.accounts[id].patience)
+        } else {
+            bids.into_iter().sum::<i64>() as f64 / KINDS.len() as f64
+        };
         (0.5 + 0.5 * win) * mean_bid
     } else {
         0.

@@ -1,3 +1,4 @@
+mod adaptive;
 mod arena;
 mod bots;
 mod exchange;
@@ -37,7 +38,7 @@ fn main() -> Result<()> {
         Some(path) => {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?
         }
-        None => include_str!("../scenarios/v4.toml").to_owned(),
+        None => include_str!("../scenarios/v5.toml").to_owned(),
     };
     let mut cfg: Config = toml::from_str(&source)?;
     if let Some(s) = seed {
@@ -45,7 +46,9 @@ fn main() -> Result<()> {
     }
     cfg.validate()?;
     let dir = output.unwrap_or_else(|| {
-        let version = if cfg.arena_rules == model::ArenaRules::Open {
+        let version = if cfg.adaptive_market {
+            "v5"
+        } else if cfg.arena_rules == model::ArenaRules::Open {
             "v4"
         } else if cfg.use_value_percent == 0 && !cfg.allow_forging && cfg.entry_fee_cents == 0 {
             "v2"

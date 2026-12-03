@@ -147,6 +147,8 @@ pub struct Config {
     pub allow_forging: bool,
     #[serde(default)]
     pub use_value_percent: u8,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adaptive_market: bool,
     pub upgrade_fee_cents: i64,
     pub leopard_start: u32,
     pub leopard_end: u32,
@@ -252,6 +254,8 @@ impl Config {
 #[derive(Clone, Copy, Debug)]
 pub struct Order {
     pub id: u64,
+    pub posted: u32,
+    pub raised_after_fill: bool,
     pub side: bot_api::Side,
     pub qty: i64,
     pub price: i64,
@@ -281,6 +285,8 @@ pub struct Account {
     pub unlock: u32,
     pub opening: i64,
     pub stats: Stats,
+    pub patience: f64,
+    pub last_ask_fill: BTreeMap<Asset, crate::adaptive::AskFill>,
 }
 impl Account {
     pub fn new(cash: i64) -> Self {
@@ -292,6 +298,8 @@ impl Account {
             unlock: 0,
             opening: cash,
             stats: Stats::default(),
+            patience: 0.5,
+            last_ask_fill: BTreeMap::new(),
         }
     }
     pub fn qty(&self, a: Asset) -> i64 {

@@ -1,4 +1,5 @@
 use super::model::*;
+use crate::adaptive::{AskFill, DropHistory, QuoteStats, RaisedFill};
 use bot_api::Side;
 use market::book::{Resting, StockMarket};
 use std::collections::BTreeMap;
@@ -23,6 +24,9 @@ pub struct Exchange {
     pub fees: i64,
     pub upgrade_fees: i64,
     pub forge_fees: i64,
+    pub adaptive: bool,
+    pub drop_history: DropHistory,
+    pub quote_stats: QuoteStats,
     next_order: u64,
     purchase_delay_ticks: u32,
     flow: BTreeMap<Asset, QuoteFlow>,
@@ -36,6 +40,9 @@ impl Exchange {
             fees: 0,
             upgrade_fees: 0,
             forge_fees: 0,
+            adaptive: false,
+            drop_history: DropHistory::default(),
+            quote_stats: QuoteStats::default(),
             next_order: 0,
             purchase_delay_ticks,
             flow: BTreeMap::new(),
@@ -44,12 +51,15 @@ impl Exchange {
     pub fn best(&self, asset: Asset, side: Side) -> Option<i64> {
         self.books.get(&asset)?.best(side)
     }
-    fn cancel(&mut self, id: usize, asset: Asset) {
+    pub(crate) fn cancel(&mut self, id: usize, asset: Asset) {
         let Some(o) = self.accounts[id].orders.remove(&asset) else {
             return;
         };
         let qty = self.books.get_mut(&asset).unwrap().cancel(o.id);
         assert_eq!(qty, o.qty);
+        if o.raised_after_fill {
+            self.quote_stats.raised_units_cancelled += qty;
+        }
         match o.side {
             Side::Buy => self.accounts[id].cash += (o.price + fee(o.price)) * qty,
             Side::Sell => self.accounts[id].add(asset, qty),
@@ -95,6 +105,9 @@ impl Exchange {
         if available < needed {
             return false;
         }
+        if self.adaptive && old.is_some_and(|o| (o.side, o.price, o.qty) == (side, price, qty)) {
+            return true; // Keep the original time priority and the actual waiting time.
+        }
         self.cancel(id, asset);
         match side {
             Side::Buy => self.accounts[id].cash -= reserve,
@@ -108,10 +121,39 @@ impl Exchange {
         let mut left = qty;
         for f in fills {
             let maker = f.account as usize;
-            let maker_order = self.accounts[maker].orders.get_mut(&asset).unwrap();
+            let maker_account = &mut self.accounts[maker];
+            let maker_order = maker_account.orders.get_mut(&asset).unwrap();
+            if self.adaptive && side == Side::Buy {
+                let delay = tick - maker_order.posted;
+                self.quote_stats.fast_ask_units += if delay <= 1 { f.qty } else { 0 };
+                if maker_order.raised_after_fill {
+                    self.quote_stats.raised_units_filled += f.qty;
+                    if self.quote_stats.gear_examples.len() < 5 && matches!(asset, Asset::Gear(_)) {
+                        let previous = maker_account.last_ask_fill[&asset];
+                        if previous.price < f.price {
+                            self.quote_stats.gear_examples.push(RaisedFill {
+                                seller: maker,
+                                asset: asset.label(),
+                                previous_ask_tick: previous.tick - previous.delay,
+                                previous_fill_tick: previous.tick,
+                                previous_cents: previous.price,
+                                next_ask_tick: maker_order.posted,
+                                next_fill_tick: tick,
+                                next_cents: f.price,
+                            });
+                        }
+                    }
+                }
+                let sale = AskFill {
+                    tick,
+                    delay,
+                    price: f.price,
+                };
+                maker_account.last_ask_fill.insert(asset, sale);
+            }
             maker_order.qty -= f.qty;
             if maker_order.qty == 0 {
-                self.accounts[maker].orders.remove(&asset);
+                maker_account.orders.remove(&asset);
             }
             let (buyer, seller, bid_reserve) = match side {
                 Side::Buy => (id, maker, unit),
@@ -140,7 +182,19 @@ impl Exchange {
         }
         if left > 0 {
             self.next_order += 1;
+            let raised_after_fill = self.adaptive
+                && side == Side::Sell
+                && self.accounts[id]
+                    .last_ask_fill
+                    .get(&asset)
+                    .is_some_and(|s| s.recent_fast(tick) && price > s.price);
+            if raised_after_fill {
+                self.quote_stats.raised_orders += 1;
+                self.quote_stats.raised_units_offered += left;
+            }
             let order = Order {
+                posted: tick,
+                raised_after_fill,
                 id: self.next_order,
                 qty: left,
                 price,
@@ -179,7 +233,7 @@ impl Exchange {
                     .map(|l| l.qty)
                     .sum::<i64>()
             };
-            writeln!(
+            write!(
                 out,
                 "{tick},{},{},{},{},{},{},{},{},{}",
                 asset.label(),
@@ -192,6 +246,11 @@ impl Exchange {
                 f.bought_on_arrival,
                 f.sold_on_arrival
             )?;
+            if self.adaptive {
+                let orders = |side| book.price_levels(side).map(|(_, _, n)| n).sum::<usize>();
+                write!(out, ",{},{}", orders(Side::Buy), orders(Side::Sell))?;
+            }
+            writeln!(out)?;
         }
         Ok(())
     }

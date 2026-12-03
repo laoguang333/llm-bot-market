@@ -206,7 +206,7 @@ impl Table {
                 }
                 let field: Vec<_> = self.alive.iter().map(|&s| self.seats[s].gear).collect();
                 let s = &self.seats[i];
-                if !bots::withdraw(s.gear, &field, self, ex) {
+                if !bots::withdraw(s.id, s.gear, &field, self, ex) {
                     continue;
                 }
                 self.alive.retain(|&x| x != i);

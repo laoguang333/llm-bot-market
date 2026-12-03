@@ -1,4 +1,5 @@
 use crate::{
+    adaptive::{drop_bids, expected_drop, gross_ask, worth_processing, View},
     arena::bout_probability,
     exchange::{fee, Exchange},
     model::*,
@@ -63,11 +64,14 @@ impl History {
             unarmed: None,
             cache: BTreeMap::new(),
             resale: MarketMarks::new(ex, cfg, tick),
-            drop_bid: KINDS
-                .iter()
-                .map(|&k| ex.best(Asset::Gear(Gear::new(k)), Side::Buy).unwrap_or(0))
-                .sum::<i64>() as f64
-                / 5.,
+            drops: {
+                let bids = drop_bids(ex);
+                if cfg.adaptive_market {
+                    ex.drop_history.values(bids)
+                } else {
+                    [bids.iter().sum::<i64>() as f64 / 5.; 2]
+                }
+            },
         };
         for k in KINDS {
             for level in 0..=last_level.saturating_add(2) {
@@ -101,7 +105,7 @@ pub struct Prices {
     bonus: f64,
     cache: BTreeMap<(Kind, u8), Outlook>,
     resale: MarketMarks,
-    drop_bid: f64,
+    drops: [f64; 2],
 }
 impl Prices {
     fn compute(&self, fighter: Loadout) -> Outlook {
@@ -156,26 +160,26 @@ impl Prices {
         }
         o
     }
-    fn use_value(&self, g: Gear, cfg: &Config) -> f64 {
+    fn use_value(&self, g: Gear, cfg: &Config, drop_bid: f64) -> f64 {
         let equipped = self.outlook(g);
         let incremental = match self.unarmed {
             Some(bare) => {
                 (equipped.prize_share - bare.prize_share) * cfg.purse_cents as f64
-                    + (equipped.top_three - bare.top_three) * self.drop_bid
+                    + (equipped.top_three - bare.top_three) * drop_bid
             }
             None => cfg.purse_cents as f64 * equipped.prize_share - cfg.entry_fee_cents as f64,
         };
         incremental.max(0.) * f64::from(g.durability) / equipped.wear
     }
-    fn value(&self, asset: Asset, cfg: &Config) -> f64 {
+    fn value(&self, asset: Asset, cfg: &Config, drop_bid: f64) -> f64 {
         match asset {
-            Asset::Gear(g) => self.use_value(g, cfg),
+            Asset::Gear(g) => self.use_value(g, cfg, drop_bid),
             Asset::Material(k) => {
                 let base = Gear::new(k);
-                let gain =
-                    self.use_value(Gear { level: 1, ..base }, cfg) - self.use_value(base, cfg);
+                let gain = self.use_value(Gear { level: 1, ..base }, cfg, drop_bid)
+                    - self.use_value(base, cfg, drop_bid);
                 let use_case = if cfg.allow_forging {
-                    gain.max(self.use_value(base, cfg))
+                    gain.max(self.use_value(base, cfg, drop_bid))
                 } else {
                     gain
                 };
@@ -193,8 +197,9 @@ impl Prices {
         if a.cash < cfg.entry_fee_cents || !rng.gen_ratio(1, 4) {
             return None;
         }
+        let drop_bid = expected_drop(self.drops, a.patience);
         let mut best = self.unarmed.map_or(0., |o| {
-            o.prize_share * cfg.purse_cents as f64 + o.top_three * self.drop_bid
+            o.prize_share * cfg.purse_cents as f64 + o.top_three * drop_bid
         });
         let mut choice = self.unarmed.map(|_| Loadout::Unarmed);
         for &asset in a.bag.keys() {
@@ -215,10 +220,13 @@ impl Prices {
                 };
                 bid.unwrap_or(0).max(mark).max(replacement.unwrap_or(0)) as f64
             } else {
-                bid.map_or_else(|| self.use_value(g, cfg) * 0.65, |price| price as f64)
+                bid.map_or_else(
+                    || self.use_value(g, cfg, drop_bid) * 0.65,
+                    |price| price as f64,
+                )
             };
             let score = cfg.purse_cents as f64 * o.prize_share - cfg.entry_fee_cents as f64
-                + o.top_three * self.drop_bid
+                + o.top_three * drop_bid
                 - exit * (o.wear / f64::from(g.durability)).min(1.);
             if score > best {
                 best = score;
@@ -227,10 +235,116 @@ impl Prices {
         }
         choice
     }
+    pub fn forge_ok(&self, kind: Kind, tick: u32, cfg: &Config) -> bool {
+        if !cfg.adaptive_market
+            || tick + cfg.purchase_delay_ticks.max(1) <= cfg.ticks - cfg.lock_ticks
+        {
+            return true;
+        }
+        let base = Gear::new(kind);
+        worth_processing(
+            self.resale.estimate(Asset::Gear(base)).0,
+            base.points() * self.resale.estimate(Asset::Material(kind)).0,
+            cfg.upgrade_fee_cents,
+        )
+    }
+    pub fn upgrade_ok(&self, main: Gear, feed: Option<Gear>, tick: u32, cfg: &Config) -> bool {
+        if !cfg.adaptive_market || tick < cfg.ticks - cfg.lock_ticks {
+            return true;
+        }
+        let value = |g| self.resale.estimate(Asset::Gear(g)).0;
+        let material = self.resale.estimate(Asset::Material(main.kind)).0;
+        let loose = main.points() - feed.map_or(0, Gear::points);
+        worth_processing(
+            value(Gear {
+                level: main.level + 1,
+                ..main
+            }),
+            value(main) + feed.map_or(0, value) + loose * material,
+            cfg.upgrade_fee_cents,
+        )
+    }
+
+    pub fn cancel_stale_at_close(&self, ex: &mut Exchange, eligible: &[bool]) {
+        for (id, &active) in eligible.iter().enumerate() {
+            if !active {
+                continue;
+            }
+            let stale: Vec<_> = ex.accounts[id]
+                .orders
+                .iter()
+                .filter_map(|(&asset, o)| {
+                    let mark = self.resale.estimate(asset).0;
+                    let bad = match o.side {
+                        Side::Buy => o.price + fee(o.price) > mark,
+                        Side::Sell => o.price - fee(o.price) < mark,
+                    };
+                    bad.then_some(asset)
+                })
+                .collect();
+            for asset in stale {
+                ex.cancel(id, asset);
+            }
+        }
+    }
+
+    // Compare executable prices across the five base pieces. Use the regular
+    // inventory-aware reservation to set the actual limit after selecting one.
+    fn market_opportunity(
+        &self,
+        a: &Account,
+        ex: &Exchange,
+        tick: u32,
+        cfg: &Config,
+        drop_bid: f64,
+    ) -> Option<(Asset, Side)> {
+        let can_use = tick + cfg.purchase_delay_ticks.max(1) <= cfg.ticks - cfg.lock_ticks;
+        KINDS
+            .into_iter()
+            .filter_map(|kind| {
+                let gear = Gear::new(kind);
+                let asset = Asset::Gear(gear);
+                if a.orders.contains_key(&asset) {
+                    return None;
+                }
+                let owned = a.qty(asset);
+                let value = (self.use_value(gear, cfg, drop_bid) * 0.75
+                    + self.resale.estimate(asset).0 as f64 * 0.25)
+                    / (0.9 + 0.15 * owned as f64);
+                let ask = ex.best(asset, Side::Sell);
+                if owned == 0 && can_use {
+                    let ask = ask?;
+                    let cost = ask + fee(ask);
+                    let advantage = value / cost as f64;
+                    return (a.cash >= cost && advantage >= 1.08).then_some((
+                        asset,
+                        Side::Buy,
+                        advantage,
+                    ));
+                }
+                let bid = ex.best(asset, Side::Buy)?;
+                if owned == 0 || ask.is_some_and(|p| p <= bid + bid / 12 + 1) {
+                    return None;
+                }
+                let advantage = bid as f64 / value.max(1.);
+                (advantage >= 0.88).then_some((asset, Side::Sell, advantage))
+            })
+            .max_by(|l, r| l.2.total_cmp(&r.2))
+            .map(|(asset, side, _)| (asset, side))
+    }
+
     pub fn trade(&self, id: usize, tick: u32, ex: &mut Exchange, cfg: &Config, rng: &mut impl Rng) {
         let k = KINDS[rng.gen_range(0..KINDS.len())];
         let a = &ex.accounts[id];
-        let asset = pick_asset(k, a, ex, rng);
+        let drop_bid = expected_drop(self.drops, a.patience);
+        let opportunity =
+            if cfg.adaptive_market && tick < cfg.ticks - cfg.lock_ticks && rng.gen_ratio(1, 3) {
+                self.market_opportunity(a, ex, tick, cfg, drop_bid)
+            } else {
+                None
+            };
+        let asset = opportunity.map_or_else(|| pick_asset(k, a, ex, rng), |(asset, _)| asset);
+        let k = asset.kind();
         let owned = a.qty(asset)
             + a.orders
                 .get(&asset)
@@ -252,8 +366,11 @@ impl Prices {
             Asset::Material(_) => Gear::new(k).points(),
         };
         let lots = owned as f64 / lot as f64;
-        let sell = owned > 0 && rng.gen_bool((0.40 + 0.16 * lots).min(0.92));
-        let use_price = self.value(asset, cfg);
+        let sell = opportunity.map_or_else(
+            || owned > 0 && rng.gen_bool((0.40 + 0.16 * lots).min(0.92)),
+            |(_, side)| side == Side::Sell,
+        );
+        let use_price = self.value(asset, cfg, drop_bid);
         // A position can only enter a table that still has time to settle.
         // Resale uses completed ticks; a single print cannot reprice its own tick.
         let resale = self.resale.estimate(asset).0;
@@ -270,22 +387,33 @@ impl Prices {
         let stock = 0.75 + 0.13 * kind_gears as f64 + 0.17 * lots;
         let use_bid = use_price * rng.gen_range(0.9..=1.1) / stock;
         let reservation = (use_weight * use_bid + (1. - use_weight) * resale as f64).round() as i64;
+        let view = cfg
+            .adaptive_market
+            .then(|| View::read(ex, id, asset, reservation.max(1)));
         let (side, limit, qty) = if sell {
             // Each partial execution can be one unit and incur a whole cent in fees.
             let net = reservation.max(1);
-            let gross = net + fee(net);
-            let ask = gross + i64::from(gross - fee(gross) < net);
-            let price = ex
-                .best(asset, Side::Buy)
-                .filter(|&p| p - fee(p) >= net)
-                .unwrap_or(ask);
+            let ask = gross_ask(net);
+            let price = if let Some(view) = &view {
+                view.ask(a, asset, tick, ask, cfg.purse_cents / 2)
+            } else {
+                ex.best(asset, Side::Buy)
+                    .filter(|&p| p - fee(p) >= net)
+                    .unwrap_or(ask)
+            };
             (Side::Sell, price, owned.min(lot))
         } else {
+            let reservation = if let Some(view) = &view {
+                let adjustment = 0.06 * (1. - a.patience) * use_weight * view.pressure();
+                (reservation as f64 * (1. + adjustment)).round() as i64
+            } else {
+                reservation
+            };
             let limit = reservation - fee(reservation);
-            let price = ex
-                .best(asset, Side::Sell)
-                .filter(|&p| p <= limit)
-                .unwrap_or(limit);
+            let best_ask = view
+                .as_ref()
+                .map_or_else(|| ex.best(asset, Side::Sell), |v| v.asks.best);
+            let price = best_ask.filter(|&p| p <= limit).unwrap_or(limit);
             (Side::Buy, price, lot.min(4))
         };
         if limit > 0 {

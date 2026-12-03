@@ -421,3 +421,73 @@ fn resale_marks_ignore_the_open_tick_and_isolated_extreme_print() {
     assert_eq!(mark(3), (250, 11, "volume_weighted_median"));
     assert_eq!(mark(32).2, "discounted_material");
 }
+
+#[test]
+fn live_order_counts_distinguish_price_quantity_and_own_liquidity() {
+    use crate::adaptive::View;
+    let g = Asset::Gear(Gear::new(Kind::Mouse));
+    let mut ex = Exchange::new((0..5).map(|_| Account::new(30000)).collect(), 0, 0);
+    ex.adaptive = true;
+    for (id, price, qty) in [(0, 1010, 1), (1, 950, 1), (2, 950, 2), (3, 100, 50)] {
+        assert!(ex.quote(id, 0, g, Side::Buy, price, qty));
+    }
+    let view = View::read(&ex, 0, g, 1000);
+    assert_eq!(
+        (view.bids.best, view.bids.orders, view.bids.units),
+        (Some(950), 3, 53)
+    );
+    assert_eq!((view.bids.near_orders, view.bids.near_units), (2, 3));
+    ex.cancel(1, g);
+    ex.accounts[4].add(g, 2);
+    ex.quote(4, 1, g, Side::Sell, 950, 2);
+    let next = View::read(&ex, 4, g, 1000);
+    assert_eq!(
+        (next.bids.best, next.bids.near_orders, next.bids.near_units),
+        (Some(950), 1, 1)
+    );
+    assert!(ex.accounts[4].last_ask_fill.is_empty()); // Hitting a bid is not a fast passive fill.
+}
+
+#[test]
+fn fast_passive_sale_guides_only_the_same_sellers_next_matching_item() {
+    use crate::adaptive::View;
+    let g = Asset::Gear(Gear::new(Kind::Mouse));
+    let mut ex = Exchange::new((0..3).map(|_| Account::new(5000)).collect(), 0, 0);
+    ex.adaptive = true;
+    ex.accounts[0].add(g, 3);
+    ex.quote(0, 1, g, Side::Sell, 1000, 1);
+    ex.quote(1, 2, g, Side::Buy, 1000, 1);
+    let view = View::read(&ex, 0, g, 1000);
+    let ask = view.ask(&ex.accounts[0], g, 3, 1000, 4000);
+    assert_eq!(ask, 1050);
+    assert_eq!(view.ask(&ex.accounts[1], g, 3, 1000, 4000), 1000);
+    assert_eq!(
+        view.ask(&ex.accounts[0], Asset::Material(Kind::Mouse), 3, 1000, 4000),
+        1000
+    );
+    assert_eq!(view.ask(&ex.accounts[0], g, 3, 1000, 6000), 1000);
+    assert_eq!(view.ask(&ex.accounts[0], g, 27, 1000, 4000), 1000);
+    ex.quote(0, 3, g, Side::Sell, ask, 1);
+    ex.quote(0, 4, g, Side::Sell, ask, 1);
+    assert_eq!(ex.accounts[0].orders[&g].posted, 3);
+    assert!(view.ask(&ex.accounts[0], g, 6, 1000, 4000) < ask);
+    ex.quote(2, 8, g, Side::Buy, ask, 1);
+    assert_eq!(ex.quote_stats.raised_units_filled, 1);
+    assert_eq!(view.ask(&ex.accounts[0], g, 9, 1000, 4000), 1000);
+}
+
+#[test]
+fn drop_values_follow_settled_rewards_and_allow_different_memories() {
+    use crate::adaptive::DropHistory;
+    let mut history = DropHistory::default();
+    let bids = [1000, 0, 1000, 1000, 1000];
+    assert_eq!(history.values(bids), [800., 800.]);
+    history.observe([100; 5]);
+    let equal = history.values(bids);
+    assert!(equal.iter().all(|v| (v - 800.).abs() < 1e-9));
+    history.observe([100, 300, 100, 100, 100]);
+    let [fast, slow] = history.values(bids);
+    assert!(fast < slow && slow < 800.);
+    history.observe([200, 325, 200, 200, 200]);
+    assert!(history.values(bids)[0] > fast);
+}

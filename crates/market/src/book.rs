@@ -117,6 +117,21 @@ impl StockMarket {
         }
     }
 
+    /// Live aggregate depth, in ascending price order. Includes the number of
+    /// resting orders at each level without exposing account identities.
+    pub fn price_levels(
+        &self,
+        side: Side,
+    ) -> impl DoubleEndedIterator<Item = (Price, Qty, usize)> + '_ {
+        let levels = match side {
+            Side::Buy => &self.bids,
+            Side::Sell => &self.asks,
+        };
+        levels
+            .iter()
+            .map(|(&price, level)| (price, level.qty, level.orders.len()))
+    }
+
     pub fn depth(&self, side: Side, levels: usize) -> Vec<Level> {
         let mut out = Vec::new();
         self.depth_into(side, levels, &mut out);

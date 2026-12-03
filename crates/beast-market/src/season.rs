@@ -126,8 +126,15 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     let file = |name: &str| -> Result<_> { Ok(BufWriter::new(File::create(dir.join(name))?)) };
     let mut log = file("events.jsonl")?;
     let mut books = file("books.csv")?;
-    writeln!(books,"tick,asset,best_bid,best_ask,bid_qty,ask_qty,buy_units,sell_units,bought_on_arrival,sold_on_arrival")?;
+    writeln!(books,"tick,asset,best_bid,best_ask,bid_qty,ask_qty,buy_units,sell_units,bought_on_arrival,sold_on_arrival{}",if cfg.adaptive_market {",bid_orders,ask_orders"} else {""})?;
     let (mut ex, mass, money) = initial(cfg);
+    ex.adaptive = cfg.adaptive_market;
+    if ex.adaptive {
+        let mut traits = ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x8a11_246f);
+        for a in &mut ex.accounts {
+            a.patience = traits.gen_range(0.0..1.0);
+        }
+    }
     let mut bots_rng = ChaCha8Rng::seed_from_u64(cfg.seed);
     let mut arena_rng = ChaCha8Rng::seed_from_u64(cfg.seed ^ 0xdb21_783a);
     let mut tables: Vec<Table> = Vec::new();
@@ -143,6 +150,9 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     let mut overlap = 0usize;
     let mut history = crate::use_value::History::default();
     for tick in 0..=cfg.ticks {
+        if ex.adaptive {
+            ex.drop_history.observe(l.drops_by_kind);
+        }
         for account in &mut ex.accounts {
             account.mature(tick);
         }
@@ -161,6 +171,11 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
             order.shuffle(&mut bots_rng);
             let prices =
                 (open || count > 0).then(|| history.prices(&l.public_loadouts, tick, cfg, &ex));
+            if cfg.adaptive_market && tick + 1 == cfg.ticks {
+                if let Some(p) = &prices {
+                    p.cancel_stale_at_close(&mut ex, &use_value);
+                }
+            }
             if tick <= cfg.ticks - cfg.lock_ticks {
                 let mut applications = Vec::with_capacity(8);
                 for &id in &order {
@@ -203,7 +218,9 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                 }
                 if bots_rng.gen_ratio(1, 9) {
                     if let Some(kind) = bots::forge_choice(&ex.accounts[id], cfg) {
-                        if ex.forge(id, tick, kind, cfg) {
+                        if prices.as_ref().is_none_or(|p| p.forge_ok(kind, tick, cfg))
+                            && ex.forge(id, tick, kind, cfg)
+                        {
                             l.forged += 1;
                             event(
                                 &mut log,
@@ -211,7 +228,11 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                             )?;
                         }
                     } else if let Some((main, feed)) = bots::upgrade_choice(id, &ex) {
-                        if ex.upgrade(id, tick, main, feed, cfg.upgrade_fee_cents) {
+                        if prices
+                            .as_ref()
+                            .is_none_or(|p| p.upgrade_ok(main, feed, tick, cfg))
+                            && ex.upgrade(id, tick, main, feed, cfg.upgrade_fee_cents)
+                        {
                             event(
                                 &mut log,
                                 json!({"event":"upgrade","tick":tick,"account":id,"main":main,"feed":feed,"fee_cents":cfg.upgrade_fee_cents}),
@@ -352,10 +373,13 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     }
     accounts.flush()?;
     let (std::cmp::Reverse(best), winner, _) = ranking[0];
-    let report = json!({"config":cfg,"ledger":l,"initial_cash_with_treasury_cents":money,"initial_material_points":mass,
+    let mut report = json!({"config":cfg,"ledger":l,"initial_cash_with_treasury_cents":money,"initial_material_points":mass,
         "treasury_cents":ex.treasury,"trade_fees_cents":ex.fees,"upgrade_fees_cents":ex.upgrade_fees,"forge_fees_cents":ex.forge_fees,
         "trades":tape.len(),"trades_during_tables":overlap,"participants":ex.accounts.iter().filter(|a|a.stats.starts>0).count(),
         "upgrades":ex.accounts.iter().map(|a|u64::from(a.stats.upgrades)).sum::<u64>(),"winner":winner,"winner_assets_cents":best});
+    if cfg.adaptive_market {
+        report["adaptive_quotes"] = serde_json::to_value(ex.quote_stats)?;
+    }
     fs::write(
         dir.join("summary.json"),
         serde_json::to_vec_pretty(&report)?,
