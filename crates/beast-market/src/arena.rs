@@ -75,6 +75,7 @@ impl Table {
             ex.cancel_all(account);
             let a = &mut ex.accounts[account];
             assert!(a.unlock <= tick);
+            assert!(a.ready_gear(gear) > 0);
             a.add(Asset::Gear(gear), -1);
             a.unlock = tick + cfg.lock_ticks;
             a.stats.starts += 1;
@@ -146,7 +147,7 @@ impl Table {
                 }
                 let field: Vec<_> = self.alive.iter().map(|&s| self.seats[s].gear).collect();
                 let s = &self.seats[i];
-                if !bots::withdraw(s.id, s.gear, &field, self.bonus, self.purse, &self.pool, ex) {
+                if !bots::withdraw(s.gear, &field, self.bonus, self.purse, &self.pool, ex) {
                     continue;
                 }
                 self.alive.retain(|&x| x != i);

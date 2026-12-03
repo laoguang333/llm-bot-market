@@ -19,25 +19,38 @@ use std::{
 fn initial(cfg: &Config) -> (Exchange, [i64; 5], i64) {
     let mut accounts = Vec::new();
     let mut mass = [0; 5];
-    let lot = cfg.opening_per_kind_per_dealer;
-    for id in 0..cfg.dealers + cfg.retail {
-        let mut a = Account::new(if id < cfg.dealers {
-            cfg.dealer_cash_cents
-        } else {
-            cfg.retail_cash_cents
-        });
-        if id < cfg.dealers {
-            for k in KINDS {
-                let asset = Asset::Gear(Gear::new(k));
-                a.add(asset, lot);
-                mass[k as usize] += lot * asset.points();
-                a.opening += lot * asset.reference();
-            }
+    for _ in 0..cfg.players {
+        let mut a = Account::new(cfg.opening_cash_cents);
+        for k in KINDS {
+            let asset = Asset::Gear(Gear::new(k));
+            a.add(asset, cfg.opening_per_kind);
+            mass[k as usize] += cfg.opening_per_kind * asset.points();
+            a.opening += cfg.opening_per_kind * asset.reference();
         }
         accounts.push(a);
     }
     let money = cfg.treasury_cents + accounts.iter().map(|a| a.cash).sum::<i64>();
-    (Exchange::new(accounts, cfg.treasury_cents), mass, money)
+    (
+        Exchange::new(accounts, cfg.treasury_cents, cfg.purchase_delay_ticks),
+        mass,
+        money,
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn all_players_receive_the_same_cash_and_playable_gear() {
+    let cfg: Config = toml::from_str(include_str!("../scenarios/v2.toml")).unwrap();
+    let (ex, _, _) = initial(&cfg);
+    assert_eq!(ex.accounts.len(), cfg.players);
+    for a in &ex.accounts {
+        assert_eq!(a.cash, cfg.opening_cash_cents);
+        assert_eq!(a.bag.len(), KINDS.len());
+        assert_eq!(a.unlock, 0);
+        for kind in KINDS {
+            assert_eq!(a.qty(Asset::Gear(Gear::new(kind))), cfg.opening_per_kind);
+        }
+    }
 }
 
 fn audit(
@@ -58,6 +71,13 @@ fn audit(
             "wallet/lock at {tick}"
         );
         cash += a.cash;
+        for (&g, batches) in &a.waiting {
+            let pending: i64 = batches.iter().map(|&(_, n)| n).sum();
+            ensure!(
+                pending <= a.owned_gear(g) && batches.front().is_some_and(|&(at, _)| at > tick),
+                "equipment maturity at {tick}"
+            );
+        }
         for (&asset, &n) in &a.bag {
             points[asset.kind() as usize] += asset.points() * n;
         }
@@ -101,6 +121,8 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     fs::create_dir_all(dir)?;
     let file = |name: &str| -> Result<_> { Ok(BufWriter::new(File::create(dir.join(name))?)) };
     let mut log = file("events.jsonl")?;
+    let mut books = file("books.csv")?;
+    writeln!(books,"tick,asset,best_bid,best_ask,bid_qty,ask_qty,buy_units,sell_units,bought_on_arrival,sold_on_arrival")?;
     let (mut ex, mass, money) = initial(cfg);
     let mut bots_rng = ChaCha8Rng::seed_from_u64(cfg.seed);
     let mut arena_rng = ChaCha8Rng::seed_from_u64(cfg.seed ^ 0xdb21_783a);
@@ -109,6 +131,9 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     let mut order: Vec<_> = (0..ex.accounts.len()).collect();
     let mut overlap = 0usize;
     for tick in 0..=cfg.ticks {
+        for account in &mut ex.accounts {
+            account.mature(tick);
+        }
         let mut i = 0;
         while i < tables.len() {
             if tick == tables[i].unlock {
@@ -164,16 +189,18 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                         }
                     }
                 }
-                bots::trade(id, tick, &mut ex, cfg, &mut bots_rng);
+                bots::trade(id, tick, &mut ex, &mut bots_rng);
             }
             if !tables.is_empty() {
                 overlap += ex.books.values().map(|b| b.tape.len()).sum::<usize>() - before;
             }
+            ex.record_books(tick, &mut books)?;
         }
         audit(&ex, &tables, &l, mass, money, tick)?;
         l.audits += 1;
     }
     log.flush()?;
+    books.flush()?;
     ensure!(tables.is_empty(), "unfinished tables");
     for id in 0..ex.accounts.len() {
         ex.cancel_all(id);
@@ -223,15 +250,23 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     valuations.flush()?;
     let mut ranking = Vec::new();
     let mut holdings = file("holdings.csv")?;
-    writeln!(holdings, "account,asset,quantity,unit_cents,value_cents")?;
+    writeln!(
+        holdings,
+        "account,asset,quantity,unit_cents,value_cents,ready_qty,waiting_qty"
+    )?;
     for (id, a) in ex.accounts.iter().enumerate() {
         for (asset, n) in &a.bag {
+            let ready = match *asset {
+                Asset::Gear(g) => a.ready_gear(g),
+                Asset::Material(_) => *n,
+            };
             writeln!(
                 holdings,
-                "{id},{},{n},{},{}",
+                "{id},{},{n},{},{},{ready},{}",
                 asset.label(),
                 prices[asset],
-                prices[asset] * n
+                prices[asset] * n,
+                n - ready
             )?;
         }
         let inventory = a
@@ -244,14 +279,13 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     ranking.sort_unstable();
     holdings.flush()?;
     let mut accounts = file("accounts.csv")?;
-    writeln!(accounts,"rank,account,role,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops")?;
+    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops")?;
     for (i, &(std::cmp::Reverse(total), id, inv)) in ranking.iter().enumerate() {
         let a = &ex.accounts[id];
         let s = &a.stats;
-        let role = if id < cfg.dealers { "dealer" } else { "retail" };
         writeln!(
             accounts,
-            "{},{id},{role},{},{},{inv},{total},{},{},{},{},{},{},{},{},{},{},{}",
+            "{},{id},{},{},{inv},{total},{},{},{},{},{},{},{},{},{},{},{}",
             i + 1,
             a.opening,
             a.cash,

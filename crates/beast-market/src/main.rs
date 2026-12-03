@@ -35,14 +35,14 @@ fn main() -> Result<()> {
         Some(path) => {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?
         }
-        None => include_str!("../scenarios/v1.toml").to_owned(),
+        None => include_str!("../scenarios/v2.toml").to_owned(),
     };
     let mut cfg: Config = toml::from_str(&source)?;
     if let Some(s) = seed {
         cfg.seed = s
     }
     cfg.validate()?;
-    let dir = output.unwrap_or_else(|| PathBuf::from(format!("runs/beast-{}", cfg.seed)));
+    let dir = output.unwrap_or_else(|| PathBuf::from(format!("runs/beast-v2-{}", cfg.seed)));
     let summary = season::run(&cfg, &dir)?;
     println!(
         "{} tables, {} trades, {} upgrades; report in {}",

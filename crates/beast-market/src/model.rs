@@ -1,8 +1,12 @@
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 pub const DURABILITY: u8 = 4;
+
+fn default_purchase_delay() -> u32 {
+    5
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Kind {
@@ -83,11 +87,11 @@ pub struct Config {
     pub seed: u64,
     pub ticks: u32,
     pub lock_ticks: u32,
-    pub dealers: usize,
-    pub retail: usize,
-    pub retail_cash_cents: i64,
-    pub dealer_cash_cents: i64,
-    pub opening_per_kind_per_dealer: i64,
+    #[serde(default = "default_purchase_delay")]
+    pub purchase_delay_ticks: u32,
+    pub players: usize,
+    pub opening_cash_cents: i64,
+    pub opening_per_kind: i64,
     pub treasury_cents: i64,
     pub purse_cents: i64,
     pub upgrade_fee_cents: i64,
@@ -101,38 +105,31 @@ pub struct Config {
 impl Config {
     pub fn validate(&self) -> Result<()> {
         ensure!(
+            self.ticks.checked_add(self.purchase_delay_ticks).is_some(),
+            "equipment maturity tick overflow"
+        );
+        ensure!(
             (4..self.ticks).contains(&self.lock_ticks),
             "require 4 <= lock_ticks < ticks"
         );
         ensure!(
-            self.dealers > 0 && self.retail >= 8,
-            "need initial sellers and at least eight retail accounts"
-        );
-        ensure!(
-            self.dealers
-                .checked_add(self.retail)
-                .is_some_and(|n| n <= u32::MAX as usize),
-            "account ID overflow"
+            (8..=u32::MAX as usize).contains(&self.players),
+            "require at least eight players with representable IDs"
         );
         ensure!(
             0 < self.purse_cents && self.purse_cents <= self.treasury_cents,
             "treasury must cover the first purse"
         );
         ensure!(
-            self.retail_cash_cents > 0
-                && self.dealer_cash_cents >= 0
-                && self.opening_per_kind_per_dealer > 0,
+            self.opening_cash_cents > 0 && self.opening_per_kind > 0,
             "invalid opening endowment"
         );
         let opening_cash = i128::from(self.treasury_cents)
-            + self.dealers as i128 * i128::from(self.dealer_cash_cents)
-            + self.retail as i128 * i128::from(self.retail_cash_cents);
-        let max_tables = ((self.retail + self.dealers) as i128 * i128::from(self.ticks)
-            / i128::from(self.lock_ticks))
-            / 8;
+            + self.players as i128 * i128::from(self.opening_cash_cents);
+        let max_tables =
+            self.players as i128 * i128::from(self.ticks) / i128::from(self.lock_ticks) / 8;
         let max_points =
-            self.dealers as i128 * i128::from(self.opening_per_kind_per_dealer) * 5 * 8
-                + max_tables * 24;
+            self.players as i128 * i128::from(self.opening_per_kind) * 5 * 8 + max_tables * 24;
         ensure!(
             max_tables < i128::from(u32::MAX) / 8
                 && opening_cash + max_points * 1600 < i128::from(i64::MAX) / 128,
@@ -187,6 +184,8 @@ pub struct Account {
     pub cash: i64,
     pub bag: BTreeMap<Asset, i64>,
     pub orders: BTreeMap<Asset, Order>,
+    // Includes units reserved by a sell order. Batches are ordered by maturity.
+    pub waiting: BTreeMap<Gear, VecDeque<(u32, i64)>>,
     pub unlock: u32,
     pub opening: i64,
     pub stats: Stats,
@@ -197,6 +196,7 @@ impl Account {
             cash,
             bag: BTreeMap::new(),
             orders: BTreeMap::new(),
+            waiting: BTreeMap::new(),
             unlock: 0,
             opening: cash,
             stats: Stats::default(),
@@ -204,6 +204,59 @@ impl Account {
     }
     pub fn qty(&self, a: Asset) -> i64 {
         self.bag.get(&a).copied().unwrap_or(0)
+    }
+    pub fn owned_gear(&self, g: Gear) -> i64 {
+        let asset = Asset::Gear(g);
+        self.qty(asset)
+            + self
+                .orders
+                .get(&asset)
+                .filter(|o| o.side == bot_api::Side::Sell)
+                .map_or(0, |o| o.qty)
+    }
+    pub fn ready_gear(&self, g: Gear) -> i64 {
+        let free = self.qty(Asset::Gear(g));
+        let Some(batches) = self.waiting.get(&g) else {
+            return free;
+        };
+        let pending: i64 = batches.iter().map(|&(_, n)| n).sum();
+        free.min(self.owned_gear(g) - pending)
+    }
+    pub fn mature(&mut self, tick: u32) {
+        self.waiting.retain(|_, batches| {
+            while batches.front().is_some_and(|&(at, _)| at <= tick) {
+                batches.pop_front();
+            }
+            !batches.is_empty()
+        });
+    }
+    pub fn record_purchase(&mut self, g: Gear, ready_at: u32, qty: i64) {
+        let batches = self.waiting.entry(g).or_default();
+        if let Some((_, n)) = batches.back_mut().filter(|(at, _)| *at == ready_at) {
+            *n += qty;
+        } else {
+            batches.push_back((ready_at, qty));
+        }
+    }
+    pub fn record_sale(&mut self, g: Gear, mut qty: i64) {
+        // Sell the newest unseasoned units first and preserve older, usable gear.
+        let Some(batches) = self.waiting.get_mut(&g) else {
+            return;
+        };
+        while qty > 0 {
+            let Some((_, n)) = batches.back_mut() else {
+                break;
+            };
+            let sold = qty.min(*n);
+            *n -= sold;
+            qty -= sold;
+            if *n == 0 {
+                batches.pop_back();
+            }
+        }
+        if batches.is_empty() {
+            self.waiting.remove(&g);
+        }
     }
     pub fn add(&mut self, a: Asset, q: i64) {
         let n = self.qty(a) + q;

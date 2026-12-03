@@ -2,6 +2,15 @@ use super::model::*;
 use bot_api::Side;
 use market::book::{Resting, StockMarket};
 use std::collections::BTreeMap;
+use std::io::{self, Write};
+
+#[derive(Default)]
+struct QuoteFlow {
+    buy_units: i64,
+    sell_units: i64,
+    bought_on_arrival: i64,
+    sold_on_arrival: i64,
+}
 
 pub fn fee(notional: i64) -> i64 {
     notional / 5000 + i64::from(notional % 5000 != 0)
@@ -14,9 +23,11 @@ pub struct Exchange {
     pub fees: i64,
     pub upgrade_fees: i64,
     next_order: u64,
+    purchase_delay_ticks: u32,
+    flow: BTreeMap<Asset, QuoteFlow>,
 }
 impl Exchange {
-    pub fn new(accounts: Vec<Account>, treasury: i64) -> Self {
+    pub fn new(accounts: Vec<Account>, treasury: i64, purchase_delay_ticks: u32) -> Self {
         Self {
             accounts,
             books: BTreeMap::new(),
@@ -24,6 +35,8 @@ impl Exchange {
             fees: 0,
             upgrade_fees: 0,
             next_order: 0,
+            purchase_delay_ticks,
+            flow: BTreeMap::new(),
         }
     }
     pub fn best(&self, asset: Asset, side: Side) -> Option<i64> {
@@ -106,6 +119,16 @@ impl Exchange {
             let charge = fee(amount);
             self.accounts[buyer].cash += bid_reserve * f.qty - amount - charge;
             self.accounts[buyer].add(asset, f.qty);
+            if self.purchase_delay_ticks > 0 {
+                if let Asset::Gear(g) = asset {
+                    self.accounts[seller].record_sale(g, f.qty);
+                    self.accounts[buyer].record_purchase(
+                        g,
+                        tick + self.purchase_delay_ticks,
+                        f.qty,
+                    );
+                }
+            }
             self.accounts[seller].cash += amount - charge;
             self.accounts[buyer].stats.buys += f.qty;
             self.accounts[seller].stats.sells += f.qty;
@@ -131,7 +154,44 @@ impl Exchange {
             });
             self.accounts[id].orders.insert(asset, order);
         }
+        let flow = self.flow.entry(asset).or_default();
+        match side {
+            Side::Buy => {
+                flow.buy_units += qty;
+                flow.bought_on_arrival += qty - left;
+            }
+            Side::Sell => {
+                flow.sell_units += qty;
+                flow.sold_on_arrival += qty - left;
+            }
+        }
         true
+    }
+
+    pub fn record_books(&mut self, tick: u32, out: &mut impl Write) -> io::Result<()> {
+        for (&asset, book) in &self.books {
+            let f = self.flow.remove(&asset).unwrap_or_default();
+            let depth = |side| {
+                book.depth(side, usize::MAX)
+                    .iter()
+                    .map(|l| l.qty)
+                    .sum::<i64>()
+            };
+            writeln!(
+                out,
+                "{tick},{},{},{},{},{},{},{},{},{}",
+                asset.label(),
+                book.best(Side::Buy).unwrap_or(0),
+                book.best(Side::Sell).unwrap_or(0),
+                depth(Side::Buy),
+                depth(Side::Sell),
+                f.buy_units,
+                f.sell_units,
+                f.bought_on_arrival,
+                f.sold_on_arrival
+            )?;
+        }
+        Ok(())
     }
 
     // Same-kind fodder can be loose material, a spare piece, or both.
@@ -145,12 +205,12 @@ impl Exchange {
     ) -> bool {
         let a = &mut self.accounts[id];
         let material = Asset::Material(main.kind);
-        if tick < a.unlock || a.cash < charge || a.qty(Asset::Gear(main)) == 0 {
+        if tick < a.unlock || a.cash < charge || a.ready_gear(main) == 0 {
             return false;
         }
         let mut supplied = a.qty(material);
         if let Some(g) = spare {
-            if g.kind != main.kind || a.qty(Asset::Gear(g)) <= i64::from(g == main) {
+            if g.kind != main.kind || a.ready_gear(g) <= i64::from(g == main) {
                 return false;
             }
             supplied += g.points();

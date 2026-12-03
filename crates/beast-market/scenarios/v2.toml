@@ -1,11 +1,10 @@
 seed = 61001
 ticks = 120
 lock_ticks = 10
-dealers = 4
-retail = 4000
-retail_cash_cents = 30000
-dealer_cash_cents = 3000000
-opening_per_kind_per_dealer = 2000
+purchase_delay_ticks = 5
+players = 4000
+opening_cash_cents = 33000
+opening_per_kind = 2
 treasury_cents = 200000000
 purse_cents = 8000
 upgrade_fee_cents = 150

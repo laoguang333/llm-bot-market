@@ -12,10 +12,8 @@ use std::{
 };
 
 fn config() -> Config {
-    let mut c: Config = toml::from_str(include_str!("../scenarios/v1.toml")).unwrap();
-    c.dealers = 2;
-    c.retail = 80;
-    c.opening_per_kind_per_dealer = 50;
+    let mut c: Config = toml::from_str(include_str!("../scenarios/v2.toml")).unwrap();
+    c.players = 80;
     c
 }
 
@@ -35,11 +33,18 @@ fn grade_and_counter_odds() {
 #[test]
 fn fifo_and_partial_fill_reservations_reconcile() {
     let asset = Asset::Gear(Gear::new(Kind::Lion));
-    let mut ex = Exchange::new((0..3).map(|_| Account::new(50_000)).collect(), 0);
+    let mut ex = Exchange::new((0..3).map(|_| Account::new(50_000)).collect(), 0, 0);
     for id in 0..2 {
         ex.accounts[id].add(asset, 4);
         assert!(ex.quote(id, 0, asset, Side::Sell, 1050, 4));
     }
+    let mut snapshot = Vec::new();
+    ex.record_books(0, &mut snapshot).unwrap();
+    assert_eq!(
+        std::str::from_utf8(&snapshot).unwrap().trim(),
+        "0,Lion-L0-D4,0,1050,0,8,0,8,0,0"
+    );
+    snapshot.clear();
     assert!(ex.quote(2, 1, asset, Side::Buy, 1100, 6));
     let tape = &ex.books[&asset].tape;
     assert_eq!(
@@ -49,6 +54,11 @@ fn fifo_and_partial_fill_reservations_reconcile() {
         [(0, 4, 1050), (1, 2, 1050)]
     );
     assert_eq!(ex.fees, 4);
+    ex.record_books(1, &mut snapshot).unwrap();
+    assert_eq!(
+        std::str::from_utf8(&snapshot).unwrap().trim(),
+        "1,Lion-L0-D4,0,1050,0,2,6,0,6,0"
+    );
     assert_eq!(ex.accounts[2].cash, 50_000 - 6300 - 2);
     ex.cancel_all(1);
     assert_eq!(ex.accounts[1].qty(asset), 2);
@@ -64,6 +74,45 @@ fn fifo_and_partial_fill_reservations_reconcile() {
 }
 
 #[test]
+fn purchases_age_from_fill_and_resales_restart_the_clock() {
+    let g = Gear::new(Kind::Leopard);
+    let asset = Asset::Gear(g);
+    let mut ex = Exchange::new((0..3).map(|_| Account::new(20_000)).collect(), 0, 5);
+    ex.accounts[0].add(asset, 2);
+    ex.accounts[1].add(asset, 1);
+    assert!(ex.quote(1, 0, asset, Side::Buy, 100, 2));
+    assert!(ex.quote(0, 2, asset, Side::Sell, 100, 2));
+    assert_eq!(ex.accounts[1].ready_gear(g), 1);
+    assert!(!ex.upgrade(1, 2, g, Some(g), 10));
+    assert!(ex.quote(1, 3, asset, Side::Sell, 101, 2));
+    assert_eq!(ex.accounts[1].ready_gear(g), 1);
+    ex.cancel_all(1);
+    assert_eq!(ex.accounts[1].ready_gear(g), 1);
+    assert!(ex.quote(1, 4, asset, Side::Sell, 100, 1));
+    assert!(ex.quote(2, 4, asset, Side::Buy, 100, 1));
+    let cfg = config();
+    let mut always_applies = rand::rngs::mock::StepRng::new(0, 0);
+    assert!(crate::bots::entry(2, 4, &ex, &cfg, &[0; 5], &mut always_applies).is_none());
+    ex.accounts[2].add(Asset::Material(g.kind), g.points());
+    for a in &mut ex.accounts {
+        a.mature(6);
+    }
+    assert!(!ex.upgrade(2, 6, g, None, 10));
+    assert!(!ex.upgrade(1, 6, g, Some(g), 10));
+    for a in &mut ex.accounts {
+        a.mature(7);
+    }
+    assert!(ex.upgrade(1, 7, g, Some(g), 10));
+    assert!(!ex.upgrade(2, 7, g, None, 10));
+    ex.accounts[2].mature(9);
+    assert_eq!(
+        crate::bots::entry(2, 9, &ex, &cfg, &[0; 5], &mut always_applies),
+        Some(g)
+    );
+    assert!(ex.upgrade(2, 9, g, None, 10));
+}
+
+#[test]
 fn lock_cancels_both_sides_and_upgrade_preserves_wear() {
     let cfg = config();
     let g = Gear {
@@ -74,6 +123,7 @@ fn lock_cancels_both_sides_and_upgrade_preserves_wear() {
     let mut ex = Exchange::new(
         (0..8).map(|_| Account::new(1000)).collect(),
         cfg.treasury_cents,
+        cfg.purchase_delay_ticks,
     );
     for id in 0..8 {
         ex.accounts[id].add(asset, 3);

@@ -19,10 +19,7 @@ pub fn entry(
     rng: &mut impl Rng,
 ) -> Option<Gear> {
     let a = &ex.accounts[id];
-    if tick < a.unlock || (id < cfg.dealers && id != 0) || id % 13 == 12 {
-        return None;
-    }
-    if !rng.gen_ratio(1, if id < cfg.dealers { 12 } else { 4 }) {
+    if tick < a.unlock || !rng.gen_ratio(1, 4) {
         return None;
     }
     let bonus = if cfg.leopard_event(tick) {
@@ -35,6 +32,9 @@ pub fn entry(
     let mut choice = None;
     for asset in a.bag.keys() {
         let Asset::Gear(g) = *asset else { continue };
+        if a.ready_gear(g) == 0 {
+            continue;
+        }
         let p: f64 = KINDS
             .into_iter()
             .zip(field)
@@ -42,7 +42,7 @@ pub fn entry(
             .sum();
         let expected_cash = cfg.purse_cents as f64 * (0.04 + 0.36 * p.powi(3) + 0.18 * p);
         let wear = mark(ex, *asset) as f64 / f64::from(g.durability);
-        let score = expected_cash - wear * (0.8 + (id % 5) as f64 * 0.22);
+        let score = expected_cash - wear * 1.24;
         if score > best_score {
             best_score = score;
             choice = Some(g);
@@ -52,7 +52,6 @@ pub fn entry(
 }
 
 pub fn withdraw(
-    id: usize,
     g: Gear,
     field: &[Gear],
     bonus: f64,
@@ -83,7 +82,7 @@ pub fn withdraw(
     };
     let benefit = gain * (purse + loot_value) as f64;
     let exposure = mark(ex, Asset::Gear(g)) as f64 / f64::from(g.durability) * (2. - win);
-    benefit < exposure * (0.45 + (id % 7) as f64 * 0.23)
+    benefit < exposure * 1.14
 }
 
 pub fn upgrade_choice(id: usize, ex: &Exchange) -> Option<(Gear, Option<Gear>)> {
@@ -92,7 +91,7 @@ pub fn upgrade_choice(id: usize, ex: &Exchange) -> Option<(Gear, Option<Gear>)> 
         .bag
         .keys()
         .filter_map(|asset| match asset {
-            Asset::Gear(g) => Some(*g),
+            Asset::Gear(g) if a.ready_gear(*g) > 0 => Some(*g),
             _ => None,
         })
         .collect();
@@ -104,7 +103,7 @@ pub fn upgrade_choice(id: usize, ex: &Exchange) -> Option<(Gear, Option<Gear>)> 
         let spare = gear.iter().copied().find(|&s| {
             s.kind == main.kind
                 && s.level <= main.level
-                && (s != main || a.qty(Asset::Gear(s)) >= 2)
+                && (s != main || a.ready_gear(s) >= 2)
                 && loose + s.points() >= main.points()
         });
         if spare.is_some() {
@@ -114,47 +113,16 @@ pub fn upgrade_choice(id: usize, ex: &Exchange) -> Option<(Gear, Option<Gear>)> 
     None
 }
 
-pub fn trade(id: usize, tick: u32, ex: &mut Exchange, cfg: &Config, rng: &mut impl Rng) {
-    if id < cfg.dealers {
-        // Post supply in each base item. Other dealers periodically bid for returned equipment.
-        for (j, k) in KINDS.into_iter().enumerate() {
-            let asset = Asset::Gear(Gear::new(k));
-            let price =
-                k.base_price() * (93 + ((tick / 7 + id as u32 * 3 + j as u32) % 15) as i64) / 100;
-            let free = ex.accounts[id].qty(asset);
-            if (id + j + tick as usize / 9).is_multiple_of(4) {
-                ex.quote(id, tick, asset, Side::Buy, price * 9 / 10, 32);
-            } else if free > 0 {
-                ex.quote(id, tick, asset, Side::Sell, price, free.min(180));
-            }
-        }
-        let k = *KINDS.choose(rng).unwrap();
-        let asset = if rng.gen_bool(0.5) {
-            Asset::Material(k)
-        } else {
-            Asset::Gear(Gear {
-                kind: k,
-                level: 0,
-                durability: rng.gen_range(1..DURABILITY),
-            })
-        };
-        let mid = asset.reference();
-        if ex.accounts[id].qty(asset) > 5 {
-            ex.quote(id, tick, asset, Side::Sell, mid, 5);
-        } else {
-            ex.quote(id, tick, asset, Side::Buy, (mid * 4 / 5).max(1), 8);
-        }
-        return;
-    }
+pub fn trade(id: usize, tick: u32, ex: &mut Exchange, rng: &mut impl Rng) {
     let a = &ex.accounts[id];
-    if !a.bag.is_empty() && rng.gen_ratio(1, if id % 13 == 12 { 2 } else { 4 }) {
+    if !a.bag.is_empty() && rng.gen_ratio(1, 4) {
         let (asset, qty) = a
             .bag
             .iter()
             .nth(rng.gen_range(0..a.bag.len()))
             .map(|(&k, &n)| (k, n))
             .unwrap();
-        let floor = asset.reference() * if id % 13 == 12 { 96 } else { 77 } / 100;
+        let floor = asset.reference() * 77 / 100;
         let price = ex
             .best(asset, Side::Buy)
             .filter(|&p| p >= floor)
@@ -173,11 +141,7 @@ pub fn trade(id: usize, tick: u32, ex: &mut Exchange, cfg: &Config, rng: &mut im
         );
         return;
     }
-    let kind = if rng.gen_ratio(1, 3) {
-        KINDS[id % KINDS.len()]
-    } else {
-        *KINDS.choose(rng).unwrap()
-    };
+    let kind = *KINDS.choose(rng).unwrap();
     // A player can bid on any listed upgrade level, including scarce used gear.
     let listed = if rng.gen_ratio(1, 6) {
         let first = Asset::Gear(Gear {
