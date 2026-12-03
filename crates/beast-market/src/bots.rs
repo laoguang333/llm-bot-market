@@ -83,7 +83,7 @@ pub fn withdraw(
     if table.beast_loot {
         let (cargo, opponent) = table.cargo_outlook(id, crate::adaptive::cargo_prices(ex));
         let purse = table.purse as f64 / 100.;
-        let wear = |already: u8| match loadout {
+        let wear = |already: u32| match loadout {
             Loadout::Equipped(g) if g.durability > already => {
                 let left = g.durability - already;
                 mark(ex, Asset::Gear(g)) as f64 / f64::from(g.durability)
@@ -91,7 +91,7 @@ pub fn withdraw(
             }
             _ => 0.,
         };
-        let final_value = |bag: f64, target: f64, damage: u8| {
+        let final_value = |bag: f64, target: f64, damage: u32| {
             second as f64 * purse + win * (final_gain * 100. * purse + bag + target) - wear(damage)
         };
         if field.len() == 2 {
@@ -99,7 +99,7 @@ pub fn withdraw(
         }
         let floor = if field.len() == 3 { third } else { fourth };
         let bye = if field.len() == 3 { 1. / 3. } else { 0. };
-        let finalist = |bag: f64, damage: u8| {
+        let finalist = |bag: f64, damage: u32| {
             (second as f64 * purse + bag).max(final_value(bag, opponent * 2., damage))
         };
         let loss = if field.len() == 3 {

@@ -8,10 +8,18 @@
 
 ```powershell
 python -c "import subprocess; from tools.build_release import windows_build_budget; n=windows_build_budget(); subprocess.run(['cargo','build','--release','-p','beast-market','--jobs',str(n)],check=True)"
-.\target\release\beast-market.exe --seed 101001 --out runs/beast-v11-101001
+.\target\release\beast-market.exe --seed 101001 --out runs/beast-v12-101001
 ```
 
-模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 [v11 场景](../crates/beast-market/scenarios/v11.toml)，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。
+模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 [v12 场景](../crates/beast-market/scenarios/v12.toml)，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。
+
+## v12 分级耐久和报名前采购
+
+普通装的满耐久为 4 加等级。升级保留已经磨损的点数，例如六级剩 3/10，升到七级后剩 4/11。每场单挑胜者扣 1、败者扣 2，同一桌内即使耗尽耐久也能继续对战。完整装备所含的材料数量由配方决定，耐久增加让同样的材料能分摊到更多场比赛。永久装仍锁定等级、免磨损。
+
+报名前，采购策略把已有装备立刻出场的收益，与买成品、买同款材料以及在库升级放在一起计算。成品首桌按交割时的风向估值，后续按耐久和剩余参赛机会估值。材料分批采购时，bot 根据公开卖单和历史成交估算余量成本，下次采购重新核价。材料够升下一档时，bot 等冷却结束后重新核算升级。仍缺料时可以保留主件，用别的装备参赛。不同玩家按自己的参赛记录、可用现金和争冠目标评价等待的代价。
+
+场景用 `graded_durability` 控制分级耐久，`procurement_percent` 指定全体账户中使用新采购策略的比例，从原装备规划账户中抽取。v12 默认两项均开启。[长赛季对照与同场结果](beast-durability-v12.md)
 
 ## v11 克制和装备采购
 

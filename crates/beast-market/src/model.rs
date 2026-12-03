@@ -2,7 +2,7 @@ use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
-pub const DURABILITY: u8 = 4;
+pub const DURABILITY: u32 = 4;
 
 fn default_leopard_drop_chance() -> f64 {
     0.75
@@ -37,7 +37,7 @@ pub fn default_base_prices() -> [i64; 5] {
 pub struct Gear {
     pub kind: Kind,
     pub level: u32,
-    pub durability: u8,
+    pub durability: u32,
 }
 
 impl Gear {
@@ -59,13 +59,14 @@ pub enum Recipe {
     Doubling,
     SmallSteps,
     MaterialIntensive,
+    GradedDurability,
 }
 impl Recipe {
     pub fn copies(self, gear: Gear) -> i64 {
         match self {
             Self::Doubling => 1_i64 << gear.level,
             Self::SmallSteps => 1 + i64::from(gear.level) / 2,
-            Self::MaterialIntensive => {
+            Self::MaterialIntensive | Self::GradedDurability => {
                 1 + i64::from(gear.level) / 2 + 3 * i64::from(gear.level.saturating_sub(2))
             }
         }
@@ -74,8 +75,8 @@ impl Recipe {
         let l = i64::from(level);
         match self {
             Self::Doubling => 1_i64 << level,
-            Self::SmallSteps | Self::MaterialIntensive => {
-                let extra = if self == Self::MaterialIntensive {
+            Self::SmallSteps | Self::MaterialIntensive | Self::GradedDurability => {
+                let extra = if matches!(self, Self::MaterialIntensive | Self::GradedDurability) {
                     (l - 3).max(0)
                 } else {
                     0
@@ -84,9 +85,26 @@ impl Recipe {
             }
         }
     }
+    pub fn at_level(self, main: Gear, level: u32) -> Gear {
+        let extra = if self == Self::GradedDurability {
+            level - main.level
+        } else {
+            0
+        };
+        Gear {
+            level,
+            durability: main.durability + extra,
+            ..main
+        }
+    }
     pub fn points(self, asset: Asset) -> i64 {
         match asset {
             Asset::Material(_) => 1,
+            Asset::Gear(g) if self == Self::GradedDurability => {
+                // A pristine piece contains exactly the full material cost at every grade.
+                let full = 8 * i128::from(self.invested(g.level));
+                (full * i128::from(g.durability) / i128::from(DURABILITY + g.level)) as i64
+            }
             Asset::Gear(g) => 2 * i64::from(g.durability) * self.invested(g.level),
         }
     }
@@ -200,6 +218,10 @@ pub struct Config {
     pub mirror_planners: bool,
     #[serde(default, skip_serializing_if = "zero_percent")]
     pub equipment_planner_percent: u8,
+    #[serde(default, skip_serializing_if = "zero_percent")]
+    pub procurement_percent: u8,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub graded_durability: bool,
     #[serde(default = "default_campaign")]
     pub active_campaign: bool,
     pub upgrade_fee_cents: i64,
@@ -230,7 +252,9 @@ pub fn full_access() -> u8 {
 
 impl Config {
     pub fn recipe(&self) -> Recipe {
-        if self.championship.is_some_and(|c| c.material_intensive) {
+        if self.graded_durability {
+            Recipe::GradedDurability
+        } else if self.championship.is_some_and(|c| c.material_intensive) {
             Recipe::MaterialIntensive
         } else if self.championship.is_some_and(|c| c.small_steps) {
             Recipe::SmallSteps
@@ -240,7 +264,7 @@ impl Config {
     }
     pub fn upgrade_charge(&self, g: Gear) -> i64 {
         self.upgrade_fee_cents
-            * if self.recipe() == Recipe::MaterialIntensive {
+            * if self.championship.is_some_and(|c| c.material_intensive) {
                 i64::from(g.level.min(2)) + 1
             } else if self.beast_loot {
                 i64::from(g.level) + 1
@@ -256,13 +280,18 @@ impl Config {
             "invalid reference prices or valuation history window"
         );
         ensure!(
-            self.equipment_planner_percent <= self.use_value_percent
+            self.procurement_percent <= self.equipment_planner_percent
+                && self.equipment_planner_percent <= self.use_value_percent
                 && (self.equipment_planner_percent == 0
                     || self.adaptive_market
                         && self
                             .championship
                             .is_some_and(|c| c.plan_progression && c.material_intensive)),
             "equipment planners require the adaptive championship progression market"
+        );
+        ensure!(
+            !self.graded_durability || self.championship.is_some_and(|c| c.material_intensive),
+            "graded durability requires the material-intensive championship"
         );
         let open = self.arena_rules == ArenaRules::Open;
         if let Some(c) = self.championship {
@@ -458,6 +487,8 @@ pub struct Account {
     pub routes: [crate::routes::Route; 2],
     pub fielded_kinds: u8,
     pub equipment_planner: bool,
+    pub procurement: bool,
+    pub partial_purchases: u32,
     // Pending match purchase: exact gear, fee-inclusive cost, and last tick to attribute its use.
     pub match_purchase: Option<(Gear, i64, u32)>,
     pub match_buys: u32,
@@ -486,6 +517,8 @@ impl Account {
             routes: Default::default(),
             fielded_kinds: 0,
             equipment_planner: false,
+            procurement: false,
+            partial_purchases: 0,
             match_purchase: None,
             match_buys: 0,
             match_uses: 0,

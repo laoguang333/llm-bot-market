@@ -83,6 +83,17 @@ impl History {
             planning_odds: BTreeMap::new(),
             plan_equipment: cfg.equipment_planner_percent > 0,
             supplies: equipment::supplies(ex, cfg.equipment_planner_percent > 0),
+            finished_offers: if cfg.procurement_percent > 0 {
+                ex.books
+                    .iter()
+                    .filter_map(|(asset, book)| match *asset {
+                        Asset::Gear(g) if g.level > 0 && book.best(Side::Sell).is_some() => Some(g),
+                        _ => None,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
             unarmed_base: cfg.unarmed_win_chance,
             unarmed: None,
             cache: BTreeMap::new(),
@@ -164,6 +175,7 @@ pub struct Prices {
     planning_odds: BTreeMap<Option<(Kind, u32)>, [f64; 8]>,
     plan_equipment: bool,
     supplies: [equipment::Supply; 5],
+    finished_offers: Vec<Gear>,
     field: Vec<(Loadout, f64)>,
     rules: ArenaRules,
     beast_loot: bool,
@@ -182,6 +194,11 @@ struct UpgradeProject {
     reserve_fee: i64,
     target: u32,
     net_gain: Option<f64>,
+}
+pub enum Preparation {
+    Enter,
+    Wait,
+    Upgrade(Gear),
 }
 impl Prices {
     fn win_probability(&self, fighter: Loadout, stake: i64) -> f64 {
@@ -493,10 +510,25 @@ impl Prices {
         Some(self.owned_entry(a, ex, cfg).0)
     }
     fn owned_entry(&self, a: &Account, ex: &Exchange, cfg: &Config) -> (Entry, f64) {
+        self.owned_entry_except(a, ex, cfg, None)
+    }
+    pub fn owned_entry_except(
+        &self,
+        a: &Account,
+        ex: &Exchange,
+        cfg: &Config,
+        reserve: Option<Kind>,
+    ) -> (Entry, f64) {
         let mut best = self.permanent_option(a, cfg);
+        let main = reserve.and_then(|k| self.owned_main(a, k));
         for &asset in a.bag.keys() {
             let Asset::Gear(g) = asset else { continue };
             if !a.can_equip(g.kind) || a.ready_gear(g) == 0 {
+                continue;
+            }
+            if Some(g) == main && a.ready_gear(g) == 1
+                || reserve == Some(g.kind) && g == Gear::new(g.kind)
+            {
                 continue;
             }
             let exit = if a.equipment_planner {
@@ -567,10 +599,7 @@ impl Prices {
                 && (a.can_feed_copies(g, cfg.recipe())
                     || c.plan_progression && (missing == 0 || ex.best(base, Side::Sell).is_some()))
             {
-                let next = Gear {
-                    level: g.level + 1,
-                    ..g
-                };
+                let next = cfg.recipe().at_level(g, g.level + 1);
                 let extra_fee = cfg.upgrade_charge(g) + c.bind_fee(next);
                 if extra_fee <= a.cash {
                     let base = Asset::Gear(Gear::new(g.kind));
@@ -654,10 +683,7 @@ impl Prices {
         let value = |g| self.resale.estimate(Asset::Gear(g)).0;
         if cfg.beast_loot {
             return worth_processing(
-                value(Gear {
-                    level: main.level + 1,
-                    ..main
-                }),
+                value(cfg.recipe().at_level(main, main.level + 1)),
                 value(main) + cfg.recipe().copies(main) * value(Gear::new(main.kind)),
                 cfg.upgrade_charge(main),
             );
@@ -665,10 +691,7 @@ impl Prices {
         let material = self.resale.estimate(Asset::Material(main.kind)).0;
         let loose = main.points() - feed.map_or(0, Gear::points);
         worth_processing(
-            value(Gear {
-                level: main.level + 1,
-                ..main
-            }),
+            value(cfg.recipe().at_level(main, main.level + 1)),
             value(main) + feed.map_or(0, value) + loose * material,
             cfg.upgrade_fee_cents,
         )
@@ -692,10 +715,7 @@ impl Prices {
                 {
                     return None;
                 }
-                let new = Gear {
-                    level: g.level + 1,
-                    ..g
-                };
+                let new = cfg.recipe().at_level(g, g.level + 1);
                 let extra_play = self.play_premium(new, self.mark(Asset::Gear(new)), a, cfg)
                     - self.play_premium(g, self.mark(*asset), a, cfg);
                 Some(
@@ -741,10 +761,7 @@ impl Prices {
         if start.level >= target {
             return None;
         }
-        let goal = Gear {
-            level: target,
-            ..start
-        };
+        let goal = cfg.recipe().at_level(start, target);
         let upgrades = i64::from(target - start.level);
         let horizon = cfg.ticks.saturating_sub(self.tick) / cfg.lock_ticks;
         let uses =
@@ -826,10 +843,7 @@ impl Prices {
         if uses < 0.5 {
             return None;
         }
-        let goal = Gear {
-            level: target,
-            ..start
-        };
+        let goal = cfg.recipe().at_level(start, target);
         let copies = cfg.recipe().invested(target) - cfg.recipe().invested(start.level)
             + i64::from(main.is_none());
         let missing = (copies + i64::from(main == Some(base)) - a.owned_gear(base)).max(0);
@@ -1077,6 +1091,7 @@ impl Prices {
         let k = KINDS[rng.gen_range(0..KINDS.len())];
         let scan = cfg.adaptive_market && tick < cfg.ticks - cfg.lock_ticks && rng.gen_ratio(1, 3);
         if scan
+            && !ex.accounts[id].procurement
             && cfg.championship.is_some_and(|c| c.plan_progression)
             && delivery.source_upgrade(id, ex, cfg, tick)
         {
@@ -1146,6 +1161,15 @@ impl Prices {
             .adaptive_market
             .then(|| View::read(ex, id, asset, reservation.max(1)));
         let (side, limit, qty) = if sell {
+            if a.procurement
+                && a.workshop.is_some_and(|(kind, _)| asset.kind() == kind)
+                && (asset == Asset::Gear(Gear::new(k))
+                    || self
+                        .owned_main(a, k)
+                        .is_some_and(|g| asset == Asset::Gear(g) && a.owned_gear(g) == 1))
+            {
+                return;
+            }
             // Each partial execution can be one unit and incur a whole cent in fees.
             if a.match_purchase
                 .is_some_and(|(g, _, _)| asset == Asset::Gear(g) && a.owned_gear(g) == 1)

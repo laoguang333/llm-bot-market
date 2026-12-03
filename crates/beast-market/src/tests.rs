@@ -308,16 +308,45 @@ fn mixed_stock_and_resales_do_not_create_completed_routes() {
     let base = Gear::new(Kind::Tiger);
     let product = Gear { level: 1, ..base };
     r.bought(base, 1, Origin::purchase(2, 100, false));
-    r.upgrade(base, 1, 3, 3, 10);
+    r.upgrade(base, product, 1, 3, 3, 10);
     r.enter(product, false, 1, 11, 0);
     assert_eq!((r.used_base, r.fielded), (0, 0));
     r.bought(base, 2, Origin::purchase(12, 100, false));
     r.sold(base, 1);
-    r.upgrade(base, 1, 2, 2, 20);
+    r.upgrade(base, product, 1, 2, 2, 20);
     r.bind(product, 1);
     r.enter(product, true, 0, 21, 0);
     r.enter(product, true, 0, 31, 0);
     assert_eq!((r.used_base, r.fielded), (1, 1));
+}
+
+#[test]
+fn graded_durability_preserves_damage_and_material_accounting() {
+    let cfg: Config = toml::from_str(include_str!("../scenarios/v12.toml")).unwrap();
+    let base = Gear::new(Kind::Tiger);
+    let recipe = cfg.recipe();
+    for level in 0..12 {
+        let full = recipe.at_level(base, level);
+        assert_eq!(full.durability, 4 + level);
+        assert_eq!(recipe.points(Asset::Gear(full)), 8 * recipe.invested(level));
+        for durability in 1..=full.durability {
+            let main = Gear { durability, ..full };
+            let output = recipe.at_level(main, level + 1);
+            assert_eq!(output.durability, durability + 1);
+            let mut ex = Exchange::new(vec![Account::new(100_000)], 0, 5);
+            ex.recipe = recipe;
+            ex.accounts[0].add(Asset::Gear(base), recipe.copies(main));
+            ex.accounts[0].add(Asset::Gear(main), 1);
+            assert!(ex.upgrade_with_copies(0, 0, main, &cfg));
+            assert_eq!(ex.accounts[0].ready_gear(output), 1);
+            let waste = ex.upgrade_waste[base.kind as usize];
+            assert!(waste >= 0);
+            assert_eq!(
+                recipe.points(Asset::Gear(main)) + 8 * recipe.copies(main),
+                recipe.points(Asset::Gear(output)) + waste
+            );
+        }
+    }
 }
 
 #[test]

@@ -140,10 +140,7 @@ pub fn choose(
     }
     for main in &ready {
         let g = main.gear;
-        let upgraded = Gear {
-            level: g.level + 1,
-            ..g
-        };
+        let upgraded = cfg.recipe().at_level(g, g.level + 1);
         let material = Asset::Material(g.kind);
         let output = prices.mark(Asset::Gear(upgraded));
         let new_play = prices.play_premium(upgraded, output, a, cfg);

@@ -85,7 +85,15 @@ impl Route {
             }
         }
     }
-    pub fn upgrade(&mut self, g: Gear, copies: i64, owned_main: i64, owned_base: i64, tick: u32) {
+    pub fn upgrade(
+        &mut self,
+        g: Gear,
+        product: Gear,
+        copies: i64,
+        owned_main: i64,
+        owned_base: i64,
+        tick: u32,
+    ) {
         let base = Gear::new(g.kind);
         let feed = self.take(base, copies + i64::from(g == base), owned_base);
         if let Some((n, _)) = feed {
@@ -100,14 +108,7 @@ impl Route {
         }
         if let Some(mut o) = origin {
             o.last_upgrade = tick;
-            self.add(
-                Gear {
-                    level: g.level + 1,
-                    ..g
-                },
-                1,
-                o,
-            );
+            self.add(product, 1, o);
         }
     }
     pub fn bind(&mut self, g: Gear, owned: i64) {

@@ -1,3 +1,5 @@
+mod procurement;
+
 use super::*;
 
 #[derive(Clone, Default)]
@@ -30,9 +32,19 @@ pub(super) fn supplies(ex: &Exchange, enabled: bool) -> [Supply; 5] {
 // Include fees on every possible partial fill and exclude the buyer's own offer.
 pub(super) fn acquisition(
     levels: impl Iterator<Item = (i64, i64)>,
-    mut missing: i64,
+    missing: i64,
     own: Option<&Order>,
 ) -> Option<(i64, i64)> {
+    let (cost, limit, filled) = sweep(levels, missing, own)?;
+    (filled == missing).then_some((cost, limit))
+}
+
+fn sweep(
+    levels: impl Iterator<Item = (i64, i64)>,
+    wanted: i64,
+    own: Option<&Order>,
+) -> Option<(i64, i64, i64)> {
+    let mut missing = wanted;
     let mut cost = 0i64;
     let mut limit = 0;
     for (price, qty) in levels {
@@ -47,7 +59,7 @@ pub(super) fn acquisition(
             missing -= take;
         }
     }
-    (missing == 0).then_some((cost, limit))
+    Some((cost, limit, wanted - missing))
 }
 // Inventory committed to a recipe forgoes only proceeds backed by external bids.
 fn liquidation(
@@ -233,6 +245,26 @@ impl Prices {
             .fold(value(Loadout::Unarmed, a.cash), f64::max);
         let remaining = self.future_uses(a, cfg, 0);
         let life = |g: Gear| (f64::from(g.durability) / self.outlook(g).wear).max(1.);
+        // Another ordinary piece can be saved for later. Charge its displaced play
+        // only for tables that both pieces would need within the remaining horizon.
+        let alternative = if a.procurement {
+            a.bag
+                .keys()
+                .filter_map(|asset| {
+                    let Asset::Gear(g) = *asset else { return None };
+                    if !a.can_equip(g.kind)
+                        || a.ready_gear(g) <= i64::from(main == Some(g))
+                        || g == base
+                    {
+                        return None;
+                    }
+                    let premium = (value(Loadout::Equipped(g), a.cash) - baseline).max(0.);
+                    Some((premium, life(g).min(remaining)))
+                })
+                .max_by(|x, y| (x.0 * x.1).total_cmp(&(y.0 * y.1)))
+        } else {
+            None
+        };
         let material_exit = |qty| liquidation(supply.bids.iter().copied(), qty, own);
         let keep = main.map_or(0., |g| {
             let advantage = (value(Loadout::Equipped(g), a.cash) - baseline).max(0.);
@@ -257,17 +289,23 @@ impl Prices {
             .map(|level| cfg.upgrade_charge(Gear { level, ..start }))
             .sum();
         for target in first..=first + 5 {
-            let goal = Gear {
-                level: target,
-                ..start
-            };
+            let goal = cfg.recipe().at_level(start, target);
             let copies = cfg.recipe().invested(target) - cfg.recipe().invested(start.level)
                 + i64::from(main.is_none());
             let missing = (copies - held).max(0);
-            let Some((procurement, _)) = acquisition(supply.asks.iter().copied(), missing, own)
+            let Some((mut procurement, last, filled)) =
+                sweep(supply.asks.iter().copied(), missing, own)
             else {
                 break;
             };
+            if filled < missing {
+                if !a.procurement || filled == 0 {
+                    break;
+                }
+                // A partial basket is an estimate. Reprice the unfilled part each visit.
+                let price = self.restock_price(asset, last);
+                procurement += (missing - filled) * (price + fee(price));
+            }
             if procurement > a.cash - fees {
                 break;
             }
@@ -281,6 +319,11 @@ impl Prices {
                     0
                 })
                 .saturating_add(steps);
+            let ready = if filled < missing {
+                ready.saturating_add(cfg.purchase_delay_ticks.max(1))
+            } else {
+                ready
+            };
             if ready > last_start {
                 break;
             }
@@ -297,7 +340,11 @@ impl Prices {
                 }
                 let play =
                     value(Loadout::Equipped(goal), a.cash - reserve - procurement) - baseline;
-                let total = play * uses - keep - reserve as f64;
+                let displaced = alternative.map_or(0., |(premium, lifetime)| {
+                    let overlap = (uses + lifetime - games).max(0.).min(uses.min(lifetime));
+                    play.max(0.).min(premium) * overlap
+                });
+                let total = play * uses - keep - reserve as f64 - displaced;
                 let gain = total - invested;
                 if gain > best_gain {
                     best_gain = gain;
@@ -428,5 +475,78 @@ mod tests {
         assert!(p
             .upgrade_project(&ex.accounts[0], Kind::Leopard, &cfg)
             .is_none());
+    }
+
+    #[test]
+    fn partial_baskets_mature_before_the_main_can_be_upgraded() {
+        let (mut cfg, mut ex) = setup();
+        cfg.graded_durability = true;
+        cfg.procurement_percent = 100;
+        cfg.upgrade_fee_cents = 1;
+        ex.recipe = cfg.recipe();
+        let base = Gear::new(Kind::Leopard);
+        let main = ex.recipe.at_level(base, 6);
+        ex.accounts[0].equipment_planner = true;
+        ex.accounts[0].procurement = true;
+        ex.accounts[0].may_bind = false;
+        ex.accounts[0].add(Asset::Gear(main), 1);
+        ex.accounts[1].add(Asset::Gear(base), 16);
+        let mut history = History::default();
+        let field = Appearances::from([(Some((Kind::Lion, 6)), 100)]);
+        for tick in [1000, 1005] {
+            ex.accounts[0].mature(tick);
+            assert!(ex.quote(1, tick, Asset::Gear(base), Side::Sell, 3, 8));
+            let p = history.prices(&field, tick, &cfg, &ex);
+            p.prepare_entry(&p, 0, &mut ex, &cfg, true);
+            assert_eq!(
+                ex.accounts[0].owned_gear(base),
+                if tick == 1000 { 8 } else { 16 }
+            );
+            assert!(!ex.upgrade_with_copies(0, tick, main, &cfg));
+        }
+        assert!(ex.accounts[0].partial_purchases >= 1);
+        ex.accounts[0].mature(1010);
+        let p = history.prices(&field, 1010, &cfg, &ex);
+        assert!(
+            matches!(p.prepare_entry(&p, 0, &mut ex, &cfg, true), Preparation::Upgrade(g) if g == main)
+        );
+        assert!(ex.upgrade_with_copies(0, 1010, main, &cfg));
+        assert_eq!(ex.accounts[0].ready_gear(ex.recipe.at_level(main, 7)), 1);
+    }
+
+    #[test]
+    fn durable_finished_piece_can_pay_back_over_several_tables() {
+        let (mut cfg, mut ex) = setup();
+        cfg.graded_durability = true;
+        cfg.procurement_percent = 100;
+        ex.recipe = cfg.recipe();
+        let g = ex.recipe.at_level(Gear::new(Kind::Tiger), 7);
+        ex.accounts[0].cash = 100_000_000;
+        ex.accounts[0].procurement = true;
+        ex.accounts[1].add(Asset::Gear(g), 1);
+        let tick = 1000;
+        let field = Appearances::from([(Some((Kind::Lion, 4)), 100)]);
+        let mut history = History::default();
+        let p = history.prices(&field, tick, &cfg, &ex);
+        let a = &ex.accounts[0];
+        let first = p
+            .wager_with(Loadout::Equipped(g), Some(0.), a, &cfg, a.cash, false)
+            .1
+            - p.owned_entry(a, &ex, &cfg).1;
+        assert!(first > 0.);
+        let ask = (first * 1.1).ceil() as i64;
+        assert!(ex.quote(1, tick, Asset::Gear(g), Side::Sell, ask, 1));
+        let p = history.prices(&field, tick, &cfg, &ex);
+        assert!(!p.buy_match_gear(0, &mut ex, &cfg, tick, 0.));
+        assert!(matches!(
+            p.prepare_entry(&p, 0, &mut ex, &cfg, false),
+            Preparation::Enter
+        ));
+        assert!(matches!(
+            p.prepare_entry(&p, 0, &mut ex, &cfg, true),
+            Preparation::Wait
+        ));
+        assert_eq!(ex.accounts[0].owned_gear(g), 1);
+        assert_eq!(ex.accounts[0].ready_gear(g), 0);
     }
 }

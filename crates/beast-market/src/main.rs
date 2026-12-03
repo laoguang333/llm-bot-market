@@ -41,7 +41,7 @@ fn main() -> Result<()> {
         Some(path) => {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?
         }
-        None => include_str!("../scenarios/v11.toml").to_owned(),
+        None => include_str!("../scenarios/v12.toml").to_owned(),
     };
     let mut cfg: Config = toml::from_str(&source)?;
     if let Some(s) = seed {
@@ -49,7 +49,9 @@ fn main() -> Result<()> {
     }
     cfg.validate()?;
     let dir = output.unwrap_or_else(|| {
-        let version = if cfg.equipment_planner_percent > 0
+        let version = if cfg.graded_durability || cfg.procurement_percent > 0 {
+            "v12"
+        } else if cfg.equipment_planner_percent > 0
             || cfg.championship.is_some_and(|c| c.uniform_matchups)
         {
             "v11"

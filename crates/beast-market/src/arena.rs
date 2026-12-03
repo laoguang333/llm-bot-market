@@ -267,7 +267,7 @@ impl Table {
                 );
         let second = 0.25 * (pool - other_stake);
         let fourth = 0.15 * (pool - other_stake);
-        let wear = |wins: u8| match seat.gear {
+        let wear = |wins: u32| match seat.gear {
             Loadout::Equipped(g) if !seat.permanent && g.durability > wins => {
                 let asset = Asset::Gear(g);
                 let price = ex.best(asset, bot_api::Side::Buy).unwrap_or_else(|| {
@@ -339,7 +339,7 @@ impl Table {
         }
         (own, others / (self.alive.len() - 1) as f64)
     }
-    fn wear(&mut self, i: usize, n: u8, ledger: &mut Ledger) {
+    fn wear(&mut self, i: usize, n: u32, ledger: &mut Ledger) {
         if self.seats[i].permanent {
             return;
         }

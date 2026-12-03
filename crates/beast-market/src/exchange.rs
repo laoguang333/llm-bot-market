@@ -358,12 +358,15 @@ impl Exchange {
             return false;
         }
         let base = Gear::new(main.kind);
+        let recipe = cfg.recipe();
+        let product = recipe.at_level(main, main.level + 1);
         if self.trace_routes {
             let owned_main = a.owned_gear(main);
             let owned_base = a.owned_gear(base);
             for r in &mut a.routes {
                 r.upgrade(
                     main,
+                    product,
                     cfg.recipe().copies(main),
                     owned_main,
                     owned_base,
@@ -372,9 +375,10 @@ impl Exchange {
             }
         }
         a.add(Asset::Gear(base), -cfg.recipe().copies(main));
-        self.upgrade_waste[main.kind as usize] +=
-            cfg.recipe().copies(main) * 2 * i64::from(DURABILITY - main.durability);
-        self.finish_upgrade(id, main, charge);
+        self.upgrade_waste[main.kind as usize] += recipe.points(Asset::Gear(main))
+            + recipe.copies(main) * recipe.points(Asset::Gear(base))
+            - recipe.points(Asset::Gear(product));
+        self.finish_upgrade(id, main, product, charge);
         true
     }
 
@@ -440,23 +444,18 @@ impl Exchange {
             a.add(Asset::Gear(g), -1);
         }
         a.add(material, supplied - main.points() - a.qty(material));
-        self.finish_upgrade(id, main, charge);
+        let product = Recipe::Doubling.at_level(main, main.level + 1);
+        self.finish_upgrade(id, main, product, charge);
         true
     }
 
-    fn finish_upgrade(&mut self, id: usize, main: Gear, charge: i64) {
+    fn finish_upgrade(&mut self, id: usize, main: Gear, product: Gear, charge: i64) {
         let a = &mut self.accounts[id];
         a.add(Asset::Gear(main), -1);
         if a.match_purchase.is_some_and(|(g, _, _)| g == main) {
             a.match_purchase = None;
         }
-        a.add(
-            Asset::Gear(Gear {
-                level: main.level + 1,
-                ..main
-            }),
-            1,
-        );
+        a.add(Asset::Gear(product), 1);
         a.cash -= charge;
         self.treasury += charge;
         self.upgrade_fees += charge;

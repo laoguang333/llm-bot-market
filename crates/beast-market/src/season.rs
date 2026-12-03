@@ -268,6 +268,16 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
             ex.accounts[id].equipment_planner = true;
         }
     }
+    if cfg.procurement_percent > 0 {
+        let mut ids: Vec<_> = (0..cfg.players)
+            .filter(|&id| ex.accounts[id].equipment_planner)
+            .collect();
+        ids.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x3267_a196));
+        let count = cfg.players as u64 * u64::from(cfg.procurement_percent) / 100;
+        for &id in ids.iter().take(count as usize) {
+            ex.accounts[id].procurement = true;
+        }
+    }
     let mut market_access = vec![true; cfg.players];
     if cfg.market_access_percent < 100 {
         let count = (cfg.players as u64 * u64::from(cfg.market_access_percent) / 100) as usize;
@@ -308,6 +318,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
             order.shuffle(&mut bots_rng);
             let prices =
                 (open || count > 0).then(|| history.prices(&l.public_loadouts, tick, cfg, &ex));
+            let delivery = prices.as_ref().and_then(|p| p.at_delivery(tick, cfg));
             if cfg.adaptive_market && tick + 1 == cfg.ticks {
                 if let Some(p) = &prices {
                     p.cancel_stale_at_close(&mut ex, &use_value);
@@ -325,7 +336,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                         continue;
                     }
                     if let Some((kind, at)) = ex.accounts[id].workshop {
-                        if tick >= at {
+                        if tick >= at && !ex.accounts[id].procurement {
                             ex.accounts[id].workshop = None;
                             let p = prices
                                 .as_ref()
@@ -344,7 +355,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                             }
                         }
                     }
-                    let choice = match prices.as_ref().filter(|_| open || use_value[id]) {
+                    let mut choice = match prices.as_ref().filter(|_| open || use_value[id]) {
                         Some(p) if cfg.championship.is_some() => {
                             p.championship_entry(&ex.accounts[id], &ex, cfg, &mut bots_rng)
                         }
@@ -355,6 +366,49 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                             .map(Loadout::Equipped)
                             .map(Entry::from),
                     };
+                    if ex.accounts[id].procurement {
+                        let due = ex.accounts[id].workshop.is_some_and(|(_, at)| tick >= at);
+                        if choice.is_some() || due {
+                            let p = prices.as_ref().unwrap();
+                            if due {
+                                ex.accounts[id].workshop = None;
+                            }
+                            match p.prepare_entry(
+                                delivery.as_ref().unwrap_or(p),
+                                id,
+                                &mut ex,
+                                cfg,
+                                market_access[id],
+                            ) {
+                                crate::use_value::Preparation::Wait => continue,
+                                crate::use_value::Preparation::Upgrade(main) => {
+                                    if record_upgrade(&mut ex, id, tick, main, None, cfg, &mut log)?
+                                    {
+                                        continue;
+                                    }
+                                }
+                                crate::use_value::Preparation::Enter => {}
+                            }
+                            if due && ex.accounts[id].workshop.is_none() {
+                                if let Some(g) = p.binding_choice(&ex.accounts[id], &ex, tick, cfg)
+                                {
+                                    record_binding(&mut ex, id, tick, g, cfg, &mut log)?;
+                                }
+                            }
+                            if choice.is_some() {
+                                let a = &ex.accounts[id];
+                                choice = Some(
+                                    p.owned_entry_except(
+                                        a,
+                                        &ex,
+                                        cfg,
+                                        a.workshop.map(|(kind, _)| kind),
+                                    )
+                                    .0,
+                                );
+                            }
+                        }
+                    }
                     if let Some(g) = choice {
                         applications.push((id, g));
                         if applications.len() == 8 {
@@ -387,7 +441,6 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                 }
             }
             let before: usize = ex.books.values().map(|b| b.tape.len()).sum();
-            let delivery = prices.as_ref().and_then(|p| p.at_delivery(tick, cfg));
             for &id in &order {
                 if ex.accounts[id].unlock > tick {
                     continue;
@@ -650,7 +703,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     ranking.sort_unstable();
     holdings.flush()?;
     let mut accounts = file("accounts.csv")?;
-    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops,entry_fees_cents,forges,forge_fees_cents,strategy,equip_mask,market_access,staked_cents,binding_fees_cents,crown_seeker,permanent_count,binding_access,equipment_planner,match_buys,match_uses")?;
+    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops,entry_fees_cents,forges,forge_fees_cents,strategy,equip_mask,market_access,staked_cents,binding_fees_cents,crown_seeker,permanent_count,binding_access,equipment_planner,match_buys,match_uses,procurement,partial_purchases")?;
     for (i, &(std::cmp::Reverse(total), id, inv)) in ranking.iter().enumerate() {
         let a = &ex.accounts[id];
         let s = &a.stats;
@@ -686,8 +739,8 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
         )?;
         writeln!(
             accounts,
-            ",{},{},{}",
-            a.equipment_planner, a.match_buys, a.match_uses
+            ",{},{},{},{},{}",
+            a.equipment_planner, a.match_buys, a.match_uses, a.procurement, a.partial_purchases
         )?;
     }
     accounts.flush()?;
