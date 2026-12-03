@@ -147,6 +147,29 @@ pub fn choose(
         let material = Asset::Material(g.kind);
         let output = prices.mark(Asset::Gear(upgraded));
         let new_play = prices.play_premium(upgraded, output, a, cfg);
+        if cfg.beast_loot {
+            let fee = cfg.upgrade_charge(g);
+            if fee > a.cash || !a.can_feed_copies(g) {
+                continue;
+            }
+            let base = Gear::new(g.kind);
+            let copies = g.upgrade_copies();
+            let consumed = |gear| i64::from(gear == g) + i64::from(gear == base) * copies;
+            let inputs = if g == base {
+                market.keep_value(Asset::Gear(base), copies + 1)
+            } else {
+                main.keep + market.keep_value(Asset::Gear(base), copies)
+            };
+            let remaining = ready
+                .iter()
+                .find(|p| p.count > consumed(p.gear))
+                .map_or(0., |p| p.play);
+            consider(
+                Craft::Upgrade(g, None),
+                (output - inputs - fee) as f64 + use_upgrade * (remaining.max(new_play) - before),
+            );
+            continue;
+        }
         let evaluate = |feed: Option<&Piece>| {
             let loose = g.points() - feed.map_or(0, |s| s.gear.points());
             if loose > a.qty(material) {

@@ -56,13 +56,16 @@ pub struct Ledger {
     pub broken_retirements: u32,
     pub eliminations: u32,
     pub field: [u32; 5],
-    pub drops_by_kind: [u32; 5],
+    pub drops_by_kind: [u64; 5],
+    pub produced_units: [i64; 5],
+    pub extracted_units: [i64; 5],
     pub audits: u32,
 }
 struct Seat {
     id: usize,
     gear: Loadout,
     start_points: i64,
+    cargo: [i64; 5],
 }
 
 pub struct Table {
@@ -73,6 +76,7 @@ pub struct Table {
     pub purse: i64,
     bonus: f64,
     pub rules: ArenaRules,
+    pub beast_loot: bool,
     unarmed_base: f64,
     leopard_drop_chance: f64,
     seats: Vec<Seat>,
@@ -98,7 +102,7 @@ impl Table {
                 let a = &ex.accounts[account];
                 if a.bag
                     .keys()
-                    .any(|asset| matches!(asset, Asset::Gear(g) if a.ready_gear(*g) > 0))
+                    .any(|asset| matches!(asset, Asset::Gear(g) if a.can_equip(g.kind) && a.ready_gear(*g) > 0))
                 {
                     ledger.unarmed_with_ready_gear += 1;
                 }
@@ -108,7 +112,7 @@ impl Table {
             assert!(a.unlock <= tick);
             match gear {
                 Loadout::Equipped(g) => {
-                    assert!(a.ready_gear(g) > 0);
+                    assert!(a.can_equip(g.kind) && g.durability > 0 && a.ready_gear(g) > 0);
                     a.add(Asset::Gear(g), -1);
                 }
                 Loadout::Unarmed => {
@@ -124,6 +128,7 @@ impl Table {
                 id: account,
                 gear,
                 start_points: gear.points(),
+                cargo: [0; 5],
             });
         }
         ledger.entry_fees += cfg.entry_fee_cents * 8;
@@ -140,6 +145,7 @@ impl Table {
             unlock: tick + cfg.lock_ticks,
             next_round: 1,
             rules: cfg.arena_rules,
+            beast_loot: cfg.beast_loot,
             unarmed_base: cfg.unarmed_win_chance,
             purse: cfg.purse_cents,
             bonus: if featured {
@@ -163,6 +169,9 @@ impl Table {
     }
     pub fn inventory(&self, points: &mut [i64; 5]) {
         for s in &self.seats {
+            for (total, units) in points.iter_mut().zip(s.cargo) {
+                *total += units * Gear::new(Kind::Mouse).points();
+            }
             if let Loadout::Equipped(g) = s.gear {
                 points[g.kind as usize] += g.points();
             }
@@ -170,6 +179,36 @@ impl Table {
         for (total, q) in points.iter_mut().zip(self.pool) {
             *total += q;
         }
+    }
+    // Cargo and combat results are visible at the table. Only the extra event drop is hidden.
+    pub fn cargo_outlook(&self, id: usize, prices: [i64; 5]) -> (f64, f64) {
+        let mut own = 0.;
+        let mut others = 0.;
+        for &i in &self.alive {
+            let seat = &self.seats[i];
+            let value = seat
+                .cargo
+                .iter()
+                .zip(prices)
+                .map(|(q, p)| q * p)
+                .sum::<i64>() as f64;
+            if seat.id == id {
+                own = value;
+            } else {
+                others += value;
+                if let Loadout::Equipped(g) = seat.gear {
+                    let remaining = Gear {
+                        durability: g.durability.saturating_sub(2),
+                        ..g
+                    };
+                    let units = 1
+                        + (seat.start_points - remaining.points())
+                            / (2 * Gear::new(g.kind).points());
+                    others += (units * prices[g.kind as usize]) as f64;
+                }
+            }
+        }
+        (own, others / (self.alive.len() - 1) as f64)
     }
     fn wear(&mut self, i: usize, n: u8, ledger: &mut Ledger) {
         let Loadout::Equipped(g) = &mut self.seats[i].gear else {
@@ -199,7 +238,9 @@ impl Table {
             // Broken gear retires first. Other survivors see preceding withdrawals;
             // the last remaining player has already won and gets no withdrawal prompt.
             let mut turns = self.alive.clone();
-            turns.sort_by_key(|&i| !self.seats[i].gear.broken());
+            if !self.beast_loot {
+                turns.sort_by_key(|&i| !self.seats[i].gear.broken());
+            }
             for i in turns {
                 if self.alive.len() == 1 {
                     break;
@@ -215,7 +256,7 @@ impl Table {
                 ex.accounts[id].stats.retreats += 1;
                 ledger.retreats += 1;
                 let broken = self.seats[i].gear.broken();
-                ledger.broken_retirements += u32::from(broken);
+                ledger.broken_retirements += u32::from(broken && !self.beast_loot);
                 event(
                     out,
                     json!({"event":"withdraw","tick":tick,"table":self.id,"account":id,"gear":self.seats[i].gear,"broken":broken}),
@@ -234,12 +275,30 @@ impl Table {
             let (winner, loser) = if rng.gen_bool(p) { (a, b) } else { (b, a) };
             self.wear(winner, 1, ledger);
             self.wear(loser, 2, ledger);
-            let lost = &self.seats[loser];
-            let recovered = (lost.start_points - lost.gear.points()) / 2;
-            if let Loadout::Equipped(g) = lost.gear {
-                self.pool[g.kind as usize] += recovered;
+            let recovered = (self.seats[loser].start_points - self.seats[loser].gear.points()) / 2;
+            let mut drop_units = 0;
+            if self.beast_loot {
+                let taken = std::mem::take(&mut self.seats[loser].cargo);
+                for (q, n) in self.seats[winner].cargo.iter_mut().zip(taken) {
+                    *q += n;
+                }
+            }
+            if let Loadout::Equipped(g) = self.seats[loser].gear {
+                if self.beast_loot {
+                    let base = Gear::new(g.kind).points();
+                    let extra = g.kind == Kind::Leopard
+                        && self.leopard_drop_chance > 0.
+                        && rng.gen_bool(self.leopard_drop_chance);
+                    drop_units = 1 + recovered / base + i64::from(extra);
+                    self.seats[winner].cargo[g.kind as usize] += drop_units;
+                    ledger.produced_units[g.kind as usize] += drop_units;
+                    ledger.minted_points[g.kind as usize] += drop_units * base - recovered;
+                } else {
+                    self.pool[g.kind as usize] += recovered;
+                }
                 ledger.recovered_points[g.kind as usize] += recovered;
             }
+            let lost = &self.seats[loser];
             for loadout in [ga, gb] {
                 let key = match loadout {
                     Loadout::Equipped(g) => {
@@ -260,7 +319,7 @@ impl Table {
                 out,
                 json!({"event":"duel","tick":tick,"table":self.id,"round":self.next_round,
                 "a":self.seats[a].id,"b":self.seats[b].id,"gear_a":ga,"gear_b":gb,"p_a":p,
-                "winner":self.seats[winner].id,"recovered":recovered}),
+                "winner":self.seats[winner].id,"recovered":recovered,"new_base_units":drop_units}),
             )?;
         }
         self.next_round += 1;
@@ -291,6 +350,15 @@ impl Table {
             a.cash += cash[rank];
             a.stats.prize_cents += cash[rank];
             ledger.base_prizes += cash[rank];
+            for (k, n) in KINDS.into_iter().zip(s.cargo) {
+                if n > 0 {
+                    a.add(Asset::Gear(Gear::new(k)), n);
+                    ledger.extracted_units[k as usize] += n;
+                    ledger.drops_by_kind[k as usize] += n as u64;
+                    a.stats.drops += n as u64;
+                    a.stats.loot_points += n * Gear::new(k).points();
+                }
+            }
             let loot = materials.map(|shares| shares[rank]);
             for (k, n) in KINDS.into_iter().zip(loot) {
                 if n > 0 {
@@ -298,7 +366,7 @@ impl Table {
                     a.stats.loot_points += n;
                 }
             }
-            let drop = if rank < 3 {
+            let drop = if rank < 3 && !self.beast_loot {
                 let kind =
                     if self.leopard_drop_chance > 0. && rng.gen_bool(self.leopard_drop_chance) {
                         Kind::Leopard
@@ -320,7 +388,7 @@ impl Table {
             event(
                 out,
                 json!({"event":"award","tick":tick,"table":self.id,"rank":rank+1,"account":s.id,
-                "cash_cents":cash[rank],"material":loot,"drop":drop,"returned":s.gear,"bound_crown":rank==0}),
+                "cash_cents":cash[rank],"material":loot,"drop":drop,"base_units":s.cargo,"returned":s.gear,"bound_crown":rank==0}),
             )?;
         }
         Ok(())

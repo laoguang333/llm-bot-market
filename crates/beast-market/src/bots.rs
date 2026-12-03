@@ -32,7 +32,7 @@ pub fn entry(
     let mut choice = None;
     for asset in a.bag.keys() {
         let Asset::Gear(g) = *asset else { continue };
-        if a.ready_gear(g) == 0 {
+        if !a.can_equip(g.kind) || a.ready_gear(g) == 0 {
             continue;
         }
         let p: f64 = KINDS
@@ -58,15 +58,16 @@ pub fn withdraw(
     table: &crate::arena::Table,
     ex: &Exchange,
 ) -> bool {
-    let Loadout::Equipped(g) = loadout else {
-        return false;
-    };
-    if g.durability == 0 {
-        return true;
+    if !table.beast_loot {
+        match loadout {
+            Loadout::Unarmed => return false,
+            Loadout::Equipped(g) if g.durability == 0 => return true,
+            _ => {}
+        }
     }
     let win = (field
         .iter()
-        .map(|&other| table.odds(Loadout::Equipped(g), other))
+        .map(|&other| table.odds(loadout, other))
         .sum::<f64>()
         - 0.5)
         / (field.len() - 1) as f64;
@@ -79,6 +80,41 @@ pub fn withdraw(
     let [first, second, third, fourth, ..] = table.rules.shares();
     let final_gain = (first - second) as f64 / 100.;
     let final_share = second as f64 / 100. + final_gain * win;
+    if table.beast_loot {
+        let (cargo, opponent) = table.cargo_outlook(id, crate::adaptive::cargo_prices(ex));
+        let purse = table.purse as f64 / 100.;
+        let wear = |already: u8| match loadout {
+            Loadout::Equipped(g) if g.durability > already => {
+                let left = g.durability - already;
+                mark(ex, Asset::Gear(g)) as f64 / f64::from(g.durability)
+                    * (win + (1. - win) * f64::from(left.min(2)))
+            }
+            _ => 0.,
+        };
+        let final_value = |bag: f64, target: f64, damage: u8| {
+            second as f64 * purse + win * (final_gain * 100. * purse + bag + target) - wear(damage)
+        };
+        if field.len() == 2 {
+            return final_value(cargo, opponent, 0) < second as f64 * purse + cargo;
+        }
+        let floor = if field.len() == 3 { third } else { fourth };
+        let bye = if field.len() == 3 { 1. / 3. } else { 0. };
+        let finalist = |bag: f64, damage: u8| {
+            (second as f64 * purse + bag).max(final_value(bag, opponent * 2., damage))
+        };
+        let loss = if field.len() == 3 {
+            third as f64
+        } else {
+            (third + fourth) as f64 / 2.
+        };
+        let play = bye * finalist(cargo, 0)
+            + (1. - bye)
+                * (win * finalist(cargo + opponent, 1) + (1. - win) * loss * purse - wear(0));
+        return play < floor as f64 * purse + cargo;
+    }
+    let Loadout::Equipped(g) = loadout else {
+        unreachable!()
+    };
     let gain = match field.len() {
         4 => {
             win * final_share + (1. - win) * ((third + fourth) as f64 / 200.) - fourth as f64 / 100.
@@ -102,7 +138,7 @@ pub fn withdraw(
     benefit < exposure * 1.14
 }
 
-pub fn upgrade_choice(id: usize, ex: &Exchange) -> Option<(Gear, Option<Gear>)> {
+pub fn upgrade_choice(id: usize, ex: &Exchange, cfg: &Config) -> Option<(Gear, Option<Gear>)> {
     let a = &ex.accounts[id];
     let gear: Vec<_> = a
         .bag
@@ -113,6 +149,15 @@ pub fn upgrade_choice(id: usize, ex: &Exchange) -> Option<(Gear, Option<Gear>)> 
         })
         .collect();
     for &main in gear.iter().rev() {
+        if cfg.beast_loot {
+            if a.can_equip(main.kind)
+                && a.cash >= cfg.upgrade_charge(main)
+                && a.can_feed_copies(main)
+            {
+                return Some((main, None));
+            }
+            continue;
+        }
         let loose = a.qty(Asset::Material(main.kind));
         if loose >= main.points() {
             return Some((main, None));
@@ -161,7 +206,7 @@ pub fn forge_choice(a: &Account, cfg: &Config) -> Option<Kind> {
     })
 }
 
-pub fn trade(id: usize, tick: u32, ex: &mut Exchange, rng: &mut impl Rng) {
+pub fn trade(id: usize, tick: u32, ex: &mut Exchange, cfg: &Config, rng: &mut impl Rng) {
     let a = &ex.accounts[id];
     if !a.bag.is_empty() && rng.gen_ratio(1, 4) {
         let (asset, qty) = a
@@ -219,7 +264,7 @@ pub fn trade(id: usize, tick: u32, ex: &mut Exchange, rng: &mut impl Rng) {
     };
     let asset = if let Some(a) = listed {
         a
-    } else if rng.gen_ratio(1, 9) {
+    } else if !cfg.beast_loot && rng.gen_ratio(1, 9) {
         Asset::Material(kind)
     } else if rng.gen_ratio(1, 5) {
         Asset::Gear(Gear {

@@ -173,6 +173,97 @@ fn open_config() -> Config {
     cfg
 }
 
+fn loot_config() -> Config {
+    toml::from_str(include_str!("../scenarios/v7.toml")).unwrap()
+}
+
+#[test]
+fn copies_are_whole_mature_and_separate_from_the_main_piece() {
+    let cfg = loot_config();
+    let mut ex = Exchange::new(vec![Account::new(500)], 0, 5);
+    let base = Gear::new(Kind::Tiger);
+    let key = Asset::Gear(base);
+    ex.accounts[0].add(key, 2);
+    ex.accounts[0].record_purchase(base, 5, 1);
+    assert!(!ex.upgrade_with_copies(0, 4, base, &cfg));
+    ex.accounts[0].mature(5);
+    assert!(ex.upgrade_with_copies(0, 5, base, &cfg));
+    assert_eq!(ex.accounts[0].qty(key), 0);
+    let main = Gear {
+        level: 1,
+        durability: 1,
+        ..base
+    };
+    ex.accounts[0].add(Asset::Gear(main), 1);
+    ex.accounts[0].add(key, 1);
+    assert!(!ex.upgrade_with_copies(0, 6, main, &cfg));
+    ex.accounts[0].add(key, 1);
+    assert!(ex.upgrade_with_copies(0, 6, main, &cfg));
+    assert_eq!(
+        ex.accounts[0].qty(Asset::Gear(Gear { level: 2, ..main })),
+        1
+    );
+    assert_eq!(ex.accounts[0].cash, 50);
+    assert_eq!(ex.upgrade_fees, 450);
+    assert_eq!(ex.upgrade_waste[Kind::Tiger as usize], 12);
+    assert!(!ex.accounts[0]
+        .bag
+        .keys()
+        .any(|a| matches!(a, Asset::Material(_))));
+}
+
+#[test]
+fn a_broken_piece_can_win_the_final_and_extract_the_same_kind_loot() {
+    use rand::SeedableRng;
+    let mut cfg = loot_config();
+    // Make playing on more attractive than securing one base piece in this fixture.
+    cfg.purse_cents = 1_000_000;
+    cfg.leopard_start = 0;
+    cfg.leopard_drop_chance = 1.;
+    for armed in [true, false] {
+        let mut ex = Exchange::new((0..8).map(|_| Account::new(0)).collect(), 0, 5);
+        let g = Gear {
+            durability: 1,
+            ..Gear::new(Kind::Leopard)
+        };
+        let players: Vec<_> = (0..8)
+            .map(|id| {
+                let gear = if armed {
+                    ex.accounts[id].add(Asset::Gear(g), 1);
+                    Loadout::Equipped(g)
+                } else {
+                    Loadout::Unarmed
+                };
+                (id, gear)
+            })
+            .collect();
+        let mut ledger = Ledger::default();
+        let mut table = Table::open(1, 0, &players, &mut ex, &cfg, &mut ledger);
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(72);
+        for tick in 1..10 {
+            table
+                .advance(tick, &mut ex, &mut ledger, &mut rng, &mut Vec::new())
+                .unwrap();
+        }
+        table
+            .finish(10, &mut ex, &mut ledger, &mut rng, &mut Vec::new())
+            .unwrap();
+        assert_eq!(ledger.duels_by_round, [4, 2, 1]);
+        assert_eq!(ledger.broken_retirements, 0);
+        assert_eq!(
+            ledger.produced_units,
+            [0, if armed { 14 } else { 0 }, 0, 0, 0]
+        );
+        assert_eq!(ledger.produced_units, ledger.extracted_units);
+        for a in &ex.accounts {
+            let expected = if armed && a.stats.crowns == 1 { 14 } else { 0 };
+            assert_eq!(a.qty(Asset::Gear(Gear::new(Kind::Leopard))), expected);
+            assert_eq!(a.qty(Asset::Gear(g)), 0);
+        }
+        assert_eq!(ex.accounts.iter().filter(|a| a.cash > 0).count(), 4);
+    }
+}
+
 #[test]
 fn unarmed_bout_odds_respect_grade_field_and_symmetry() {
     use crate::arena::bout_probability;
@@ -224,7 +315,7 @@ fn all_unarmed_table_pays_the_four_survivors_and_creates_no_scrap() {
     assert_eq!(ledger.entry_fees, 0);
     assert_eq!(ledger.worn_points, [0; 5]);
     assert_eq!(ledger.recovered_points, [0; 5]);
-    assert_eq!(ledger.drops_by_kind.iter().sum::<u32>(), 3);
+    assert_eq!(ledger.drops_by_kind.iter().sum::<u64>(), 3);
     assert_eq!(ex.accounts.iter().map(|a| a.stats.crowns).sum::<u32>(), 1);
 }
 

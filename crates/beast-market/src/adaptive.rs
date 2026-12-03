@@ -152,14 +152,14 @@ impl View {
 
 #[derive(Default)]
 pub struct DropHistory {
-    previous: [u32; 5],
+    previous: [u64; 5],
     fast: [f64; 5],
     slow: [f64; 5],
 }
 impl DropHistory {
-    pub fn observe(&mut self, settled: [u32; 5]) {
+    pub fn observe(&mut self, settled: [u64; 5]) {
         for (i, total) in settled.into_iter().enumerate() {
-            let new = f64::from(total - self.previous[i]);
+            let new = (total - self.previous[i]) as f64;
             self.fast[i] = self.fast[i] * 0.80 + new;
             self.slow[i] = self.slow[i] * 0.96 + new;
         }
@@ -180,6 +180,46 @@ impl DropHistory {
 
 pub fn drop_bids(ex: &Exchange) -> [i64; 5] {
     KINDS.map(|k| ex.best(Asset::Gear(Gear::new(k)), Side::Buy).unwrap_or(0))
+}
+
+pub fn cargo_prices(ex: &Exchange) -> [i64; 5] {
+    KINDS.map(|k| {
+        let asset = Asset::Gear(Gear::new(k));
+        ex.best(asset, Side::Buy)
+            .or_else(|| {
+                ex.books
+                    .get(&asset)
+                    .filter(|b| !b.tape.is_empty())
+                    .map(|b| b.last)
+            })
+            .unwrap_or(k.base_price() * 3 / 4)
+    })
+}
+
+#[derive(Default)]
+pub struct HarvestHistory {
+    previous_units: [i64; 5],
+    previous_duels: u32,
+    units: [f64; 5],
+    duels: f64,
+}
+impl HarvestHistory {
+    pub fn observe(&mut self, units: [i64; 5], duels: u32) {
+        for (i, n) in units.into_iter().enumerate() {
+            self.units[i] = 0.9 * self.units[i] + (n - self.previous_units[i]) as f64;
+        }
+        self.duels = 0.9 * self.duels + f64::from(duels - self.previous_duels);
+        self.previous_units = units;
+        self.previous_duels = duels;
+    }
+    pub fn value_per_duel(&self, prices: [i64; 5]) -> f64 {
+        self.units
+            .iter()
+            .zip(prices)
+            .map(|(n, p)| (n + 0.2) * p as f64)
+            .sum::<f64>()
+            / (1. + self.duels)
+    }
 }
 
 pub fn expected_drop(values: [f64; 2], patience: f64) -> f64 {

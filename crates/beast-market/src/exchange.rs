@@ -23,9 +23,11 @@ pub struct Exchange {
     pub treasury: i64,
     pub fees: i64,
     pub upgrade_fees: i64,
+    pub upgrade_waste: [i64; 5],
     pub forge_fees: i64,
     pub adaptive: bool,
     pub drop_history: DropHistory,
+    pub harvest_history: crate::adaptive::HarvestHistory,
     pub quote_stats: QuoteStats,
     next_order: u64,
     purchase_delay_ticks: u32,
@@ -39,9 +41,11 @@ impl Exchange {
             treasury,
             fees: 0,
             upgrade_fees: 0,
+            upgrade_waste: [0; 5],
             forge_fees: 0,
             adaptive: false,
             drop_history: DropHistory::default(),
+            harvest_history: Default::default(),
             quote_stats: QuoteStats::default(),
             next_order: 0,
             purchase_delay_ticks,
@@ -278,6 +282,20 @@ impl Exchange {
         true
     }
 
+    pub fn upgrade_with_copies(&mut self, id: usize, tick: u32, main: Gear, cfg: &Config) -> bool {
+        let a = &mut self.accounts[id];
+        let charge = cfg.upgrade_charge(main);
+        if a.unlock > tick || a.cash < charge || !a.can_feed_copies(main) {
+            return false;
+        }
+        let base = Gear::new(main.kind);
+        a.add(Asset::Gear(base), -main.upgrade_copies());
+        self.upgrade_waste[main.kind as usize] +=
+            main.upgrade_copies() * base.points() - main.points();
+        self.finish_upgrade(id, main, charge);
+        true
+    }
+
     // Same-kind fodder can be loose material, a spare piece, or both.
     pub fn upgrade(
         &mut self,
@@ -302,11 +320,17 @@ impl Exchange {
         if supplied < main.points() {
             return false;
         }
-        a.add(Asset::Gear(main), -1);
         if let Some(g) = spare {
             a.add(Asset::Gear(g), -1);
         }
         a.add(material, supplied - main.points() - a.qty(material));
+        self.finish_upgrade(id, main, charge);
+        true
+    }
+
+    fn finish_upgrade(&mut self, id: usize, main: Gear, charge: i64) {
+        let a = &mut self.accounts[id];
+        a.add(Asset::Gear(main), -1);
         a.add(
             Asset::Gear(Gear {
                 level: main.level + 1,
@@ -318,6 +342,5 @@ impl Exchange {
         self.treasury += charge;
         self.upgrade_fees += charge;
         a.stats.upgrades += 1;
-        true
     }
 }

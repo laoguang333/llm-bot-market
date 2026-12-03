@@ -53,6 +53,9 @@ impl Gear {
     pub fn points(self) -> i64 {
         (2_i64 << self.level) * i64::from(self.durability)
     }
+    pub fn upgrade_copies(self) -> i64 {
+        1_i64 << self.level
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -158,6 +161,12 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mirror_planners: bool,
     pub upgrade_fee_cents: i64,
+    #[serde(default)]
+    pub beast_loot: bool,
+    #[serde(default)]
+    pub specialties: bool,
+    #[serde(default = "full_access")]
+    pub market_access_percent: u8,
     pub leopard_start: u32,
     pub leopard_end: u32,
     #[serde(default = "default_leopard_drop_chance")]
@@ -167,9 +176,33 @@ pub struct Config {
     pub valuation_min_units: i64,
 }
 
+fn full_access() -> u8 {
+    100
+}
+
 impl Config {
+    pub fn upgrade_charge(&self, g: Gear) -> i64 {
+        self.upgrade_fee_cents
+            * if self.beast_loot {
+                i64::from(g.level) + 1
+            } else {
+                1
+            }
+    }
     pub fn validate(&self) -> Result<()> {
         let open = self.arena_rules == ArenaRules::Open;
+        ensure!(
+            !self.beast_loot || (open && !self.allow_forging),
+            "beast loot uses open entry and whole base pieces"
+        );
+        ensure!(
+            !self.specialties || self.beast_loot,
+            "specialties require beast loot"
+        );
+        ensure!(
+            self.market_access_percent <= 100,
+            "invalid market access percentage"
+        );
         ensure!(
             !open || self.entry_fee_cents == 0,
             "open tournaments have free entry"
@@ -221,8 +254,8 @@ impl Config {
             + self.players as i128 * i128::from(self.opening_cash_cents);
         let max_tables =
             self.players as i128 * i128::from(self.ticks) / i128::from(self.lock_ticks) / 8;
-        let max_points =
-            self.players as i128 * i128::from(self.opening_per_kind) * 5 * 8 + max_tables * 24;
+        let max_points = self.players as i128 * i128::from(self.opening_per_kind) * 5 * 8
+            + max_tables * if self.beast_loot { 112 } else { 24 };
         let max_prizes = max_tables * i128::from(self.purse_cents);
         let circulating = opening_cash + if open { max_prizes } else { 0 };
         ensure!(
@@ -234,6 +267,10 @@ impl Config {
         ensure!(
             self.purse_cents <= i64::MAX / 100 && self.upgrade_fee_cents > 0,
             "invalid prize or upgrade fee"
+        );
+        ensure!(
+            !self.beast_loot || self.upgrade_fee_cents <= i64::MAX / 128,
+            "upgrade charge overflow"
         );
         ensure!(
             self.valuation_ticks > 0 && self.valuation_min_units > 0,
@@ -286,10 +323,11 @@ pub struct Stats {
     pub crowns: u32,
     pub prize_cents: i64,
     pub loot_points: i64,
-    pub drops: u32,
+    pub drops: u64,
 }
 
 pub struct Account {
+    pub specialties: u8,
     pub cash: i64,
     pub bag: BTreeMap<Asset, i64>,
     pub orders: BTreeMap<Asset, Order>,
@@ -304,6 +342,7 @@ pub struct Account {
 impl Account {
     pub fn new(cash: i64) -> Self {
         Self {
+            specialties: 0b11111,
             cash,
             bag: BTreeMap::new(),
             orders: BTreeMap::new(),
@@ -314,6 +353,14 @@ impl Account {
             patience: 0.5,
             last_ask_fill: BTreeMap::new(),
         }
+    }
+    pub fn can_equip(&self, k: Kind) -> bool {
+        self.specialties & (1 << k as u8) != 0
+    }
+    pub fn can_feed_copies(&self, main: Gear) -> bool {
+        let base = Gear::new(main.kind);
+        self.ready_gear(main) > 0
+            && self.ready_gear(base) >= main.upgrade_copies() + i64::from(main == base)
     }
     pub fn qty(&self, a: Asset) -> i64 {
         self.bag.get(&a).copied().unwrap_or(0)

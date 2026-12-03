@@ -8,10 +8,31 @@
 
 ```powershell
 python -c "import subprocess; from tools.build_release import windows_build_budget; n=windows_build_budget(); subprocess.run(['cargo','build','--release','-p','beast-market','--jobs',str(n)],check=True)"
-.\target\release\beast-market.exe --seed 61001 --out runs/beast-v6-61001
+.\target\release\beast-market.exe --seed 71001 --out runs/beast-v7-71001
 ```
 
-模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 61001 --out runs/beast-v6-61001`。默认内置[同一起点场景](../crates/beast-market/scenarios/v6.toml)，也接受一个自定义 TOML 路径。输出目录中同名赛季文件会被本次结果覆盖。
+模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 71001`。程序默认内置 [v7 场景](../crates/beast-market/scenarios/v7.toml)，也接受一个自定义 TOML 路径。输出目录中同名赛季文件会被本次结果覆盖。
+
+## v7 参赛、掉落与交易
+
+4,000 人每人带 330 元现金和五种满耐久基础装各两件。每人有三种上场专长，十种组合各 400 人。任何人都能持有、加工、挂单和转卖所有品种。每笔交易买卖双方各付成交额的 0.02%，逐笔向上取整至分。买来的装备满 5 tick 才能上场或作为升级输入，等候期间可以转卖。
+
+八人免费报名，每人空手或带一件专长装备。开桌时撤销挂单并锁定 10 tick。赢一轮磨一格、输一轮磨两格，扣至零为止。当桌始终按入场品种和等级计算胜率。退出时可带回剩余耐久大于零的原装备。首轮败者零奖励，四强分别得到 36、20、12、12 元，冠军另有绑定皇冠。全员空手同样发钱。
+
+每击败一个带装对手，胜者的临时背包得到该动物的满耐久 0 级基础件。件数等于 1 加上该败者本桌累计实际磨损点数除以 16 向下取整。活动中击败豹还有机会多出一只基础豹。空手败者只转交已携带的战利品。赢者接收败者整个背包；四强主动撤退或夺冠可以保住自己的背包，统一在解锁 tick 入库。当桌合计产多少件，就结算多少件。对账单把其中源自实际磨损的一半记为回收、其余记为赛事增发。前三名的装备收益全部由实际战果决定。
+
+基础件可直接上场或充当同款升级耗材。设主件当前为 L 级，升一级消耗另外 `2^L` 件同款满耐久 0 级装备，费用为 `1.50 × (L + 1)` 元。0→1 需要 1 件和 1.50 元，1→2 需要 2 件和 3 元，2→3 需要 4 件和 4.50 元。主件保留其剩余耐久；给残装升级时同样支付完整配方。基础件、升级件、残装都可以交易。v7 的奖池和盘口只用装备，散料和锻造属于旧赛制。
+
+普通 bot 优先用专长装备加工，规划 bot 也会评估加工后卖给别人的收益。场内 bot 用可见的背包、实际对手以及近期盘口估算继续战斗是否划算。入场估价参考公开对局中每场产生的装备数量与品种，并近似按打满三轮估算夺冠收入，实际会根据每轮的背包选择是否退出。持有非专长装备的账户可以使用转售价值报价。赛末以现金加库存估值排名，皇冠数另计。
+
+复盘时，`accounts.csv` 的 `equip_mask` 从最低位起依次代表鼠、豹、虎、狮、象，`market_access` 记录实验分组。`events.jsonl` 中每场对战的 `new_base_units` 是该败者新产生的件数，发奖的 `base_units` 是对应账户带走的五种装备数量，升级的 `base_copies` 是实际消耗的件数。现金与五个品种的库存每 tick 核对。实验结果见 [v7 交易对照](beast-loot-v7.md)。
+
+## 历史版本 v2 至 v6
+
+下面记录 [v6](../crates/beast-market/scenarios/v6.toml) 及更早版本的玩法和输出，旧场景可作为位置参数继续运行。
+
+<details>
+<summary>查看旧版本装备、比赛、交易与结算规则</summary>
 
 ## 开局和交易
 
@@ -69,3 +90,5 @@ v6 默认有 2,000 个普通 bot（use_value）和 2,000 个加工前比价的 b
 v6 用 `planner_percent` 指定新 bot 占总人数的百分比，默认 50，从用途报价账户里独立随机分配。`mirror_planners = true` 会从同一排列的另一端分配，在各半的场景里同一账户会互换策略。每个空闲 tick 的加工抽样概率均为 1/9。新 bot 在自己的机会到来时，按当前库存逐一核算配方、加工费、材料找零及带装参赛的机会。本人买单会从可变现的外部报价中扣掉，挂卖或仍在等待使用的装备会从原料清单中扣掉。见[同场比较及结算结果](beast-planner-v6.md)。
 
 [v5 普通 bot 场景](../crates/beast-market/scenarios/v5.toml)可单独复跑。新旧盘口同种子对照及局限见[v5 盘口与个人成交反馈](beast-quotes-v5.md)。跑刀及 2,400 tick 赛季的结果见[开放赛研究](beast-open-v4.md)。成交深度、活动价格对照和逐户决策见[v4 交易健康度审计](beast-trading-audit-v4.md)。[v3 场景](../crates/beast-market/scenarios/v3.toml)继续采用有限金库和报名费，可复跑[旧版报价与长赛季对照](beast-economy-v3.md)。[v2 场景](../crates/beast-market/scenarios/v2.toml)对应[早期健康度调查](beast-health-v2.md)。
+
+</details>

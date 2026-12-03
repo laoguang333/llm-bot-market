@@ -48,6 +48,14 @@ fn initial(cfg: &Config) -> (Exchange, [i64; 5], i64) {
         }
         accounts.push(a);
     }
+    if cfg.specialties {
+        let triples: Vec<u8> = (0u8..32).filter(|n| n.count_ones() == 3).collect();
+        let mut permits: Vec<_> = triples.iter().copied().cycle().take(cfg.players).collect();
+        permits.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x24f2_8039));
+        for (account, mask) in accounts.iter_mut().zip(permits) {
+            account.specialties = mask;
+        }
+    }
     let money = cfg.treasury_cents + accounts.iter().map(|a| a.cash).sum::<i64>();
     (
         Exchange::new(accounts, cfg.treasury_cents, cfg.purchase_delay_ticks),
@@ -70,6 +78,24 @@ fn all_players_receive_the_same_cash_and_playable_gear() {
             assert_eq!(a.qty(Asset::Gear(Gear::new(kind))), cfg.opening_per_kind);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn specialty_assignment_balances_all_ten_triples_with_equal_opening_assets() {
+    let cfg: Config = toml::from_str(include_str!("../scenarios/v7.toml")).unwrap();
+    let (ex, _, _) = initial(&cfg);
+    let mut combos = BTreeMap::new();
+    for a in &ex.accounts {
+        assert_eq!(a.specialties.count_ones(), 3);
+        assert_eq!(a.opening, ex.accounts[0].opening);
+        for k in KINDS {
+            assert_eq!(a.ready_gear(Gear::new(k)), cfg.opening_per_kind);
+        }
+        *combos.entry(a.specialties).or_insert(0) += 1;
+    }
+    assert_eq!(combos.len(), 10);
+    assert!(combos.values().all(|&n| n == 400));
 }
 
 fn audit(
@@ -132,7 +158,9 @@ fn audit(
     );
     for i in 0..5 {
         ensure!(
-            points[i] == mass[i] + l.minted_points[i] - l.worn_points[i] + l.recovered_points[i],
+            points[i]
+                == mass[i] + l.minted_points[i] - l.worn_points[i] + l.recovered_points[i]
+                    - ex.upgrade_waste[i],
             "material at tick {tick}, kind {i}"
         );
     }
@@ -166,10 +194,19 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
         use_value.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x429f_87ca));
     }
     let planners = planner_cohort(&use_value, cfg);
+    let mut market_access = vec![true; cfg.players];
+    if cfg.market_access_percent < 100 {
+        let count = (cfg.players as u64 * u64::from(cfg.market_access_percent) / 100) as usize;
+        market_access[count..].fill(false);
+        market_access.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x34a5_c984));
+    }
     let open = cfg.arena_rules == ArenaRules::Open;
     let mut overlap = 0usize;
     let mut history = crate::use_value::History::default();
     for tick in 0..=cfg.ticks {
+        if cfg.beast_loot {
+            ex.harvest_history.observe(l.produced_units, l.duels);
+        }
         if ex.adaptive {
             ex.drop_history.observe(l.drops_by_kind);
         }
@@ -245,7 +282,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                         p.is_none_or(|p| p.forge_ok(k, tick, cfg))
                             .then_some(Craft::Forge(k))
                     } else {
-                        bots::upgrade_choice(id, &ex)
+                        bots::upgrade_choice(id, &ex, cfg)
                             .filter(|&(g, feed)| p.is_none_or(|p| p.upgrade_ok(g, feed, tick, cfg)))
                             .map(|(g, feed)| Craft::Upgrade(g, feed))
                     };
@@ -257,20 +294,29 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                                 json!({"event":"forge","tick":tick,"account":id,"kind":kind,"fee_cents":cfg.upgrade_fee_cents}),
                             )?;
                         }
-                        Some(Craft::Upgrade(main, feed))
-                            if ex.upgrade(id, tick, main, feed, cfg.upgrade_fee_cents) =>
-                        {
-                            event(
-                                &mut log,
-                                json!({"event":"upgrade","tick":tick,"account":id,"main":main,"feed":feed,"fee_cents":cfg.upgrade_fee_cents}),
-                            )?;
+                        Some(Craft::Upgrade(main, feed)) => {
+                            let charge = cfg.upgrade_charge(main);
+                            let upgraded = if cfg.beast_loot {
+                                ex.upgrade_with_copies(id, tick, main, cfg)
+                            } else {
+                                ex.upgrade(id, tick, main, feed, charge)
+                            };
+                            if upgraded {
+                                event(
+                                    &mut log,
+                                    json!({"event":"upgrade","tick":tick,"account":id,"main":main,"feed":feed,"base_copies":if cfg.beast_loot {main.upgrade_copies()} else {0},"fee_cents":charge}),
+                                )?;
+                            }
                         }
                         _ => {}
                     }
                 }
+                if !market_access[id] {
+                    continue;
+                }
                 match prices.as_ref().filter(|_| use_value[id]) {
                     Some(p) => p.trade(id, tick, &mut ex, cfg, &mut bots_rng),
-                    None => bots::trade(id, tick, &mut ex, &mut bots_rng),
+                    None => bots::trade(id, tick, &mut ex, cfg, &mut bots_rng),
                 }
             }
             if !tables.is_empty() {
@@ -284,6 +330,10 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     log.flush()?;
     books.flush()?;
     ensure!(tables.is_empty(), "unfinished tables");
+    ensure!(
+        l.produced_units == l.extracted_units,
+        "unsettled equipment drops"
+    );
     for id in 0..ex.accounts.len() {
         ex.cancel_all(id);
     }
@@ -368,13 +418,13 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     ranking.sort_unstable();
     holdings.flush()?;
     let mut accounts = file("accounts.csv")?;
-    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops,entry_fees_cents,forges,forge_fees_cents,strategy")?;
+    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops,entry_fees_cents,forges,forge_fees_cents,strategy,equip_mask,market_access")?;
     for (i, &(std::cmp::Reverse(total), id, inv)) in ranking.iter().enumerate() {
         let a = &ex.accounts[id];
         let s = &a.stats;
         writeln!(
             accounts,
-            "{},{id},{},{},{inv},{total},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            "{},{id},{},{},{inv},{total},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
             i + 1,
             a.opening,
             a.cash,
@@ -398,13 +448,15 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                 "use_value"
             } else {
                 "reference"
-            }
+            },
+            a.specialties,
+            market_access[id]
         )?;
     }
     accounts.flush()?;
     let (std::cmp::Reverse(best), winner, _) = ranking[0];
     let mut report = json!({"config":cfg,"ledger":l,"initial_cash_with_treasury_cents":money,"initial_material_points":mass,
-        "treasury_cents":ex.treasury,"trade_fees_cents":ex.fees,"upgrade_fees_cents":ex.upgrade_fees,"forge_fees_cents":ex.forge_fees,
+        "treasury_cents":ex.treasury,"trade_fees_cents":ex.fees,"upgrade_fees_cents":ex.upgrade_fees,"forge_fees_cents":ex.forge_fees,"upgrade_wear_points":ex.upgrade_waste,
         "trades":tape.len(),"trades_during_tables":overlap,"participants":ex.accounts.iter().filter(|a|a.stats.starts>0).count(),
         "upgrades":ex.accounts.iter().map(|a|u64::from(a.stats.upgrades)).sum::<u64>(),"winner":winner,"winner_assets_cents":best});
     if cfg.adaptive_market {
