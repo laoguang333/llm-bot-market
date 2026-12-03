@@ -8,10 +8,18 @@
 
 ```powershell
 python -c "import subprocess; from tools.build_release import windows_build_budget; n=windows_build_budget(); subprocess.run(['cargo','build','--release','-p','beast-market','--jobs',str(n)],check=True)"
-.\target\release\beast-market.exe --seed 81001 --out runs/beast-v8-81001
+.\target\release\beast-market.exe --seed 91001 --out runs/beast-v9-91001
 ```
 
-模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 81001`。程序默认内置 [v8 场景](../crates/beast-market/scenarios/v8.toml)，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。
+模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 91001`。程序默认内置 [v9 场景](../crates/beast-market/scenarios/v9.toml)，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。
+
+## v9 培养装备
+
+一件普通主装从 L 级升一级，需要另交 `1 + floor(L/2)` 件同款、满耐久的 0 级装备，以及 `0.25 × (L+1)` 元。主装保留当前耐久。从零培养到 6 级，共用 13 件基础装、5.25 元升级费。同品种、同风向、双方零押金时，每高一级将胜负赔率乘以 1.2。高一级的单轮胜率为 54.55%，高六级为 74.91%。物种克制、场地风向和押金继续参与结算，单轮胜率仍在 4%–96% 之间。
+
+永久化价格为 `5 × [1 + L(L+1)/2]` 元。玩家可以花 10 元锁定 1 级，花 35 元锁定 3 级，或花 110 元锁定 6 级。绑定件可跨桌使用，等级固定，退出交易流通，赛末可变现资产不含绑定件。
+
+bot 可以从没有主件的专长品种开始，把留普通装上场、付费绑定后多次上场和继续用现有装备的预期收益放在一起比较。买料要预留加工资金，按公开卖单成交。材料成熟或主件刚升级时，bot 会在下一次可操作时重新评估。每季的 `routes.csv` 记录各账户实际吃到的低价基础件、可追溯的升级用料和成品首次出场。普通装备、绑定装备和市场各自还有独立流水。[三组长季对照与统计口径](beast-progression-v9.md)
 
 ## v8 装备与押注
 

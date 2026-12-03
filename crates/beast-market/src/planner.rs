@@ -149,11 +149,11 @@ pub fn choose(
         let new_play = prices.play_premium(upgraded, output, a, cfg);
         if cfg.beast_loot {
             let fee = cfg.upgrade_charge(g);
-            if fee > a.cash || !a.can_feed_copies(g) {
+            if fee > a.cash || !a.can_feed_copies(g, cfg.recipe()) {
                 continue;
             }
             let base = Gear::new(g.kind);
-            let copies = g.upgrade_copies();
+            let copies = cfg.recipe().copies(g);
             let consumed = |gear| i64::from(gear == g) + i64::from(gear == base) * copies;
             let inputs = if g == base {
                 market.keep_value(Asset::Gear(base), copies + 1)

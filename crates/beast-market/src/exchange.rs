@@ -18,6 +18,8 @@ pub fn fee(notional: i64) -> i64 {
 }
 
 pub struct Exchange {
+    pub recipe: Recipe,
+    pub trace_routes: bool,
     pub binding_fees: i64,
     pub mean_stake: i64,
     pub accounts: Vec<Account>,
@@ -38,6 +40,8 @@ pub struct Exchange {
 impl Exchange {
     pub fn new(accounts: Vec<Account>, treasury: i64, purchase_delay_ticks: u32) -> Self {
         Self {
+            recipe: Recipe::Doubling,
+            trace_routes: false,
             binding_fees: 0,
             mean_stake: 0,
             accounts,
@@ -89,6 +93,28 @@ impl Exchange {
         price: i64,
         qty: i64,
     ) -> bool {
+        self.submit(id, tick, asset, (side, false), price, qty)
+    }
+    pub fn buy_for_upgrade(
+        &mut self,
+        id: usize,
+        tick: u32,
+        gear: Gear,
+        price: i64,
+        qty: i64,
+    ) -> bool {
+        self.submit(id, tick, Asset::Gear(gear), (Side::Buy, true), price, qty)
+    }
+    fn submit(
+        &mut self,
+        id: usize,
+        tick: u32,
+        asset: Asset,
+        intent: (Side, bool),
+        price: i64,
+        qty: i64,
+    ) -> bool {
+        let (side, for_upgrade) = intent;
         let a = &self.accounts[id];
         if tick < a.unlock || price <= 0 || qty <= 0 {
             return false;
@@ -124,7 +150,7 @@ impl Exchange {
         let book = self
             .books
             .entry(asset)
-            .or_insert_with(|| StockMarket::new(asset.reference(), 1));
+            .or_insert_with(|| StockMarket::new(self.recipe.reference(asset), 1));
         let fills = book.take(side, Some(price), qty, id as u32, tick, &mut |_, n| n);
         let mut left = qty;
         for f in fills {
@@ -179,6 +205,28 @@ impl Exchange {
                         tick + self.purchase_delay_ticks,
                         f.qty,
                     );
+                }
+            }
+            if let Asset::Gear(g) = asset {
+                if self.trace_routes {
+                    for r in &mut self.accounts[seller].routes {
+                        r.sold(g, f.qty);
+                    }
+                    if side == Side::Buy
+                        && g == Gear::new(g.kind)
+                        && amount + charge <= (g.kind.base_price() / 2) * f.qty
+                    {
+                        let a = &mut self.accounts[buyer];
+                        let origin = crate::routes::Origin::purchase(
+                            tick,
+                            f.price,
+                            crate::routes::newly_tried(a.fielded_kinds, g.kind),
+                        );
+                        a.routes[0].bought(g, f.qty, origin);
+                        if for_upgrade {
+                            a.routes[1].bought(g, f.qty, origin);
+                        }
+                    }
                 }
             }
             self.accounts[seller].cash += amount - charge;
@@ -289,13 +337,26 @@ impl Exchange {
     pub fn upgrade_with_copies(&mut self, id: usize, tick: u32, main: Gear, cfg: &Config) -> bool {
         let a = &mut self.accounts[id];
         let charge = cfg.upgrade_charge(main);
-        if a.unlock > tick || a.cash < charge || !a.can_feed_copies(main) {
+        if a.unlock > tick || a.cash < charge || !a.can_feed_copies(main, cfg.recipe()) {
             return false;
         }
         let base = Gear::new(main.kind);
-        a.add(Asset::Gear(base), -main.upgrade_copies());
+        if self.trace_routes {
+            let owned_main = a.owned_gear(main);
+            let owned_base = a.owned_gear(base);
+            for r in &mut a.routes {
+                r.upgrade(
+                    main,
+                    cfg.recipe().copies(main),
+                    owned_main,
+                    owned_base,
+                    tick,
+                );
+            }
+        }
+        a.add(Asset::Gear(base), -cfg.recipe().copies(main));
         self.upgrade_waste[main.kind as usize] +=
-            main.upgrade_copies() * base.points() - main.points();
+            cfg.recipe().copies(main) * 2 * i64::from(DURABILITY - main.durability);
         self.finish_upgrade(id, main, charge);
         true
     }
@@ -317,6 +378,12 @@ impl Exchange {
             return false;
         }
         a.add(Asset::Gear(gear), -1);
+        if self.trace_routes {
+            let owned = a.owned_gear(gear) + 1;
+            for r in &mut a.routes {
+                r.bind(gear, owned);
+            }
+        }
         a.permanent.insert(gear, BoundRecord::default());
         a.cash -= fee;
         a.stats.bind_fees += fee;

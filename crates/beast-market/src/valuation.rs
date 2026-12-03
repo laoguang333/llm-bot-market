@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 /// Marks from the tape available at observation time, including volume for thin items.
 #[derive(Clone)]
-pub struct MarketMarks(BTreeMap<Asset, (Option<i64>, i64)>);
+pub struct MarketMarks(BTreeMap<Asset, (Option<i64>, i64)>, Recipe);
 
 impl MarketMarks {
     pub fn new(ex: &Exchange, cfg: &Config, tick: u32) -> Self {
@@ -12,6 +12,7 @@ impl MarketMarks {
                 .keys()
                 .map(|&asset| (asset, recent(asset, ex, cfg, tick)))
                 .collect(),
+            cfg.recipe(),
         )
     }
 
@@ -27,7 +28,7 @@ impl MarketMarks {
             .and_then(|(price, _)| *price)
             .unwrap_or(asset.kind().base_price());
         (
-            reference * asset.points() * 3 / (base.points() * 4),
+            reference * self.1.points(asset) * 3 / (base.points() * 4),
             volume,
             "discounted_material",
         )

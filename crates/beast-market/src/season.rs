@@ -133,7 +133,7 @@ fn audit(
         );
         cash += a.cash;
         for &g in a.permanent.keys() {
-            points[g.kind as usize] += g.points();
+            points[g.kind as usize] += ex.recipe.points(Asset::Gear(g));
         }
         for (&g, batches) in &a.waiting {
             let pending: i64 = batches.iter().map(|&(_, n)| n).sum();
@@ -143,7 +143,7 @@ fn audit(
             );
         }
         for (&asset, &n) in &a.bag {
-            points[asset.kind() as usize] += asset.points() * n;
+            points[asset.kind() as usize] += ex.recipe.points(asset) * n;
         }
         for (&asset, o) in &a.orders {
             let bid = o.side == Side::Buy;
@@ -151,7 +151,7 @@ fn audit(
             if bid {
                 cash += (o.price + fee(o.price)) * o.qty
             } else {
-                points[asset.kind() as usize] += asset.points() * o.qty
+                points[asset.kind() as usize] += ex.recipe.points(asset) * o.qty
             }
         }
     }
@@ -186,6 +186,49 @@ fn audit(
     Ok(())
 }
 
+fn record_upgrade(
+    ex: &mut Exchange,
+    id: usize,
+    tick: u32,
+    main: Gear,
+    feed: Option<Gear>,
+    cfg: &Config,
+    log: &mut impl Write,
+) -> Result<bool> {
+    let charge = cfg.upgrade_charge(main);
+    let ok = if cfg.beast_loot {
+        ex.upgrade_with_copies(id, tick, main, cfg)
+    } else {
+        ex.upgrade(id, tick, main, feed, charge)
+    };
+    if ok {
+        if cfg.championship.is_some_and(|c| c.plan_progression)
+            && ex.accounts[id].can_equip(main.kind)
+        {
+            ex.accounts[id].workshop = Some((main.kind, tick + 1));
+        }
+        event(
+            log,
+            json!({"event":"upgrade","tick":tick,"account":id,"main":main,"feed":feed,"base_copies":if cfg.beast_loot {cfg.recipe().copies(main)}else{0},"fee_cents":charge}),
+        )?;
+    }
+    Ok(ok)
+}
+fn record_binding(
+    ex: &mut Exchange,
+    id: usize,
+    tick: u32,
+    g: Gear,
+    cfg: &Config,
+    log: &mut impl Write,
+) -> Result<()> {
+    ensure!(ex.bind(id, tick, g, cfg), "unavailable binding recipe");
+    event(
+        log,
+        json!({"event":"bind","account":id,"tick":tick,"gear":g,"fee_cents":cfg.championship.unwrap().bind_fee(g)}),
+    )
+}
+
 pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     cfg.validate()?;
     fs::create_dir_all(dir)?;
@@ -195,6 +238,8 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     writeln!(books,"tick,asset,best_bid,best_ask,bid_qty,ask_qty,buy_units,sell_units,bought_on_arrival,sold_on_arrival{}",if cfg.adaptive_market {",bid_orders,ask_orders"} else {""})?;
     let (mut ex, mass, money) = initial(cfg);
     ex.adaptive = cfg.adaptive_market;
+    ex.recipe = cfg.recipe();
+    ex.trace_routes = cfg.championship.is_some();
     if ex.adaptive {
         let mut traits = ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x8a11_246f);
         for a in &mut ex.accounts {
@@ -263,6 +308,26 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                     if ex.accounts[id].unlock > tick {
                         continue;
                     }
+                    if let Some((kind, at)) = ex.accounts[id].workshop {
+                        if tick >= at {
+                            ex.accounts[id].workshop = None;
+                            let p = prices
+                                .as_ref()
+                                .expect("workshop uses public championship estimates");
+                            if let Some(g) = p
+                                .binding_choice(&ex.accounts[id], &ex, tick, cfg)
+                                .filter(|g| g.kind == kind)
+                            {
+                                record_binding(&mut ex, id, tick, g, cfg, &mut log)?;
+                            } else if let Some(g) =
+                                p.workshop_upgrade(&ex.accounts[id], &ex, cfg, kind)
+                            {
+                                if record_upgrade(&mut ex, id, tick, g, None, cfg, &mut log)? {
+                                    continue;
+                                }
+                            }
+                        }
+                    }
                     let choice = match prices.as_ref().filter(|_| open || use_value[id]) {
                         Some(p) if cfg.championship.is_some() => {
                             p.championship_entry(&ex.accounts[id], &ex, cfg, &mut bots_rng)
@@ -311,7 +376,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                 if ex.accounts[id].unlock > tick {
                     continue;
                 }
-                if bots_rng.gen_ratio(1, 9) {
+                if bots_rng.gen_ratio(1, 9) && ex.accounts[id].workshop.is_none() {
                     use crate::planner::Craft;
                     let p = prices.as_ref();
                     let binding = if cfg.championship.is_some() {
@@ -320,12 +385,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                         None
                     };
                     let choice = if let Some(g) = binding {
-                        let bound = ex.bind(id, tick, g, cfg);
-                        ensure!(bound, "unavailable binding recipe");
-                        event(
-                            &mut log,
-                            json!({"event":"bind","account":id,"tick":tick,"gear":g,"fee_cents":cfg.championship.unwrap().bind_fee(g)}),
-                        )?;
+                        record_binding(&mut ex, id, tick, g, cfg, &mut log)?;
                         None
                     } else if let Some(main) =
                         p.and_then(|p| p.project_upgrade(&ex.accounts[id], &ex, cfg))
@@ -333,6 +393,8 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                         Some(Craft::Upgrade(main, None))
                     } else if planners[id] {
                         crate::planner::choose(&ex.accounts[id], &ex.books, p.unwrap(), cfg, tick)
+                    } else if cfg.championship.is_some_and(|c| c.plan_progression) {
+                        None
                     } else if let Some(k) = bots::forge_choice(&ex.accounts[id], cfg) {
                         p.is_none_or(|p| p.forge_ok(k, tick, cfg))
                             .then_some(Craft::Forge(k))
@@ -350,18 +412,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                             )?;
                         }
                         Some(Craft::Upgrade(main, feed)) => {
-                            let charge = cfg.upgrade_charge(main);
-                            let upgraded = if cfg.beast_loot {
-                                ex.upgrade_with_copies(id, tick, main, cfg)
-                            } else {
-                                ex.upgrade(id, tick, main, feed, charge)
-                            };
-                            if upgraded {
-                                event(
-                                    &mut log,
-                                    json!({"event":"upgrade","tick":tick,"account":id,"main":main,"feed":feed,"base_copies":if cfg.beast_loot {main.upgrade_copies()} else {0},"fee_cents":charge}),
-                                )?;
-                            }
+                            record_upgrade(&mut ex, id, tick, main, feed, cfg, &mut log)?;
                         }
                         _ => {}
                     }
@@ -460,6 +511,36 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     valuations.flush()?;
     let mut ranking = Vec::new();
     if cfg.championship.is_some() {
+        let mut route_file = file("routes.csv")?;
+        writeln!(route_file,"account,policy,cheap_bought,used_base,fielded,first_species,example_kind,level,permanent,first_buy_tick,last_buy_tick,min_price_cents,max_price_cents,upgrade_tick,entry_tick")?;
+        for (id, a) in ex.accounts.iter().enumerate() {
+            for (name, r) in ["all", "project"].into_iter().zip(&a.routes) {
+                if r.buys == 0 {
+                    continue;
+                }
+                write!(
+                    route_file,
+                    "{id},{name},{},{},{},{}",
+                    r.buys, r.used_base, r.fielded, r.first_species
+                )?;
+                if let Some((g, entry, bound, o)) = r.example {
+                    writeln!(
+                        route_file,
+                        ",{:?},{},{bound},{},{},{},{},{},{entry}",
+                        g.kind,
+                        g.level,
+                        o.first_buy,
+                        o.last_buy,
+                        o.min_price,
+                        o.max_price,
+                        o.last_upgrade
+                    )?;
+                } else {
+                    writeln!(route_file, ",,,,,,,,,")?;
+                }
+            }
+        }
+        route_file.flush()?;
         let mut bound = file("permanent.csv")?;
         writeln!(
             bound,

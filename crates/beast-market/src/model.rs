@@ -38,7 +38,7 @@ impl Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Gear {
     pub kind: Kind,
-    pub level: u8,
+    pub level: u32,
     pub durability: u8,
 }
 
@@ -53,8 +53,36 @@ impl Gear {
     pub fn points(self) -> i64 {
         (2_i64 << self.level) * i64::from(self.durability)
     }
-    pub fn upgrade_copies(self) -> i64 {
-        1_i64 << self.level
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Recipe {
+    #[default]
+    Doubling,
+    SmallSteps,
+}
+impl Recipe {
+    pub fn copies(self, gear: Gear) -> i64 {
+        match self {
+            Self::Doubling => 1_i64 << gear.level,
+            Self::SmallSteps => 1 + i64::from(gear.level) / 2,
+        }
+    }
+    pub fn invested(self, level: u32) -> i64 {
+        let l = i64::from(level);
+        match self {
+            Self::Doubling => 1_i64 << level,
+            Self::SmallSteps => 1 + ((l + 1) / 2) * ((l + 2) / 2),
+        }
+    }
+    pub fn points(self, asset: Asset) -> i64 {
+        match asset {
+            Asset::Material(_) => 1,
+            Asset::Gear(g) => 2 * i64::from(g.durability) * self.invested(g.level),
+        }
+    }
+    pub fn reference(self, asset: Asset) -> i64 {
+        asset.kind().base_price() * self.points(asset) / 8
     }
 }
 
@@ -183,6 +211,13 @@ pub fn full_access() -> u8 {
 }
 
 impl Config {
+    pub fn recipe(&self) -> Recipe {
+        if self.championship.is_some_and(|c| c.small_steps) {
+            Recipe::SmallSteps
+        } else {
+            Recipe::Doubling
+        }
+    }
     pub fn upgrade_charge(&self, g: Gear) -> i64 {
         self.upgrade_fee_cents
             * if self.beast_loot {
@@ -291,6 +326,16 @@ impl Config {
                 && circulating + max_points * 1600 < i128::from(i64::MAX) / 128,
             "scenario exceeds integer accounting range"
         );
+        if let Some(c) = self.championship.filter(|c| c.small_steps) {
+            // Invested copies grow as L²/4. Include the bot's next hypothetical grade
+            // and leave room for adding recipe costs and binding quotes.
+            let largest_factor = 8 * (max_points + 16);
+            ensure!(
+                largest_factor * i128::from(c.binding_fee_cents.max(self.upgrade_fee_cents))
+                    < i128::from(i64::MAX) / 4,
+                "progression fee exceeds accounting range"
+            );
+        }
         ensure!(
             self.purse_cents <= i64::MAX / 100 && self.upgrade_fee_cents > 0,
             "invalid prize or upgrade fee"
@@ -361,6 +406,10 @@ pub struct BoundRecord {
     pub crowns: u32,
 }
 pub struct Account {
+    pub routes: [crate::routes::Route; 2],
+    pub fielded_kinds: u8,
+    // Revisit a paid-for or just-crafted project at the first available workshop tick.
+    pub workshop: Option<(Kind, u32)>,
     pub may_bind: bool,
     pub permanent: BTreeMap<Gear, BoundRecord>,
     pub crown_value: f64,
@@ -380,6 +429,9 @@ impl Account {
     pub fn new(cash: i64) -> Self {
         Self {
             specialties: 0b11111,
+            routes: Default::default(),
+            fielded_kinds: 0,
+            workshop: None,
             may_bind: true,
             permanent: BTreeMap::new(),
             crown_value: 0.,
@@ -397,10 +449,10 @@ impl Account {
     pub fn can_equip(&self, k: Kind) -> bool {
         self.specialties & (1 << k as u8) != 0
     }
-    pub fn can_feed_copies(&self, main: Gear) -> bool {
+    pub fn can_feed_copies(&self, main: Gear, recipe: Recipe) -> bool {
         let base = Gear::new(main.kind);
         self.ready_gear(main) > 0
-            && self.ready_gear(base) >= main.upgrade_copies() + i64::from(main == base)
+            && self.ready_gear(base) >= recipe.copies(main) + i64::from(main == base)
     }
     pub fn qty(&self, a: Asset) -> i64 {
         self.bag.get(&a).copied().unwrap_or(0)

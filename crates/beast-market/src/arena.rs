@@ -84,6 +84,7 @@ impl Seat {
 }
 
 pub struct Table {
+    recipe: Recipe,
     pub id: u32,
     pub start: u32,
     pub unlock: u32,
@@ -139,6 +140,13 @@ impl Table {
             match gear {
                 Loadout::Equipped(g) => {
                     assert!(a.can_equip(g.kind) && g.durability > 0);
+                    if ex.trace_routes {
+                        let owned = a.owned_gear(g);
+                        for r in &mut a.routes {
+                            r.enter(g, permanent, owned, tick, a.fielded_kinds);
+                        }
+                        a.fielded_kinds |= 1 << g.kind as u8;
+                    }
                     if permanent {
                         a.permanent
                             .get_mut(&g)
@@ -166,7 +174,10 @@ impl Table {
                 gear,
                 permanent,
                 stake,
-                start_points: gear.points(),
+                start_points: match gear {
+                    Loadout::Equipped(g) => cfg.recipe().points(Asset::Gear(g)),
+                    Loadout::Unarmed => 0,
+                },
                 cargo: [0; 5],
             });
         }
@@ -183,6 +194,7 @@ impl Table {
             id,
             start: tick,
             unlock: tick + cfg.lock_ticks,
+            recipe: cfg.recipe(),
             next_round: 1,
             rules: cfg.arena_rules,
             beast_loot: cfg.beast_loot,
@@ -250,7 +262,7 @@ impl Table {
                 let asset = Asset::Gear(g);
                 let price = ex
                     .best(asset, bot_api::Side::Buy)
-                    .unwrap_or(asset.reference());
+                    .unwrap_or(self.recipe.reference(asset));
                 price as f64 / f64::from(g.durability)
                     * (win + (1. - win) * f64::from((g.durability - wins).min(2)))
             }
@@ -273,7 +285,7 @@ impl Table {
                 continue;
             }
             if let Loadout::Equipped(g) = s.gear {
-                points[g.kind as usize] += g.points();
+                points[g.kind as usize] += self.recipe.points(Asset::Gear(g));
             }
         }
         for (total, q) in points.iter_mut().zip(self.pool) {
@@ -317,9 +329,9 @@ impl Table {
         let Loadout::Equipped(g) = &mut self.seats[i].gear else {
             return;
         };
-        let before = g.points();
+        let before = self.recipe.points(Asset::Gear(*g));
         g.durability = g.durability.saturating_sub(n);
-        ledger.worn_points[g.kind as usize] += before - g.points();
+        ledger.worn_points[g.kind as usize] += before - self.recipe.points(Asset::Gear(*g));
     }
     pub fn advance(
         &mut self,

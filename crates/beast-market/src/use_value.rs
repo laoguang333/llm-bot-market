@@ -10,10 +10,10 @@ use bot_api::Side;
 use rand::{seq::IteratorRandom, Rng};
 use std::collections::{BTreeMap, VecDeque};
 
-pub type Appearances = BTreeMap<Option<(Kind, u8)>, u64>;
+pub type Appearances = BTreeMap<Option<(Kind, u32)>, u64>;
 const STAKES: [i64; 8] = [0, 200, 500, 1000, 2000, 4000, 8000, 16000];
 
-fn fighter_key(loadout: Loadout) -> Option<(Kind, u8)> {
+fn fighter_key(loadout: Loadout) -> Option<(Kind, u32)> {
     match loadout {
         Loadout::Equipped(g) => Some((g.kind, g.level)),
         Loadout::Unarmed => None,
@@ -99,7 +99,7 @@ impl History {
     }
 }
 impl Prices {
-    fn fill_cache(&mut self, max_level: u8) {
+    fn fill_cache(&mut self, max_level: u32) {
         for k in KINDS {
             for level in 0..=max_level {
                 let g = Gear {
@@ -149,14 +149,14 @@ pub struct Prices {
     wind: Kind,
     mean_stake: i64,
     drop_lots: i64,
-    stake_odds: BTreeMap<Option<(Kind, u8)>, [f64; 8]>,
+    stake_odds: BTreeMap<Option<(Kind, u32)>, [f64; 8]>,
     field: Vec<(Loadout, f64)>,
     rules: ArenaRules,
     beast_loot: bool,
     unarmed_base: f64,
     unarmed: Option<Outlook>,
     bonus: f64,
-    cache: BTreeMap<(Kind, u8), Outlook>,
+    cache: BTreeMap<(Kind, u32), Outlook>,
     resale: MarketMarks,
     drops: [f64; 2],
 }
@@ -165,6 +165,7 @@ struct UpgradeProject {
     missing: i64,
     copies: i64,
     unit_budget: f64,
+    reserve_fee: i64,
 }
 impl Prices {
     fn win_probability(&self, fighter: Loadout, stake: i64) -> f64 {
@@ -456,10 +457,27 @@ impl Prices {
                 .best_wager(Loadout::Equipped(g), false, sell as f64, a, cfg)
                 .1;
             // Discount repeated use for changing wind and better equipment in future rounds.
-            let uses = f64::from(horizon.min(12)) * (0.45 + 0.30 * a.patience);
-            let gain = (bound - baseline.max(normal)) * uses - (c.bind_fee(g) + sell) as f64;
+            let uses = if c.plan_progression {
+                self.future_uses(a, cfg, 0)
+            } else {
+                f64::from(horizon.min(12)) * (0.45 + 0.30 * a.patience)
+            };
+            let keep_value = if c.plan_progression {
+                let lifetime = (f64::from(g.durability) / self.outlook(g).wear).max(1.);
+                (sell as f64).max((bound - baseline).max(0.) * uses.min(lifetime))
+            } else {
+                sell as f64 + (normal - baseline).max(0.) * uses
+            };
+            let gain = (bound - baseline) * uses - keep_value - c.bind_fee(g) as f64;
             // Keep the option to upgrade this particular piece before locking its grade.
-            if gain > best_gain && a.can_feed_copies(g) {
+            let base = Asset::Gear(Gear::new(g.kind));
+            let missing = (cfg.recipe().copies(g) + i64::from(asset == base)
+                - a.owned_gear(Gear::new(g.kind)))
+            .max(0);
+            if gain > best_gain
+                && (a.can_feed_copies(g, cfg.recipe())
+                    || c.plan_progression && (missing == 0 || ex.best(base, Side::Sell).is_some()))
+            {
                 let next = Gear {
                     level: g.level + 1,
                     ..g
@@ -467,11 +485,27 @@ impl Prices {
                 let extra_fee = cfg.upgrade_charge(g) + c.bind_fee(next);
                 if extra_fee <= a.cash {
                     let base = Asset::Gear(Gear::new(g.kind));
-                    let fodder = g.upgrade_copies()
+                    let fodder = cfg.recipe().copies(g)
                         * self.mark(base).max(ex.best(base, Side::Buy).unwrap_or(0));
                     let higher = self.best_wager(Loadout::Equipped(next), true, 0., a, cfg).1;
                     let later = (higher - baseline.max(normal)) * (uses - 1.).max(0.)
                         - (extra_fee + sell + fodder) as f64;
+                    let later = if c.plan_progression {
+                        let unit = ex.best(base, Side::Sell).map_or(0, |p| p + fee(p));
+                        let held = cfg.recipe().copies(g) - missing;
+                        let inputs = held
+                            * self.mark(base).max(ex.best(base, Side::Buy).unwrap_or(0))
+                            + missing * unit;
+                        if extra_fee + missing * unit > a.cash {
+                            f64::NEG_INFINITY
+                        } else {
+                            (higher - baseline) * self.future_uses(a, cfg, 1)
+                                - keep_value
+                                - (extra_fee + inputs) as f64
+                        }
+                    } else {
+                        later
+                    };
                     if later > gain {
                         continue;
                     }
@@ -528,7 +562,7 @@ impl Prices {
                     level: main.level + 1,
                     ..main
                 }),
-                value(main) + main.upgrade_copies() * value(Gear::new(main.kind)),
+                value(main) + cfg.recipe().copies(main) * value(Gear::new(main.kind)),
                 cfg.upgrade_charge(main),
             );
         }
@@ -558,7 +592,7 @@ impl Prices {
                 let Asset::Gear(g) = *asset else { return None };
                 if g.kind != kind
                     || a.ready_gear(g) == 0
-                    || ready < g.upgrade_copies() - 1 + i64::from(g == base)
+                    || ready < cfg.recipe().copies(g) - 1 + i64::from(g == base)
                 {
                     return None;
                 }
@@ -572,7 +606,7 @@ impl Prices {
                     (extra_play
                         + (self.mark(Asset::Gear(new)) - self.mark(*asset) - cfg.upgrade_charge(g))
                             as f64)
-                        / g.upgrade_copies() as f64,
+                        / cfg.recipe().copies(g) as f64,
                 )
             })
             .fold(play, f64::max);
@@ -585,6 +619,9 @@ impl Prices {
     // chain from a separate ordinary piece, including a fresh main if needed.
     fn upgrade_project(&self, a: &Account, kind: Kind, cfg: &Config) -> Option<UpgradeProject> {
         let c = self.championship?;
+        if c.plan_progression {
+            return self.progression(a, kind, cfg, c);
+        }
         let bound = a
             .permanent
             .keys()
@@ -623,7 +660,8 @@ impl Prices {
         if a.cash < fees {
             return None;
         }
-        let copies = goal.upgrade_copies() - start.upgrade_copies() + i64::from(main.is_none());
+        let copies = cfg.recipe().invested(goal.level) - cfg.recipe().invested(start.level)
+            + i64::from(main.is_none());
         let missing = copies + i64::from(main == Some(base)) - a.owned_gear(base);
         let gain = self.best_wager(Loadout::Equipped(goal), true, 0., a, cfg).1
             - self.permanent_option(a, cfg).1;
@@ -634,22 +672,191 @@ impl Prices {
             copies,
             missing,
             unit_budget: surplus / copies as f64,
+            reserve_fee: fees,
         })
+    }
+    // Estimate future entries from this bot's own participation. Rotating winds,
+    // competing species and later upgrades shorten the useful life of a purchase.
+    fn future_uses(&self, a: &Account, cfg: &Config, steps: u32) -> f64 {
+        let lock = f64::from(cfg.lock_ticks);
+        let rate = (f64::from(a.stats.starts) + 4.) / (f64::from(self.tick) + 4. * (lock + 4.));
+        let idle = (1. - rate * lock).clamp(0.12, 1.);
+        let ticks = f64::from(
+            cfg.ticks
+                .saturating_sub(self.tick)
+                .saturating_sub(cfg.lock_ticks),
+        );
+        let delay = 9. * f64::from(steps) / idle;
+        let games = (ticks - delay).max(0.) * rate;
+        let useful_life = 18. + 24. * a.patience;
+        -useful_life * (-games / useful_life).exp_m1() * (-delay * rate / useful_life).exp()
+    }
+    fn owned_main(&self, a: &Account, kind: Kind) -> Option<Gear> {
+        a.bag
+            .keys()
+            .filter_map(|s| match *s {
+                Asset::Gear(g) if g.kind == kind && a.ready_gear(g) > 0 => Some(g),
+                _ => None,
+            })
+            .max_by_key(|g| (g.level, g.durability))
+    }
+    fn progression(
+        &self,
+        a: &Account,
+        kind: Kind,
+        cfg: &Config,
+        c: Championship,
+    ) -> Option<UpgradeProject> {
+        if !a.can_equip(kind) {
+            return None;
+        }
+        let base = Gear::new(kind);
+        let main = self.owned_main(a, kind);
+        let start = main.unwrap_or(base);
+        let bound_level = a
+            .permanent
+            .keys()
+            .filter(|g| g.kind == kind)
+            .map(|g| g.level)
+            .max();
+        let target = (start.level + 1).max(bound_level.map_or(1, |l| l + 1));
+        let steps = target - start.level;
+        let uses = self.future_uses(a, cfg, steps);
+        if uses < 0.5 {
+            return None;
+        }
+        let goal = Gear {
+            level: target,
+            ..start
+        };
+        let copies = cfg.recipe().invested(target) - cfg.recipe().invested(start.level)
+            + i64::from(main.is_none());
+        let missing = (copies + i64::from(main == Some(base)) - a.owned_gear(base)).max(0);
+        let fees = cfg.upgrade_fee_cents
+            * i64::from(steps)
+            * (1 + i64::from(target) + i64::from(start.level))
+            / 2;
+        if fees > a.cash {
+            return None;
+        }
+        let baseline = self.permanent_option(a, cfg).1;
+        let value = |g| self.best_wager(Loadout::Equipped(g), true, 0., a, cfg).1;
+        let lifespan = |g: Gear| (f64::from(g.durability) / self.outlook(g).wear).max(1.);
+        let main_cost = main.map_or(0., |g| {
+            let advantage = (value(g) - baseline).max(0.);
+            let mut keep =
+                (self.mark(Asset::Gear(g)) as f64).max(advantage * uses.min(lifespan(g)));
+            if a.may_bind && c.bind_fee(g) <= a.cash && bound_level.is_none_or(|l| g.level > l) {
+                keep = keep.max(advantage * self.future_uses(a, cfg, 0) - c.bind_fee(g) as f64);
+            }
+            keep
+        });
+        let gain = value(goal) - baseline;
+        let budget = |games: f64, fees: i64| {
+            let value = (gain * games - main_cost - fees as f64) / copies as f64;
+            if missing > 0 {
+                value.min((a.cash - fees) as f64 / missing as f64)
+            } else {
+                value
+            }
+        };
+        let mut reserve_fee = fees;
+        let mut unit_budget = budget(uses.min(lifespan(goal)), fees);
+        let binding = fees + c.bind_fee(goal);
+        if a.may_bind && a.cash >= binding {
+            let repeat = budget(uses, binding);
+            if repeat > unit_budget {
+                unit_budget = repeat;
+                reserve_fee = binding;
+            }
+        }
+        (unit_budget > 0.).then_some(UpgradeProject {
+            main,
+            copies,
+            missing,
+            unit_budget,
+            reserve_fee,
+        })
+    }
+    pub(crate) fn source_upgrade(
+        &self,
+        id: usize,
+        ex: &mut Exchange,
+        cfg: &Config,
+        tick: u32,
+    ) -> bool {
+        if ex.accounts[id].workshop.is_some()
+            || tick + cfg.purchase_delay_ticks >= cfg.ticks - cfg.lock_ticks
+        {
+            return false;
+        }
+        let a = &ex.accounts[id];
+        let best = KINDS
+            .into_iter()
+            .filter_map(|kind| {
+                let gear = Gear::new(kind);
+                let asset = Asset::Gear(gear);
+                let book = ex.books.get(&asset)?;
+                let own = a.orders.get(&asset);
+                let (ask, depth) = book.price_levels(Side::Sell).find_map(|(price, qty, _)| {
+                    let outside = qty
+                        - own
+                            .filter(|o| o.side == Side::Sell && o.price == price)
+                            .map_or(0, |o| o.qty);
+                    (outside > 0).then_some((price, outside))
+                })?;
+                let p = self.upgrade_project(a, kind, cfg)?;
+                let cost = ask + fee(ask);
+                if p.missing <= 0 || p.unit_budget < cost as f64 {
+                    return None;
+                }
+                // Value all inputs, including stock we could sell or feed elsewhere.
+                let held_cost = self.mark(asset).max(ex.best(asset, Side::Buy).unwrap_or(0));
+                let surplus = p.unit_budget * p.copies as f64
+                    - cost as f64 * p.missing as f64
+                    - held_cost as f64 * (p.copies - p.missing) as f64;
+                let qty = p.missing.min(depth).min((a.cash - p.reserve_fee) / cost);
+                (surplus > 0. && qty > 0).then_some((gear, ask, qty, surplus))
+            })
+            .max_by(|a, b| a.3.total_cmp(&b.3));
+        if let Some((g, ask, qty, _)) = best {
+            if ex.buy_for_upgrade(id, tick, g, ask, qty) {
+                ex.accounts[id].workshop = Some((g.kind, tick + cfg.purchase_delay_ticks.max(1)));
+                return true;
+            }
+        }
+        false
+    }
+    fn valued_upgrade(
+        &self,
+        a: &Account,
+        ex: &Exchange,
+        cfg: &Config,
+        kind: Kind,
+    ) -> Option<(Gear, f64)> {
+        let project = self.upgrade_project(a, kind, cfg)?;
+        let main = project.main?;
+        if !a.can_feed_copies(main, cfg.recipe()) {
+            return None;
+        }
+        let base = Asset::Gear(Gear::new(kind));
+        let opportunity = self.mark(base).max(ex.best(base, Side::Buy).unwrap_or(0));
+        let gain = (project.unit_budget - opportunity as f64) * project.copies as f64;
+        (gain > 0.).then_some((main, gain))
+    }
+    pub fn workshop_upgrade(
+        &self,
+        a: &Account,
+        ex: &Exchange,
+        cfg: &Config,
+        kind: Kind,
+    ) -> Option<Gear> {
+        self.valued_upgrade(a, ex, cfg, kind).map(|p| p.0)
     }
     pub fn project_upgrade(&self, a: &Account, ex: &Exchange, cfg: &Config) -> Option<Gear> {
         KINDS
             .into_iter()
-            .filter_map(|kind| {
-                let project = self.upgrade_project(a, kind, cfg)?;
-                let main = project.main?;
-                if !a.can_feed_copies(main) {
-                    return None;
-                }
-                let base = Asset::Gear(Gear::new(kind));
-                let opportunity = self.mark(base).max(ex.best(base, Side::Buy).unwrap_or(0));
-                let gain = (project.unit_budget - opportunity as f64) * project.copies as f64;
-                (gain > 0.).then_some((main, gain))
-            })
+            .filter_map(|kind| self.valued_upgrade(a, ex, cfg, kind))
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(g, _)| g)
     }
@@ -749,14 +956,20 @@ impl Prices {
         rng: &mut impl Rng,
     ) {
         let k = KINDS[rng.gen_range(0..KINDS.len())];
+        let scan = cfg.adaptive_market && tick < cfg.ticks - cfg.lock_ticks && rng.gen_ratio(1, 3);
+        if scan
+            && cfg.championship.is_some_and(|c| c.plan_progression)
+            && delivery.source_upgrade(id, ex, cfg, tick)
+        {
+            return;
+        }
         let a = &ex.accounts[id];
         let drop_bid = expected_drop(self.drops, a.patience);
-        let opportunity =
-            if cfg.adaptive_market && tick < cfg.ticks - cfg.lock_ticks && rng.gen_ratio(1, 3) {
-                self.market_opportunity(delivery, a, ex, tick, cfg, drop_bid)
-            } else {
-                None
-            };
+        let opportunity = if scan {
+            self.market_opportunity(delivery, a, ex, tick, cfg, drop_bid)
+        } else {
+            None
+        };
         let asset = opportunity.map_or_else(|| pick_asset(k, a, ex, cfg, rng), |(asset, _)| asset);
         let k = asset.kind();
         let owned = a.qty(asset)

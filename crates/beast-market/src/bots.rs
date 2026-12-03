@@ -7,7 +7,7 @@ fn mark(ex: &Exchange, asset: Asset) -> i64 {
     ex.books
         .get(&asset)
         .filter(|b| !b.tape.is_empty())
-        .map_or(asset.reference(), |b| b.last)
+        .map_or(ex.recipe.reference(asset), |b| b.last)
 }
 
 pub fn entry(
@@ -152,7 +152,7 @@ pub fn upgrade_choice(id: usize, ex: &Exchange, cfg: &Config) -> Option<(Gear, O
         if cfg.beast_loot {
             if a.can_equip(main.kind)
                 && a.cash >= cfg.upgrade_charge(main)
-                && a.can_feed_copies(main)
+                && a.can_feed_copies(main, cfg.recipe())
             {
                 return Some((main, None));
             }
@@ -215,7 +215,7 @@ pub fn trade(id: usize, tick: u32, ex: &mut Exchange, cfg: &Config, rng: &mut im
             .nth(rng.gen_range(0..a.bag.len()))
             .map(|(&k, &n)| (k, n))
             .unwrap();
-        let floor = asset.reference() * 77 / 100;
+        let floor = ex.recipe.reference(asset) * 77 / 100;
         let price = ex
             .best(asset, Side::Buy)
             .filter(|&p| p >= floor)
@@ -250,7 +250,7 @@ pub fn trade(id: usize, tick: u32, ex: &mut Exchange, cfg: &Config, rng: &mut im
             }
             if book
                 .best(Side::Sell)
-                .is_some_and(|p| p < ex.accounts[id].cash && p <= a.reference() * 6 / 5)
+                .is_some_and(|p| p < ex.accounts[id].cash && p <= ex.recipe.reference(a) * 6 / 5)
             {
                 quotes += 1;
                 if rng.gen_ratio(1, quotes) {
@@ -275,7 +275,7 @@ pub fn trade(id: usize, tick: u32, ex: &mut Exchange, cfg: &Config, rng: &mut im
     } else {
         Asset::Gear(Gear::new(kind))
     };
-    let limit = asset.reference() * rng.gen_range(90..=120) / 100;
+    let limit = ex.recipe.reference(asset) * rng.gen_range(90..=120) / 100;
     let price = ex
         .best(asset, Side::Sell)
         .filter(|&p| p <= limit)

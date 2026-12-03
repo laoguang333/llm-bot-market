@@ -5,6 +5,7 @@ mod championship;
 mod exchange;
 mod model;
 mod planner;
+mod routes;
 mod season;
 #[cfg(test)]
 mod tests;
@@ -40,7 +41,7 @@ fn main() -> Result<()> {
         Some(path) => {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?
         }
-        None => include_str!("../scenarios/v8.toml").to_owned(),
+        None => include_str!("../scenarios/v9.toml").to_owned(),
     };
     let mut cfg: Config = toml::from_str(&source)?;
     if let Some(s) = seed {
@@ -48,7 +49,9 @@ fn main() -> Result<()> {
     }
     cfg.validate()?;
     let dir = output.unwrap_or_else(|| {
-        let version = if cfg.championship.is_some() {
+        let version = if cfg.recipe() == model::Recipe::SmallSteps {
+            "v9"
+        } else if cfg.championship.is_some() {
             "v8"
         } else if cfg.beast_loot {
             "v7"

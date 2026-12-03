@@ -182,6 +182,144 @@ fn championship_config() -> Config {
 }
 
 #[test]
+fn small_grades_accumulate_and_binding_cost_accelerates() {
+    let cfg: Config = toml::from_str(include_str!("../scenarios/v9.toml")).unwrap();
+    let r = cfg.recipe();
+    let c = cfg.championship.unwrap();
+    let gear = |level| Gear {
+        level,
+        ..Gear::new(Kind::Lion)
+    };
+    let entry = |level| Loadout::Equipped(gear(level)).into();
+    assert_eq!(
+        (0..6).map(|l| r.copies(gear(l))).collect::<Vec<_>>(),
+        [1, 1, 2, 2, 3, 3]
+    );
+    for level in 0..300 {
+        assert_eq!(
+            r.invested(level + 1) - r.invested(level),
+            r.copies(gear(level))
+        );
+    }
+    assert_eq!(
+        (0..5).map(|l| c.bind_fee(gear(l))).collect::<Vec<_>>(),
+        [500, 1000, 2000, 3500, 5500]
+    );
+    for level in [1, 6] {
+        let odds = 1.2f64.powi(level as i32);
+        assert!(
+            (c.odds(entry(level), entry(0), Kind::Lion, 0.35) - odds / (1. + odds)).abs() < 1e-12
+        );
+    }
+    assert_eq!(c.odds(entry(10000), entry(0), Kind::Mouse, 0.35), 0.96);
+    assert_eq!(c.odds(entry(0), entry(10000), Kind::Mouse, 0.35), 0.04);
+}
+
+#[test]
+fn bot_buys_affordable_cold_start_ingredients_and_fields_the_result() {
+    use crate::{championship::Entry, use_value::History};
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v9.toml")).unwrap();
+    cfg.ticks = 2400;
+    let mut ex = Exchange::new((0..8).map(|_| Account::new(33000)).collect(), 0, 5);
+    ex.trace_routes = true;
+    ex.recipe = cfg.recipe();
+    let base = Gear::new(Kind::Tiger);
+    let asset = Asset::Gear(base);
+    ex.accounts[0].fielded_kinds = 1 << Kind::Mouse as u8;
+    ex.accounts[1].add(asset, 3);
+    let prices = History::default().prices(&BTreeMap::new(), 10, &cfg, &ex);
+    assert!(ex.quote(1, 10, asset, Side::Sell, 33000, 3));
+    assert!(!prices.source_upgrade(0, &mut ex, &cfg, 10));
+    assert!(ex.quote(1, 10, asset, Side::Sell, 2, 3));
+    assert!(prices.source_upgrade(0, &mut ex, &cfg, 10));
+    assert_eq!(ex.accounts[0].qty(asset), 2);
+    assert_eq!(ex.accounts[0].workshop, Some((Kind::Tiger, 15)));
+    assert!(!ex.upgrade_with_copies(0, 14, base, &cfg));
+    ex.accounts[0].mature(15);
+    assert_eq!(
+        prices.workshop_upgrade(&ex.accounts[0], &ex, &cfg, base.kind),
+        Some(base)
+    );
+    assert!(ex.upgrade_with_copies(0, 15, base, &cfg));
+    let product = Gear { level: 1, ..base };
+    assert!(ex.bind(0, 16, product, &cfg));
+    let mut entries: Vec<_> = (0..8).map(|i| (i, Entry::from(Loadout::Unarmed))).collect();
+    entries[0].1 = Entry {
+        gear: Loadout::Equipped(product),
+        permanent: true,
+        stake: 0,
+    };
+    Table::open(1, 17, &entries, &mut ex, &cfg, &mut Ledger::default());
+    for r in &ex.accounts[0].routes {
+        assert_eq!(
+            (r.buys, r.used_base, r.fielded, r.first_species),
+            (2, 2, 1, 1)
+        );
+        let (g, at, permanent, o) = r.example.unwrap();
+        assert_eq!(
+            (g, at, permanent, o.first_buy, o.last_upgrade),
+            (product, 17, true, 10, 15)
+        );
+    }
+}
+
+#[test]
+fn mixed_stock_and_resales_do_not_create_completed_routes() {
+    use crate::routes::{Origin, Route};
+    let mut r = Route::default();
+    let base = Gear::new(Kind::Tiger);
+    let product = Gear { level: 1, ..base };
+    r.bought(base, 1, Origin::purchase(2, 100, false));
+    r.upgrade(base, 1, 3, 3, 10);
+    r.enter(product, false, 1, 11, 0);
+    assert_eq!((r.used_base, r.fielded), (0, 0));
+    r.bought(base, 2, Origin::purchase(12, 100, false));
+    r.sold(base, 1);
+    r.upgrade(base, 1, 2, 2, 20);
+    r.bind(product, 1);
+    r.enter(product, true, 0, 21, 0);
+    r.enter(product, true, 0, 31, 0);
+    assert_eq!((r.used_base, r.fielded), (1, 1));
+}
+
+#[test]
+fn an_affordable_but_overpriced_ordinary_upgrade_is_declined() {
+    use crate::use_value::History;
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v9.toml")).unwrap();
+    cfg.ticks = 2400;
+    let mut ex = Exchange::new((0..2).map(|_| Account::new(33000)).collect(), 0, 5);
+    ex.accounts[0].may_bind = false;
+    let base = Gear::new(Kind::Tiger);
+    let asset = Asset::Gear(base);
+    ex.accounts[1].add(asset, 2);
+    let price = History::default().prices(&BTreeMap::new(), 10, &cfg, &ex);
+    for (ask, buy) in [(10000, false), (2, true)] {
+        assert!(
+            2 * (ask + crate::exchange::fee(ask)) + cfg.upgrade_charge(base) < ex.accounts[0].cash
+        );
+        assert!(ex.quote(1, 10, asset, Side::Sell, ask, 2));
+        assert_eq!(price.source_upgrade(0, &mut ex, &cfg, 10), buy);
+    }
+}
+
+#[test]
+fn a_binding_quote_cannot_crowd_out_an_affordable_one_table_upgrade() {
+    use crate::use_value::History;
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v9.toml")).unwrap();
+    cfg.ticks = 2400;
+    let g = Gear::new(Kind::Tiger);
+    let next = Gear { level: 1, ..g };
+    let cash = cfg.upgrade_charge(g) + cfg.championship.unwrap().bind_fee(next);
+    let mut ex = Exchange::new(vec![Account::new(cash), Account::new(0)], 0, 5);
+    ex.accounts[1].add(Asset::Gear(g), 2);
+    assert!(ex.quote(1, 10, Asset::Gear(g), Side::Sell, 2, 2));
+    let p = History::default().prices(&BTreeMap::new(), 10, &cfg, &ex);
+    assert!(p.source_upgrade(0, &mut ex, &cfg, 10));
+    assert_eq!(ex.accounts[0].qty(Asset::Gear(g)), 2);
+    assert!(ex.accounts[0].cash < cash && ex.accounts[0].cash >= cfg.upgrade_charge(g));
+}
+
+#[test]
 fn plans_intermediate_upgrades_using_separate_pieces_after_binding() {
     use crate::use_value::History;
     let mut cfg = championship_config();
