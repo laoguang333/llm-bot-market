@@ -233,8 +233,11 @@ fn replay_season(cfg: Config) {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir =
-        std::env::temp_dir().join(format!("beast-market-test-{}-{nonce}", std::process::id()));
+    let thread = std::thread::current().id();
+    let dir = std::env::temp_dir().join(format!(
+        "beast-market-test-{}-{nonce}-{thread:?}",
+        std::process::id()
+    ));
     fs::create_dir(&dir).unwrap();
     let s = season::run(&cfg, &dir).unwrap();
     let mut locks: BTreeMap<u64, Vec<(u64, u64)>> = BTreeMap::new();
@@ -490,4 +493,104 @@ fn drop_values_follow_settled_rewards_and_allow_different_memories() {
     assert!(fast < slow && slow < 800.);
     history.observe([200, 325, 200, 200, 200]);
     assert!(history.values(bids)[0] > fast);
+}
+
+#[test]
+fn planner_compares_all_ready_recipes_to_keeping_or_selling_the_inputs() {
+    use crate::{
+        planner::{choose, Craft},
+        use_value::History,
+    };
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v6.toml")).unwrap();
+    cfg.valuation_min_units = 1;
+    let tick = cfg.ticks - 1;
+    let mouse = Gear::new(Kind::Mouse);
+    let asset = Asset::Gear(mouse);
+    let output = Asset::Gear(Gear { level: 1, ..mouse });
+    let mut ex = Exchange::new((0..4).map(|_| Account::new(20_000)).collect(), 0, 5);
+    ex.accounts[0].add(asset, 2);
+    ex.accounts[0].add(Asset::Gear(Gear::new(Kind::Elephant)), 2);
+    ex.accounts[1].add(output, 1);
+    assert!(ex.quote(1, tick - 1, output, Side::Sell, 1800, 1));
+    assert!(ex.quote(2, tick - 1, output, Side::Buy, 1800, 1));
+    let p = History::default().prices(&BTreeMap::new(), tick, &cfg, &ex);
+    let decision = |ex: &Exchange| choose(&ex.accounts[0], &ex.books, &p, &cfg, tick);
+    let upgrade = Some(Craft::Upgrade(mouse, Some(mouse)));
+    assert_eq!(decision(&ex), upgrade);
+    // Its own bid cannot be cashed in. One external bid for one unit cannot
+    // be counted twice when feeding two identical pieces.
+    assert!(ex.quote(0, tick, asset, Side::Buy, 2000, 1));
+    assert!(ex.quote(3, tick, asset, Side::Buy, 950, 1));
+    assert_eq!(decision(&ex), upgrade);
+    assert!(ex.quote(3, tick, asset, Side::Buy, 950, 2));
+    assert_eq!(decision(&ex), None);
+    ex.cancel(3, asset);
+    ex.accounts[0].record_purchase(mouse, tick + 5, 1);
+    assert_eq!(decision(&ex), None);
+}
+
+#[test]
+fn planner_charges_the_fee_and_values_refunded_same_kind_material() {
+    use crate::{
+        planner::{choose, Craft},
+        use_value::History,
+    };
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v6.toml")).unwrap();
+    cfg.valuation_min_units = 1;
+    let tick = cfg.ticks - 1;
+    let worn = Gear {
+        durability: 1,
+        ..Gear::new(Kind::Tiger)
+    };
+    let spare = Gear::new(Kind::Tiger);
+    let mat = Asset::Material(Kind::Tiger);
+    let mut ex = Exchange::new((0..3).map(|_| Account::new(20_000)).collect(), 0, 0);
+    ex.accounts[0].add(Asset::Gear(worn), 1);
+    ex.accounts[0].add(Asset::Gear(spare), 1);
+    ex.accounts[1].add(mat, 1);
+    assert!(ex.quote(1, tick - 1, mat, Side::Sell, 180, 1));
+    assert!(ex.quote(2, tick - 1, mat, Side::Buy, 180, 1));
+    let p = History::default().prices(&BTreeMap::new(), tick, &cfg, &ex);
+    // Output 450 + six returned points at 180, inputs 225 + 900 and a fee of 150.
+    assert_eq!(
+        choose(&ex.accounts[0], &ex.books, &p, &cfg, tick),
+        Some(Craft::Upgrade(worn, Some(spare)))
+    );
+    cfg.upgrade_fee_cents = 405;
+    assert_eq!(choose(&ex.accounts[0], &ex.books, &p, &cfg, tick), None);
+}
+
+#[test]
+fn planner_values_a_playable_upgrade_only_while_a_future_seat_is_available() {
+    use crate::{
+        planner::{choose, Craft},
+        use_value::History,
+    };
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v6.toml")).unwrap();
+    cfg.purse_cents = 40000;
+    let g = Gear::new(Kind::Lion);
+    let mut ex = Exchange::new(vec![Account::new(5000)], 0, 5);
+    ex.accounts[0].add(Asset::Gear(g), 2);
+    let p = History::default().prices(&BTreeMap::new(), 0, &cfg, &ex);
+    assert_eq!(
+        choose(&ex.accounts[0], &ex.books, &p, &cfg, 0),
+        Some(Craft::Upgrade(g, Some(g)))
+    );
+    assert_eq!(
+        choose(
+            &ex.accounts[0],
+            &ex.books,
+            &p,
+            &cfg,
+            cfg.ticks - cfg.lock_ticks
+        ),
+        None
+    );
+}
+
+#[test]
+fn mixed_planner_season_reconciles() {
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v6.toml")).unwrap();
+    cfg.players = 80;
+    replay_season(cfg);
 }

@@ -16,6 +16,25 @@ use std::{
     path::Path,
 };
 
+// The season assigns identities independently of market or arena randomness.
+// The bot itself receives only its account, public observations and game rules.
+fn planner_cohort(use_value: &[bool], cfg: &Config) -> Vec<bool> {
+    let mut selected = vec![false; use_value.len()];
+    if cfg.planner_percent == 0 {
+        return selected;
+    }
+    let mut ids: Vec<_> = (0..use_value.len()).filter(|&id| use_value[id]).collect();
+    ids.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x7c31_ab51));
+    if cfg.mirror_planners {
+        ids.reverse();
+    }
+    let count = use_value.len() as u64 * u64::from(cfg.planner_percent) / 100;
+    for &id in ids.iter().take(count as usize) {
+        selected[id] = true;
+    }
+    selected
+}
+
 fn initial(cfg: &Config) -> (Exchange, [i64; 5], i64) {
     let mut accounts = Vec::new();
     let mut mass = [0; 5];
@@ -146,6 +165,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     if count > 0 && count < cfg.players {
         use_value.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x429f_87ca));
     }
+    let planners = planner_cohort(&use_value, cfg);
     let open = cfg.arena_rules == ArenaRules::Open;
     let mut overlap = 0usize;
     let mut history = crate::use_value::History::default();
@@ -217,27 +237,35 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                     continue;
                 }
                 if bots_rng.gen_ratio(1, 9) {
-                    if let Some(kind) = bots::forge_choice(&ex.accounts[id], cfg) {
-                        if prices.as_ref().is_none_or(|p| p.forge_ok(kind, tick, cfg))
-                            && ex.forge(id, tick, kind, cfg)
-                        {
+                    use crate::planner::Craft;
+                    let p = prices.as_ref();
+                    let choice = if planners[id] {
+                        crate::planner::choose(&ex.accounts[id], &ex.books, p.unwrap(), cfg, tick)
+                    } else if let Some(k) = bots::forge_choice(&ex.accounts[id], cfg) {
+                        p.is_none_or(|p| p.forge_ok(k, tick, cfg))
+                            .then_some(Craft::Forge(k))
+                    } else {
+                        bots::upgrade_choice(id, &ex)
+                            .filter(|&(g, feed)| p.is_none_or(|p| p.upgrade_ok(g, feed, tick, cfg)))
+                            .map(|(g, feed)| Craft::Upgrade(g, feed))
+                    };
+                    match choice {
+                        Some(Craft::Forge(kind)) if ex.forge(id, tick, kind, cfg) => {
                             l.forged += 1;
                             event(
                                 &mut log,
                                 json!({"event":"forge","tick":tick,"account":id,"kind":kind,"fee_cents":cfg.upgrade_fee_cents}),
                             )?;
                         }
-                    } else if let Some((main, feed)) = bots::upgrade_choice(id, &ex) {
-                        if prices
-                            .as_ref()
-                            .is_none_or(|p| p.upgrade_ok(main, feed, tick, cfg))
-                            && ex.upgrade(id, tick, main, feed, cfg.upgrade_fee_cents)
+                        Some(Craft::Upgrade(main, feed))
+                            if ex.upgrade(id, tick, main, feed, cfg.upgrade_fee_cents) =>
                         {
                             event(
                                 &mut log,
                                 json!({"event":"upgrade","tick":tick,"account":id,"main":main,"feed":feed,"fee_cents":cfg.upgrade_fee_cents}),
                             )?;
                         }
+                        _ => {}
                     }
                 }
                 match prices.as_ref().filter(|_| use_value[id]) {
@@ -364,7 +392,9 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
             i64::from(s.starts) * cfg.entry_fee_cents,
             s.forges,
             i64::from(s.forges) * cfg.upgrade_fee_cents,
-            if use_value[id] {
+            if planners[id] {
+                "craft_planner"
+            } else if use_value[id] {
                 "use_value"
             } else {
                 "reference"

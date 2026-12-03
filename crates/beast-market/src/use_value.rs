@@ -235,6 +235,20 @@ impl Prices {
         }
         choice
     }
+    pub(crate) fn mark(&self, asset: Asset) -> i64 {
+        self.resale.estimate(asset).0
+    }
+
+    /// Expected incremental value of the next entry over fighting unarmed,
+    /// including the fraction of the piece's value at risk through wear.
+    pub(crate) fn play_premium(&self, g: Gear, exit: i64, a: &Account, cfg: &Config) -> f64 {
+        let bare = self.unarmed.expect("planners compete in open tournaments");
+        let o = self.outlook(g);
+        let extra = (o.prize_share - bare.prize_share) * cfg.purse_cents as f64
+            + (o.top_three - bare.top_three) * expected_drop(self.drops, a.patience);
+        (extra - exit as f64 * (o.wear / f64::from(g.durability)).min(1.)).max(0.)
+    }
+
     pub fn forge_ok(&self, kind: Kind, tick: u32, cfg: &Config) -> bool {
         if !cfg.adaptive_market
             || tick + cfg.purchase_delay_ticks.max(1) <= cfg.ticks - cfg.lock_ticks

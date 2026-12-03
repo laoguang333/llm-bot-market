@@ -3,6 +3,7 @@ mod arena;
 mod bots;
 mod exchange;
 mod model;
+mod planner;
 mod season;
 #[cfg(test)]
 mod tests;
@@ -38,7 +39,7 @@ fn main() -> Result<()> {
         Some(path) => {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?
         }
-        None => include_str!("../scenarios/v5.toml").to_owned(),
+        None => include_str!("../scenarios/v6.toml").to_owned(),
     };
     let mut cfg: Config = toml::from_str(&source)?;
     if let Some(s) = seed {
@@ -46,7 +47,9 @@ fn main() -> Result<()> {
     }
     cfg.validate()?;
     let dir = output.unwrap_or_else(|| {
-        let version = if cfg.adaptive_market {
+        let version = if cfg.planner_percent > 0 {
+            "v6"
+        } else if cfg.adaptive_market {
             "v5"
         } else if cfg.arena_rules == model::ArenaRules::Open {
             "v4"

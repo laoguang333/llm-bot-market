@@ -120,6 +120,10 @@ impl ArenaRules {
         }
     }
 }
+fn zero_percent(p: &u8) -> bool {
+    *p == 0
+}
+
 fn default_unarmed_win_chance() -> f64 {
     0.35
 }
@@ -149,6 +153,10 @@ pub struct Config {
     pub use_value_percent: u8,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub adaptive_market: bool,
+    #[serde(default, skip_serializing_if = "zero_percent")]
+    pub planner_percent: u8,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mirror_planners: bool,
     pub upgrade_fee_cents: i64,
     pub leopard_start: u32,
     pub leopard_end: u32,
@@ -173,6 +181,11 @@ impl Config {
         ensure!(
             !open || self.purse_cents >= 7,
             "each of the top four must receive at least one cent"
+        );
+        ensure!(
+            self.planner_percent <= self.use_value_percent
+                && (self.planner_percent == 0 || (open && self.adaptive_market)),
+            "craft planners require open adaptive rules and a share within use_value_percent"
         );
         ensure!(
             self.use_value_percent <= 100,
