@@ -163,6 +163,8 @@ pub struct Config {
     pub upgrade_fee_cents: i64,
     #[serde(default)]
     pub beast_loot: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub championship: Option<crate::championship::Championship>,
     #[serde(default)]
     pub specialties: bool,
     #[serde(default = "full_access")]
@@ -176,7 +178,7 @@ pub struct Config {
     pub valuation_min_units: i64,
 }
 
-fn full_access() -> u8 {
+pub fn full_access() -> u8 {
     100
 }
 
@@ -191,6 +193,19 @@ impl Config {
     }
     pub fn validate(&self) -> Result<()> {
         let open = self.arena_rules == ArenaRules::Open;
+        if let Some(c) = self.championship {
+            ensure!(
+                self.beast_loot
+                    && c.wind_ticks > 0
+                    && (0.0..=5.).contains(&c.wind_bonus)
+                    && c.stake_scale_cents > 0
+                    && (1..=i64::MAX / 128).contains(&c.binding_fee_cents)
+                    && c.crown_seekers_percent <= 100
+                    && c.binding_access_percent <= 100
+                    && c.late_drop_multiplier > 0,
+                "invalid championship parameters"
+            );
+        }
         ensure!(
             !self.beast_loot || (open && !self.allow_forging),
             "beast loot uses open entry and whole base pieces"
@@ -255,9 +270,21 @@ impl Config {
         let max_tables =
             self.players as i128 * i128::from(self.ticks) / i128::from(self.lock_ticks) / 8;
         let max_points = self.players as i128 * i128::from(self.opening_per_kind) * 5 * 8
-            + max_tables * if self.beast_loot { 112 } else { 24 };
+            + max_tables
+                * self
+                    .championship
+                    .map_or(if self.beast_loot { 112 } else { 24 }, |c| {
+                        40 * i128::from(c.late_drop_multiplier)
+                    });
         let max_prizes = max_tables * i128::from(self.purse_cents);
         let circulating = opening_cash + if open { max_prizes } else { 0 };
+        if self.championship.is_some() {
+            ensure!(
+                circulating * (i128::from(self.ticks / self.lock_ticks) + 1) + max_prizes
+                    <= i128::from(i64::MAX),
+                "cumulative stake accounting overflow"
+            );
+        }
         ensure!(
             max_tables < i128::from(u32::MAX) / 8
                 && opening_cash + max_prizes <= i128::from(i64::MAX)
@@ -313,6 +340,8 @@ pub struct Order {
 
 #[derive(Default, Serialize)]
 pub struct Stats {
+    pub staked: i64,
+    pub bind_fees: i64,
     pub buys: i64,
     pub sells: i64,
     pub upgrades: u32,
@@ -326,7 +355,15 @@ pub struct Stats {
     pub drops: u64,
 }
 
+#[derive(Default)]
+pub struct BoundRecord {
+    pub starts: u32,
+    pub crowns: u32,
+}
 pub struct Account {
+    pub may_bind: bool,
+    pub permanent: BTreeMap<Gear, BoundRecord>,
+    pub crown_value: f64,
     pub specialties: u8,
     pub cash: i64,
     pub bag: BTreeMap<Asset, i64>,
@@ -343,6 +380,9 @@ impl Account {
     pub fn new(cash: i64) -> Self {
         Self {
             specialties: 0b11111,
+            may_bind: true,
+            permanent: BTreeMap::new(),
+            crown_value: 0.,
             cash,
             bag: BTreeMap::new(),
             orders: BTreeMap::new(),

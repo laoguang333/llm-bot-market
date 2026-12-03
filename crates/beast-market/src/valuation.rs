@@ -2,6 +2,7 @@ use crate::{exchange::Exchange, model::*};
 use std::collections::BTreeMap;
 
 /// Marks from the tape available at observation time, including volume for thin items.
+#[derive(Clone)]
 pub struct MarketMarks(BTreeMap<Asset, (Option<i64>, i64)>);
 
 impl MarketMarks {

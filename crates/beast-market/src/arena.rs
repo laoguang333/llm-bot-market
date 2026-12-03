@@ -1,3 +1,4 @@
+use crate::championship::{Championship, Entry};
 use crate::{bots, exchange::Exchange, model::*};
 use anyhow::Result;
 use rand::{seq::SliceRandom, Rng};
@@ -38,6 +39,9 @@ pub fn bout_probability(a: Loadout, b: Loadout, bonus: f64, unarmed_base: f64) -
 
 #[derive(Default, Serialize)]
 pub struct Ledger {
+    pub staked_cents: i64,
+    pub distributed_stakes: i64,
+    pub champion_principal: i64,
     #[serde(skip)]
     pub public_loadouts: crate::use_value::Appearances,
     pub minted_points: [i64; 5],
@@ -64,8 +68,19 @@ pub struct Ledger {
 struct Seat {
     id: usize,
     gear: Loadout,
+    permanent: bool,
+    stake: i64,
     start_points: i64,
     cargo: [i64; 5],
+}
+impl Seat {
+    fn entry(&self) -> Entry {
+        Entry {
+            gear: self.gear,
+            permanent: self.permanent,
+            stake: self.stake,
+        }
+    }
 }
 
 pub struct Table {
@@ -74,6 +89,10 @@ pub struct Table {
     pub unlock: u32,
     next_round: u32,
     pub purse: i64,
+    pub stakes: i64,
+    pub wind: Option<Kind>,
+    championship: Option<Championship>,
+    drop_lots: i64,
     bonus: f64,
     pub rules: ArenaRules,
     pub beast_loot: bool,
@@ -86,10 +105,10 @@ pub struct Table {
 }
 
 impl Table {
-    pub fn open(
+    pub fn open<T: Copy + Into<Entry>>(
         id: u32,
         tick: u32,
-        players: &[(usize, Loadout)],
+        players: &[(usize, T)],
         ex: &mut Exchange,
         cfg: &Config,
         ledger: &mut Ledger,
@@ -97,10 +116,17 @@ impl Table {
         assert_eq!(players.len(), 8);
         assert!(ex.treasury >= cfg.table_subsidy());
         let mut seats = Vec::with_capacity(8);
-        for &(account, gear) in players {
+        let mut stakes = 0;
+        for &(account, choice) in players {
+            let Entry {
+                gear,
+                permanent,
+                stake,
+            } = choice.into();
+            assert!(stake >= 0 && (cfg.championship.is_some() || (stake == 0 && !permanent)));
             if gear == Loadout::Unarmed {
                 let a = &ex.accounts[account];
-                if a.bag
+                if !a.permanent.is_empty() || a.bag
                     .keys()
                     .any(|asset| matches!(asset, Asset::Gear(g) if a.can_equip(g.kind) && a.ready_gear(*g) > 0))
                 {
@@ -112,26 +138,40 @@ impl Table {
             assert!(a.unlock <= tick);
             match gear {
                 Loadout::Equipped(g) => {
-                    assert!(a.can_equip(g.kind) && g.durability > 0 && a.ready_gear(g) > 0);
-                    a.add(Asset::Gear(g), -1);
+                    assert!(a.can_equip(g.kind) && g.durability > 0);
+                    if permanent {
+                        a.permanent
+                            .get_mut(&g)
+                            .expect("bound equipment owned by participant")
+                            .starts += 1;
+                    } else {
+                        assert!(a.ready_gear(g) > 0);
+                        a.add(Asset::Gear(g), -1);
+                    }
                 }
                 Loadout::Unarmed => {
+                    assert!(!permanent);
                     assert_eq!(cfg.arena_rules, ArenaRules::Open);
                     ledger.unarmed_starts += 1;
                 }
             }
-            assert!(a.cash >= cfg.entry_fee_cents);
-            a.cash -= cfg.entry_fee_cents;
+            assert!(stake <= a.cash - cfg.entry_fee_cents);
+            a.cash -= cfg.entry_fee_cents + stake;
+            a.stats.staked += stake;
+            stakes += stake;
             a.unlock = tick + cfg.lock_ticks;
             a.stats.starts += 1;
             seats.push(Seat {
                 id: account,
                 gear,
+                permanent,
+                stake,
                 start_points: gear.points(),
                 cargo: [0; 5],
             });
         }
         ledger.entry_fees += cfg.entry_fee_cents * 8;
+        ledger.staked_cents += stakes;
         if cfg.arena_rules == ArenaRules::Open {
             ledger.minted_cash_cents += cfg.purse_cents;
         } else {
@@ -148,6 +188,10 @@ impl Table {
             beast_loot: cfg.beast_loot,
             unarmed_base: cfg.unarmed_win_chance,
             purse: cfg.purse_cents,
+            stakes,
+            wind: cfg.championship.map(|c| c.wind(tick)),
+            championship: cfg.championship,
+            drop_lots: cfg.championship.map_or(0, |c| c.drops(tick, cfg.ticks)),
             bonus: if featured {
                 cfg.featured_level_bonus
             } else {
@@ -167,10 +211,66 @@ impl Table {
     pub fn odds(&self, a: Loadout, b: Loadout) -> f64 {
         bout_probability(a, b, self.bonus, self.unarmed_base)
     }
+    fn seat_odds(&self, a: usize, b: usize) -> f64 {
+        match self.championship {
+            Some(c) => c.odds(
+                self.seats[a].entry(),
+                self.seats[b].entry(),
+                self.wind.unwrap(),
+                self.unarmed_base,
+            ),
+            None => self.odds(self.seats[a].gear, self.seats[b].gear),
+        }
+    }
+    fn championship_retreat(&self, i: usize, ex: &Exchange) -> bool {
+        let seat = &self.seats[i];
+        let a = &ex.accounts[seat.id];
+        let others = (self.alive.len() - 1) as f64;
+        let mut win = 0.;
+        let mut other_stake = 0.;
+        for &j in &self.alive {
+            if j != i {
+                win += self.seat_odds(i, j) / others;
+                other_stake += self.seats[j].stake as f64 / others;
+            }
+        }
+        let pool = (self.purse + self.stakes) as f64;
+        let top = seat.stake as f64
+            + 0.45 * (pool - seat.stake as f64)
+            + a.crown_value
+            + self.drop_lots as f64
+                * crate::adaptive::expected_drop(
+                    ex.drop_history.values(crate::adaptive::cargo_prices(ex)),
+                    a.patience,
+                );
+        let second = 0.25 * (pool - other_stake);
+        let fourth = 0.15 * (pool - other_stake);
+        let wear = |wins: u8| match seat.gear {
+            Loadout::Equipped(g) if !seat.permanent && g.durability > wins => {
+                let asset = Asset::Gear(g);
+                let price = ex
+                    .best(asset, bot_api::Side::Buy)
+                    .unwrap_or(asset.reference());
+                price as f64 / f64::from(g.durability)
+                    * (win + (1. - win) * f64::from((g.durability - wins).min(2)))
+            }
+            _ => 0.,
+        };
+        let final_gain = win * (top - second);
+        if self.alive.len() == 2 {
+            return final_gain < wear(0);
+        }
+        let bye = if self.alive.len() == 3 { 1. / 3. } else { 0. };
+        let semi_gain = win * (second - fourth + (final_gain - wear(1)).max(0.)) - wear(0);
+        (1. - bye) * semi_gain + bye * (second - fourth + (final_gain - wear(0)).max(0.)) < 0.
+    }
     pub fn inventory(&self, points: &mut [i64; 5]) {
         for s in &self.seats {
             for (total, units) in points.iter_mut().zip(s.cargo) {
                 *total += units * Gear::new(Kind::Mouse).points();
+            }
+            if s.permanent {
+                continue;
             }
             if let Loadout::Equipped(g) = s.gear {
                 points[g.kind as usize] += g.points();
@@ -211,6 +311,9 @@ impl Table {
         (own, others / (self.alive.len() - 1) as f64)
     }
     fn wear(&mut self, i: usize, n: u8, ledger: &mut Ledger) {
+        if self.seats[i].permanent {
+            return;
+        }
         let Loadout::Equipped(g) = &mut self.seats[i].gear else {
             return;
         };
@@ -245,9 +348,14 @@ impl Table {
                 if self.alive.len() == 1 {
                     break;
                 }
-                let field: Vec<_> = self.alive.iter().map(|&s| self.seats[s].gear).collect();
                 let s = &self.seats[i];
-                if !bots::withdraw(s.id, s.gear, &field, self, ex) {
+                let retreat = if self.championship.is_some() {
+                    self.championship_retreat(i, ex)
+                } else {
+                    let field: Vec<_> = self.alive.iter().map(|&s| self.seats[s].gear).collect();
+                    bots::withdraw(s.id, s.gear, &field, self, ex)
+                };
+                if !retreat {
                     continue;
                 }
                 self.alive.retain(|&x| x != i);
@@ -271,20 +379,24 @@ impl Table {
             }
             let (a, b) = (pair[0], pair[1]);
             let (ga, gb) = (self.seats[a].gear, self.seats[b].gear);
-            let p = self.odds(ga, gb);
+            let p = self.seat_odds(a, b);
             let (winner, loser) = if rng.gen_bool(p) { (a, b) } else { (b, a) };
             self.wear(winner, 1, ledger);
             self.wear(loser, 2, ledger);
-            let recovered = (self.seats[loser].start_points - self.seats[loser].gear.points()) / 2;
+            let recovered = if self.championship.is_some() {
+                0
+            } else {
+                (self.seats[loser].start_points - self.seats[loser].gear.points()) / 2
+            };
             let mut drop_units = 0;
-            if self.beast_loot {
+            if self.beast_loot && self.championship.is_none() {
                 let taken = std::mem::take(&mut self.seats[loser].cargo);
                 for (q, n) in self.seats[winner].cargo.iter_mut().zip(taken) {
                     *q += n;
                 }
             }
             if let Loadout::Equipped(g) = self.seats[loser].gear {
-                if self.beast_loot {
+                if self.beast_loot && self.championship.is_none() {
                     let base = Gear::new(g.kind).points();
                     let extra = g.kind == Kind::Leopard
                         && self.leopard_drop_chance > 0.
@@ -319,7 +431,7 @@ impl Table {
                 out,
                 json!({"event":"duel","tick":tick,"table":self.id,"round":self.next_round,
                 "a":self.seats[a].id,"b":self.seats[b].id,"gear_a":ga,"gear_b":gb,"p_a":p,
-                "winner":self.seats[winner].id,"recovered":recovered,"new_base_units":drop_units}),
+                "winner":self.seats[winner].id,"recovered":recovered,"new_base_units":drop_units,"stake_a":self.seats[a].stake,"stake_b":self.seats[b].stake,"wind":self.wind}),
             )?;
         }
         self.next_round += 1;
@@ -337,19 +449,36 @@ impl Table {
         self.out.extend(self.alive);
         self.out.reverse();
         let shares = self.rules.shares();
-        let cash = split(self.purse, shares);
+        let principal = self.seats[self.out[0]].stake;
+        let mut cash = split(self.purse + self.stakes - principal, shares);
+        cash[0] += principal;
+        ledger.base_prizes += self.purse;
+        ledger.distributed_stakes += cash.iter().sum::<i64>() - self.purse;
+        ledger.champion_principal += principal;
         let materials = self.pool.map(|n| split(n, shares));
         for (rank, &i) in self.out.iter().enumerate() {
-            let s = &self.seats[i];
+            let s = &mut self.seats[i];
+            if self.championship.is_some() && rank < 4 {
+                let count = self.drop_lots * if rank == 0 { 2 } else { 1 };
+                for _ in 0..count {
+                    let kind = if rng.gen_bool(self.leopard_drop_chance) {
+                        Kind::Leopard
+                    } else {
+                        *KINDS.choose(rng).unwrap()
+                    };
+                    s.cargo[kind as usize] += 1;
+                    ledger.produced_units[kind as usize] += 1;
+                    ledger.minted_points[kind as usize] += Gear::new(kind).points();
+                }
+            }
             let a = &mut ex.accounts[s.id];
             if let Loadout::Equipped(g) = s.gear {
-                if g.durability > 0 {
+                if g.durability > 0 && !s.permanent {
                     a.add(Asset::Gear(g), 1);
                 }
             }
             a.cash += cash[rank];
             a.stats.prize_cents += cash[rank];
-            ledger.base_prizes += cash[rank];
             for (k, n) in KINDS.into_iter().zip(s.cargo) {
                 if n > 0 {
                     a.add(Asset::Gear(Gear::new(k)), n);
@@ -384,11 +513,16 @@ impl Table {
             };
             if rank == 0 {
                 a.stats.crowns += 1;
+                if s.permanent {
+                    if let Loadout::Equipped(g) = s.gear {
+                        a.permanent.get_mut(&g).unwrap().crowns += 1;
+                    }
+                }
             }
             event(
                 out,
                 json!({"event":"award","tick":tick,"table":self.id,"rank":rank+1,"account":s.id,
-                "cash_cents":cash[rank],"material":loot,"drop":drop,"base_units":s.cargo,"returned":s.gear,"bound_crown":rank==0}),
+                "cash_cents":cash[rank],"stake_cents":s.stake,"permanent":s.permanent,"material":loot,"drop":drop,"base_units":s.cargo,"returned":s.gear,"bound_crown":rank==0}),
             )?;
         }
         Ok(())

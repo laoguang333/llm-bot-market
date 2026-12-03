@@ -1,6 +1,7 @@
 mod adaptive;
 mod arena;
 mod bots;
+mod championship;
 mod exchange;
 mod model;
 mod planner;
@@ -39,7 +40,7 @@ fn main() -> Result<()> {
         Some(path) => {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?
         }
-        None => include_str!("../scenarios/v7.toml").to_owned(),
+        None => include_str!("../scenarios/v8.toml").to_owned(),
     };
     let mut cfg: Config = toml::from_str(&source)?;
     if let Some(s) = seed {
@@ -47,7 +48,9 @@ fn main() -> Result<()> {
     }
     cfg.validate()?;
     let dir = output.unwrap_or_else(|| {
-        let version = if cfg.beast_loot {
+        let version = if cfg.championship.is_some() {
+            "v8"
+        } else if cfg.beast_loot {
             "v7"
         } else if cfg.planner_percent > 0 {
             "v6"

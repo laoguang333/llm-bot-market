@@ -18,6 +18,8 @@ pub fn fee(notional: i64) -> i64 {
 }
 
 pub struct Exchange {
+    pub binding_fees: i64,
+    pub mean_stake: i64,
     pub accounts: Vec<Account>,
     pub books: BTreeMap<Asset, StockMarket>,
     pub treasury: i64,
@@ -36,6 +38,8 @@ pub struct Exchange {
 impl Exchange {
     pub fn new(accounts: Vec<Account>, treasury: i64, purchase_delay_ticks: u32) -> Self {
         Self {
+            binding_fees: 0,
+            mean_stake: 0,
             accounts,
             books: BTreeMap::new(),
             treasury,
@@ -293,6 +297,31 @@ impl Exchange {
         self.upgrade_waste[main.kind as usize] +=
             main.upgrade_copies() * base.points() - main.points();
         self.finish_upgrade(id, main, charge);
+        true
+    }
+
+    pub fn bind(&mut self, id: usize, tick: u32, gear: Gear, cfg: &Config) -> bool {
+        let Some(rules) = cfg.championship else {
+            return false;
+        };
+        let a = &mut self.accounts[id];
+        let fee = rules.bind_fee(gear);
+        if !a.may_bind
+            || a.unlock > tick
+            || a.cash < fee
+            || a.ready_gear(gear) == 0
+            || a.permanent
+                .keys()
+                .any(|g| g.kind == gear.kind && g.level == gear.level)
+        {
+            return false;
+        }
+        a.add(Asset::Gear(gear), -1);
+        a.permanent.insert(gear, BoundRecord::default());
+        a.cash -= fee;
+        a.stats.bind_fees += fee;
+        self.binding_fees += fee;
+        self.treasury += fee;
         true
     }
 

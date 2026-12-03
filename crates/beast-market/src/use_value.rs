@@ -1,3 +1,4 @@
+use crate::championship::{Championship, Entry};
 use crate::{
     adaptive::{drop_bids, expected_drop, gross_ask, worth_processing, View},
     arena::bout_probability,
@@ -10,6 +11,14 @@ use rand::{seq::IteratorRandom, Rng};
 use std::collections::{BTreeMap, VecDeque};
 
 pub type Appearances = BTreeMap<Option<(Kind, u8)>, u64>;
+const STAKES: [i64; 8] = [0, 200, 500, 1000, 2000, 4000, 8000, 16000];
+
+fn fighter_key(loadout: Loadout) -> Option<(Kind, u8)> {
+    match loadout {
+        Loadout::Equipped(g) => Some((g.kind, g.level)),
+        Loadout::Unarmed => None,
+    }
+}
 
 // All accounts share the same estimates, built once from the last 20 public ticks.
 #[derive(Default)]
@@ -57,17 +66,25 @@ impl History {
             .max()
             .unwrap_or(0);
         let mut estimates = Prices {
+            tick,
             field,
             bonus,
             rules: cfg.arena_rules,
             beast_loot: cfg.beast_loot,
+            championship: cfg.championship,
+            wind: cfg.championship.map_or(Kind::Leopard, |c| c.wind(tick)),
+            mean_stake: ex.mean_stake,
+            drop_lots: cfg.championship.map_or(0, |c| c.drops(tick, cfg.ticks)),
+            stake_odds: BTreeMap::new(),
             unarmed_base: cfg.unarmed_win_chance,
             unarmed: None,
             cache: BTreeMap::new(),
             resale: MarketMarks::new(ex, cfg, tick),
             drops: {
                 let bids = drop_bids(ex);
-                if cfg.beast_loot {
+                if cfg.championship.is_some() {
+                    ex.drop_history.values(crate::adaptive::cargo_prices(ex))
+                } else if cfg.beast_loot {
                     [ex.harvest_history
                         .value_per_duel(crate::adaptive::cargo_prices(ex)); 2]
                 } else if cfg.adaptive_market {
@@ -77,21 +94,45 @@ impl History {
                 }
             },
         };
+        estimates.fill_cache(last_level.saturating_add(2));
+        estimates
+    }
+}
+impl Prices {
+    fn fill_cache(&mut self, max_level: u8) {
         for k in KINDS {
-            for level in 0..=last_level.saturating_add(2) {
+            for level in 0..=max_level {
                 let g = Gear {
                     level,
                     ..Gear::new(k)
                 };
-                estimates
-                    .cache
-                    .insert((k, level), estimates.compute(Loadout::Equipped(g)));
+                self.cache_stakes(Loadout::Equipped(g));
+                self.cache
+                    .insert((k, level), self.compute(Loadout::Equipped(g)));
             }
         }
-        if cfg.arena_rules == ArenaRules::Open {
-            estimates.unarmed = Some(estimates.compute(Loadout::Unarmed));
+        if self.rules == ArenaRules::Open {
+            self.cache_stakes(Loadout::Unarmed);
+            self.unarmed = Some(self.compute(Loadout::Unarmed));
         }
-        estimates
+    }
+    pub fn at_delivery(&self, tick: u32, cfg: &Config) -> Option<Self> {
+        let c = self.championship?;
+        let ready = tick.saturating_add(cfg.purchase_delay_ticks.max(1));
+        if ready > cfg.ticks - cfg.lock_ticks {
+            return None;
+        }
+        let wind = c.wind(ready);
+        let lots = c.drops(ready, cfg.ticks);
+        if wind == self.wind && lots == self.drop_lots {
+            return None;
+        }
+        let mut future = self.clone();
+        future.wind = wind;
+        future.drop_lots = lots;
+        let max_level = self.cache.keys().map(|(_, l)| *l).max().unwrap_or(0);
+        future.fill_cache(max_level);
+        Some(future)
     }
 }
 #[derive(Clone, Copy)]
@@ -101,7 +142,14 @@ struct Outlook {
     wear: f64,
     reward_weight: f64,
 }
+#[derive(Clone)]
 pub struct Prices {
+    tick: u32,
+    championship: Option<Championship>,
+    wind: Kind,
+    mean_stake: i64,
+    drop_lots: i64,
+    stake_odds: BTreeMap<Option<(Kind, u8)>, [f64; 8]>,
     field: Vec<(Loadout, f64)>,
     rules: ArenaRules,
     beast_loot: bool,
@@ -112,15 +160,45 @@ pub struct Prices {
     resale: MarketMarks,
     drops: [f64; 2],
 }
+struct UpgradeProject {
+    main: Option<Gear>,
+    missing: i64,
+    copies: i64,
+    unit_budget: f64,
+}
 impl Prices {
-    fn compute(&self, fighter: Loadout) -> Outlook {
+    fn win_probability(&self, fighter: Loadout, stake: i64) -> f64 {
         let total: f64 = self.field.iter().map(|(_, n)| n).sum();
-        let p = self
-            .field
+        self.field
             .iter()
-            .map(|&(op, n)| bout_probability(fighter, op, self.bonus, self.unarmed_base) * n)
+            .map(|&(op, n)| match self.championship {
+                Some(c) => {
+                    c.odds(
+                        Entry {
+                            stake,
+                            ..fighter.into()
+                        },
+                        Entry {
+                            stake: self.mean_stake,
+                            ..op.into()
+                        },
+                        self.wind,
+                        self.unarmed_base,
+                    ) * n
+                }
+                None => bout_probability(fighter, op, self.bonus, self.unarmed_base) * n,
+            })
             .sum::<f64>()
-            / total;
+            / total
+    }
+    fn cache_stakes(&mut self, fighter: Loadout) {
+        if self.championship.is_some() {
+            let odds = STAKES.map(|s| self.win_probability(fighter, s));
+            self.stake_odds.insert(fighter_key(fighter), odds);
+        }
+    }
+    fn compute(&self, fighter: Loadout) -> Outlook {
+        let p = self.win_probability(fighter, 0);
         let final_prob = p * p;
         let top_three = final_prob + 0.5 * p * (1. - p);
         let w = self.rules.shares();
@@ -134,7 +212,9 @@ impl Prices {
             prize_share,
             wear: (2. - p) * (1. + p + final_prob),
             // A played-through bracket has seven defeated opponents' drops in the final bag.
-            reward_weight: if self.beast_loot {
+            reward_weight: if self.championship.is_some() {
+                (p + p.powi(3)) * self.drop_lots as f64
+            } else if self.beast_loot {
                 7. * p.powi(3)
             } else {
                 top_three
@@ -257,11 +337,165 @@ impl Prices {
         self.resale.estimate(asset).0
     }
 
+    fn best_wager(
+        &self,
+        gear: Loadout,
+        permanent: bool,
+        exit: f64,
+        a: &Account,
+        cfg: &Config,
+    ) -> (Entry, f64) {
+        let key = fighter_key(gear);
+        let cached = self.stake_odds.get(&key);
+        let unit = expected_drop(self.drops, a.patience) * self.drop_lots as f64;
+        let other = self.mean_stake as f64;
+        let mut best = (Entry::from(gear), f64::NEG_INFINITY);
+        for (idx, stake) in STAKES
+            .into_iter()
+            .enumerate()
+            .take_while(|&(_, s)| s <= a.cash)
+        {
+            let p = cached.map_or_else(|| self.win_probability(gear, stake), |odds| odds[idx]);
+            let crown = p * p * p;
+            let pot = cfg.purse_cents as f64 + 7. * other + stake as f64;
+            let lesser_share = 0.25 * p * p * (1. - p) + 0.15 * p * (1. - p);
+            let payout =
+                crown * (stake as f64 + 0.45 * (pot - stake as f64)) + lesser_share * (pot - other);
+            let wear = match gear {
+                Loadout::Equipped(g) if !permanent => {
+                    let amount = match g.durability {
+                        1 => 1.,
+                        2 => 2.,
+                        3 => 2. + p,
+                        _ => (2. - p) * (1. + p + p * p),
+                    };
+                    exit * amount / f64::from(g.durability)
+                }
+                _ => 0.,
+            };
+            let score = payout - stake as f64 + crown * a.crown_value + (p + crown) * unit - wear;
+            if score > best.1 {
+                best = (
+                    Entry {
+                        gear,
+                        permanent,
+                        stake,
+                    },
+                    score,
+                );
+            }
+        }
+        best
+    }
+    fn permanent_option(&self, a: &Account, cfg: &Config) -> (Entry, f64) {
+        let mut best = self.best_wager(Loadout::Unarmed, false, 0., a, cfg);
+        for &g in a.permanent.keys() {
+            if !a.can_equip(g.kind) {
+                continue;
+            }
+            let choice = self.best_wager(Loadout::Equipped(g), true, 0., a, cfg);
+            if choice.1 > best.1 {
+                best = choice;
+            }
+        }
+        best
+    }
+    pub fn championship_entry(
+        &self,
+        a: &Account,
+        ex: &Exchange,
+        cfg: &Config,
+        rng: &mut impl Rng,
+    ) -> Option<Entry> {
+        if !rng.gen_ratio(1, 4) {
+            return None;
+        }
+        let mut best = self.permanent_option(a, cfg);
+        for &asset in a.bag.keys() {
+            let Asset::Gear(g) = asset else { continue };
+            if !a.can_equip(g.kind) || a.ready_gear(g) == 0 {
+                continue;
+            }
+            let exit = self.mark(asset).max(ex.best(asset, Side::Buy).unwrap_or(0));
+            let choice = self.best_wager(Loadout::Equipped(g), false, exit as f64, a, cfg);
+            if choice.1 > best.1 {
+                best = choice;
+            }
+        }
+        Some(best.0)
+    }
+    pub fn binding_choice(
+        &self,
+        a: &Account,
+        ex: &Exchange,
+        tick: u32,
+        cfg: &Config,
+    ) -> Option<Gear> {
+        let c = cfg.championship?;
+        let horizon = cfg.ticks.saturating_sub(tick + 1) / cfg.lock_ticks;
+        if horizon == 0 || !a.may_bind {
+            return None;
+        }
+        let baseline = self.permanent_option(a, cfg).1;
+        let mut best_gain = 0.;
+        let mut best = None;
+        for &asset in a.bag.keys() {
+            let Asset::Gear(g) = asset else { continue };
+            if !a.can_equip(g.kind)
+                || a.ready_gear(g) == 0
+                || c.bind_fee(g) > a.cash
+                || a.permanent
+                    .keys()
+                    .any(|b| b.kind == g.kind && b.level >= g.level)
+            {
+                continue;
+            }
+            let sell = self.mark(asset).max(ex.best(asset, Side::Buy).unwrap_or(0));
+            let bound = self.best_wager(Loadout::Equipped(g), true, 0., a, cfg).1;
+            let normal = self
+                .best_wager(Loadout::Equipped(g), false, sell as f64, a, cfg)
+                .1;
+            // Discount repeated use for changing wind and better equipment in future rounds.
+            let uses = f64::from(horizon.min(12)) * (0.45 + 0.30 * a.patience);
+            let gain = (bound - baseline.max(normal)) * uses - (c.bind_fee(g) + sell) as f64;
+            // Keep the option to upgrade this particular piece before locking its grade.
+            if gain > best_gain && a.can_feed_copies(g) {
+                let next = Gear {
+                    level: g.level + 1,
+                    ..g
+                };
+                let extra_fee = cfg.upgrade_charge(g) + c.bind_fee(next);
+                if extra_fee <= a.cash {
+                    let base = Asset::Gear(Gear::new(g.kind));
+                    let fodder = g.upgrade_copies()
+                        * self.mark(base).max(ex.best(base, Side::Buy).unwrap_or(0));
+                    let higher = self.best_wager(Loadout::Equipped(next), true, 0., a, cfg).1;
+                    let later = (higher - baseline.max(normal)) * (uses - 1.).max(0.)
+                        - (extra_fee + sell + fodder) as f64;
+                    if later > gain {
+                        continue;
+                    }
+                }
+            }
+            if gain > best_gain {
+                best_gain = gain;
+                best = Some(g);
+            }
+        }
+        best
+    }
+
     /// Expected incremental value of the next entry over fighting unarmed,
     /// including the fraction of the piece's value at risk through wear.
     pub(crate) fn play_premium(&self, g: Gear, exit: i64, a: &Account, cfg: &Config) -> f64 {
         if !a.can_equip(g.kind) {
             return 0.;
+        }
+        if self.championship.is_some() {
+            let value = self
+                .best_wager(Loadout::Equipped(g), false, exit as f64, a, cfg)
+                .1;
+            return (value - self.permanent_option(a, cfg).1).max(0.);
         }
         let bare = self.unarmed.expect("planners compete in open tournaments");
         let o = self.outlook(g);
@@ -312,12 +546,13 @@ impl Prices {
 
     fn base_demand(&self, a: &Account, kind: Kind, cfg: &Config, drop_bid: f64) -> f64 {
         let base = Gear::new(kind);
-        let play = self.use_value(base, cfg, drop_bid);
+        let play = self.account_use(a, base, cfg, drop_bid);
         if !cfg.beast_loot {
             return play;
         }
         let ready = a.ready_gear(base);
-        a.bag
+        let upgrade_value = a
+            .bag
             .keys()
             .filter_map(|asset| {
                 let Asset::Gear(g) = *asset else { return None };
@@ -340,7 +575,91 @@ impl Prices {
                         / g.upgrade_copies() as f64,
                 )
             })
-            .fold(play, f64::max)
+            .fold(play, f64::max);
+        self.upgrade_project(a, kind, cfg)
+            .filter(|p| p.missing > 0)
+            .map_or(upgrade_value, |p| upgrade_value.max(p.unit_budget))
+    }
+
+    // A locked piece cannot be the main of the next recipe. Price the entire
+    // chain from a separate ordinary piece, including a fresh main if needed.
+    fn upgrade_project(&self, a: &Account, kind: Kind, cfg: &Config) -> Option<UpgradeProject> {
+        let c = self.championship?;
+        let bound = a
+            .permanent
+            .keys()
+            .filter(|g| g.kind == kind)
+            .map(|g| g.level)
+            .max()?;
+        let target = bound + 1;
+        let main = a
+            .bag
+            .keys()
+            .filter_map(|s| match s {
+                Asset::Gear(g) if g.kind == kind && a.ready_gear(*g) > 0 => Some(*g),
+                _ => None,
+            })
+            .max_by_key(|g| (g.level, std::cmp::Reverse(g.durability)));
+        let base = Gear::new(kind);
+        let start = main.unwrap_or(base);
+        if start.level >= target {
+            return None;
+        }
+        let goal = Gear {
+            level: target,
+            ..start
+        };
+        let upgrades = i64::from(target - start.level);
+        let horizon = cfg.ticks.saturating_sub(self.tick) / cfg.lock_ticks;
+        let uses =
+            (f64::from(horizon.min(12)) - upgrades as f64).max(0.) * (0.45 + 0.30 * a.patience);
+        if uses == 0. {
+            return None;
+        }
+        let fees = (start.level..target)
+            .map(|level| cfg.upgrade_charge(Gear { level, ..start }))
+            .sum::<i64>()
+            + c.bind_fee(goal);
+        if a.cash < fees {
+            return None;
+        }
+        let copies = goal.upgrade_copies() - start.upgrade_copies() + i64::from(main.is_none());
+        let missing = copies + i64::from(main == Some(base)) - a.owned_gear(base);
+        let gain = self.best_wager(Loadout::Equipped(goal), true, 0., a, cfg).1
+            - self.permanent_option(a, cfg).1;
+        let main_cost = main.map_or(0, |g| self.mark(Asset::Gear(g)));
+        let surplus = gain * uses - (fees + main_cost) as f64;
+        (surplus > 0.).then_some(UpgradeProject {
+            main,
+            copies,
+            missing,
+            unit_budget: surplus / copies as f64,
+        })
+    }
+    pub fn project_upgrade(&self, a: &Account, ex: &Exchange, cfg: &Config) -> Option<Gear> {
+        KINDS
+            .into_iter()
+            .filter_map(|kind| {
+                let project = self.upgrade_project(a, kind, cfg)?;
+                let main = project.main?;
+                if !a.can_feed_copies(main) {
+                    return None;
+                }
+                let base = Asset::Gear(Gear::new(kind));
+                let opportunity = self.mark(base).max(ex.best(base, Side::Buy).unwrap_or(0));
+                let gain = (project.unit_budget - opportunity as f64) * project.copies as f64;
+                (gain > 0.).then_some((main, gain))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(g, _)| g)
+    }
+    fn account_use(&self, a: &Account, g: Gear, cfg: &Config, drop_bid: f64) -> f64 {
+        if self.championship.is_none() {
+            return self.use_value(g, cfg, drop_bid);
+        }
+        let gross = self.best_wager(Loadout::Equipped(g), true, 0., a, cfg).1;
+        (gross - self.permanent_option(a, cfg).1).max(0.) * f64::from(g.durability)
+            / self.outlook(g).wear
     }
 
     pub fn cancel_stale_at_close(&self, ex: &mut Exchange, eligible: &[bool]) {
@@ -370,6 +689,7 @@ impl Prices {
     // inventory-aware reservation to set the actual limit after selecting one.
     fn market_opportunity(
         &self,
+        delivery: &Self,
         a: &Account,
         ex: &Exchange,
         tick: u32,
@@ -388,13 +708,17 @@ impl Prices {
                 let owned = a.qty(asset);
                 let resale = self.mark(asset) as f64;
                 let useful = if a.can_equip(kind) {
-                    self.base_demand(a, kind, cfg, drop_bid)
+                    (if owned == 0 { delivery } else { self }).base_demand(a, kind, cfg, drop_bid)
                 } else {
                     resale * 0.9
                 };
                 let value = (useful * 0.75 + resale * 0.25) / (0.9 + 0.15 * owned as f64);
                 let ask = ex.best(asset, Side::Sell);
-                if owned == 0 && can_use {
+                let wants_more = owned > 0
+                    && delivery
+                        .upgrade_project(a, kind, cfg)
+                        .is_some_and(|p| p.missing > 0);
+                if (owned == 0 || wants_more) && can_use {
                     let ask = ask?;
                     let cost = ask + fee(ask);
                     let advantage = value / cost as f64;
@@ -415,13 +739,21 @@ impl Prices {
             .map(|(asset, side, _)| (asset, side))
     }
 
-    pub fn trade(&self, id: usize, tick: u32, ex: &mut Exchange, cfg: &Config, rng: &mut impl Rng) {
+    pub fn trade(
+        &self,
+        delivery: &Self,
+        id: usize,
+        tick: u32,
+        ex: &mut Exchange,
+        cfg: &Config,
+        rng: &mut impl Rng,
+    ) {
         let k = KINDS[rng.gen_range(0..KINDS.len())];
         let a = &ex.accounts[id];
         let drop_bid = expected_drop(self.drops, a.patience);
         let opportunity =
             if cfg.adaptive_market && tick < cfg.ticks - cfg.lock_ticks && rng.gen_ratio(1, 3) {
-                self.market_opportunity(a, ex, tick, cfg, drop_bid)
+                self.market_opportunity(delivery, a, ex, tick, cfg, drop_bid)
             } else {
                 None
             };
@@ -452,10 +784,13 @@ impl Prices {
             || owned > 0 && rng.gen_bool((0.40 + 0.16 * lots).min(0.92)),
             |(_, side)| side == Side::Sell,
         );
+        let play_prices = if sell { self } else { delivery };
         let use_price = if !a.can_equip(k) {
             self.mark(asset) as f64 * if sell { 0.95 } else { 0.80 }
         } else if cfg.beast_loot && asset == Asset::Gear(Gear::new(k)) {
-            self.base_demand(a, k, cfg, drop_bid)
+            play_prices.base_demand(a, k, cfg, drop_bid)
+        } else if let Asset::Gear(g) = asset {
+            play_prices.account_use(a, g, cfg, drop_bid)
         } else {
             self.value(asset, cfg, drop_bid)
         };

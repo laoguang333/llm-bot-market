@@ -1,6 +1,7 @@
 use crate::{
     arena::{event, Ledger, Table},
     bots,
+    championship::Entry,
     exchange::{fee, Exchange},
     model::*,
 };
@@ -54,6 +55,21 @@ fn initial(cfg: &Config) -> (Exchange, [i64; 5], i64) {
         permits.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0x24f2_8039));
         for (account, mask) in accounts.iter_mut().zip(permits) {
             account.specialties = mask;
+        }
+    }
+    if let Some(c) = cfg.championship {
+        let mut ids: Vec<_> = (0..accounts.len()).collect();
+        ids.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0xca87_0231));
+        let count = (cfg.players as u64 * u64::from(c.crown_seekers_percent) / 100) as usize;
+        for &id in &ids[..count] {
+            accounts[id].crown_value = cfg.purse_cents as f64 * 1.5;
+        }
+        if c.binding_access_percent < 100 {
+            ids.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0xbead_1783));
+            let count = (cfg.players as u64 * u64::from(c.binding_access_percent) / 100) as usize;
+            for &id in &ids[count..] {
+                accounts[id].may_bind = false;
+            }
         }
     }
     let money = cfg.treasury_cents + accounts.iter().map(|a| a.cash).sum::<i64>();
@@ -116,6 +132,9 @@ fn audit(
             "wallet/lock at {tick}"
         );
         cash += a.cash;
+        for &g in a.permanent.keys() {
+            points[g.kind as usize] += g.points();
+        }
         for (&g, batches) in &a.waiting {
             let pending: i64 = batches.iter().map(|&(_, n)| n).sum();
             ensure!(
@@ -148,7 +167,7 @@ fn audit(
     }
     ensure!(expected.is_empty(), "missing order at {tick}");
     for t in tables {
-        cash += t.purse;
+        cash += t.purse + t.stakes;
         t.inventory(&mut points);
     }
     let expected_cash = money + l.minted_cash_cents;
@@ -235,6 +254,8 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
             }
             if tick <= cfg.ticks - cfg.lock_ticks {
                 let mut applications = Vec::with_capacity(8);
+                let mut public_stakes = 0;
+                let mut seats = 0i64;
                 for &id in &order {
                     if ex.treasury < cfg.table_subsidy() {
                         break;
@@ -243,9 +264,15 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                         continue;
                     }
                     let choice = match prices.as_ref().filter(|_| open || use_value[id]) {
-                        Some(p) => p.entry(&ex.accounts[id], &ex, cfg, &mut bots_rng),
+                        Some(p) if cfg.championship.is_some() => {
+                            p.championship_entry(&ex.accounts[id], &ex, cfg, &mut bots_rng)
+                        }
+                        Some(p) => p
+                            .entry(&ex.accounts[id], &ex, cfg, &mut bots_rng)
+                            .map(Entry::from),
                         None => bots::entry(id, tick, &ex, cfg, &l.field, &mut bots_rng)
-                            .map(Loadout::Equipped),
+                            .map(Loadout::Equipped)
+                            .map(Entry::from),
                     };
                     if let Some(g) = choice {
                         applications.push((id, g));
@@ -258,17 +285,28 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                                 cfg,
                                 &mut l,
                             );
-                            event(
-                                &mut log,
-                                json!({"event":"open","tick":tick,"table":t.id,"unlock":t.unlock,"players":applications}),
-                            )?;
+                            public_stakes += t.stakes;
+                            seats += 8;
+                            let players: Vec<_> =
+                                applications.iter().map(|(id, e)| (id, e.gear)).collect();
+                            let mut row = json!({"event":"open","tick":tick,"table":t.id,"unlock":t.unlock,"players":players});
+                            if cfg.championship.is_some() {
+                                row["entries"] = json!(applications);
+                                row["wind"] = json!(t.wind);
+                                row["stakes_cents"] = json!(t.stakes);
+                            }
+                            event(&mut log, row)?;
                             tables.push(t);
                             applications.clear();
                         }
                     }
                 }
+                if seats > 0 && cfg.championship.is_some() {
+                    ex.mean_stake = (4 * ex.mean_stake + public_stakes / seats) / 5;
+                }
             }
             let before: usize = ex.books.values().map(|b| b.tape.len()).sum();
+            let delivery = prices.as_ref().and_then(|p| p.at_delivery(tick, cfg));
             for &id in &order {
                 if ex.accounts[id].unlock > tick {
                     continue;
@@ -276,7 +314,24 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                 if bots_rng.gen_ratio(1, 9) {
                     use crate::planner::Craft;
                     let p = prices.as_ref();
-                    let choice = if planners[id] {
+                    let binding = if cfg.championship.is_some() {
+                        p.and_then(|p| p.binding_choice(&ex.accounts[id], &ex, tick, cfg))
+                    } else {
+                        None
+                    };
+                    let choice = if let Some(g) = binding {
+                        let bound = ex.bind(id, tick, g, cfg);
+                        ensure!(bound, "unavailable binding recipe");
+                        event(
+                            &mut log,
+                            json!({"event":"bind","account":id,"tick":tick,"gear":g,"fee_cents":cfg.championship.unwrap().bind_fee(g)}),
+                        )?;
+                        None
+                    } else if let Some(main) =
+                        p.and_then(|p| p.project_upgrade(&ex.accounts[id], &ex, cfg))
+                    {
+                        Some(Craft::Upgrade(main, None))
+                    } else if planners[id] {
                         crate::planner::choose(&ex.accounts[id], &ex.books, p.unwrap(), cfg, tick)
                     } else if let Some(k) = bots::forge_choice(&ex.accounts[id], cfg) {
                         p.is_none_or(|p| p.forge_ok(k, tick, cfg))
@@ -315,7 +370,14 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                     continue;
                 }
                 match prices.as_ref().filter(|_| use_value[id]) {
-                    Some(p) => p.trade(id, tick, &mut ex, cfg, &mut bots_rng),
+                    Some(p) => p.trade(
+                        delivery.as_ref().unwrap_or(p),
+                        id,
+                        tick,
+                        &mut ex,
+                        cfg,
+                        &mut bots_rng,
+                    ),
                     None => bots::trade(id, tick, &mut ex, cfg, &mut bots_rng),
                 }
             }
@@ -341,13 +403,22 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     l.audits += 1;
     ensure!(
         ex.treasury
-            == cfg.treasury_cents + ex.fees + ex.upgrade_fees + ex.forge_fees + l.entry_fees
+            == cfg.treasury_cents
+                + ex.fees
+                + ex.upgrade_fees
+                + ex.forge_fees
+                + ex.binding_fees
+                + l.entry_fees
                 - (l.base_prizes - l.minted_cash_cents),
         "treasury reconciliation"
     );
     ensure!(
         l.minted_cash_cents == if open { l.base_prizes } else { 0 },
         "prize issuance reconciliation"
+    );
+    ensure!(
+        l.staked_cents == l.distributed_stakes,
+        "stake reconciliation"
     );
     let mut trades = file("trades.csv")?;
     writeln!(trades, "tick,asset,price_cents,qty,taker,maker,side")?;
@@ -388,6 +459,23 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     }
     valuations.flush()?;
     let mut ranking = Vec::new();
+    if cfg.championship.is_some() {
+        let mut bound = file("permanent.csv")?;
+        writeln!(
+            bound,
+            "account,kind,level,durability_at_binding,starts,crowns"
+        )?;
+        for (id, a) in ex.accounts.iter().enumerate() {
+            for (g, record) in &a.permanent {
+                writeln!(
+                    bound,
+                    "{id},{:?},{},{},{},{}",
+                    g.kind, g.level, g.durability, record.starts, record.crowns
+                )?;
+            }
+        }
+        bound.flush()?;
+    }
     let mut holdings = file("holdings.csv")?;
     writeln!(
         holdings,
@@ -418,13 +506,13 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     ranking.sort_unstable();
     holdings.flush()?;
     let mut accounts = file("accounts.csv")?;
-    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops,entry_fees_cents,forges,forge_fees_cents,strategy,equip_mask,market_access")?;
+    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops,entry_fees_cents,forges,forge_fees_cents,strategy,equip_mask,market_access,staked_cents,binding_fees_cents,crown_seeker,permanent_count,binding_access")?;
     for (i, &(std::cmp::Reverse(total), id, inv)) in ranking.iter().enumerate() {
         let a = &ex.accounts[id];
         let s = &a.stats;
         writeln!(
             accounts,
-            "{},{id},{},{},{inv},{total},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            "{},{id},{},{},{inv},{total},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
             i + 1,
             a.opening,
             a.cash,
@@ -450,13 +538,13 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                 "reference"
             },
             a.specialties,
-            market_access[id]
+            market_access[id], s.staked, s.bind_fees, a.crown_value > 0., a.permanent.len(),a.may_bind
         )?;
     }
     accounts.flush()?;
     let (std::cmp::Reverse(best), winner, _) = ranking[0];
     let mut report = json!({"config":cfg,"ledger":l,"initial_cash_with_treasury_cents":money,"initial_material_points":mass,
-        "treasury_cents":ex.treasury,"trade_fees_cents":ex.fees,"upgrade_fees_cents":ex.upgrade_fees,"forge_fees_cents":ex.forge_fees,"upgrade_wear_points":ex.upgrade_waste,
+        "treasury_cents":ex.treasury,"trade_fees_cents":ex.fees,"upgrade_fees_cents":ex.upgrade_fees,"forge_fees_cents":ex.forge_fees,"binding_fees_cents":ex.binding_fees,"upgrade_wear_points":ex.upgrade_waste,
         "trades":tape.len(),"trades_during_tables":overlap,"participants":ex.accounts.iter().filter(|a|a.stats.starts>0).count(),
         "upgrades":ex.accounts.iter().map(|a|u64::from(a.stats.upgrades)).sum::<u64>(),"winner":winner,"winner_assets_cents":best});
     if cfg.adaptive_market {

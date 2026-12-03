@@ -177,6 +177,194 @@ fn loot_config() -> Config {
     toml::from_str(include_str!("../scenarios/v7.toml")).unwrap()
 }
 
+fn championship_config() -> Config {
+    toml::from_str(include_str!("../scenarios/v8.toml")).unwrap()
+}
+
+#[test]
+fn plans_intermediate_upgrades_using_separate_pieces_after_binding() {
+    use crate::use_value::History;
+    let mut cfg = championship_config();
+    cfg.ticks = 240;
+    cfg.purse_cents = 100000;
+    let mut ex = Exchange::new(vec![Account::new(50000)], 0, 5);
+    let base = Gear::new(Kind::Tiger);
+    let locked = Gear { level: 2, ..base };
+    ex.accounts[0].add(Asset::Gear(locked), 1);
+    assert!(ex.bind(0, 0, locked, &cfg));
+    ex.accounts[0].add(Asset::Gear(base), 2);
+    ex.accounts[0].record_purchase(base, 5, 1);
+    // Current opponents are mostly competitive with the already-bound main.
+    let seen = BTreeMap::from([(Some((Kind::Lion, 2)), 100)]);
+    let prices = History::default().prices(&seen, 4, &cfg, &ex);
+    assert_eq!(prices.project_upgrade(&ex.accounts[0], &ex, &cfg), None);
+    ex.accounts[0].mature(5);
+    assert_eq!(
+        prices.project_upgrade(&ex.accounts[0], &ex, &cfg),
+        Some(base)
+    );
+}
+
+#[test]
+fn money_wind_and_counter_share_one_symmetric_probability() {
+    use crate::championship::Entry;
+    let cfg = championship_config();
+    let rules = cfg.championship.unwrap();
+    let mouse = Entry::from(Loadout::Equipped(Gear::new(Kind::Mouse)));
+    let elephant = Entry::from(Loadout::Equipped(Gear::new(Kind::Elephant)));
+    let odds = |stake| rules.odds(mouse, Entry { stake, ..elephant }, Kind::Mouse, 0.35);
+    assert!(odds(0) > 0.83);
+    assert!((0.49..0.52).contains(&odds(10000)));
+    assert!(odds(0) - odds(1000) > odds(10000) - odds(11000));
+    let reverse = rules.odds(
+        Entry {
+            stake: 10000,
+            ..elephant
+        },
+        mouse,
+        Kind::Mouse,
+        0.35,
+    );
+    assert!((odds(10000) + reverse - 1.).abs() < 1e-12);
+    let mouse1 = Entry::from(Loadout::Equipped(Gear {
+        level: 1,
+        ..Gear::new(Kind::Mouse)
+    }));
+    assert!(
+        rules.odds(
+            mouse1,
+            Entry {
+                stake: 10000,
+                ..elephant
+            },
+            Kind::Mouse,
+            0.35
+        ) > 0.74
+    );
+    let strong = Entry::from(Loadout::Equipped(Gear {
+        level: 40,
+        ..Gear::new(Kind::Mouse)
+    }));
+    assert_eq!(rules.odds(strong, elephant, Kind::Mouse, 0.35), 0.96);
+}
+
+#[test]
+fn permanent_pieces_leave_the_market_and_keep_their_grade_and_condition() {
+    use crate::championship::Entry;
+    use rand::SeedableRng;
+    let cfg = championship_config();
+    let g = Gear {
+        level: 2,
+        durability: 1,
+        ..Gear::new(Kind::Mouse)
+    };
+    let asset = Asset::Gear(g);
+    let mut ex = Exchange::new((0..8).map(|_| Account::new(20000)).collect(), 0, 5);
+    let mut players = Vec::new();
+    for id in 0..8 {
+        ex.accounts[id].add(asset, 1);
+        ex.accounts[id].record_purchase(g, 5, 1);
+        assert!(!ex.bind(id, 4, g, &cfg));
+        ex.accounts[id].mature(5);
+        assert!(ex.quote(id, 5, asset, Side::Sell, 25000, 1));
+        assert!(!ex.bind(id, 5, g, &cfg));
+        ex.cancel_all(id);
+        assert!(ex.bind(id, 5, g, &cfg));
+        assert!(!ex.quote(id, 5, asset, Side::Sell, 25000, 1));
+        assert!(!ex.upgrade_with_copies(id, 5, g, &cfg));
+        players.push((
+            id,
+            Entry {
+                gear: Loadout::Equipped(g),
+                stake: 0,
+                permanent: true,
+            },
+        ));
+    }
+    let mut ledger = Ledger::default();
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(9);
+    for start in [5, 15] {
+        let mut table = Table::open(start, start, &players, &mut ex, &cfg, &mut ledger);
+        for tick in start + 1..start + 10 {
+            table
+                .advance(tick, &mut ex, &mut ledger, &mut rng, &mut Vec::new())
+                .unwrap();
+        }
+        table
+            .finish(start + 10, &mut ex, &mut ledger, &mut rng, &mut Vec::new())
+            .unwrap();
+    }
+    assert_eq!(ledger.worn_points, [0; 5]);
+    assert_eq!(ex.binding_fees, 8 * 4500);
+    assert!(ex
+        .accounts
+        .iter()
+        .all(|a| a.qty(asset) == 0 && a.permanent[&g].starts == 2));
+    assert_eq!(
+        ex.accounts
+            .iter()
+            .map(|a| a.permanent[&g].crowns)
+            .sum::<u32>(),
+        2
+    );
+}
+
+#[test]
+fn naked_players_support_zero_or_unequal_stakes_and_independent_late_awards() {
+    use crate::championship::Entry;
+    use rand::SeedableRng;
+    let cfg = championship_config();
+    for (start, stakes, count) in [(0, [0; 8], 5), (72, [0, 25, 0, 411, 1000, 0, 10000, 5], 10)] {
+        let mut ex = Exchange::new((0..8).map(|_| Account::new(10000)).collect(), 0, 5);
+        let players: Vec<_> = stakes
+            .iter()
+            .enumerate()
+            .map(|(id, &stake)| {
+                (
+                    id,
+                    Entry {
+                        stake,
+                        ..Loadout::Unarmed.into()
+                    },
+                )
+            })
+            .collect();
+        let mut l = Ledger::default();
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(99);
+        let mut table = Table::open(1, start, &players, &mut ex, &cfg, &mut l);
+        let pot = stakes.iter().sum::<i64>();
+        assert_eq!(table.stakes, pot);
+        for (id, a) in ex.accounts.iter().enumerate() {
+            assert_eq!(a.cash, 10000 - stakes[id]);
+        }
+        let mut log = Vec::new();
+        for tick in start + 1..start + 10 {
+            table
+                .advance(tick, &mut ex, &mut l, &mut rng, &mut log)
+                .unwrap();
+        }
+        table
+            .finish(start + 10, &mut ex, &mut l, &mut rng, &mut log)
+            .unwrap();
+        let rank: Vec<Value> = std::str::from_utf8(&log)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap())
+            .filter(|e| e["event"] == "award")
+            .collect();
+        let id = rank[0]["account"].as_u64().unwrap() as usize;
+        let shared = 8000 + pot - stakes[id];
+        let remainder = shared - shared * 25 / 100 - 2 * (shared * 15 / 100);
+        assert_eq!(rank[0]["cash_cents"], stakes[id] + remainder);
+        assert_eq!(rank[1]["cash_cents"], shared * 25 / 100);
+        assert_eq!(l.staked_cents, l.distributed_stakes);
+        assert_eq!(l.minted_cash_cents, 8000);
+        assert_eq!(l.produced_units.iter().sum::<i64>(), count);
+        assert_eq!(l.extracted_units, l.produced_units);
+        assert_eq!(l.recovered_points, [0; 5]);
+    }
+}
+
 #[test]
 fn copies_are_whole_mature_and_separate_from_the_main_piece() {
     let cfg = loot_config();
