@@ -15,6 +15,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "beast-market"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "bot-api",
+ "market",
+ "rand",
+ "rand_chacha",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

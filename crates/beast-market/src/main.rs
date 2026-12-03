@@ -1,0 +1,55 @@
+mod arena;
+mod bots;
+mod exchange;
+mod model;
+mod season;
+#[cfg(test)]
+mod tests;
+
+use anyhow::{bail, Context, Result};
+use model::Config;
+use std::{env, fs, path::PathBuf};
+
+fn main() -> Result<()> {
+    let mut args = env::args().skip(1);
+    let mut scenario = None;
+    let mut output = None;
+    let mut seed = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--out" => {
+                output = Some(PathBuf::from(
+                    args.next().context("--out requires a directory")?,
+                ))
+            }
+            "--seed" => seed = Some(args.next().context("--seed requires an integer")?.parse()?),
+            "-h" | "--help" => {
+                println!("beast-market [scenario.toml] [--out DIRECTORY] [--seed INTEGER]");
+                return Ok(());
+            }
+            s if !s.starts_with('-') && scenario.is_none() => scenario = Some(PathBuf::from(s)),
+            _ => bail!("unknown argument {arg}"),
+        }
+    }
+    let source = match scenario {
+        Some(path) => {
+            fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?
+        }
+        None => include_str!("../scenarios/v1.toml").to_owned(),
+    };
+    let mut cfg: Config = toml::from_str(&source)?;
+    if let Some(s) = seed {
+        cfg.seed = s
+    }
+    cfg.validate()?;
+    let dir = output.unwrap_or_else(|| PathBuf::from(format!("runs/beast-{}", cfg.seed)));
+    let summary = season::run(&cfg, &dir)?;
+    println!(
+        "{} tables, {} trades, {} upgrades; report in {}",
+        summary["ledger"]["tables"],
+        summary["trades"],
+        summary["upgrades"],
+        dir.display()
+    );
+    Ok(())
+}

@@ -1,0 +1,17 @@
+seed = 61001
+ticks = 120
+lock_ticks = 10
+dealers = 4
+retail = 4000
+retail_cash_cents = 30000
+dealer_cash_cents = 3000000
+opening_per_kind_per_dealer = 2000
+treasury_cents = 200000000
+purse_cents = 8000
+upgrade_fee_cents = 150
+leopard_start = 40
+leopard_end = 80
+# Keep combat unchanged during the loot shock. A positive bonus favors Leopard.
+featured_level_bonus = 0.0
+valuation_ticks = 30
+valuation_min_units = 10

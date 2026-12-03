@@ -1,0 +1,198 @@
+use crate::{
+    arena::{probability, Ledger, Table},
+    exchange::Exchange,
+    model::*,
+    season,
+};
+use bot_api::Side;
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+};
+
+fn config() -> Config {
+    let mut c: Config = toml::from_str(include_str!("../scenarios/v1.toml")).unwrap();
+    c.dealers = 2;
+    c.retail = 80;
+    c.opening_per_kind_per_dealer = 50;
+    c
+}
+
+#[test]
+fn grade_and_counter_odds() {
+    let m = Gear::new(Kind::Mouse);
+    let e = Gear::new(Kind::Elephant);
+    assert_eq!(probability(m, e, 0.), 0.75);
+    assert_eq!(probability(m, Gear { level: 1, ..e }, 0.), 0.5);
+    assert!((probability(m, Gear { level: 2, ..m }, 0.) - 0.1).abs() < 1e-12);
+    for k in KINDS {
+        let g = Gear::new(k);
+        assert!((probability(m, g, 0.6) + probability(g, m, 0.6) - 1.).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn fifo_and_partial_fill_reservations_reconcile() {
+    let asset = Asset::Gear(Gear::new(Kind::Lion));
+    let mut ex = Exchange::new((0..3).map(|_| Account::new(50_000)).collect(), 0);
+    for id in 0..2 {
+        ex.accounts[id].add(asset, 4);
+        assert!(ex.quote(id, 0, asset, Side::Sell, 1050, 4));
+    }
+    assert!(ex.quote(2, 1, asset, Side::Buy, 1100, 6));
+    let tape = &ex.books[&asset].tape;
+    assert_eq!(
+        tape.iter()
+            .map(|t| (t.maker, t.qty, t.price))
+            .collect::<Vec<_>>(),
+        [(0, 4, 1050), (1, 2, 1050)]
+    );
+    assert_eq!(ex.fees, 4);
+    assert_eq!(ex.accounts[2].cash, 50_000 - 6300 - 2);
+    ex.cancel_all(1);
+    assert_eq!(ex.accounts[1].qty(asset), 2);
+    assert!(ex.quote(2, 2, asset, Side::Buy, 1010, 3));
+    assert!(!ex.quote(2, 2, asset, Side::Buy, 100_000, 1));
+    assert!(ex.quote(1, 3, asset, Side::Sell, 1000, 2));
+    ex.cancel_all(2);
+    assert_eq!(ex.accounts[2].cash, 50_000 - 6300 - 2 - 2020 - 1);
+    assert_eq!(
+        ex.accounts.iter().map(|a| a.cash).sum::<i64>() + ex.treasury,
+        150_000
+    );
+}
+
+#[test]
+fn lock_cancels_both_sides_and_upgrade_preserves_wear() {
+    let cfg = config();
+    let g = Gear {
+        durability: 2,
+        ..Gear::new(Kind::Leopard)
+    };
+    let asset = Asset::Gear(g);
+    let mut ex = Exchange::new(
+        (0..8).map(|_| Account::new(1000)).collect(),
+        cfg.treasury_cents,
+    );
+    for id in 0..8 {
+        ex.accounts[id].add(asset, 3);
+    }
+    assert!(ex.quote(0, 0, asset, Side::Sell, 100, 1));
+    assert!(ex.quote(0, 0, Asset::Material(g.kind), Side::Buy, 5, 4));
+    let entrants: Vec<_> = (0..8).map(|i| (i, g)).collect();
+    let _t = Table::open(1, 3, &entrants, &mut ex, &cfg, &mut Ledger::default());
+    assert!(ex.accounts[0].orders.is_empty());
+    assert_eq!(ex.accounts[0].cash, 1000);
+    assert_eq!(ex.accounts[0].qty(asset), 2);
+    assert!(!ex.quote(0, 12, asset, Side::Sell, 100, 1));
+    assert!(!ex.upgrade(0, 12, g, Some(g), 150));
+    assert!(!ex.upgrade(0, 13, g, Some(Gear::new(Kind::Lion)), 150));
+    assert!(ex.upgrade(0, 13, g, Some(g), 150));
+    assert_eq!(ex.accounts[0].qty(Asset::Gear(Gear { level: 1, ..g })), 1);
+    assert_eq!(ex.accounts[0].cash, 850);
+}
+
+// Independently replay the public files to catch ordering/locking bugs that aggregate audits miss.
+#[test]
+fn season_outputs_reconcile_every_table_and_trade() {
+    let cfg = config();
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir =
+        std::env::temp_dir().join(format!("beast-market-test-{}-{nonce}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let s = season::run(&cfg, &dir).unwrap();
+    let mut locks: BTreeMap<u64, Vec<(u64, u64)>> = BTreeMap::new();
+    let mut awards: BTreeMap<u64, (BTreeSet<u64>, i64, [i64; 5])> = BTreeMap::new();
+    let mut loot: BTreeMap<u64, [i64; 5]> = BTreeMap::new();
+    let mut members: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
+    for line in fs::read_to_string(dir.join("events.jsonl"))
+        .unwrap()
+        .lines()
+    {
+        let r: Value = serde_json::from_str(line).unwrap();
+        let t = r["tick"].as_u64().unwrap();
+        let table = r["table"].as_u64().unwrap_or(0);
+        match r["event"].as_str().unwrap() {
+            "open" => {
+                let unlock = r["unlock"].as_u64().unwrap();
+                assert_eq!(unlock - t, u64::from(cfg.lock_ticks));
+                for seat in r["players"].as_array().unwrap() {
+                    let id = seat[0].as_u64().unwrap();
+                    assert!(members.entry(table).or_default().insert(id));
+                    let history = locks.entry(id).or_default();
+                    assert!(history.last().is_none_or(|&(_, end)| end <= t));
+                    history.push((t, unlock));
+                }
+                assert_eq!(members[&table].len(), 8);
+            }
+            "duel" => {
+                assert!(
+                    r["gear_a"]["durability"].as_u64().unwrap() > 0
+                        && r["gear_b"]["durability"].as_u64().unwrap() > 0
+                );
+                let (a, b) = (r["a"].as_u64().unwrap(), r["b"].as_u64().unwrap());
+                let losing = if r["winner"] == a {
+                    &r["gear_b"]
+                } else {
+                    assert_eq!(r["winner"], b);
+                    &r["gear_a"]
+                };
+                let k: Kind = serde_json::from_value(losing["kind"].clone()).unwrap();
+                loot.entry(table).or_default()[k as usize] += r["recovered"].as_i64().unwrap();
+            }
+            "award" => {
+                let id = r["account"].as_u64().unwrap();
+                assert!(members.get_mut(&table).unwrap().remove(&id));
+                assert_eq!(locks[&id].last().unwrap().1, t);
+                let (ranks, cash, points) = awards.entry(table).or_default();
+                assert!(ranks.insert(r["rank"].as_u64().unwrap()));
+                *cash += r["cash_cents"].as_i64().unwrap();
+                for (sum, n) in points.iter_mut().zip(r["material"].as_array().unwrap()) {
+                    *sum += n.as_i64().unwrap();
+                }
+            }
+            "upgrade" => {
+                let id = r["account"].as_u64().unwrap();
+                assert!(locks
+                    .get(&id)
+                    .is_none_or(|l| l.last().is_none_or(|&(_, end)| end <= t)));
+            }
+            "withdraw" => (),
+            other => panic!("unknown event {other}"),
+        }
+    }
+    for (table, (ranks, cash, points)) in awards {
+        assert_eq!(ranks, (1..=8).collect());
+        assert!(members[&table].is_empty());
+        assert_eq!(cash, cfg.purse_cents);
+        assert_eq!(points, loot[&table]);
+    }
+    for line in fs::read_to_string(dir.join("trades.csv"))
+        .unwrap()
+        .lines()
+        .skip(1)
+    {
+        let c: Vec<_> = line.split(',').collect();
+        let t: u64 = c[0].parse().unwrap();
+        for col in [4, 5] {
+            let id = c[col].parse::<u64>().unwrap();
+            assert!(locks
+                .get(&id)
+                .is_none_or(|l| !l.iter().any(|&(start, end)| start <= t && t < end)));
+        }
+    }
+    for metric in ["upgrades", "trades_during_tables"] {
+        assert!(s[metric].as_u64().unwrap() > 0);
+    }
+    for metric in ["tables", "retreats", "eliminations"] {
+        assert!(s["ledger"][metric].as_u64().unwrap() > 0);
+    }
+    for entry in fs::read_dir(&dir).unwrap() {
+        fs::remove_file(entry.unwrap().path()).unwrap();
+    }
+    fs::remove_dir(dir).unwrap();
+}

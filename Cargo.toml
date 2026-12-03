@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/bot-api", "crates/market", "crates/bots", "crates/cli"]
+members = ["crates/bot-api", "crates/market", "crates/bots", "crates/cli", "crates/beast-market"]
+default-members = ["crates/bot-api", "crates/market", "crates/bots", "crates/cli"]
 
 [workspace.package]
 edition = "2021"

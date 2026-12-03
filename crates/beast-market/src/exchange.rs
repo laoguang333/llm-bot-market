@@ -1,0 +1,179 @@
+use super::model::*;
+use bot_api::Side;
+use market::book::{Resting, StockMarket};
+use std::collections::BTreeMap;
+
+pub fn fee(notional: i64) -> i64 {
+    notional / 5000 + i64::from(notional % 5000 != 0)
+}
+
+pub struct Exchange {
+    pub accounts: Vec<Account>,
+    pub books: BTreeMap<Asset, StockMarket>,
+    pub treasury: i64,
+    pub fees: i64,
+    pub upgrade_fees: i64,
+    next_order: u64,
+}
+impl Exchange {
+    pub fn new(accounts: Vec<Account>, treasury: i64) -> Self {
+        Self {
+            accounts,
+            books: BTreeMap::new(),
+            treasury,
+            fees: 0,
+            upgrade_fees: 0,
+            next_order: 0,
+        }
+    }
+    pub fn best(&self, asset: Asset, side: Side) -> Option<i64> {
+        self.books.get(&asset)?.best(side)
+    }
+    fn cancel(&mut self, id: usize, asset: Asset) {
+        let Some(o) = self.accounts[id].orders.remove(&asset) else {
+            return;
+        };
+        let qty = self.books.get_mut(&asset).unwrap().cancel(o.id);
+        assert_eq!(qty, o.qty);
+        match o.side {
+            Side::Buy => self.accounts[id].cash += (o.price + fee(o.price)) * qty,
+            Side::Sell => self.accounts[id].add(asset, qty),
+        }
+    }
+    pub fn cancel_all(&mut self, id: usize) {
+        let assets: Vec<_> = self.accounts[id].orders.keys().copied().collect();
+        for a in assets {
+            self.cancel(id, a);
+        }
+    }
+    // One replaceable quote per account and exact SKU. Both sides reserve before matching.
+    pub fn quote(
+        &mut self,
+        id: usize,
+        tick: u32,
+        asset: Asset,
+        side: Side,
+        price: i64,
+        qty: i64,
+    ) -> bool {
+        let a = &self.accounts[id];
+        if tick < a.unlock || price <= 0 || qty <= 0 {
+            return false;
+        }
+        let Some(unit) = price.checked_add(fee(price)) else {
+            return false;
+        };
+        let Some(reserve) = unit.checked_mul(qty) else {
+            return false;
+        };
+        let old = a.orders.get(&asset);
+        let available = match side {
+            Side::Buy => {
+                a.cash
+                    + old
+                        .filter(|o| o.side == side)
+                        .map_or(0, |o| (o.price + fee(o.price)) * o.qty)
+            }
+            Side::Sell => a.qty(asset) + old.filter(|o| o.side == side).map_or(0, |o| o.qty),
+        };
+        let needed = if side == Side::Buy { reserve } else { qty };
+        if available < needed {
+            return false;
+        }
+        self.cancel(id, asset);
+        match side {
+            Side::Buy => self.accounts[id].cash -= reserve,
+            Side::Sell => self.accounts[id].add(asset, -qty),
+        }
+        let book = self
+            .books
+            .entry(asset)
+            .or_insert_with(|| StockMarket::new(asset.reference(), 1));
+        let fills = book.take(side, Some(price), qty, id as u32, tick, &mut |_, n| n);
+        let mut left = qty;
+        for f in fills {
+            let maker = f.account as usize;
+            let maker_order = self.accounts[maker].orders.get_mut(&asset).unwrap();
+            maker_order.qty -= f.qty;
+            if maker_order.qty == 0 {
+                self.accounts[maker].orders.remove(&asset);
+            }
+            let (buyer, seller, bid_reserve) = match side {
+                Side::Buy => (id, maker, unit),
+                Side::Sell => (maker, id, f.reserve_per_share),
+            };
+            let amount = f.price * f.qty;
+            let charge = fee(amount);
+            self.accounts[buyer].cash += bid_reserve * f.qty - amount - charge;
+            self.accounts[buyer].add(asset, f.qty);
+            self.accounts[seller].cash += amount - charge;
+            self.accounts[buyer].stats.buys += f.qty;
+            self.accounts[seller].stats.sells += f.qty;
+            self.treasury += charge * 2;
+            self.fees += charge * 2;
+            left -= f.qty;
+        }
+        if left > 0 {
+            self.next_order += 1;
+            let order = Order {
+                id: self.next_order,
+                qty: left,
+                price,
+                side,
+            };
+            book.add(Resting {
+                id: order.id,
+                account: id as u32,
+                side,
+                qty: left,
+                price,
+                reserve_per_share: if side == Side::Buy { unit } else { 0 },
+            });
+            self.accounts[id].orders.insert(asset, order);
+        }
+        true
+    }
+
+    // Same-kind fodder can be loose material, a spare piece, or both.
+    pub fn upgrade(
+        &mut self,
+        id: usize,
+        tick: u32,
+        main: Gear,
+        spare: Option<Gear>,
+        charge: i64,
+    ) -> bool {
+        let a = &mut self.accounts[id];
+        let material = Asset::Material(main.kind);
+        if tick < a.unlock || a.cash < charge || a.qty(Asset::Gear(main)) == 0 {
+            return false;
+        }
+        let mut supplied = a.qty(material);
+        if let Some(g) = spare {
+            if g.kind != main.kind || a.qty(Asset::Gear(g)) <= i64::from(g == main) {
+                return false;
+            }
+            supplied += g.points();
+        }
+        if supplied < main.points() {
+            return false;
+        }
+        a.add(Asset::Gear(main), -1);
+        if let Some(g) = spare {
+            a.add(Asset::Gear(g), -1);
+        }
+        a.add(material, supplied - main.points() - a.qty(material));
+        a.add(
+            Asset::Gear(Gear {
+                level: main.level + 1,
+                ..main
+            }),
+            1,
+        );
+        a.cash -= charge;
+        self.treasury += charge;
+        self.upgrade_fees += charge;
+        a.stats.upgrades += 1;
+        true
+    }
+}

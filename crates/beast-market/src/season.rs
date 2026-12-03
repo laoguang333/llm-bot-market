@@ -1,0 +1,324 @@
+use crate::{
+    arena::{event, Ledger, Table},
+    bots,
+    exchange::{fee, Exchange},
+    model::*,
+};
+use anyhow::{ensure, Result};
+use bot_api::Side;
+use rand::{seq::SliceRandom, Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{BufWriter, Write},
+    path::Path,
+};
+
+fn initial(cfg: &Config) -> (Exchange, [i64; 5], i64) {
+    let mut accounts = Vec::new();
+    let mut mass = [0; 5];
+    let lot = cfg.opening_per_kind_per_dealer;
+    for id in 0..cfg.dealers + cfg.retail {
+        let mut a = Account::new(if id < cfg.dealers {
+            cfg.dealer_cash_cents
+        } else {
+            cfg.retail_cash_cents
+        });
+        if id < cfg.dealers {
+            for k in KINDS {
+                let asset = Asset::Gear(Gear::new(k));
+                a.add(asset, lot);
+                mass[k as usize] += lot * asset.points();
+                a.opening += lot * asset.reference();
+            }
+        }
+        accounts.push(a);
+    }
+    let money = cfg.treasury_cents + accounts.iter().map(|a| a.cash).sum::<i64>();
+    (Exchange::new(accounts, cfg.treasury_cents), mass, money)
+}
+
+fn audit(
+    ex: &Exchange,
+    tables: &[Table],
+    l: &Ledger,
+    mass: [i64; 5],
+    money: i64,
+    tick: u32,
+) -> Result<()> {
+    let mut points = [0; 5];
+    let mut cash = ex.treasury;
+    ensure!(cash >= 0, "negative treasury at {tick}");
+    let mut expected = BTreeMap::new();
+    for a in &ex.accounts {
+        ensure!(
+            a.cash >= 0 && (a.unlock <= tick || a.orders.is_empty()),
+            "wallet/lock at {tick}"
+        );
+        cash += a.cash;
+        for (&asset, &n) in &a.bag {
+            points[asset.kind() as usize] += asset.points() * n;
+        }
+        for (&asset, o) in &a.orders {
+            let bid = o.side == Side::Buy;
+            *expected.entry((asset, bid, o.price)).or_insert(0) += o.qty;
+            if bid {
+                cash += (o.price + fee(o.price)) * o.qty
+            } else {
+                points[asset.kind() as usize] += asset.points() * o.qty
+            }
+        }
+    }
+    for (&asset, b) in &ex.books {
+        for side in [Side::Buy, Side::Sell] {
+            for level in b.depth(side, usize::MAX) {
+                ensure!(
+                    expected.remove(&(asset, side == Side::Buy, level.price)) == Some(level.qty),
+                    "book escrow mismatch at {tick}"
+                );
+            }
+        }
+    }
+    ensure!(expected.is_empty(), "missing order at {tick}");
+    for t in tables {
+        cash += t.purse;
+        t.inventory(&mut points);
+    }
+    ensure!(cash == money, "cash at tick {tick}: {cash} != {money}");
+    for i in 0..5 {
+        ensure!(
+            points[i] == mass[i] + l.minted_points[i] - l.worn_points[i] + l.recovered_points[i],
+            "material at tick {tick}, kind {i}"
+        );
+    }
+    Ok(())
+}
+
+pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
+    cfg.validate()?;
+    fs::create_dir_all(dir)?;
+    let file = |name: &str| -> Result<_> { Ok(BufWriter::new(File::create(dir.join(name))?)) };
+    let mut log = file("events.jsonl")?;
+    let (mut ex, mass, money) = initial(cfg);
+    let mut bots_rng = ChaCha8Rng::seed_from_u64(cfg.seed);
+    let mut arena_rng = ChaCha8Rng::seed_from_u64(cfg.seed ^ 0xdb21_783a);
+    let mut tables: Vec<Table> = Vec::new();
+    let mut l = Ledger::default();
+    let mut order: Vec<_> = (0..ex.accounts.len()).collect();
+    let mut overlap = 0usize;
+    for tick in 0..=cfg.ticks {
+        let mut i = 0;
+        while i < tables.len() {
+            if tick == tables[i].unlock {
+                tables
+                    .swap_remove(i)
+                    .finish(tick, &mut ex, &mut l, &mut arena_rng, &mut log)?;
+            } else {
+                tables[i].advance(tick, &mut ex, &mut l, &mut arena_rng, &mut log)?;
+                i += 1;
+            }
+        }
+        if tick < cfg.ticks {
+            order.shuffle(&mut bots_rng);
+            if tick <= cfg.ticks - cfg.lock_ticks {
+                let mut applications = Vec::with_capacity(8);
+                for &id in &order {
+                    if ex.treasury < cfg.purse_cents {
+                        break;
+                    }
+                    if let Some(g) = bots::entry(id, tick, &ex, cfg, &l.field, &mut bots_rng) {
+                        applications.push((id, g));
+                        if applications.len() == 8 {
+                            let t = Table::open(
+                                l.tables + 1,
+                                tick,
+                                &applications,
+                                &mut ex,
+                                cfg,
+                                &mut l,
+                            );
+                            event(
+                                &mut log,
+                                json!({"event":"open","tick":tick,"table":t.id,"unlock":t.unlock,"players":applications}),
+                            )?;
+                            tables.push(t);
+                            applications.clear();
+                        }
+                    }
+                }
+            }
+            let before: usize = ex.books.values().map(|b| b.tape.len()).sum();
+            for &id in &order {
+                if ex.accounts[id].unlock > tick {
+                    continue;
+                }
+                if bots_rng.gen_ratio(1, 9) {
+                    if let Some((main, feed)) = bots::upgrade_choice(id, &ex) {
+                        if ex.upgrade(id, tick, main, feed, cfg.upgrade_fee_cents) {
+                            event(
+                                &mut log,
+                                json!({"event":"upgrade","tick":tick,"account":id,"main":main,"feed":feed,"fee_cents":cfg.upgrade_fee_cents}),
+                            )?;
+                        }
+                    }
+                }
+                bots::trade(id, tick, &mut ex, cfg, &mut bots_rng);
+            }
+            if !tables.is_empty() {
+                overlap += ex.books.values().map(|b| b.tape.len()).sum::<usize>() - before;
+            }
+        }
+        audit(&ex, &tables, &l, mass, money, tick)?;
+        l.audits += 1;
+    }
+    log.flush()?;
+    ensure!(tables.is_empty(), "unfinished tables");
+    for id in 0..ex.accounts.len() {
+        ex.cancel_all(id);
+    }
+    audit(&ex, &tables, &l, mass, money, cfg.ticks)?;
+    l.audits += 1;
+    ensure!(
+        ex.treasury == cfg.treasury_cents + ex.fees + ex.upgrade_fees - l.base_prizes,
+        "treasury reconciliation"
+    );
+    let mut trades = file("trades.csv")?;
+    writeln!(trades, "tick,asset,price_cents,qty,taker,maker,side")?;
+    let mut tape: Vec<_> = ex
+        .books
+        .iter()
+        .flat_map(|(asset, b)| b.tape.iter().map(move |t| (t.tick, *asset, t)))
+        .collect();
+    tape.sort_by_key(|(tick, _, _)| *tick);
+    for (_, asset, t) in &tape {
+        writeln!(
+            trades,
+            "{},{},{},{},{},{},{:?}",
+            t.tick,
+            asset.label(),
+            t.price,
+            t.qty,
+            t.taker,
+            t.maker,
+            t.aggressor
+        )?;
+    }
+    trades.flush()?;
+    let mut prices = BTreeMap::new();
+    let mut items: Vec<Asset> = ex.books.keys().copied().collect();
+    for a in &ex.accounts {
+        items.extend(a.bag.keys().copied());
+    }
+    items.sort_unstable();
+    items.dedup();
+    let mut valuations = file("valuations.csv")?;
+    writeln!(valuations, "asset,unit_cents,recent_units,method")?;
+    for asset in items {
+        let (price, volume, method) = valuation(asset, &ex, cfg);
+        prices.insert(asset, price);
+        writeln!(valuations, "{},{price},{volume},{method}", asset.label())?;
+    }
+    valuations.flush()?;
+    let mut ranking = Vec::new();
+    let mut holdings = file("holdings.csv")?;
+    writeln!(holdings, "account,asset,quantity,unit_cents,value_cents")?;
+    for (id, a) in ex.accounts.iter().enumerate() {
+        for (asset, n) in &a.bag {
+            writeln!(
+                holdings,
+                "{id},{},{n},{},{}",
+                asset.label(),
+                prices[asset],
+                prices[asset] * n
+            )?;
+        }
+        let inventory = a
+            .bag
+            .iter()
+            .map(|(asset, n)| prices[asset] * n)
+            .sum::<i64>();
+        ranking.push((std::cmp::Reverse(a.cash + inventory), id, inventory));
+    }
+    ranking.sort_unstable();
+    holdings.flush()?;
+    let mut accounts = file("accounts.csv")?;
+    writeln!(accounts,"rank,account,role,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops")?;
+    for (i, &(std::cmp::Reverse(total), id, inv)) in ranking.iter().enumerate() {
+        let a = &ex.accounts[id];
+        let s = &a.stats;
+        let role = if id < cfg.dealers { "dealer" } else { "retail" };
+        writeln!(
+            accounts,
+            "{},{id},{role},{},{},{inv},{total},{},{},{},{},{},{},{},{},{},{},{}",
+            i + 1,
+            a.opening,
+            a.cash,
+            total - a.opening,
+            s.buys,
+            s.sells,
+            s.upgrades,
+            s.starts,
+            s.retreats,
+            s.eliminations,
+            s.crowns,
+            s.prize_cents,
+            s.loot_points,
+            s.drops
+        )?;
+    }
+    accounts.flush()?;
+    let (std::cmp::Reverse(best), winner, _) = ranking[0];
+    let report = json!({"config":cfg,"ledger":l,"initial_cash_with_treasury_cents":money,"initial_material_points":mass,
+        "treasury_cents":ex.treasury,"trade_fees_cents":ex.fees,"upgrade_fees_cents":ex.upgrade_fees,
+        "trades":tape.len(),"trades_during_tables":overlap,"participants":ex.accounts.iter().filter(|a|a.stats.starts>0).count(),
+        "upgrades":ex.accounts.iter().map(|a|u64::from(a.stats.upgrades)).sum::<u64>(),"winner":winner,"winner_assets_cents":best});
+    fs::write(
+        dir.join("summary.json"),
+        serde_json::to_vec_pretty(&report)?,
+    )?;
+    Ok(report)
+}
+
+fn recent(asset: Asset, ex: &Exchange, cfg: &Config) -> (Option<i64>, i64) {
+    let mut prices = Vec::new();
+    if let Some(b) = ex.books.get(&asset) {
+        let start = cfg.ticks.saturating_sub(cfg.valuation_ticks);
+        for t in b.tape.iter().rev().take_while(|t| t.tick >= start) {
+            prices.push((t.price, t.qty));
+        }
+    }
+    let n: i64 = prices.iter().map(|v| v.1).sum();
+    if n < cfg.valuation_min_units {
+        return (None, n);
+    }
+    prices.sort_unstable();
+    let mut seen = 0;
+    (
+        prices
+            .into_iter()
+            .find(|(_, q)| {
+                seen += q;
+                seen >= n.div_euclid(2) + n % 2
+            })
+            .map(|(p, _)| p),
+        n,
+    )
+}
+
+fn valuation(asset: Asset, ex: &Exchange, cfg: &Config) -> (i64, i64, &'static str) {
+    let (price, n) = recent(asset, ex, cfg);
+    if let Some(p) = price {
+        return (p, n, "volume_weighted_median");
+    }
+    let base = Gear::new(asset.kind());
+    let reference = recent(Asset::Gear(base), ex, cfg)
+        .0
+        .unwrap_or(asset.kind().base_price());
+    (
+        reference * asset.points() * 3 / (base.points() * 4),
+        n,
+        "discounted_material",
+    )
+}
