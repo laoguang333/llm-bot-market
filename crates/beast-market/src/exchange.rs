@@ -50,6 +50,7 @@ struct ExecutionLeg {
 }
 
 pub struct Exchange {
+    pub fight_history: crate::cashout::Calibration,
     pub baskets: Option<crate::baskets::BasketStudy>,
     pub two_sided: bool,
     pub observe_blocks: bool,
@@ -90,6 +91,7 @@ impl Exchange {
             project_seller_receipts: [0; 5],
             binding_fees: 0,
             mean_stake: 0,
+            fight_history: Default::default(),
             accounts,
             books: BTreeMap::new(),
             treasury,

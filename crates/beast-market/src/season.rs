@@ -72,6 +72,19 @@ fn initial(cfg: &Config) -> (Exchange, [i64; 5], i64) {
                 accounts[id].may_bind = false;
             }
         }
+        if let Some(option) = c.cashout {
+            let mut group: Vec<_> = (0..cfg.players).collect();
+            group.shuffle(&mut ChaCha8Rng::seed_from_u64(cfg.seed ^ 0xe230_12ca));
+            if option.mirror {
+                group.reverse();
+            }
+            for &id in group
+                .iter()
+                .take(cfg.players * usize::from(option.policy_percent) / 100)
+            {
+                accounts[id].plans_cashout = true;
+            }
+        }
     }
     if let Some(m) = cfg.market_makers {
         m.endow(cfg, &mut accounts, &mut mass);
@@ -306,6 +319,9 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     let mut overlap = 0usize;
     let mut history = crate::use_value::History::default();
     for tick in 0..=cfg.ticks {
+        if tick % 120 == 0 && cfg.championship.and_then(|c| c.cashout).is_some() {
+            ex.fight_history.decay();
+        }
         if cfg.beast_loot {
             ex.harvest_history.observe(l.produced_units, l.duels);
         }
@@ -433,7 +449,7 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                     if let Some(g) = choice {
                         applications.push((id, g));
                         if applications.len() == 8 {
-                            let t = Table::open(
+                            let mut t = Table::open(
                                 l.tables + 1,
                                 tick,
                                 &applications,
@@ -441,6 +457,12 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                                 cfg,
                                 &mut l,
                             );
+                            if cfg.championship.and_then(|c| c.cashout).is_some() {
+                                let p = prices.as_ref().unwrap();
+                                t.opening_forecast = Some(std::array::from_fn(|i| {
+                                    p.opening_forecast(applications[i].1)
+                                }));
+                            }
                             public_stakes += t.stakes;
                             seats += 8;
                             let players: Vec<_> =
@@ -759,7 +781,12 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
     ranking.sort_unstable();
     holdings.flush()?;
     let mut accounts = file("accounts.csv")?;
-    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops,entry_fees_cents,forges,forge_fees_cents,strategy,equip_mask,market_access,staked_cents,binding_fees_cents,crown_seeker,permanent_count,binding_access,equipment_planner,match_buys,match_uses,procurement,partial_purchases")?;
+    let cashout_columns = if cfg.championship.and_then(|c| c.cashout).is_some() {
+        ",plans_cashout,cashout_cents"
+    } else {
+        ""
+    };
+    writeln!(accounts,"rank,account,opening_cents,cash_cents,inventory_cents,assets_cents,change_cents,buys,sells,upgrades,starts,retreats,eliminations,bound_crowns,prize_cents,loot_points,drops,entry_fees_cents,forges,forge_fees_cents,strategy,equip_mask,market_access,staked_cents,binding_fees_cents,crown_seeker,permanent_count,binding_access,equipment_planner,match_buys,match_uses,procurement,partial_purchases{cashout_columns}")?;
     for (i, &(std::cmp::Reverse(total), id, inv)) in ranking.iter().enumerate() {
         let a = &ex.accounts[id];
         let s = &a.stats;
@@ -793,11 +820,15 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
             a.specialties,
             market_access[id], s.staked, s.bind_fees, a.crown_value > 0., a.permanent.len(),a.may_bind
         )?;
-        writeln!(
+        write!(
             accounts,
             ",{},{},{},{},{}",
             a.equipment_planner, a.match_buys, a.match_uses, a.procurement, a.partial_purchases
         )?;
+        if !cashout_columns.is_empty() {
+            write!(accounts, ",{},{}", a.plans_cashout, s.cashout)?;
+        }
+        writeln!(accounts)?;
     }
     accounts.flush()?;
     let (std::cmp::Reverse(best), winner, _) = ranking[0];

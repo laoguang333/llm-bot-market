@@ -2,6 +2,7 @@ mod adaptive;
 mod arena;
 mod baskets;
 mod bots;
+mod cashout;
 mod championship;
 mod dealers;
 mod exchange;
@@ -43,7 +44,7 @@ fn main() -> Result<()> {
         Some(path) => {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?
         }
-        None => include_str!("../scenarios/v14.toml").to_owned(),
+        None => include_str!("../scenarios/v15.toml").to_owned(),
     };
     let mut cfg: Config = toml::from_str(&source)?;
     if let Some(s) = seed {
@@ -51,7 +52,9 @@ fn main() -> Result<()> {
     }
     cfg.validate()?;
     let dir = output.unwrap_or_else(|| {
-        let version = if cfg.two_sided_quotes {
+        let version = if cfg.championship.and_then(|c| c.cashout).is_some() {
+            "v15"
+        } else if cfg.two_sided_quotes {
             "v14"
         } else if cfg.recipe() == model::Recipe::FiveLevelTiers {
             "v13"

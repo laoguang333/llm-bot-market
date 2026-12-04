@@ -39,6 +39,8 @@ pub fn bout_probability(a: Loadout, b: Loadout, bonus: f64, unarmed_base: f64) -
 
 #[derive(Default, Serialize)]
 pub struct Ledger {
+    #[serde(skip_serializing_if = "is_zero")]
+    pub withdrawn_stakes: i64,
     pub staked_cents: i64,
     pub distributed_stakes: i64,
     pub champion_principal: i64,
@@ -65,11 +67,15 @@ pub struct Ledger {
     pub extracted_units: [i64; 5],
     pub audits: u32,
 }
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
 struct Seat {
     id: usize,
     gear: Loadout,
     permanent: bool,
     stake: i64,
+    refunded: i64,
     start_points: i64,
     title_value: f64,
     cargo: [i64; 5],
@@ -85,6 +91,7 @@ impl Seat {
 }
 
 pub struct Table {
+    pub opening_forecast: Option<[f64; 8]>,
     recipe: Recipe,
     pub id: u32,
     pub start: u32,
@@ -183,6 +190,7 @@ impl Table {
                 gear,
                 permanent,
                 stake,
+                refunded: 0,
                 title_value,
                 start_points: match gear {
                     Loadout::Equipped(g) => cfg.recipe().points(Asset::Gear(g)),
@@ -202,6 +210,7 @@ impl Table {
         ledger.tables += 1;
         let featured = cfg.leopard_event(tick);
         Self {
+            opening_forecast: None,
             id,
             start: tick,
             unlock: tick + cfg.lock_ticks,
@@ -297,6 +306,48 @@ impl Table {
         let semi_gain = win * (second - fourth + (final_gain - wear(1)).max(0.)) - wear(0);
         (1. - bye) * semi_gain + bye * (second - fourth + (final_gain - wear(0)).max(0.)) < 0.
     }
+    fn cashout_options(&self, i: usize, ex: &Exchange) -> (f64, f64) {
+        use crate::cashout::{durability, Field, Payoffs};
+        let rules = self.championship.unwrap();
+        let seat = &self.seats[i];
+        let mut entries = [seat.entry(); 4];
+        for (slot, &j) in (1..).zip(self.alive.iter().filter(|&&j| j != i)) {
+            entries[slot] = self.seats[j].entry();
+        }
+        let field = Field::new(
+            &entries[..self.alive.len()],
+            rules,
+            self.wind.unwrap(),
+            self.unarmed_base,
+        );
+        let wear_per_point = match seat.gear {
+            Loadout::Equipped(g) if !seat.permanent && g.durability > 0 => {
+                let base = self.recipe.base(g.kind);
+                let unit = ex.best(Asset::Gear(base), bot_api::Side::Buy).unwrap_or(0);
+                unit as f64 * self.recipe.invested(g.level) as f64
+                    / f64::from(self.recipe.at_level(base, g.level).durability)
+            }
+            _ => 0.,
+        };
+        let extra = f64::from(self.drop_lots.champion_extra);
+        let bonus = if extra == 0. {
+            0.
+        } else {
+            extra
+                * crate::adaptive::expected_drop(
+                    ex.drop_history.values(crate::adaptive::cargo_prices(ex)),
+                    ex.accounts[seat.id].patience,
+                )
+        };
+        field.options(Payoffs {
+            rules: rules.cashout.unwrap(),
+            pot: (self.purse + self.stakes) as f64,
+            stake: seat.stake,
+            crown_extra: seat.title_value + bonus,
+            durability: durability(seat.gear),
+            wear_per_point,
+        })
+    }
     pub fn inventory(&self, points: &mut [i64; 5]) {
         for s in &self.seats {
             for (total, units) in points.iter_mut().zip(s.cargo) {
@@ -377,12 +428,19 @@ impl Table {
             if !self.beast_loot {
                 turns.sort_by_key(|&i| !self.seats[i].gear.broken());
             }
+            let terms = self.championship.and_then(|c| c.cashout);
             for i in turns {
-                if self.alive.len() == 1 {
+                // Two remaining semifinalists qualify for the final, including its better offer.
+                if self.alive.len() == 1
+                    || (terms.is_some() && self.next_round == 2 && self.alive.len() == 2)
+                {
                     break;
                 }
                 let s = &self.seats[i];
-                let retreat = if self.championship.is_some() {
+                let retreat = if terms.is_some() && ex.accounts[s.id].plans_cashout {
+                    let (stop, play) = self.cashout_options(i, ex);
+                    stop > play
+                } else if self.championship.is_some() {
                     self.championship_retreat(i, ex)
                 } else {
                     let field: Vec<_> = self.alive.iter().map(|&s| self.seats[s].gear).collect();
@@ -394,14 +452,31 @@ impl Table {
                 self.alive.retain(|&x| x != i);
                 self.out.push(i);
                 let id = self.seats[i].id;
+                let refund = terms.map_or(0, |r| r.refund(self.seats[i].stake, self.next_round));
+                self.seats[i].refunded = refund;
+                self.stakes -= refund;
+                ex.accounts[id].cash += refund;
+                ex.accounts[id].stats.prize_cents += refund;
+                ex.accounts[id].stats.cashout += refund;
+                ledger.withdrawn_stakes += refund;
+                ledger.distributed_stakes += refund;
                 ex.accounts[id].stats.retreats += 1;
                 ledger.retreats += 1;
                 let broken = self.seats[i].gear.broken();
                 ledger.broken_retirements += u32::from(broken && !self.beast_loot);
-                event(
-                    out,
-                    json!({"event":"withdraw","tick":tick,"table":self.id,"account":id,"gear":self.seats[i].gear,"broken":broken}),
-                )?;
+                let mut row = json!({"event":"withdraw","tick":tick,"table":self.id,"account":id,"gear":self.seats[i].gear,"broken":broken});
+                if terms.is_some() {
+                    row["refund_cents"] = json!(refund);
+                    row["round"] = json!(self.next_round);
+                }
+                event(out, row)?;
+            }
+            if terms.is_some() && self.next_round == 2 {
+                if self.alive.len() == 2 {
+                    self.next_round += 1;
+                    return Ok(());
+                }
+                self.alive.shuffle(rng);
             }
         }
         let players = std::mem::take(&mut self.alive);
@@ -414,6 +489,12 @@ impl Table {
             let (ga, gb) = (self.seats[a].gear, self.seats[b].gear);
             let p = self.seat_odds(a, b);
             let (winner, loser) = if rng.gen_bool(p) { (a, b) } else { (b, a) };
+            if let Some(forecasts) = &self.opening_forecast {
+                ex.fight_history
+                    .observe(forecasts[winner], self.next_round, true);
+                ex.fight_history
+                    .observe(forecasts[loser], self.next_round, false);
+            }
             self.wear(winner, 1, ledger);
             self.wear(loser, 2, ledger);
             let recovered = if self.championship.is_some() {
@@ -553,11 +634,12 @@ impl Table {
                     }
                 }
             }
-            event(
-                out,
-                json!({"event":"award","tick":tick,"table":self.id,"rank":rank+1,"account":s.id,
-                "cash_cents":cash[rank],"stake_cents":s.stake,"permanent":s.permanent,"material":loot,"drop":drop,"base_units":s.cargo,"returned":s.gear,"bound_crown":rank==0}),
-            )?;
+            let mut row = json!({"event":"award","tick":tick,"table":self.id,"rank":rank+1,"account":s.id,
+                "cash_cents":cash[rank],"stake_cents":s.stake,"permanent":s.permanent,"material":loot,"drop":drop,"base_units":s.cargo,"returned":s.gear,"bound_crown":rank==0});
+            if self.championship.and_then(|c| c.cashout).is_some() {
+                row["previous_refund_cents"] = json!(s.refunded);
+            }
+            event(out, row)?;
         }
         Ok(())
     }
@@ -567,4 +649,124 @@ fn split(total: i64, weights: [i64; 8]) -> [i64; 8] {
     let mut shares = weights.map(|w| total * w / 100);
     shares[0] += total - shares.iter().sum::<i64>();
     shares
+}
+
+#[cfg(test)]
+mod cashout_tests {
+    use super::*;
+    use rand::SeedableRng;
+    use rand_chacha::ChaCha8Rng;
+
+    fn fixture(stakes: [i64; 8]) -> (Table, Exchange, Ledger) {
+        let mut cfg: Config = toml::from_str(include_str!("../scenarios/v15.toml")).unwrap();
+        cfg.championship
+            .as_mut()
+            .unwrap()
+            .cashout
+            .as_mut()
+            .unwrap()
+            .refund_percent = [50, 75];
+        let gear = cfg.recipe().at_level(cfg.recipe().base(Kind::Lion), 40);
+        let mut ex = Exchange::new((0..8).map(|_| Account::new(3_300_000)).collect(), 0, 1);
+        ex.recipe = cfg.recipe();
+        let entries: Vec<_> = stakes
+            .into_iter()
+            .enumerate()
+            .map(|(id, stake)| {
+                ex.accounts[id].plans_cashout = true;
+                if id >= 2 {
+                    ex.accounts[id]
+                        .permanent
+                        .insert(gear, BoundRecord::default());
+                    (
+                        id,
+                        Entry {
+                            gear: Loadout::Equipped(gear),
+                            permanent: true,
+                            stake,
+                        },
+                    )
+                } else {
+                    (
+                        id,
+                        Entry {
+                            stake,
+                            ..Loadout::Unarmed.into()
+                        },
+                    )
+                }
+            })
+            .collect();
+        let mut ledger = Ledger::default();
+        let table = Table::open(1, 0, &entries, &mut ex, &cfg, &mut ledger);
+        (table, ex, ledger)
+    }
+
+    #[test]
+    fn two_semifinal_refunds_promote_the_final_pair_and_reconcile_once() {
+        let (mut table, mut ex, mut ledger) = fixture([1_600_001, 1_600_001, 0, 0, 0, 0, 0, 0]);
+        table.alive = vec![0, 1, 2, 3];
+        table.out = vec![4, 5, 6, 7];
+        table.next_round = 2;
+        let mut rng = ChaCha8Rng::seed_from_u64(17);
+        let mut log = Vec::new();
+        table
+            .advance(2, &mut ex, &mut ledger, &mut rng, &mut log)
+            .unwrap();
+        assert_eq!(ledger.retreats, 2);
+        assert_eq!(ledger.duels, 0);
+        assert_eq!(table.stakes, 1_600_002);
+        for a in &ex.accounts[..2] {
+            assert_eq!(a.cash, 3_300_000 - 1_600_001 + 800_000);
+            assert_eq!(a.unlock, 4);
+        }
+        table
+            .advance(3, &mut ex, &mut ledger, &mut rng, &mut log)
+            .unwrap();
+        table
+            .finish(4, &mut ex, &mut ledger, &mut rng, &mut log)
+            .unwrap();
+        assert_eq!(ledger.duels_by_round, [0, 0, 1]);
+        for a in &ex.accounts[..2] {
+            assert_eq!(a.stats.prize_cents, 800_000 + 360_000);
+        }
+        assert_eq!(ledger.withdrawn_stakes, 1_600_000);
+        assert_eq!(ledger.distributed_stakes, ledger.staked_cents);
+        assert_eq!(
+            ex.accounts.iter().map(|a| a.cash).sum::<i64>(),
+            8 * 3_300_000 + 800_000
+        );
+    }
+
+    #[test]
+    fn losing_finalist_can_lock_refund_or_risk_it_for_a_crown() {
+        for seeks_crown in [false, true] {
+            let (mut table, mut ex, mut ledger) = fixture([1_600_003, 0, 200_000, 0, 0, 0, 0, 0]);
+            table.alive = vec![0, 2];
+            table.out = vec![3, 4, 5, 6, 7, 1];
+            table.next_round = 3;
+            if seeks_crown {
+                table.seats[0].title_value = 2e8;
+            }
+            let mut rng = ChaCha8Rng::seed_from_u64(99);
+            let mut log = Vec::new();
+            table
+                .advance(3, &mut ex, &mut ledger, &mut rng, &mut log)
+                .unwrap();
+            let refund = if seeks_crown { 0 } else { 1_200_002 };
+            assert_eq!(ex.accounts[0].stats.cashout, refund);
+            assert_eq!(ledger.duels, u32::from(seeks_crown));
+            table
+                .finish(4, &mut ex, &mut ledger, &mut rng, &mut log)
+                .unwrap();
+            if seeks_crown {
+                assert_eq!(ex.accounts[0].stats.crowns, 0);
+                assert_eq!(ex.accounts[0].stats.prize_cents, 600_000);
+            } else {
+                assert_eq!(ex.accounts[0].stats.prize_cents, refund + 300_000);
+                assert_eq!(ledger.champion_principal, 200_000);
+            }
+            assert_eq!(ledger.distributed_stakes, ledger.staked_cents);
+        }
+    }
 }

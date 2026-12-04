@@ -67,6 +67,7 @@ impl History {
             .max()
             .unwrap_or(0);
         let mut estimates = Prices {
+            fight_history: ex.fight_history,
             tick,
             purse: cfg.purse_at(tick),
             field,
@@ -171,6 +172,7 @@ struct Outlook {
 }
 #[derive(Clone)]
 pub struct Prices {
+    fight_history: crate::cashout::Calibration,
     tick: u32,
     purse: i64,
     championship: Option<Championship>,
@@ -207,6 +209,14 @@ pub enum Preparation {
     Upgrade(Gear),
 }
 impl Prices {
+    pub fn opening_forecast(&self, entry: Entry) -> f64 {
+        let rules = self.championship.unwrap();
+        let index = rules.wagers_cents.binary_search(&entry.stake);
+        if let (Ok(i), Some(odds)) = (index, self.stake_odds.get(&fighter_key(entry.gear))) {
+            return odds[i];
+        }
+        self.win_probability(entry.gear, entry.stake)
+    }
     fn win_probability(&self, fighter: Loadout, stake: i64) -> f64 {
         self.field_probability(fighter, stake, self.championship)
     }
@@ -404,7 +414,19 @@ impl Prices {
         a: &Account,
         cfg: &Config,
     ) -> (Entry, f64) {
-        self.wager_with(gear, (!permanent).then_some(exit), a, cfg, a.cash, false)
+        let mut value = exit;
+        if !permanent && a.plans_cashout {
+            if let Loadout::Equipped(g) = gear {
+                let recipe = cfg.recipe();
+                let base = recipe.base(g.kind);
+                let unit = self.mark(Asset::Gear(base)) as f64;
+                value = value.max(
+                    unit * recipe.invested(g.level) as f64 * f64::from(g.durability)
+                        / f64::from(recipe.at_level(base, g.level).durability),
+                );
+            }
+        }
+        self.wager_with(gear, (!permanent).then_some(value), a, cfg, a.cash, false)
     }
     fn wager_with(
         &self,
@@ -425,6 +447,11 @@ impl Prices {
         let drop_value = expected_drop(self.drops, a.patience);
         let other = self.mean_stake as f64;
         let crown_value = a.title_value(cash, self.tick, cfg);
+        let terms = self
+            .championship
+            .and_then(|c| c.cashout)
+            .filter(|_| a.plans_cashout);
+        let durability = crate::cashout::durability(gear);
         let mut best = (Entry::from(gear), f64::NEG_INFINITY);
         for (idx, stake) in self
             .championship
@@ -446,6 +473,33 @@ impl Prices {
             );
             let crown = p * p * p;
             let pot = self.purse as f64 + 7. * other + stake as f64;
+            if let Some(rules) = terms {
+                let options = crate::cashout::Payoffs {
+                    rules,
+                    pot,
+                    stake,
+                    durability,
+                    crown_extra: crown_value
+                        + f64::from(self.drop_lots.champion_extra) * drop_value,
+                    wear_per_point: resale.unwrap_or(0.) / f64::from(durability.max(1)),
+                };
+                let score = options.opening_value(
+                    self.fight_history.chances(p),
+                    other,
+                    f64::from(self.drop_lots.top_four) * drop_value,
+                );
+                if score > best.1 {
+                    best = (
+                        Entry {
+                            gear,
+                            permanent: resale.is_none(),
+                            stake,
+                        },
+                        score,
+                    );
+                }
+                continue;
+            }
             let lesser_share = 0.25 * p * p * (1. - p) + 0.15 * p * (1. - p);
             let payout =
                 crown * (stake as f64 + 0.45 * (pot - stake as f64)) + lesser_share * (pot - other);
@@ -510,10 +564,35 @@ impl Prices {
         } else {
             4
         };
-        if !rng.gen_ratio(1, interval) {
-            return None;
+        let usual_turn = rng.gen_ratio(1, interval);
+        if !a.plans_cashout {
+            return usual_turn.then(|| self.owned_entry(a, ex, cfg).0);
         }
-        Some(self.owned_entry(a, ex, cfg).0)
+        // Resting orders can fill while competing. Leave time to list surplus
+        // rewards, and let the procurement planner handle due projects first.
+        if !usual_turn {
+            if a.workshop.is_some() || a.cash < cfg.opening_cash_cents / 4 {
+                return None;
+            }
+            let needs_market = KINDS.into_iter().any(|kind| {
+                let asset = Asset::Gear(cfg.recipe().base(kind));
+                !a.can_equip(kind)
+                    && a.qty(asset) > 0
+                    && !a.orders.contains_key(&(asset, Side::Sell))
+            });
+            if needs_market && !rng.gen_ratio(1, 3) {
+                return None;
+            }
+        }
+        let (entry, value) = self.owned_entry(a, ex, cfg);
+        // On an optional outing require at least half an equal seat's
+        // share of the subsidy to justify giving up the next market turns.
+        let threshold = if usual_turn {
+            0.
+        } else {
+            self.purse as f64 / 16.
+        };
+        (value > threshold).then_some(entry)
     }
     fn owned_entry(&self, a: &Account, ex: &Exchange, cfg: &Config) -> (Entry, f64) {
         self.owned_entry_except(a, ex, cfg, None)

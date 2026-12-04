@@ -374,6 +374,16 @@ impl Config {
             "procurement observation requires a base equipment market"
         );
         if let Some(c) = self.championship {
+            if let Some(option) = c.cashout {
+                let [semi, final_round] = option.refund_percent;
+                ensure!(
+                    open && semi > 0
+                        && semi <= final_round
+                        && final_round <= 100
+                        && option.policy_percent <= 100,
+                    "invalid championship cash-out terms"
+                );
+            }
             ensure!(
                 self.beast_loot
                     && (!c.material_intensive || c.small_steps)
@@ -574,6 +584,7 @@ pub struct Order {
 
 #[derive(Default, Serialize)]
 pub struct Stats {
+    pub cashout: i64,
     pub staked: i64,
     pub bind_fees: i64,
     pub buys: i64,
@@ -595,6 +606,7 @@ pub struct BoundRecord {
     pub crowns: u32,
 }
 pub struct Account {
+    pub plans_cashout: bool,
     pub basket_sample: Option<Box<crate::baskets::Sample>>,
     pub routes: [crate::routes::Route; 2],
     pub fielded_kinds: u8,
@@ -626,6 +638,7 @@ pub struct Account {
 impl Account {
     pub fn new(cash: i64) -> Self {
         Self {
+            plans_cashout: false,
             basket_sample: None,
             specialties: 0b11111,
             routes: Default::default(),
@@ -664,6 +677,14 @@ impl Account {
         let games = f64::from(cfg.ticks.saturating_sub(tick)) / f64::from(cfg.lock_ticks);
         let title_rate = (f64::from(self.stats.crowns) + 1.) / (f64::from(self.stats.starts) + 8.);
         let surplus = (cash as f64 - 2. * max_stake).max(0.);
+        if self.plans_cashout {
+            // Budget surplus against this player's actual playing pace. A rich finalist
+            // can pay more for a last crown; a player short of cash keeps the reserve.
+            let pace = (f64::from(self.stats.starts) + 4.)
+                / (f64::from(tick) + 4. * f64::from(cfg.lock_ticks));
+            let remaining = f64::from(cfg.ticks.saturating_sub(tick)) * pace;
+            return self.crown_value + surplus / (remaining * title_rate).max(1.);
+        }
         self.crown_value + (surplus / (games * title_rate).max(1.)).min(max_stake)
     }
     pub fn can_equip(&self, k: Kind) -> bool {

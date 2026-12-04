@@ -8,10 +8,18 @@
 
 ```powershell
 python -c "import subprocess; from tools.build_release import windows_build_budget; n=windows_build_budget(); subprocess.run(['cargo','build','--release','-p','beast-market','--jobs',str(n)],check=True)"
-.\target\release\beast-market.exe --seed 101001 --out runs/beast-v14-101001
+.\target\release\beast-market.exe --seed 101001 --out runs/beast-v15-101001
 ```
 
-模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 v14，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。[默认场景](../crates/beast-market/scenarios/v14.toml)
+模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 v15，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。[默认场景](../crates/beast-market/scenarios/v15.toml)
+
+## v15 押金兑现和逐轮决策
+
+进四强后，玩家可以在半决赛配对前主动撤退，当场拿回本人原始押金的 80%。决赛开打前撤退可拿回 95%。返款精确到分并向下取整，退出后占用时间仍到本桌解锁。选择继续后若被淘汰，本轮可兑现的部分留在奖池。零押金仍可入场、争夺名次和获得装备。
+
+每笔撤退返款从桌上押金扣除。冠军先收回自己的原始本金，余下押金和系统奖金按 45%、25%、15%、15% 分给前四，余分归冠军。撤退者也取得自己名次对应的份额。四强连续退出至只余两人时，这两人进入决赛并获得决赛的兑现机会。决赛若一人撤退，另一人夺冠。
+
+新策略遇到有盈利机会的桌会更主动报名，有非专长库存待卖、材料即将到货或现金紧张时会留出交易时间。争冠型按自身参赛速度、历史夺冠率、可用现金及剩余赛程计算争冠预算。报名前比较各档押金、装备磨损、皇冠和装备奖励，以及晋级后的两次兑现机会。首轮、半决赛、决赛胜率分别用已发生的公开对局校准。入场后按本桌公开的装备、押注、风向和已退出的人重新估值，估算可能的半决赛配对、轮空和决赛对手。此时对仍在场的对手按继续参赛估计。结算分币采用整数，bot 的预估采用连续金额。[新旧策略同场对照](beast-cashout-v15.md)
 
 ## v14 双边报价和做市商
 

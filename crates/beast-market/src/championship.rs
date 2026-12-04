@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Championship {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cashout: Option<Cashout>,
     #[serde(default)]
     pub small_steps: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -32,6 +34,22 @@ pub struct Championship {
     pub late_awards: Option<Awards>,
     #[serde(default)]
     pub early_awards: Option<Awards>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cashout {
+    pub refund_percent: [u8; 2],
+    #[serde(default = "crate::model::full_access")]
+    pub policy_percent: u8,
+    #[serde(default)]
+    pub mirror: bool,
+}
+impl Cashout {
+    pub fn refund(self, stake: i64, round: u32) -> i64 {
+        let pct = self.refund_percent[(round - 2) as usize];
+        (i128::from(stake) * i128::from(pct) / 100) as i64
+    }
 }
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
