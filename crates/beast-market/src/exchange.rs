@@ -61,6 +61,7 @@ pub struct Exchange {
     pub trace_routes: bool,
     pub project_seller_receipts: [i64; 5],
     pub binding_fees: i64,
+    binding_expiries: BTreeMap<u32, Vec<(usize, Gear)>>,
     pub mean_stake: i64,
     pub accounts: Vec<Account>,
     pub books: BTreeMap<Asset, StockMarket>,
@@ -90,6 +91,7 @@ impl Exchange {
             trace_routes: false,
             project_seller_receipts: [0; 5],
             binding_fees: 0,
+            binding_expiries: BTreeMap::new(),
             mean_stake: 0,
             fight_history: Default::default(),
             accounts,
@@ -662,12 +664,43 @@ impl Exchange {
                 r.bind(gear, owned);
             }
         }
-        a.permanent.insert(gear, BoundRecord::default());
+        let expires_at = rules.equipment_lifetime_ticks.map(|life| tick + life);
+        a.permanent.insert(
+            gear,
+            BoundRecord {
+                expires_at,
+                ..BoundRecord::default()
+            },
+        );
+        if let Some(end) = expires_at {
+            self.binding_expiries
+                .entry(end)
+                .or_default()
+                .push((id, gear));
+        }
         a.cash -= fee;
         a.stats.bind_fees += fee;
         self.binding_fees += fee;
         self.treasury += fee;
         true
+    }
+
+    pub fn expire_bindings(&mut self, tick: u32) -> Vec<(usize, Gear, BoundRecord)> {
+        self.binding_expiries
+            .remove(&tick)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, gear)| {
+                let account = &mut self.accounts[id];
+                let record = account.permanent.remove(&gear).expect("scheduled binding");
+                if self.trace_routes {
+                    for route in account.material_routes() {
+                        route.expire_binding(gear);
+                    }
+                }
+                (id, gear, record)
+            })
+            .collect()
     }
 
     // Same-kind fodder can be loose material, a spare piece, or both.

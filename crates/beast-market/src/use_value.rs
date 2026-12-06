@@ -453,9 +453,8 @@ impl Prices {
             .filter(|_| a.plans_cashout);
         let durability = crate::cashout::durability(gear);
         let mut best = (Entry::from(gear), f64::NEG_INFINITY);
-        for (idx, stake) in self
-            .championship
-            .expect("wagering rules")
+        let championship = self.championship.expect("wagering rules");
+        for (idx, stake) in championship
             .wagers_cents
             .into_iter()
             .enumerate()
@@ -484,7 +483,8 @@ impl Prices {
                     wear_per_point: resale.unwrap_or(0.) / f64::from(durability.max(1)),
                 };
                 let score = options.opening_value(
-                    self.fight_history.chances(p),
+                    self.fight_history
+                        .chances(p, championship.duel_win_bounds()),
                     other,
                     f64::from(self.drop_lots.top_four) * drop_value,
                 );
@@ -534,8 +534,8 @@ impl Prices {
     }
     fn permanent_option(&self, a: &Account, cfg: &Config) -> (Entry, f64) {
         let mut best = self.best_wager(Loadout::Unarmed, false, 0., a, cfg);
-        for &g in a.permanent.keys() {
-            if !a.can_equip(g.kind) {
+        for (&g, record) in &a.permanent {
+            if !a.can_equip(g.kind) || !record.lasts_through(self.tick + cfg.lock_ticks) {
                 continue;
             }
             let choice = self.best_wager(Loadout::Equipped(g), true, 0., a, cfg);
@@ -640,7 +640,14 @@ impl Prices {
         if horizon == 0 || !a.may_bind {
             return None;
         }
-        let baseline = self.permanent_option(a, cfg).1;
+        let timed = c.equipment_lifetime_ticks.is_some();
+        let baseline = if timed {
+            self.bound_baseline(a, cfg, |gear| {
+                self.wager_with(gear, None, a, cfg, a.cash, true).1
+            })
+        } else {
+            self.permanent_option(a, cfg).1
+        };
         let mut best_gain = 0.;
         let mut best = None;
         for &asset in a.bag.keys() {
@@ -648,9 +655,9 @@ impl Prices {
             if !a.can_equip(g.kind)
                 || a.ready_gear(g) == 0
                 || c.bind_fee(g) > a.cash
-                || a.permanent
-                    .keys()
-                    .any(|b| b.kind == g.kind && b.level >= g.level)
+                || a.permanent.keys().any(|b| {
+                    b.kind == g.kind && (b.level == g.level || !timed && b.level > g.level)
+                })
             {
                 continue;
             }
@@ -658,19 +665,24 @@ impl Prices {
                 continue;
             }
             let sell = self.mark(asset).max(ex.best(asset, Side::Buy).unwrap_or(0));
-            let bound = self.best_wager(Loadout::Equipped(g), true, 0., a, cfg).1;
+            let value_bound = |gear| {
+                self.wager_with(Loadout::Equipped(gear), None, a, cfg, a.cash, timed)
+                    .1
+            };
+            let bound = value_bound(g);
             let normal = self
                 .best_wager(Loadout::Equipped(g), false, sell as f64, a, cfg)
                 .1;
             // Discount repeated use for changing wind and better equipment in future rounds.
-            let uses = if c.plan_progression {
+            let usual_uses = if c.plan_progression {
                 self.future_uses(a, cfg, 0)
             } else {
                 f64::from(horizon.min(12)) * (0.45 + 0.30 * a.patience)
             };
+            let uses = self.bound_uses(a, cfg, usual_uses);
             let keep_value = if c.plan_progression {
                 let lifetime = (f64::from(g.durability) / self.outlook(g).wear).max(1.);
-                (sell as f64).max((bound - baseline).max(0.) * uses.min(lifetime))
+                (sell as f64).max((bound - baseline).max(0.) * usual_uses.min(lifetime))
             } else {
                 sell as f64 + (normal - baseline).max(0.) * uses
             };
@@ -690,7 +702,7 @@ impl Prices {
                     let base = Asset::Gear(cfg.recipe().base(g.kind));
                     let fodder = cfg.recipe().copies(g)
                         * self.mark(base).max(ex.best(base, Side::Buy).unwrap_or(0));
-                    let higher = self.best_wager(Loadout::Equipped(next), true, 0., a, cfg).1;
+                    let higher = value_bound(next);
                     let later = (higher - baseline.max(normal)) * (uses - 1.).max(0.)
                         - (extra_fee + sell + fodder) as f64;
                     let later = if c.plan_progression {
@@ -702,7 +714,8 @@ impl Prices {
                         if extra_fee + missing * unit > a.cash {
                             f64::NEG_INFINITY
                         } else {
-                            (higher - baseline) * self.future_uses(a, cfg, 1)
+                            (higher - baseline)
+                                * self.bound_uses(a, cfg, self.future_uses(a, cfg, 1))
                                 - keep_value
                                 - (extra_fee + inputs) as f64
                         }
@@ -882,7 +895,7 @@ impl Prices {
     // competing species and later upgrades shorten the useful life of a purchase.
     fn future_uses(&self, a: &Account, cfg: &Config, steps: u32) -> f64 {
         let lock = f64::from(cfg.lock_ticks);
-        let rate = (f64::from(a.stats.starts) + 4.) / (f64::from(self.tick) + 4. * (lock + 4.));
+        let rate = self.entry_rate(a, cfg);
         let idle = (1. - rate * lock).clamp(0.12, 1.);
         let ticks = f64::from(
             cfg.ticks
@@ -893,6 +906,40 @@ impl Prices {
         let games = (ticks - delay).max(0.) * rate;
         let useful_life = 18. + 24. * a.patience;
         -useful_life * (-games / useful_life).exp_m1() * (-delay * rate / useful_life).exp()
+    }
+    fn entry_rate(&self, a: &Account, cfg: &Config) -> f64 {
+        (f64::from(a.stats.starts) + 4.)
+            / (f64::from(self.tick) + 4. * (f64::from(cfg.lock_ticks) + 4.))
+    }
+    fn bound_uses(&self, a: &Account, cfg: &Config, games: f64) -> f64 {
+        cfg.championship
+            .and_then(|c| c.equipment_lifetime_ticks)
+            .map_or(games, |life| {
+                games
+                    .min(f64::from(life / cfg.lock_ticks))
+                    .min(1. + f64::from(life - cfg.lock_ticks) * self.entry_rate(a, cfg))
+            })
+    }
+    // A current binding only competes for the part of a new binding's term it can still play.
+    fn bound_baseline(&self, a: &Account, cfg: &Config, value: impl Fn(Loadout) -> f64) -> f64 {
+        let bare = value(Loadout::Unarmed);
+        let life = cfg.championship.and_then(|c| c.equipment_lifetime_ticks);
+        let starts = |end: u32| {
+            end.min(cfg.ticks)
+                .saturating_add(1)
+                .saturating_sub(self.tick + cfg.lock_ticks)
+        };
+        let horizon = life.map_or(1, |n| starts(self.tick + n).max(1));
+        a.permanent
+            .iter()
+            .filter(|(g, _)| a.can_equip(g.kind))
+            .map(|(&g, record)| {
+                let overlap = record.expires_at.map_or(1., |end| {
+                    f64::from(starts(end).min(horizon)) / f64::from(horizon)
+                });
+                bare + (value(Loadout::Equipped(g)) - bare) * overlap
+            })
+            .fold(bare, f64::max)
     }
     fn owned_main(&self, a: &Account, kind: Kind) -> Option<Gear> {
         a.bag
@@ -922,7 +969,11 @@ impl Prices {
             .filter(|g| g.kind == kind)
             .map(|g| g.level)
             .max();
-        let target = (start.level + 1).max(bound_level.map_or(1, |l| l + 1));
+        let target = if c.equipment_lifetime_ticks.is_some() {
+            start.level + 1
+        } else {
+            (start.level + 1).max(bound_level.map_or(1, |l| l + 1))
+        };
         let steps = target - start.level;
         let uses = self.future_uses(a, cfg, steps);
         if uses < 0.5 {
@@ -946,7 +997,10 @@ impl Prices {
             let mut keep =
                 (self.mark(Asset::Gear(g)) as f64).max(advantage * uses.min(lifespan(g)));
             if a.may_bind && c.bind_fee(g) <= a.cash && bound_level.is_none_or(|l| g.level > l) {
-                keep = keep.max(advantage * self.future_uses(a, cfg, 0) - c.bind_fee(g) as f64);
+                keep = keep.max(
+                    advantage * self.bound_uses(a, cfg, self.future_uses(a, cfg, 0))
+                        - c.bind_fee(g) as f64,
+                );
             }
             keep
         });
@@ -963,7 +1017,7 @@ impl Prices {
         let mut unit_budget = budget(uses.min(lifespan(goal)), fees);
         let binding = fees + c.bind_fee(goal);
         if a.may_bind && a.cash >= binding {
-            let repeat = budget(uses, binding);
+            let repeat = budget(self.bound_uses(a, cfg, uses), binding);
             if repeat > unit_budget {
                 unit_budget = repeat;
                 reserve_fee = binding;

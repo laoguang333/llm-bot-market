@@ -118,6 +118,9 @@ impl Route {
             }
         }
     }
+    pub fn expire_binding(&mut self, g: Gear) {
+        self.bound.remove(&g);
+    }
     pub fn enter(&mut self, g: Gear, bound: bool, owned: i64, tick: u32, prior_kinds: u8) {
         let origin = if bound {
             self.bound.remove(&g)

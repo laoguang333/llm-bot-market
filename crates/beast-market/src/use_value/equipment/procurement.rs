@@ -313,8 +313,10 @@ impl Prices {
     fn neutral_alternative(&self, a: &Account, ex: &Exchange, cfg: &Config) -> f64 {
         let value = |gear, resale| self.wager_with(gear, resale, a, cfg, a.cash, true).1;
         let mut best = value(Loadout::Unarmed, Some(0.));
-        for &g in a.permanent.keys() {
-            best = best.max(value(Loadout::Equipped(g), None));
+        for (&g, record) in &a.permanent {
+            if record.lasts_through(self.tick + cfg.lock_ticks) {
+                best = best.max(value(Loadout::Equipped(g), None));
+            }
         }
         for &asset in a.bag.keys() {
             if let Asset::Gear(g) = asset {

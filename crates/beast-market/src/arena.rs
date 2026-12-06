@@ -48,6 +48,8 @@ pub struct Ledger {
     pub public_loadouts: crate::use_value::Appearances,
     pub minted_points: [i64; 5],
     pub worn_points: [i64; 5],
+    pub expired_points: [i64; 5],
+    pub expired_equipment: u32,
     pub recovered_points: [i64; 5],
     pub base_prizes: i64,
     pub minted_cash_cents: i64,
@@ -135,7 +137,7 @@ impl Table {
             assert!(stake >= 0 && (cfg.championship.is_some() || (stake == 0 && !permanent)));
             if gear == Loadout::Unarmed {
                 let a = &ex.accounts[account];
-                if !a.permanent.is_empty() || a.bag
+                if a.permanent.values().any(|record| record.lasts_through(tick + cfg.lock_ticks)) || a.bag
                     .keys()
                     .any(|asset| matches!(asset, Asset::Gear(g) if a.can_equip(g.kind) && a.ready_gear(*g) > 0))
                 {
@@ -163,10 +165,12 @@ impl Table {
                         a.fielded_kinds |= 1 << g.kind as u8;
                     }
                     if permanent {
-                        a.permanent
+                        let record = a
+                            .permanent
                             .get_mut(&g)
-                            .expect("bound equipment owned by participant")
-                            .starts += 1;
+                            .expect("bound equipment owned by participant");
+                        assert!(record.lasts_through(tick + cfg.lock_ticks));
+                        record.starts += 1;
                     } else {
                         assert!(a.ready_gear(g) > 0);
                         a.add(Asset::Gear(g), -1);

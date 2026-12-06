@@ -8,12 +8,24 @@
 
 ```powershell
 python -c "import subprocess; from tools.build_release import windows_build_budget; n=windows_build_budget(); subprocess.run(['cargo','build','--release','-p','beast-market','--jobs',str(n)],check=True)"
-.\target\release\beast-market.exe --seed 101001 --out runs/beast-v15-101001
+.\target\release\beast-market.exe --seed 101001 --out runs/beast-v16-101001
 ```
 
-模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 v15，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。[默认场景](../crates/beast-market/scenarios/v15.toml)
+模拟器单线程推进。Linux 可用 `cargo run --release -p beast-market -- --seed 101001`。程序默认内置 v16，也接受旧版场景 TOML 作为位置参数。输出目录中同名赛季文件会被本次结果覆盖。[默认场景](../crates/beast-market/scenarios/v16.toml)
+
+## v16 限时装备与 48 tick 风期
+
+可以按原绑定配方把一件普通装备做成限时装，固定品种和等级，免战斗磨损。从打造成功开始计时 **144 tick**，闲置也计时。只可携带它参加能在到期时或之前结算的整桌。到期桌若仍待结算，先发放赛果，再销毁装备。销毁不返主件、不返材料、不返现金，重新打造要另备主件。普通耐久装和原升级配方继续可用。
+
+公开风向按虎、狮、豹、鼠、象轮换，每段 **48 tick**。风期 `wind_ticks` 与寿命 `equipment_lifetime_ticks` 独立。旧场景省略寿命参数时继续使用永久绑定。默认风向打满一轮为 240 tick。到期事件包含该件装备的参赛次数、夺冠次数和销毁材料点，仍未到期的绑定装备列在 `bound-equipment.csv`。现金和五种材料账每 tick 对账。
+
+从仓库根目录执行 `python tools/study_beast_expiry.py runs/beast-timed-wind-81101 --run`，可运行相同种子下永久与限时、24 与 48 tick 的四组对照。省略 `--run` 可复查已有赛季。
+
+种子 81101 的 48 tick 对照中，限时装使成交从 257.84 万笔增至 410.47 万笔，成交件数从 928.84 万降至 907.00 万。14 级以上席位从 59.22% 降至 2.00%，整季销毁 142,193 件。新顺风品种相对两个连续未换风的品种，在开风首 8 tick 的价格涨幅中位数为 +3.79%，到本轮末为 −0.56%，交风后首 8 tick 为 −2.99%，均以接风前最后 8 tick 为基准。这是一个种子的结果，供后续对照复核。
 
 ## v15 押金兑现和逐轮决策
+
+现行胜率规则自 v15 引入。同级、同押金、双方均无顺风加成时，常规上位对下位的胜率为 65%，鼠对象为 75%，同品种为 50%。计算时将品种对局、装备等级、风向和押金换成战力分，胜率为 `1 / (1 + 10^(-分差/400))`，再限制在 5%–95%。常规克制约 107.54 分，鼠对象约 190.85 分，每级约 31.67 分，顺风约 95.42 分。押金按现有的递减公式加分。领先约 512 分即到 95% 封顶。早期 v15 实验使用常规 60% 和 4%–96% 的胜率范围。
 
 进四强后，玩家可以在半决赛配对前主动撤退，当场拿回本人原始押金的 80%。决赛开打前撤退可拿回 95%。返款精确到分并向下取整，退出后占用时间仍到本桌解锁。选择继续后若被淘汰，本轮可兑现的部分留在奖池。零押金仍可入场、争夺名次和获得装备。
 

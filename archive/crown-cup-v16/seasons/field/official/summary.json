@@ -1,0 +1,322 @@
+{
+  "adaptive_quotes": {
+    "fast_ask_units": 3991253,
+    "gear_examples": [
+      {
+        "asset": "Tiger-L0-D8",
+        "next_ask_tick": 0,
+        "next_cents": 132191,
+        "next_fill_tick": 0,
+        "previous_ask_tick": 0,
+        "previous_cents": 126600,
+        "previous_fill_tick": 0,
+        "seller": 4806
+      },
+      {
+        "asset": "Elephant-L0-D8",
+        "next_ask_tick": 0,
+        "next_cents": 177168,
+        "next_fill_tick": 0,
+        "previous_ask_tick": 0,
+        "previous_cents": 168800,
+        "previous_fill_tick": 0,
+        "seller": 4812
+      },
+      {
+        "asset": "Lion-L0-D8",
+        "next_ask_tick": 0,
+        "next_cents": 156479,
+        "next_fill_tick": 0,
+        "previous_ask_tick": 0,
+        "previous_cents": 147700,
+        "previous_fill_tick": 0,
+        "seller": 4809
+      },
+      {
+        "asset": "Tiger-L0-D8",
+        "next_ask_tick": 0,
+        "next_cents": 136212,
+        "next_fill_tick": 0,
+        "previous_ask_tick": 0,
+        "previous_cents": 128800,
+        "previous_fill_tick": 0,
+        "seller": 4807
+      },
+      {
+        "asset": "Tiger-L0-D8",
+        "next_ask_tick": 0,
+        "next_cents": 138538,
+        "next_fill_tick": 0,
+        "previous_ask_tick": 0,
+        "previous_cents": 131000,
+        "previous_fill_tick": 0,
+        "seller": 4808
+      }
+    ],
+    "locked_maker_units": 2651361,
+    "passive_project_units": 3824008,
+    "raised_orders": 360541,
+    "raised_units_cancelled": 2724700,
+    "raised_units_filled": 1441812,
+    "raised_units_offered": 4166512,
+    "volume_probe_example": {
+      "asset": "Lion-L0-D8",
+      "next_ask_tick": 60,
+      "next_cents": 857708,
+      "next_fill_tick": 60,
+      "previous_ask_tick": 49,
+      "previous_cents": 777257,
+      "previous_fill_tick": 49,
+      "seller": 994
+    },
+    "volume_probe_fills": 133235,
+    "volume_probe_fills_within_two": 132329,
+    "volume_probes": 133696
+  },
+  "binding_fees_cents": 11676135000,
+  "config": {
+    "active_campaign": true,
+    "adaptive_market": true,
+    "allow_forging": false,
+    "arena_rules": "open",
+    "base_prices_cents": [
+      80000,
+      100000,
+      120000,
+      140000,
+      160000
+    ],
+    "beast_loot": true,
+    "championship": {
+      "base_market": true,
+      "binding_access_percent": 100,
+      "binding_fee_cents": 10000,
+      "cashout": {
+        "mirror": false,
+        "policy_percent": 100,
+        "refund_percent": [
+          80,
+          95
+        ]
+      },
+      "crown_seekers_percent": 60,
+      "duel_win_cap_percent": 95,
+      "early_awards": {
+        "champion_extra": 0,
+        "top_four": 4
+      },
+      "equipment_lifetime_ticks": 144,
+      "late_awards": {
+        "champion_extra": 4,
+        "top_four": 4
+      },
+      "late_drop_multiplier": 2,
+      "material_intensive": true,
+      "mouse_counter_chance": 0.75,
+      "plan_progression": true,
+      "small_steps": true,
+      "stake_scale_cents": 120000,
+      "standard_matchup_chance": 0.65,
+      "uniform_matchups": true,
+      "volume_probing": true,
+      "wagers_cents": [
+        0,
+        20000,
+        50000,
+        100000,
+        200000,
+        400000,
+        800000,
+        1600000
+      ],
+      "wind_bonus": 0.5,
+      "wind_ticks": 48
+    },
+    "cup_team_size": 200,
+    "entry_fee_cents": 0,
+    "equipment_planner_percent": 100,
+    "featured_level_bonus": 0.0,
+    "graded_durability": true,
+    "leopard_drop_chance": 0.75,
+    "leopard_end": 48,
+    "leopard_start": 24,
+    "lock_ticks": 4,
+    "market_access_percent": 100,
+    "market_makers": {
+      "cash_cents": 19200000,
+      "inventory": 160,
+      "lot": 40,
+      "min_half_spread_bps": 550,
+      "per_kind": 3
+    },
+    "observe_block_orders": true,
+    "opening_cash_cents": 3300000,
+    "opening_per_kind": 2,
+    "planner_percent": 50,
+    "players": 4800,
+    "procurement_percent": 100,
+    "purchase_delay_ticks": 1,
+    "purse_cents": 800000,
+    "seed": 7681595545199242,
+    "specialties": true,
+    "ticks": 4800,
+    "treasury_cents": 0,
+    "two_sided_quotes": true,
+    "unarmed_win_chance": 0.35,
+    "upgrade_fee_cents": 2500,
+    "use_value_percent": 100,
+    "valuation_history_ticks": 600,
+    "valuation_min_units": 10,
+    "valuation_ticks": 30
+  },
+  "forge_fees_cents": 0,
+  "initial_cash_with_treasury_cents": 16128000000,
+  "initial_material_points": [
+    80640,
+    80640,
+    80640,
+    80640,
+    80640
+  ],
+  "last_multi_seller_ioc20": {
+    "asset": "Tiger-L0-D8",
+    "buyer": 2773,
+    "cost_with_fees_cents": 1543753,
+    "legs": [
+      {
+        "price_cents": 74323,
+        "qty": 1,
+        "seller": 3525
+      },
+      {
+        "price_cents": 74324,
+        "qty": 1,
+        "seller": 536
+      },
+      {
+        "price_cents": 75128,
+        "qty": 1,
+        "seller": 1455
+      },
+      {
+        "price_cents": 75129,
+        "qty": 3,
+        "seller": 694
+      },
+      {
+        "price_cents": 76171,
+        "qty": 3,
+        "seller": 583
+      },
+      {
+        "price_cents": 78706,
+        "qty": 11,
+        "seller": 4806
+      }
+    ],
+    "tick": 4784
+  },
+  "ledger": {
+    "audits": 4802,
+    "base_prizes": 408647200000,
+    "broken_retirements": 0,
+    "champion_principal": 226896920000,
+    "distributed_stakes": 1178667560000,
+    "drops_by_kind": [
+      1834887,
+      1862712,
+      1831368,
+      1830796,
+      1833401
+    ],
+    "duels": 3473517,
+    "duels_by_round": [
+      2043236,
+      926199,
+      504082
+    ],
+    "eliminations": 3473517,
+    "entry_fees": 0,
+    "expired_equipment": 132598,
+    "expired_points": [
+      7815654,
+      6714033,
+      6817071,
+      7053213,
+      7059582
+    ],
+    "extracted_units": [
+      1834887,
+      1862712,
+      1831368,
+      1830796,
+      1833401
+    ],
+    "field": [
+      1500657,
+      666729,
+      1029955,
+      1848493,
+      1812183
+    ],
+    "forged": 0,
+    "minted_cash_cents": 408647200000,
+    "minted_points": [
+      14679096,
+      14901696,
+      14650944,
+      14646368,
+      14667208
+    ],
+    "produced_units": [
+      1834887,
+      1862712,
+      1831368,
+      1830796,
+      1833401
+    ],
+    "recovered_points": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "retreats": 102146,
+    "staked_cents": 1178667560000,
+    "tables": 510809,
+    "unarmed_starts": 81326,
+    "unarmed_with_ready_gear": 81236,
+    "withdrawn_stakes": 12246316500,
+    "worn_points": [
+      5621734,
+      5743552,
+      6091715,
+      6448887,
+      6328511
+    ]
+  },
+  "participants": 4800,
+  "trade_fees_cents": 343094912,
+  "trades": 4833698,
+  "trades_during_tables": 3461096,
+  "treasury_cents": 21167204912,
+  "upgrade_fees_cents": 9147975000,
+  "upgrade_purchase_seller_cents": [
+    98687660836,
+    69898977978,
+    89411779177,
+    145840323101,
+    126086414721
+  ],
+  "upgrade_wear_points": [
+    629404,
+    652911,
+    773143,
+    670456,
+    669235
+  ],
+  "upgrades": 1379644,
+  "winner": 3681,
+  "winner_assets_cents": 195066693
+}

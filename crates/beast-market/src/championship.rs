@@ -1,6 +1,8 @@
 use crate::{arena::bout_probability, model::*};
 use serde::{Deserialize, Serialize};
 
+const POINTS_PER_ODDS_DECADE: f64 = 400.;
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Championship {
@@ -14,8 +16,12 @@ pub struct Championship {
     pub volume_probing: bool,
     #[serde(default)]
     pub uniform_matchups: bool,
-    #[serde(default = "standard_advantage")]
+    #[serde(default = "default_matchup_chance")]
+    pub standard_matchup_chance: f64,
+    #[serde(default = "default_matchup_chance")]
     pub mouse_counter_chance: f64,
+    #[serde(default = "default_duel_win_cap_percent")]
+    pub duel_win_cap_percent: u8,
     #[serde(default)]
     pub plan_progression: bool,
     #[serde(default)]
@@ -26,6 +32,8 @@ pub struct Championship {
     pub wind_bonus: f64,
     pub stake_scale_cents: i64,
     pub binding_fee_cents: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equipment_lifetime_ticks: Option<u32>,
     #[serde(default = "crate::model::full_access")]
     pub binding_access_percent: u8,
     pub crown_seekers_percent: u8,
@@ -92,8 +100,12 @@ impl From<Loadout> for Entry {
     }
 }
 
-fn standard_advantage() -> f64 {
+fn default_matchup_chance() -> f64 {
     0.60
+}
+
+fn default_duel_win_cap_percent() -> u8 {
+    96
 }
 
 pub fn default_wagers() -> [i64; 8] {
@@ -160,6 +172,13 @@ impl Championship {
                 1.
             }
     }
+    pub fn duel_win_bounds(self) -> [f64; 2] {
+        [
+            f64::from(100 - self.duel_win_cap_percent) / 100.,
+            f64::from(self.duel_win_cap_percent) / 100.,
+        ]
+    }
+
     pub fn odds(self, a: Entry, b: Entry, wind: Kind, unarmed: f64) -> f64 {
         let normalized = |x| match x {
             Loadout::Equipped(g) if self.small_steps => (
@@ -175,8 +194,8 @@ impl Championship {
                 let base = match (x.kind, y.kind) {
                     (Kind::Mouse, Kind::Elephant) => self.mouse_counter_chance,
                     (Kind::Elephant, Kind::Mouse) => 1. - self.mouse_counter_chance,
-                    (x, y) if x > y => standard_advantage(),
-                    (x, y) if x < y => 1. - standard_advantage(),
+                    (x, y) if x > y => self.standard_matchup_chance,
+                    (x, y) if x < y => 1. - self.standard_matchup_chance,
                     _ => 0.50,
                 };
                 (base, f64::from(x.level) - f64::from(y.level))
@@ -185,12 +204,10 @@ impl Championship {
         };
         let advantage = levels + la - lb + self.boost(a.gear, a.stake as f64, wind)
             - self.boost(b.gear, b.stake as f64, wind);
-        // The fight's probability cap still applies at arbitrarily large grade gaps.
-        if self.small_steps && advantage.abs() > 100. {
-            let log_odds = base.ln() - (-base).ln_1p() + advantage * 3_f64.ln();
-            return (1. / (1. + (-log_odds).exp())).clamp(0.04, 0.96);
-        }
-        let factor = 3_f64.powf(advantage);
-        (base * factor / (1. - base + base * factor)).clamp(0.04, 0.96)
+        let matchup_points = POINTS_PER_ODDS_DECADE * (base / (1. - base)).log10();
+        let advantage_points = (POINTS_PER_ODDS_DECADE * 3_f64.log10()) * advantage;
+        let score = matchup_points + advantage_points;
+        let [min, max] = self.duel_win_bounds();
+        (1. / (1. + 10_f64.powf(-score / POINTS_PER_ODDS_DECADE))).clamp(min, max)
     }
 }

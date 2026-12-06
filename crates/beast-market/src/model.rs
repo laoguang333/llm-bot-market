@@ -389,8 +389,13 @@ impl Config {
                     && (!c.material_intensive || c.small_steps)
                     && c.wagers_cents[0] == 0
                     && c.wagers_cents.windows(2).all(|w| w[0] < w[1])
+                    && (0.5..1.).contains(&c.standard_matchup_chance)
                     && (0.5..=0.96).contains(&c.mouse_counter_chance)
+                    && (50..=99).contains(&c.duel_win_cap_percent)
                     && c.wind_ticks > 0
+                    && c.equipment_lifetime_ticks.is_none_or(|life| {
+                        life >= self.lock_ticks && self.ticks.checked_add(life).is_some()
+                    })
                     && (0.0..=5.).contains(&c.wind_bonus)
                     && c.stake_scale_cents > 0
                     && (1..=i64::MAX / 128).contains(&c.binding_fee_cents)
@@ -602,8 +607,14 @@ pub struct Stats {
 
 #[derive(Default)]
 pub struct BoundRecord {
+    pub expires_at: Option<u32>,
     pub starts: u32,
     pub crowns: u32,
+}
+impl BoundRecord {
+    pub fn lasts_through(&self, tick: u32) -> bool {
+        self.expires_at.is_none_or(|end| end >= tick)
+    }
 }
 pub struct Account {
     pub plans_cashout: bool,

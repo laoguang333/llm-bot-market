@@ -150,7 +150,11 @@ fn audit(
             "wallet/lock at {tick}"
         );
         cash += a.cash;
-        for &g in a.permanent.keys() {
+        for (&g, record) in &a.permanent {
+            ensure!(
+                record.expires_at.is_none_or(|end| end > tick),
+                "expired equipment at {tick}"
+            );
             points[g.kind as usize] += ex.recipe.points(Asset::Gear(g));
         }
         for (&g, batches) in &a.waiting {
@@ -196,7 +200,8 @@ fn audit(
     for i in 0..5 {
         ensure!(
             points[i]
-                == mass[i] + l.minted_points[i] - l.worn_points[i] + l.recovered_points[i]
+                == mass[i] + l.minted_points[i] - l.worn_points[i] - l.expired_points[i]
+                    + l.recovered_points[i]
                     - ex.upgrade_waste[i],
             "material at tick {tick}, kind {i}"
         );
@@ -241,10 +246,11 @@ fn record_binding(
     log: &mut impl Write,
 ) -> Result<()> {
     ensure!(ex.bind(id, tick, g, cfg), "unavailable binding recipe");
-    event(
-        log,
-        json!({"event":"bind","account":id,"tick":tick,"gear":g,"fee_cents":cfg.championship.unwrap().bind_fee(g)}),
-    )
+    let mut row = json!({"event":"bind","account":id,"tick":tick,"gear":g,"fee_cents":cfg.championship.unwrap().bind_fee(g)});
+    if let Some(end) = ex.accounts[id].permanent[&g].expires_at {
+        row["expires_at"] = json!(end);
+    }
+    event(log, row)
 }
 
 pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
@@ -347,6 +353,16 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
                 tables[i].advance(tick, &mut ex, &mut l, &mut arena_rng, &mut log)?;
                 i += 1;
             }
+        }
+        for (id, gear, record) in ex.expire_bindings(tick) {
+            let points = ex.recipe.points(Asset::Gear(gear));
+            l.expired_points[gear.kind as usize] += points;
+            l.expired_equipment += 1;
+            event(
+                &mut log,
+                json!({"event":"equipment_expired","account":id,"tick":tick,
+                "gear":gear,"starts":record.starts,"crowns":record.crowns,"destroyed_points":points}),
+            )?;
         }
         if tick < cfg.ticks {
             if let Some(m) = cfg.market_makers {
@@ -708,18 +724,33 @@ pub fn run(cfg: &Config, dir: &Path) -> Result<Value> {
             }
         }
         route_file.flush()?;
-        let mut bound = file("permanent.csv")?;
-        writeln!(
+        let timed = cfg
+            .championship
+            .is_some_and(|c| c.equipment_lifetime_ticks.is_some());
+        let mut bound = file(if timed {
+            "bound-equipment.csv"
+        } else {
+            "permanent.csv"
+        })?;
+        write!(
             bound,
             "account,kind,level,durability_at_binding,starts,crowns"
         )?;
+        if timed {
+            write!(bound, ",expires_at")?;
+        }
+        writeln!(bound)?;
         for (id, a) in ex.accounts.iter().enumerate() {
             for (g, record) in &a.permanent {
-                writeln!(
+                write!(
                     bound,
                     "{id},{:?},{},{},{},{}",
                     g.kind, g.level, g.durability, record.starts, record.crowns
                 )?;
+                if let Some(end) = record.expires_at {
+                    write!(bound, ",{end}")?;
+                }
+                writeln!(bound)?;
             }
         }
         bound.flush()?;

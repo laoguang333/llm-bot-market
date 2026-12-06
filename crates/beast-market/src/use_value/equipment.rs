@@ -343,13 +343,13 @@ impl Prices {
             .filter(|g| g.kind == kind)
             .map(|g| g.level)
             .max();
-        let first = (start.level + 1).max(bound.map_or(1, |l| l + 1));
+        let first = if c.equipment_lifetime_ticks.is_some() {
+            start.level + 1
+        } else {
+            (start.level + 1).max(bound.map_or(1, |l| l + 1))
+        };
         let value = |gear, cash| self.wager_with(gear, None, a, cfg, cash, true).1;
-        let baseline = a
-            .permanent
-            .keys()
-            .map(|&g| value(Loadout::Equipped(g), a.cash))
-            .fold(value(Loadout::Unarmed, a.cash), f64::max);
+        let baseline = self.bound_baseline(a, cfg, |gear| value(gear, a.cash));
         let remaining = self.future_uses(a, cfg, 0);
         let life = |g: Gear| (f64::from(g.durability) / self.outlook(g).wear).max(1.);
         // Another ordinary piece can be saved for later. Charge its displaced play
@@ -385,7 +385,7 @@ impl Prices {
             };
             let usual = (sale as f64).max(advantage * remaining.min(life(g)));
             if a.may_bind && bound.is_none_or(|l| g.level > l) && c.bind_fee(g) <= a.cash {
-                usual.max(advantage * remaining - c.bind_fee(g) as f64)
+                usual.max(advantage * self.bound_uses(a, cfg, remaining) - c.bind_fee(g) as f64)
             } else {
                 usual
             }
@@ -453,7 +453,7 @@ impl Prices {
             let invested = procurement as f64 + material_exit(copies - missing) as f64;
             for (reserve, uses) in [
                 (fees, games.min(life(goal))),
-                (fees + c.bind_fee(goal), games),
+                (fees + c.bind_fee(goal), self.bound_uses(a, cfg, games)),
             ] {
                 if (reserve != fees && !a.may_bind) || procurement > budget - reserve {
                     continue;

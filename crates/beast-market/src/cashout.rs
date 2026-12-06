@@ -22,7 +22,7 @@ impl Calibration {
             *error *= 0.5;
         }
     }
-    pub fn chances(&self, p: f64) -> [f64; 3] {
+    pub fn chances(&self, p: f64, [min, max]: [f64; 2]) -> [f64; 3] {
         // A small change in the raw odds should not jump to the full
         // correction of a neighbouring bin when comparing two wagers.
         let position = (10. * p - 0.5).clamp(0., 9.);
@@ -32,7 +32,7 @@ impl Calibration {
         std::array::from_fn(|round| {
             let (ln, le) = self.bins[lo][round];
             let (hn, he) = self.bins[hi][round];
-            (p + (1. - weight) * le / (48. + ln) + weight * he / (48. + hn)).clamp(0.04, 0.96)
+            (p + (1. - weight) * le / (48. + ln) + weight * he / (48. + hn)).clamp(min, max)
         })
     }
 }
@@ -186,12 +186,20 @@ mod tests {
         for _ in 0..48 {
             history.observe(0.55, 3, false);
         }
-        let [first, semi, final_win] = history.chances(0.55);
+        let bounds = [0.05, 0.95];
+        let [first, semi, final_win] = history.chances(0.55, bounds);
         assert_eq!([first, semi], [0.55; 2]);
         assert!((final_win - 0.275).abs() < 1e-9);
-        assert_eq!(history.chances(0.8), [0.8; 3]);
+        assert_eq!(history.chances(0.8, bounds), [0.8; 3]);
         history.decay();
-        assert!(history.chances(0.55)[2] > final_win);
+        assert!(history.chances(0.55, bounds)[2] > final_win);
+
+        for _ in 0..500 {
+            history.observe(0.92, 1, true);
+            history.observe(0.08, 2, false);
+        }
+        assert_eq!(history.chances(0.95, bounds)[0], 0.95);
+        assert_eq!(history.chances(0.05, bounds)[1], 0.05);
     }
 
     #[test]

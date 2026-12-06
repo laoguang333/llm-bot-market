@@ -44,7 +44,7 @@ fn main() -> Result<()> {
         Some(path) => {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?
         }
-        None => include_str!("../scenarios/v15.toml").to_owned(),
+        None => include_str!("../scenarios/v16.toml").to_owned(),
     };
     let mut cfg: Config = toml::from_str(&source)?;
     if let Some(s) = seed {
@@ -52,7 +52,12 @@ fn main() -> Result<()> {
     }
     cfg.validate()?;
     let dir = output.unwrap_or_else(|| {
-        let version = if cfg.championship.and_then(|c| c.cashout).is_some() {
+        let version = if cfg
+            .championship
+            .is_some_and(|c| c.equipment_lifetime_ticks.is_some())
+        {
+            "v16"
+        } else if cfg.championship.and_then(|c| c.cashout).is_some() {
             "v15"
         } else if cfg.two_sided_quotes {
             "v14"

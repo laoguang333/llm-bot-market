@@ -133,6 +133,34 @@ fn uniform_matchups_cover_every_order_and_the_mouse_counter() {
 }
 
 #[test]
+fn v15_scores_matchups_and_caps_both_sides_at_five_and_ninety_five_percent() {
+    let cfg: Config = toml::from_str(include_str!("../scenarios/v15.toml")).unwrap();
+    cfg.validate().unwrap();
+    let rules = cfg.championship.unwrap();
+    let entry = |kind, level| {
+        Loadout::Equipped(Gear {
+            level,
+            ..Gear::new(kind)
+        })
+        .into()
+    };
+    let mouse = entry(Kind::Mouse, 0);
+    let elephant = entry(Kind::Elephant, 0);
+    let leopard = entry(Kind::Leopard, 0);
+    let tiger = entry(Kind::Tiger, 0);
+    let odds = |a, b, wind| rules.odds(a, b, wind, cfg.unarmed_win_chance);
+
+    assert!((odds(tiger, leopard, Kind::Lion) - 0.65).abs() < 1e-12);
+    assert!((odds(leopard, tiger, Kind::Lion) - 0.35).abs() < 1e-12);
+    assert!((odds(mouse, elephant, Kind::Lion) - 0.75).abs() < 1e-12);
+    assert!((odds(leopard, tiger, Kind::Leopard) - 0.4825737949439924).abs() < 1e-12);
+    assert!(odds(entry(Kind::Leopard, 1), tiger, Kind::Leopard) > 0.5);
+    let strong = entry(Kind::Mouse, 10_000);
+    assert_eq!(odds(strong, mouse, Kind::Lion), 0.95);
+    assert_eq!(odds(mouse, strong, Kind::Lion), 0.05);
+}
+
+#[test]
 fn fifo_and_partial_fill_reservations_reconcile() {
     let asset = Asset::Gear(Gear::new(Kind::Lion));
     let mut ex = Exchange::new((0..3).map(|_| Account::new(50_000)).collect(), 0, 0);
@@ -743,6 +771,70 @@ fn permanent_pieces_leave_the_market_and_keep_their_grade_and_condition() {
             .sum::<u32>(),
         2
     );
+}
+
+#[test]
+fn timed_equipment_finishes_its_last_table_then_is_destroyed() {
+    use crate::arena::{Ledger, Table};
+    use crate::championship::Entry;
+    use rand::{rngs::StdRng, SeedableRng};
+
+    let mut cfg: Config = toml::from_str(include_str!("../scenarios/v16.toml")).unwrap();
+    assert_eq!(
+        cfg.championship.unwrap().equipment_lifetime_ticks,
+        Some(144)
+    );
+    assert_eq!(cfg.championship.unwrap().wind_ticks, 48);
+    cfg.championship.as_mut().unwrap().equipment_lifetime_ticks = Some(8);
+    cfg.validate().unwrap();
+    let mut ex = Exchange::new((0..8).map(|_| Account::new(100_000)).collect(), 0, 1);
+    ex.recipe = cfg.recipe();
+    let gear = ex.recipe.base(Kind::Tiger);
+    let asset = Asset::Gear(gear);
+    ex.accounts[0].add(asset, 1);
+    assert!(ex.bind(0, 10, gear, &cfg));
+    assert_eq!(ex.accounts[0].qty(asset), 0);
+    assert!(ex.accounts[0].permanent[&gear].lasts_through(18));
+    assert!(!ex.accounts[0].permanent[&gear].lasts_through(19));
+    for tick in 11..14 {
+        assert!(ex.expire_bindings(tick).is_empty());
+    }
+    let mut players: Vec<_> = (0..8)
+        .map(|id| (id, Entry::from(Loadout::Unarmed)))
+        .collect();
+    players[0].1 = Entry {
+        gear: Loadout::Equipped(gear),
+        permanent: true,
+        stake: 0,
+    };
+    let mut ledger = Ledger::default();
+    let mut uniforms = StdRng::seed_from_u64(22);
+    let mut log = Vec::new();
+    let mut table = Table::open(1, 14, &players, &mut ex, &cfg, &mut ledger);
+    for tick in 15..18 {
+        table
+            .advance(tick, &mut ex, &mut ledger, &mut uniforms, &mut log)
+            .unwrap();
+        assert!(ex.expire_bindings(tick).is_empty());
+    }
+    table
+        .finish(18, &mut ex, &mut ledger, &mut uniforms, &mut log)
+        .unwrap();
+    let stock_after_awards = ex.accounts[0].qty(asset);
+    let cash_after_awards = ex.accounts[0].cash;
+    let expired = ex.expire_bindings(18);
+    assert_eq!(expired.len(), 1);
+    assert_eq!(
+        (expired[0].0, expired[0].1, expired[0].2.starts),
+        (0, gear, 1)
+    );
+    assert!(ex.accounts[0].permanent.is_empty());
+    assert_eq!(ex.accounts[0].qty(asset), stock_after_awards);
+    assert_eq!(ex.accounts[0].cash, cash_after_awards);
+    assert!(ex.expire_bindings(18).is_empty());
+    ex.accounts[0].add(asset, 1);
+    assert!(ex.bind(0, 18, gear, &cfg));
+    assert_eq!(ex.accounts[0].permanent[&gear].expires_at, Some(26));
 }
 
 #[test]
