@@ -25,16 +25,52 @@ impl Prices {
         }
     }
 
+    // Only the independent route search reads the opening snapshot. A resting
+    // order may fill before this account acts, invalidating all of its routes.
+    // Always price the final offer against the live book in application order.
+    pub(in crate::use_value) fn plan_routes(
+        &self,
+        accounts: &[Account],
+        cfg: &Config,
+    ) -> Arc<Vec<Option<Routes>>> {
+        let mut routes: Vec<_> = accounts.iter().map(|_| None).collect();
+        let size = accounts.len().div_ceil(workers());
+        let plan = |accounts: &[Account], slots: &mut [Option<Routes>]| {
+            for (a, slot) in accounts.iter().zip(slots) {
+                if a.unlock <= self.tick
+                    && a.procurement
+                    && a.equipment_planner
+                    && a.match_purchase.is_none()
+                {
+                    *slot = Some(Routes {
+                        buys: a.stats.buys,
+                        sells: a.stats.sells,
+                        projects: KINDS.map(|k| self.upgrade_project(a, k, cfg)),
+                    });
+                }
+            }
+        };
+        std::thread::scope(|scope| {
+            let mut chunks = accounts.chunks(size).zip(routes.chunks_mut(size));
+            let (first, slots) = chunks.next().unwrap();
+            for (accounts, slots) in chunks {
+                scope.spawn(move || plan(accounts, slots));
+            }
+            plan(first, slots);
+        });
+        Arc::new(routes)
+    }
+
     fn workshop_offer(
         &self,
         a: &Account,
         ex: &Exchange,
         cfg: &Config,
-        kind: Kind,
+        project: (Kind, UpgradeProject),
         entry_value: f64,
         purchase_wait_cost: Option<f64>,
     ) -> Option<(EntryPlan, f64)> {
-        let p = self.upgrade_project(a, kind, cfg)?;
+        let (kind, p) = project;
         if let Some(main) = p.main.filter(|g| a.can_feed_copies(*g, cfg.recipe())) {
             if purchase_wait_cost.is_some() || p.missing == 0 {
                 return Some((
@@ -256,8 +292,24 @@ impl Prices {
         } else {
             now * f64::from(delay) * rate.min(1. / f64::from(lock))
         };
+        let cached = self
+            .routes
+            .get(id)
+            .and_then(Option::as_ref)
+            .filter(|r| r.buys == a.stats.buys && r.sells == a.stats.sells);
         let projects = KINDS.into_iter().filter_map(|kind| {
-            self.workshop_offer(a, ex, cfg, kind, now, can_buy.then_some(wait_cost))
+            let project = match cached {
+                Some(r) => r.projects[kind as usize],
+                None => self.upgrade_project(a, kind, cfg),
+            }?;
+            self.workshop_offer(
+                a,
+                ex,
+                cfg,
+                (kind, project),
+                now,
+                can_buy.then_some(wait_cost),
+            )
         });
         let finished = can_buy
             .then(|| delivery.finished_offer(a, ex, cfg, wait_cost))

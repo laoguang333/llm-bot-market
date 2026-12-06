@@ -62,8 +62,7 @@ impl Payoffs {
         refund + share * (self.pot - refund - winner_stake)
     }
     fn wear(self, p: f64, prior_wins: u32) -> f64 {
-        let left = self.durability.saturating_sub(prior_wins);
-        self.wear_per_point * (p * f64::from(left.min(1)) + (1. - p) * f64::from(left.min(2)))
+        wear_cost(self.durability, self.wear_per_point, p, prior_wins)
     }
     fn final_options(self, p: f64, other: f64, prior_wins: u32) -> (f64, f64) {
         (
@@ -75,13 +74,73 @@ impl Payoffs {
         let (stop, play) = self.final_options(p, other, prior_wins);
         stop.max(play)
     }
-    pub fn opening_value(self, [first, semi, last]: [f64; 3], other: f64, four_drops: f64) -> f64 {
+    #[cfg(test)]
+    fn opening_value(self, [first, semi, last]: [f64; 3], other: f64, four_drops: f64) -> f64 {
         // Before seating, opponents' actual stakes are unknown.
         let final_value = self.final_value(last, other, 2);
         let play = semi * final_value + (1. - semi) * self.placed(0.15, other) - self.wear(semi, 1);
         first * (four_drops + play.max(self.withdraw(2, other)))
             - self.wear(first, 0)
             - self.stake as f64
+    }
+}
+
+fn wear_cost(durability: u32, price: f64, p: f64, prior_wins: u32) -> f64 {
+    let left = durability.saturating_sub(prior_wins);
+    price * (p * f64::from(left.min(1)) + (1. - p) * f64::from(left.min(2)))
+}
+
+// Before seating, the pot and withdrawal terms depend only on the public
+// stake tier. After seating, Field uses the actual opponents instead.
+#[derive(Clone, Copy)]
+pub(super) struct Opening {
+    champion: f64,
+    runner_up: f64,
+    top_four: f64,
+    stop_semi: f64,
+    stop_final: f64,
+    stake: f64,
+}
+
+impl Opening {
+    pub fn new(rules: Cashout, purse: i64, other: f64, stake: i64) -> Self {
+        let money = Payoffs {
+            rules,
+            pot: purse as f64 + 7. * other + stake as f64,
+            stake,
+            crown_extra: 0.,
+            durability: 0,
+            wear_per_point: 0.,
+        };
+        Self {
+            champion: money.champion(),
+            runner_up: money.placed(0.25, other),
+            top_four: money.placed(0.15, other),
+            stop_semi: money.withdraw(2, other),
+            stop_final: money.withdraw(3, other),
+            stake: stake as f64,
+        }
+    }
+
+    #[inline]
+    pub fn value(
+        &self,
+        [first, semi, last]: [f64; 3],
+        extra: f64,
+        drops: f64,
+        durability: u32,
+        wear_per_point: f64,
+    ) -> f64 {
+        let wear = |p, wins| wear_cost(durability, wear_per_point, p, wins);
+        let final_play = last * (self.champion + extra) + (1. - last) * self.runner_up;
+        let semi_loss = (1. - semi) * self.top_four;
+        if wear_per_point == 0. {
+            let play = semi * self.stop_final.max(final_play) + semi_loss;
+            return first * (drops + play.max(self.stop_semi)) - self.stake;
+        }
+        let play =
+            semi * self.stop_final.max(final_play - wear(last, 2)) + semi_loss - wear(semi, 1);
+        first * (drops + play.max(self.stop_semi)) - wear(first, 0) - self.stake
     }
 }
 
@@ -157,6 +216,43 @@ pub fn durability(gear: Loadout) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_opening_terms_match_direct_backward_induction() {
+        let rules = Cashout {
+            refund_percent: [80, 95],
+            policy_percent: 100,
+            mirror: false,
+        };
+        for stake in [0, 21_003, 1_600_000] {
+            let other = 100_007.;
+            let public = Opening::new(rules, 800_000, other, stake);
+            for durability in 0..=5 {
+                for wear_per_point in [0., 13_001.7] {
+                    let money = Payoffs {
+                        rules,
+                        pot: 800_000. + 7. * other + stake as f64,
+                        stake,
+                        crown_extra: 44_444.3,
+                        durability,
+                        wear_per_point,
+                    };
+                    for rounds in [[0.05; 3], [0.9, 0.51, 0.1], [0.95; 3]] {
+                        assert_eq!(
+                            public.value(
+                                rounds,
+                                money.crown_extra,
+                                123.4,
+                                durability,
+                                wear_per_point
+                            ),
+                            money.opening_value(rounds, other, 123.4)
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn entry_prices_future_options_and_keeps_the_first_loss_at_risk() {

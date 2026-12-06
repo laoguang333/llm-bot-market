@@ -24,20 +24,45 @@ fn prints(ex: &Exchange, asset: Asset, tick: u32, window: u32, minimum: i64) -> 
     }
     let volume = prices.iter().map(|(_, n)| n).sum();
     let price = if volume >= minimum {
-        prices.sort_unstable();
-        let mut seen = 0;
-        prices
-            .into_iter()
-            .find(|(_, n)| {
-                seen += n;
-                seen >= volume / 2 + volume % 2
-            })
-            .map(|(p, _)| p)
+        weighted_price(&mut prices, volume / 2 + volume % 2)
     } else {
         None
     };
     Prints { price, volume }
 }
+// Find the first price crossing the target volume. Partition by the median
+// print so each pass discards at least half the rows, even with equal prices.
+fn weighted_price(mut rows: &mut [(i64, i64)], mut target: i64) -> Option<i64> {
+    while !rows.is_empty() {
+        let (left, pivot, right) = rows.select_nth_unstable_by_key(rows.len() / 2, |r| r.0);
+        let before = left.iter().map(|r| r.1).sum::<i64>();
+        if target <= before {
+            rows = left;
+        } else if target <= before + pivot.1 {
+            return Some(pivot.0);
+        } else {
+            target -= before + pivot.1;
+            rows = right;
+        }
+    }
+    None
+}
+
+#[test]
+fn weighted_selection_matches_sorted_volume_with_ties_and_blocks() {
+    let mut rows = [(9, 2), (1, 1), (7, 12), (3, 6), (9, 5), (7, 1), (4, 3)];
+    let mut sorted = rows;
+    sorted.sort_unstable();
+    let mut target = 0;
+    for (price, qty) in sorted {
+        for _ in 0..qty {
+            target += 1;
+            rows.rotate_left(1);
+            assert_eq!(weighted_price(&mut rows, target), Some(price));
+        }
+    }
+}
+
 /// Public marks use only trades from completed ticks.
 #[derive(Clone)]
 pub struct MarketMarks {

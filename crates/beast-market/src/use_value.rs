@@ -9,15 +9,42 @@ use crate::{
 use bot_api::Side;
 use rand::{seq::IteratorRandom, Rng};
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, OnceLock};
+
+// One process shares the CPU budget across the public estimates. The caller
+// is included, and the engine commits orders and draws randomness in sequence.
+fn workers() -> usize {
+    static COUNT: OnceLock<usize> = OnceLock::new();
+    *COUNT.get_or_init(|| {
+        let available = std::thread::available_parallelism().map_or(1, usize::from);
+        let budget = if cfg!(windows) {
+            (available / 2).max(1)
+        } else {
+            available
+        };
+        std::env::var("BEAST_THREADS")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(4)
+            .clamp(1, budget.min(4))
+    })
+}
 
 mod equipment;
 
 pub type Appearances = BTreeMap<Option<(Kind, u32)>, u64>;
 
-fn fighter_key(loadout: Loadout) -> Option<(Kind, u32)> {
-    match loadout {
-        Loadout::Equipped(g) => Some((g.kind, g.level)),
-        Loadout::Unarmed => None,
+#[derive(Clone, Copy)]
+pub(crate) struct Forecast {
+    pub raw: f64,
+    pub rounds: [f64; 3],
+}
+
+// Durability and ownership affect costs, but never the duel odds.
+fn fighter_index(fighter: Loadout) -> usize {
+    match fighter {
+        Loadout::Unarmed => 0,
+        Loadout::Equipped(g) => 1 + g.level as usize * KINDS.len() + g.kind as usize,
     }
 }
 
@@ -81,8 +108,10 @@ impl History {
                 .championship
                 .map(|c| c.drops(tick, cfg.ticks))
                 .unwrap_or_default(),
-            stake_odds: BTreeMap::new(),
-            planning_odds: BTreeMap::new(),
+            stake_odds: Vec::new(),
+            opening: None,
+            routes: Default::default(),
+            planning_odds: Vec::new(),
             plan_equipment: cfg.equipment_planner_percent > 0,
             supplies: equipment::supplies(ex, cfg.equipment_planner_percent > 0, tick),
             finished_offers: if cfg.procurement_percent > 0 {
@@ -114,29 +143,65 @@ impl History {
                 }
             },
         };
+        estimates.cache_opening();
         estimates.fill_cache(last_level.saturating_add(if estimates.plan_equipment {
             6
         } else {
             2
         }));
+        if cfg.procurement_percent > 0
+            && tick <= cfg.ticks - cfg.lock_ticks
+            && ex.competitors >= 512
+            && workers() > 1
+        {
+            estimates.routes = estimates.plan_routes(&ex.accounts[..ex.competitors], cfg);
+        }
         estimates
     }
 }
 impl Prices {
+    fn cache_opening(&mut self) {
+        self.opening = self.championship.and_then(|c| {
+            let rules = c.cashout?;
+            Some(c.wagers_cents.map(|stake| {
+                crate::cashout::Opening::new(rules, self.purse, self.mean_stake as f64, stake)
+            }))
+        });
+    }
     fn fill_cache(&mut self, max_level: u32) {
+        if let Some(c) = self.championship {
+            let neutral = Championship {
+                wind_bonus: 0.,
+                ..c
+            };
+            if self.plan_equipment
+                && self.planning_odds.is_empty()
+                && workers() > 1
+                && self.field.len() >= 16
+            {
+                (self.stake_odds, self.planning_odds) = std::thread::scope(|scope| {
+                    let planning = scope.spawn(|| self.forecasts(neutral, max_level));
+                    (self.forecasts(c, max_level), planning.join().unwrap())
+                });
+            } else {
+                self.stake_odds = self.forecasts(c, max_level);
+                // Delivery can change wind and prizes, never the neutral matchup.
+                if self.plan_equipment && self.planning_odds.is_empty() {
+                    self.planning_odds = self.forecasts(neutral, max_level);
+                }
+            }
+        }
         for k in KINDS {
             for level in 0..=max_level {
                 let g = Gear {
                     level,
                     ..Gear::new(k)
                 };
-                self.cache_stakes(Loadout::Equipped(g));
                 self.cache
                     .insert((k, level), self.compute(Loadout::Equipped(g)));
             }
         }
         if self.rules == ArenaRules::Open {
-            self.cache_stakes(Loadout::Unarmed);
             self.unarmed = Some(self.compute(Loadout::Unarmed));
         }
     }
@@ -153,7 +218,12 @@ impl Prices {
             return None;
         }
         let mut future = self.clone();
+        // Routes are valid only at the opening of the current entry phase.
+        future.routes = Arc::default();
         future.purse = purse;
+        if purse != self.purse {
+            future.cache_opening();
+        }
         future.wind = wind;
         future.drop_lots = lots;
         if wind != self.wind || lots != self.drop_lots {
@@ -179,8 +249,10 @@ pub struct Prices {
     wind: Kind,
     mean_stake: i64,
     drop_lots: crate::championship::Awards,
-    stake_odds: BTreeMap<Option<(Kind, u32)>, [f64; 8]>,
-    planning_odds: BTreeMap<Option<(Kind, u32)>, [f64; 8]>,
+    opening: Option<[crate::cashout::Opening; 8]>,
+    routes: Arc<Vec<Option<Routes>>>,
+    stake_odds: Vec<[Forecast; 8]>,
+    planning_odds: Vec<[Forecast; 8]>,
     plan_equipment: bool,
     supplies: [equipment::Supply; 5],
     finished_offers: Vec<Gear>,
@@ -194,6 +266,13 @@ pub struct Prices {
     resale: MarketMarks,
     drops: [f64; 2],
 }
+struct Routes {
+    buys: i64,
+    sells: i64,
+    projects: [Option<UpgradeProject>; 5],
+}
+
+#[derive(Clone, Copy)]
 struct UpgradeProject {
     main: Option<Gear>,
     missing: i64,
@@ -209,13 +288,18 @@ pub enum Preparation {
     Upgrade(Gear),
 }
 impl Prices {
-    pub fn opening_forecast(&self, entry: Entry) -> f64 {
+    /// Shared pre-table estimate for bots. Only public field observations and
+    /// completed duels are included. The three rounds use separate calibration.
+    pub(crate) fn entry_forecast(&self, entry: Entry) -> Forecast {
         let rules = self.championship.unwrap();
         let index = rules.wagers_cents.binary_search(&entry.stake);
-        if let (Ok(i), Some(odds)) = (index, self.stake_odds.get(&fighter_key(entry.gear))) {
+        if let (Ok(i), Some(odds)) = (index, self.stake_odds.get(fighter_index(entry.gear))) {
             return odds[i];
         }
-        self.win_probability(entry.gear, entry.stake)
+        self.forecast(entry.gear, entry.stake, rules)
+    }
+    pub fn opening_forecast(&self, entry: Entry) -> f64 {
+        self.entry_forecast(entry).raw
     }
     fn win_probability(&self, fighter: Loadout, stake: i64) -> f64 {
         self.field_probability(fighter, stake, self.championship)
@@ -249,25 +333,30 @@ impl Prices {
             .sum::<f64>()
             / total
     }
-    fn cache_stakes(&mut self, fighter: Loadout) {
-        if let Some(c) = self.championship {
-            let odds = c.wagers_cents.map(|s| self.win_probability(fighter, s));
-            let key = fighter_key(fighter);
-            self.stake_odds.insert(key, odds);
-            if self.plan_equipment && !self.planning_odds.contains_key(&key) {
-                let neutral = Championship {
-                    wind_bonus: 0.,
-                    ..c
-                };
-                let odds = c
-                    .wagers_cents
-                    .map(|s| self.field_probability(fighter, s, Some(neutral)));
-                self.planning_odds.insert(key, odds);
+    fn forecast(&self, fighter: Loadout, stake: i64, c: Championship) -> Forecast {
+        let raw = self.field_probability(fighter, stake, Some(c));
+        let rounds = self.fight_history.chances(raw, c.duel_win_bounds());
+        Forecast { raw, rounds }
+    }
+    fn forecasts(&self, c: Championship, max_level: u32) -> Vec<[Forecast; 8]> {
+        let row = |gear| c.wagers_cents.map(|s| self.forecast(gear, s, c));
+        let mut rows = Vec::with_capacity(1 + (max_level as usize + 1) * KINDS.len());
+        rows.push(row(Loadout::Unarmed));
+        for level in 0..=max_level {
+            for k in KINDS {
+                rows.push(row(Loadout::Equipped(Gear {
+                    level,
+                    ..Gear::new(k)
+                })));
             }
         }
+        rows
     }
     fn compute(&self, fighter: Loadout) -> Outlook {
-        let p = self.win_probability(fighter, 0);
+        let p = self
+            .stake_odds
+            .get(fighter_index(fighter))
+            .map_or_else(|| self.win_probability(fighter, 0), |row| row[0].raw);
         let final_prob = p * p;
         let top_three = final_prob + 0.5 * p * (1. - p);
         let w = self.rules.shares();
@@ -437,21 +526,21 @@ impl Prices {
         cash: i64,
         neutral: bool,
     ) -> (Entry, f64) {
-        let key = fighter_key(gear);
+        let key = fighter_index(gear);
         let cached = if neutral {
             &self.planning_odds
         } else {
             &self.stake_odds
         }
-        .get(&key);
+        .get(key);
         let drop_value = expected_drop(self.drops, a.patience);
         let other = self.mean_stake as f64;
         let crown_value = a.title_value(cash, self.tick, cfg);
-        let terms = self
-            .championship
-            .and_then(|c| c.cashout)
-            .filter(|_| a.plans_cashout);
+        let terms = self.opening.as_ref().filter(|_| a.plans_cashout);
         let durability = crate::cashout::durability(gear);
+        let wear_per_point = resale.unwrap_or(0.) / f64::from(durability.max(1));
+        let extra = crown_value + f64::from(self.drop_lots.champion_extra) * drop_value;
+        let drops = f64::from(self.drop_lots.top_four) * drop_value;
         let mut best = (Entry::from(gear), f64::NEG_INFINITY);
         let championship = self.championship.expect("wagering rules");
         for (idx, stake) in championship
@@ -460,34 +549,19 @@ impl Prices {
             .enumerate()
             .take_while(|&(_, s)| s <= cash)
         {
-            let p = cached.map_or_else(
+            let forecast = cached.map_or_else(
                 || {
-                    let mut c = self.championship;
+                    let mut c = championship;
                     if neutral {
-                        c.as_mut().unwrap().wind_bonus = 0.;
+                        c.wind_bonus = 0.;
                     }
-                    self.field_probability(gear, stake, c)
+                    self.forecast(gear, stake, c)
                 },
                 |odds| odds[idx],
             );
-            let crown = p * p * p;
-            let pot = self.purse as f64 + 7. * other + stake as f64;
-            if let Some(rules) = terms {
-                let options = crate::cashout::Payoffs {
-                    rules,
-                    pot,
-                    stake,
-                    durability,
-                    crown_extra: crown_value
-                        + f64::from(self.drop_lots.champion_extra) * drop_value,
-                    wear_per_point: resale.unwrap_or(0.) / f64::from(durability.max(1)),
-                };
-                let score = options.opening_value(
-                    self.fight_history
-                        .chances(p, championship.duel_win_bounds()),
-                    other,
-                    f64::from(self.drop_lots.top_four) * drop_value,
-                );
+            if let Some(terms) = terms {
+                let score =
+                    terms[idx].value(forecast.rounds, extra, drops, durability, wear_per_point);
                 if score > best.1 {
                     best = (
                         Entry {
@@ -500,6 +574,9 @@ impl Prices {
                 }
                 continue;
             }
+            let p = forecast.raw;
+            let crown = p * p * p;
+            let pot = self.purse as f64 + 7. * other + stake as f64;
             let lesser_share = 0.25 * p * p * (1. - p) + 0.15 * p * (1. - p);
             let payout =
                 crown * (stake as f64 + 0.45 * (pot - stake as f64)) + lesser_share * (pot - other);
@@ -670,9 +747,10 @@ impl Prices {
                     .1
             };
             let bound = value_bound(g);
-            let normal = self
-                .best_wager(Loadout::Equipped(g), false, sell as f64, a, cfg)
-                .1;
+            let normal = || {
+                self.best_wager(Loadout::Equipped(g), false, sell as f64, a, cfg)
+                    .1
+            };
             // Discount repeated use for changing wind and better equipment in future rounds.
             let usual_uses = if c.plan_progression {
                 self.future_uses(a, cfg, 0)
@@ -684,7 +762,7 @@ impl Prices {
                 let lifetime = (f64::from(g.durability) / self.outlook(g).wear).max(1.);
                 (sell as f64).max((bound - baseline).max(0.) * usual_uses.min(lifetime))
             } else {
-                sell as f64 + (normal - baseline).max(0.) * uses
+                sell as f64 + (normal() - baseline).max(0.) * uses
             };
             let gain = (bound - baseline) * uses - keep_value - c.bind_fee(g) as f64;
             // Keep the option to upgrade this particular piece before locking its grade.
@@ -700,11 +778,7 @@ impl Prices {
                 let extra_fee = cfg.upgrade_charge(g) + c.bind_fee(next);
                 if extra_fee <= a.cash {
                     let base = Asset::Gear(cfg.recipe().base(g.kind));
-                    let fodder = cfg.recipe().copies(g)
-                        * self.mark(base).max(ex.best(base, Side::Buy).unwrap_or(0));
                     let higher = value_bound(next);
-                    let later = (higher - baseline.max(normal)) * (uses - 1.).max(0.)
-                        - (extra_fee + sell + fodder) as f64;
                     let later = if c.plan_progression {
                         let unit = ex.best(base, Side::Sell).map_or(0, |p| p + fee(p));
                         let held = cfg.recipe().copies(g) - missing;
@@ -720,7 +794,10 @@ impl Prices {
                                 - (extra_fee + inputs) as f64
                         }
                     } else {
-                        later
+                        let fodder = cfg.recipe().copies(g)
+                            * self.mark(base).max(ex.best(base, Side::Buy).unwrap_or(0));
+                        (higher - baseline.max(normal())) * (uses - 1.).max(0.)
+                            - (extra_fee + sell + fodder) as f64
                     };
                     if later > gain {
                         continue;
@@ -795,11 +872,11 @@ impl Prices {
         )
     }
 
-    fn base_demand(&self, a: &Account, kind: Kind, cfg: &Config, drop_bid: f64) -> f64 {
+    fn base_demand(&self, a: &Account, kind: Kind, cfg: &Config, drop_bid: f64) -> (f64, bool) {
         let base = cfg.recipe().base(kind);
         let play = self.account_use(a, base, cfg, drop_bid);
         if !cfg.beast_loot {
-            return play;
+            return (play, false);
         }
         let ready = a.ready_gear(base);
         let upgrade_value = a
@@ -824,9 +901,10 @@ impl Prices {
                 )
             })
             .fold(play, f64::max);
-        self.upgrade_project(a, kind, cfg)
-            .filter(|p| p.missing > 0)
-            .map_or(upgrade_value, |p| upgrade_value.max(p.unit_budget))
+        match self.upgrade_project(a, kind, cfg) {
+            Some(p) if p.missing > 0 => (upgrade_value.max(p.unit_budget), true),
+            _ => (upgrade_value, false),
+        }
     }
 
     // A locked piece cannot be the main of the next recipe. Price the entire
@@ -1196,17 +1274,25 @@ impl Prices {
                 }
                 let owned = a.qty(asset);
                 let resale = self.mark(asset) as f64;
-                let useful = if a.can_equip(kind) {
+                let (useful, needs_inputs) = if a.can_equip(kind) {
                     (if owned == 0 { delivery } else { self }).base_demand(a, kind, cfg, drop_bid)
                 } else {
-                    resale * 0.9
+                    (resale * 0.9, false)
                 };
                 let value = (useful * 0.75 + resale * 0.25) / (0.9 + 0.15 * owned as f64);
                 let ask = ex.best(asset, Side::Sell);
+                // The scan has just priced the same upgrade route. Re-evaluate
+                // only across a delivery change or for a different planner.
                 let wants_more = owned > 0
-                    && delivery
-                        .upgrade_project(a, kind, cfg)
-                        .is_some_and(|p| p.missing > 0);
+                    && if a.equipment_planner && !a.can_equip(kind) {
+                        false
+                    } else if a.can_equip(kind) && cfg.beast_loot && std::ptr::eq(self, delivery) {
+                        needs_inputs
+                    } else {
+                        delivery
+                            .upgrade_project(a, kind, cfg)
+                            .is_some_and(|p| p.missing > 0)
+                    };
                 if (owned == 0 || wants_more) && can_use {
                     let ask = ask?;
                     let cost = ask + fee(ask);
@@ -1302,7 +1388,7 @@ impl Prices {
         let use_price = if !a.can_equip(k) {
             self.mark(asset) as f64 * if sell { 0.95 } else { 0.80 }
         } else if cfg.beast_loot && asset == Asset::Gear(cfg.recipe().base(k)) {
-            play_prices.base_demand(a, k, cfg, drop_bid)
+            play_prices.base_demand(a, k, cfg, drop_bid).0
         } else if let Asset::Gear(g) = asset {
             play_prices.account_use(a, g, cfg, drop_bid)
         } else {

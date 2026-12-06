@@ -491,6 +491,44 @@ mod tests {
     use crate::arena::{Ledger, Table};
 
     #[test]
+    fn shared_forecasts_match_direct_calculation_across_wind_and_cache_boundaries() {
+        let cfg: Config = toml::from_str(include_str!("../../scenarios/v16.toml")).unwrap();
+        let c = cfg.championship.unwrap();
+        let mut ex = Exchange::new(vec![Account::new(100_000)], 0, 1);
+        ex.fight_history.observe(0.55, 2, false);
+        ex.fight_history.observe(0.75, 3, true);
+        ex.mean_stake = 34_567;
+        let tick = c.wind_ticks - 1;
+        let prices = History::default().prices(&Appearances::new(), tick, &cfg, &ex);
+        let delivery = prices.at_delivery(tick, &cfg).unwrap();
+        assert_ne!(prices.wind, delivery.wind);
+        for p in [&prices, &delivery] {
+            for kind in KINDS {
+                for level in [0, 6, 7] {
+                    let gear = Loadout::Equipped(Gear {
+                        kind,
+                        level,
+                        durability: 1,
+                    });
+                    for stake in c.wagers_cents.into_iter().chain([123]) {
+                        let forecast = p.entry_forecast(Entry {
+                            gear,
+                            stake,
+                            permanent: true,
+                        });
+                        let raw = p.field_probability(gear, stake, Some(c));
+                        assert_eq!(forecast.raw, raw);
+                        assert_eq!(
+                            forecast.rounds,
+                            ex.fight_history.chances(raw, c.duel_win_bounds())
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_scheduled_purse_changes_delivery_value_inside_one_wind() {
         let (mut cfg, ex) = setup();
         cfg.purse_range_cents = Some([600_000, 1_000_000]);
@@ -642,6 +680,35 @@ mod tests {
         assert!(p
             .upgrade_project(&ex.accounts[0], Kind::Leopard, &cfg)
             .is_none());
+    }
+
+    #[test]
+    fn resting_fill_invalidates_a_cached_empty_upgrade_route() {
+        let (mut cfg, initial) = setup();
+        cfg.graded_durability = true;
+        cfg.procurement_percent = 100;
+        cfg.upgrade_fee_cents = 1;
+        cfg.purchase_delay_ticks = 0;
+        let mut ex = Exchange::new(initial.accounts, 0, 0);
+        ex.recipe = cfg.recipe();
+        ex.base_prices = cfg.base_prices_cents;
+        let base = Gear::new(Kind::Leopard);
+        let main = ex.recipe.at_level(base, 6);
+        let qty = ex.recipe.copies(main);
+        ex.accounts[0].procurement = true;
+        ex.accounts[0].may_bind = false;
+        ex.accounts[0].add(Asset::Gear(main), 1);
+        ex.accounts[1].add(Asset::Gear(base), qty);
+        assert!(ex.quote(0, 999, Asset::Gear(base), Side::Buy, 3, qty));
+        let field = Appearances::from([(Some((Kind::Lion, 6)), 100)]);
+        let mut p = History::default().prices(&field, 1000, &cfg, &ex);
+        p.routes = p.plan_routes(&ex.accounts, &cfg);
+        assert!(p.routes[0].as_ref().unwrap().projects[base.kind as usize].is_none());
+        assert!(ex.quote(1, 1000, Asset::Gear(base), Side::Sell, 3, qty));
+        assert!(matches!(
+            p.prepare_entry(&p, 0, &mut ex, &cfg, true),
+            Preparation::Upgrade(g) if g == main
+        ));
     }
 
     #[test]
