@@ -1,7 +1,9 @@
 //! Per-stock order book, public tape and mark price. One `StockMarket` per
 //! stock, each behind its own lock.
 
+mod range_depth;
 use bot_api::{Level, OrderId, Price, Qty, Side, Tick};
+use range_depth::RangeDepth;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ops::Bound::{Excluded, Unbounded};
 
@@ -53,6 +55,7 @@ pub struct StockMarket {
     bids: BTreeMap<Price, PriceLevel>,
     asks: BTreeMap<Price, PriceLevel>,
     index: HashMap<OrderId, (Side, Price)>,
+    range_depth: Option<Box<[RangeDepth; 2]>>,
     depth_limit: usize,
     bid_depth: Vec<Level>,
     ask_depth: Vec<Level>,
@@ -77,6 +80,7 @@ impl StockMarket {
             bids: BTreeMap::new(),
             asks: BTreeMap::new(),
             index: HashMap::new(),
+            range_depth: None,
             depth_limit: depth,
             bid_depth: Vec::new(),
             ask_depth: Vec::new(),
@@ -94,6 +98,34 @@ impl StockMarket {
             mark_qty: 0,
             mark: initial_price,
         }
+    }
+
+    /// Opt in for markets with many account-specific depth thresholds.
+    pub fn with_range_depth(initial_price: Price, mark_window: Tick) -> Self {
+        let mut book = Self::new(initial_price, mark_window);
+        book.range_depth = Some(Box::default());
+        book
+    }
+
+    /// All levels and levels at least as competitive as the threshold.
+    /// Each pair contains quantity and number of resting orders.
+    pub fn range_depth(&self, side: Side, threshold: Price) -> [(Qty, usize); 2] {
+        if let Some(index) = &self.range_depth {
+            return index[usize::from(side == Side::Sell)].query(side, threshold);
+        }
+        let mut totals = [(0, 0); 2];
+        for (price, qty, orders) in self.price_levels(side) {
+            totals[0].0 += qty;
+            totals[0].1 += orders;
+            if match side {
+                Side::Buy => price >= threshold,
+                Side::Sell => price <= threshold,
+            } {
+                totals[1].0 += qty;
+                totals[1].1 += orders;
+            }
+        }
+        totals
     }
 
     fn side_mut(&mut self, side: Side) -> &mut BTreeMap<Price, PriceLevel> {
@@ -161,7 +193,10 @@ impl StockMarket {
         }
     }
 
-    fn update_depth(&mut self, side: Side, price: Price, qty: Qty) {
+    fn update_depth(&mut self, side: Side, price: Price, qty: Qty, orders: usize) {
+        if let Some(index) = &mut self.range_depth {
+            index[usize::from(side == Side::Sell)].set(price, qty, orders);
+        }
         if self.depth_limit == 0 {
             return;
         }
@@ -207,7 +242,8 @@ impl StockMarket {
         level.qty += order.qty;
         level.orders.push_back(order);
         let qty = level.qty;
-        self.update_depth(side, price, qty);
+        let count = level.orders.len();
+        self.update_depth(side, price, qty, count);
     }
 
     /// Removes a resting order and returns its remaining quantity (0 if it is no longer on the book).
@@ -225,10 +261,11 @@ impl StockMarket {
         let order = q.orders.remove(pos).unwrap();
         q.qty -= order.qty;
         let qty = q.qty;
+        let count = q.orders.len();
         if q.orders.is_empty() {
             book.remove(&price);
         }
-        self.update_depth(side, price, qty);
+        self.update_depth(side, price, qty, count);
         order.qty
     }
 
@@ -256,6 +293,7 @@ impl StockMarket {
             }
             let book = self.side_mut(side.opposite());
             let q = book.get_mut(&best).unwrap();
+            let count = q.orders.len();
             let maker = q.orders.front_mut().unwrap();
             debug_assert_ne!(maker.account, taker, "self-cross rule violated");
             let n = cap(best, qty.min(maker.qty));
@@ -275,6 +313,7 @@ impl StockMarket {
                 reserve_per_share: maker.reserve_per_share,
             });
             let maker_account = maker.account;
+            let count = count - usize::from(maker.qty == 0);
             if maker.qty == 0 {
                 let done = q.orders.pop_front().unwrap();
                 if q.orders.is_empty() {
@@ -282,7 +321,7 @@ impl StockMarket {
                 }
                 self.index.remove(&done.id);
             }
-            self.update_depth(side.opposite(), best, level_qty);
+            self.update_depth(side.opposite(), best, level_qty, count);
             self.record(tick, best, n, side, taker, maker_account);
         }
         fills
@@ -429,6 +468,58 @@ mod tests {
                 "expired trade must not evict a live ring bucket"
             );
         }
+    }
+
+    #[test]
+    fn range_counts_match_full_book_through_splits_fills_and_merges() {
+        let mut fast = StockMarket::with_range_depth(500, 1);
+        let mut plain = StockMarket::new(500, 1);
+        let check = |fast: &StockMarket, plain: &StockMarket| {
+            for side in [Side::Buy, Side::Sell] {
+                for threshold in [1, 201, 240, 401, 500, 599, 760, 799, 999] {
+                    assert_eq!(
+                        fast.range_depth(side, threshold),
+                        plain.range_depth(side, threshold)
+                    );
+                }
+            }
+        };
+        for id in 1..=1200 {
+            let side = if id % 2 == 0 { Side::Buy } else { Side::Sell };
+            let step = (id as i64 / 2 * 73) % 300;
+            let price = if side == Side::Buy {
+                499 - step
+            } else {
+                501 + step
+            };
+            for book in [&mut fast, &mut plain] {
+                book.add(Resting {
+                    id,
+                    account: 1,
+                    side,
+                    price,
+                    qty: 9,
+                    reserve_per_share: 0,
+                });
+            }
+        }
+        check(&fast, &plain);
+        for i in 0..100 {
+            for book in [&mut fast, &mut plain] {
+                book.cancel(i * 7 + 1);
+                for side in [Side::Buy, Side::Sell] {
+                    book.take(side, None, 37, 2, i as Tick, &mut |_, n| n);
+                }
+            }
+            check(&fast, &plain);
+        }
+        for id in 1..=1200 {
+            assert_eq!(fast.cancel(id), plain.cancel(id));
+            if id % 29 == 0 {
+                check(&fast, &plain);
+            }
+        }
+        check(&fast, &plain);
     }
 
     #[test]

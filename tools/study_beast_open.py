@@ -218,7 +218,7 @@ def main():
         if not args.analyze_only:
             (run / "scenario.toml").write_text(source)
             start = time.perf_counter()
-            subprocess.run([BIN, run / "scenario.toml", "--out", run], check=True)
+            subprocess.run([BIN, "--audit", run / "scenario.toml", "--out", run], check=True)
             (run / "wall.txt").write_text(str(time.perf_counter() - start))
         cfg = json.loads((run / "summary.json").read_text())["config"]
         assert all(cfg[k] == v for k, v in tomllib.loads(source).items())

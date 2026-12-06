@@ -83,7 +83,7 @@ def main():
                 path = run / "scenario.toml"
                 path.write_text(cfg, encoding="utf-8")
                 start = time.perf_counter()
-                subprocess.run([PROGRAM, path, "--out", run, "--seed", str(seed)], check=True)
+                subprocess.run([PROGRAM, "--audit", path, "--out", run, "--seed", str(seed)], check=True)
                 elapsed = round(time.perf_counter() - start, 3)
                 row = dict(seed=seed, mode=mode, ticks=args.ticks, seconds=elapsed, **metrics(run))
                 if writer is None:

@@ -32,7 +32,7 @@ def run_arm(spec):
     )
     scenario = folder / "scenario.toml"
     scenario.write_text(config + "\n", encoding="utf-8")
-    subprocess.run([EXE, scenario, "--seed", str(seed), "--out", folder], check=True)
+    subprocess.run([EXE, "--audit", scenario, "--seed", str(seed), "--out", folder], check=True)
 
 
 def gear_key(account, gear):

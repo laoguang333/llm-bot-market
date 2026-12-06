@@ -415,7 +415,7 @@ impl Table {
         ex: &mut Exchange,
         ledger: &mut Ledger,
         rng: &mut impl Rng,
-        out: &mut impl Write,
+        mut out: Option<&mut impl Write>,
     ) -> Result<()> {
         if self.alive.len() < 2
             || tick
@@ -468,12 +468,14 @@ impl Table {
                 ledger.retreats += 1;
                 let broken = self.seats[i].gear.broken();
                 ledger.broken_retirements += u32::from(broken && !self.beast_loot);
-                let mut row = json!({"event":"withdraw","tick":tick,"table":self.id,"account":id,"gear":self.seats[i].gear,"broken":broken});
-                if terms.is_some() {
-                    row["refund_cents"] = json!(refund);
-                    row["round"] = json!(self.next_round);
+                if let Some(out) = out.as_deref_mut() {
+                    let mut row = json!({"event":"withdraw","tick":tick,"table":self.id,"account":id,"gear":self.seats[i].gear,"broken":broken});
+                    if terms.is_some() {
+                        row["refund_cents"] = json!(refund);
+                        row["round"] = json!(self.next_round);
+                    }
+                    event(out, row)?;
                 }
-                event(out, row)?;
             }
             if terms.is_some() && self.next_round == 2 {
                 if self.alive.len() == 2 {
@@ -545,12 +547,14 @@ impl Table {
             ex.accounts[lost.id].stats.eliminations += 1;
             self.out.push(loser);
             self.alive.push(winner);
-            event(
-                out,
-                json!({"event":"duel","tick":tick,"table":self.id,"round":self.next_round,
+            if let Some(out) = out.as_deref_mut() {
+                event(
+                    out,
+                    json!({"event":"duel","tick":tick,"table":self.id,"round":self.next_round,
                 "a":self.seats[a].id,"b":self.seats[b].id,"gear_a":ga,"gear_b":gb,"p_a":p,
                 "winner":self.seats[winner].id,"recovered":recovered,"new_base_units":drop_units,"stake_a":self.seats[a].stake,"stake_b":self.seats[b].stake,"wind":self.wind}),
-            )?;
+                )?;
+            }
         }
         self.next_round += 1;
         Ok(())
@@ -561,7 +565,7 @@ impl Table {
         ex: &mut Exchange,
         ledger: &mut Ledger,
         rng: &mut impl Rng,
-        out: &mut impl Write,
+        mut out: Option<&mut impl Write>,
     ) -> Result<()> {
         assert_eq!(self.alive.len(), 1);
         self.out.extend(self.alive);
@@ -638,12 +642,14 @@ impl Table {
                     }
                 }
             }
-            let mut row = json!({"event":"award","tick":tick,"table":self.id,"rank":rank+1,"account":s.id,
+            if let Some(out) = out.as_deref_mut() {
+                let mut row = json!({"event":"award","tick":tick,"table":self.id,"rank":rank+1,"account":s.id,
                 "cash_cents":cash[rank],"stake_cents":s.stake,"permanent":s.permanent,"material":loot,"drop":drop,"base_units":s.cargo,"returned":s.gear,"bound_crown":rank==0});
-            if self.championship.and_then(|c| c.cashout).is_some() {
-                row["previous_refund_cents"] = json!(s.refunded);
+                if self.championship.and_then(|c| c.cashout).is_some() {
+                    row["previous_refund_cents"] = json!(s.refunded);
+                }
+                event(out, row)?;
             }
-            event(out, row)?;
         }
         Ok(())
     }
@@ -715,7 +721,7 @@ mod cashout_tests {
         let mut rng = ChaCha8Rng::seed_from_u64(17);
         let mut log = Vec::new();
         table
-            .advance(2, &mut ex, &mut ledger, &mut rng, &mut log)
+            .advance(2, &mut ex, &mut ledger, &mut rng, Some(&mut log))
             .unwrap();
         assert_eq!(ledger.retreats, 2);
         assert_eq!(ledger.duels, 0);
@@ -725,10 +731,10 @@ mod cashout_tests {
             assert_eq!(a.unlock, 4);
         }
         table
-            .advance(3, &mut ex, &mut ledger, &mut rng, &mut log)
+            .advance(3, &mut ex, &mut ledger, &mut rng, Some(&mut log))
             .unwrap();
         table
-            .finish(4, &mut ex, &mut ledger, &mut rng, &mut log)
+            .finish(4, &mut ex, &mut ledger, &mut rng, Some(&mut log))
             .unwrap();
         assert_eq!(ledger.duels_by_round, [0, 0, 1]);
         for a in &ex.accounts[..2] {
@@ -755,13 +761,13 @@ mod cashout_tests {
             let mut rng = ChaCha8Rng::seed_from_u64(99);
             let mut log = Vec::new();
             table
-                .advance(3, &mut ex, &mut ledger, &mut rng, &mut log)
+                .advance(3, &mut ex, &mut ledger, &mut rng, Some(&mut log))
                 .unwrap();
             let refund = if seeks_crown { 0 } else { 1_200_002 };
             assert_eq!(ex.accounts[0].stats.cashout, refund);
             assert_eq!(ledger.duels, u32::from(seeks_crown));
             table
-                .finish(4, &mut ex, &mut ledger, &mut rng, &mut log)
+                .finish(4, &mut ex, &mut ledger, &mut rng, Some(&mut log))
                 .unwrap();
             if seeks_crown {
                 assert_eq!(ex.accounts[0].stats.crowns, 0);

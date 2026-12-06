@@ -95,7 +95,7 @@ def main():
                 scenario = path / "scenario.toml"
                 scenario.write_text(config + f"\nbinding_access_percent = {access}\n", encoding="utf-8")
                 start = time.perf_counter()
-                subprocess.run([EXE, scenario, "--seed", str(seed), "--out", path], check=True)
+                subprocess.run([EXE, "--audit", scenario, "--seed", str(seed), "--out", path], check=True)
                 seconds = round(time.perf_counter() - start, 2)
                 report = json.loads((path / "summary.json").read_text())
                 ledger = report["ledger"]

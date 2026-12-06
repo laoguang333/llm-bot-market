@@ -64,7 +64,7 @@ def run_seasons(only):
         for seed in seeds:
             start = time.perf_counter()
             subprocess.run(
-                [binary, path, "--seed", str(seed), "--out", case_dir / str(seed)],
+                [binary, "--audit", path, "--seed", str(seed), "--out", case_dir / str(seed)],
                 check=True,
             )
             timings.append(

@@ -59,6 +59,8 @@ pub struct Exchange {
     pub recipe: Recipe,
     pub base_prices: [i64; 5],
     pub trace_routes: bool,
+    pub record_flow: bool,
+    pub trades: usize,
     pub project_seller_receipts: [i64; 5],
     pub binding_fees: i64,
     binding_expiries: BTreeMap<u32, Vec<(usize, Gear)>>,
@@ -89,6 +91,8 @@ impl Exchange {
             recipe: Recipe::Doubling,
             base_prices: default_base_prices(),
             trace_routes: false,
+            record_flow: true,
+            trades: 0,
             project_seller_receipts: [0; 5],
             binding_fees: 0,
             binding_expiries: BTreeMap::new(),
@@ -270,10 +274,15 @@ impl Exchange {
             Side::Sell => self.accounts[id].add(asset, -qty),
         }
         let book = self.books.entry(asset).or_insert_with(|| {
-            StockMarket::new(self.recipe.reference(asset, &self.base_prices), 1)
+            let price = self.recipe.reference(asset, &self.base_prices);
+            if self.adaptive {
+                StockMarket::with_range_depth(price, 1)
+            } else {
+                StockMarket::new(price, 1)
+            }
         });
         let block = self.observe_blocks && id < self.competitors && side == Side::Buy && qty >= 20;
-        if block {
+        if block && self.record_flow {
             let flow = self.flow.entry(asset).or_default();
             flow.block_requests += 1;
             // Exclude any non-crossing own offer still on the book.
@@ -325,6 +334,7 @@ impl Exchange {
                     .collect(),
             });
         }
+        self.trades += fills.len();
         let mut left = qty;
         for f in fills {
             let maker = f.account as usize;
@@ -505,6 +515,9 @@ impl Exchange {
                 reserve_per_share: if side == Side::Buy { unit } else { 0 },
             });
             self.accounts[id].orders.insert((asset, side), order);
+        }
+        if !self.record_flow {
+            return budget.is_none() || left < qty;
         }
         let flow = self.flow.entry(asset).or_default();
         if block && qty - left >= 20 {

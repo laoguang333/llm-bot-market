@@ -86,7 +86,7 @@ def main():
                 scenario = directory / "scenario.toml"
                 scenario.write_text(source, encoding="utf-8")
                 start = time.perf_counter()
-                subprocess.run([EXE, scenario, "--out", directory], check=True)
+                subprocess.run([EXE, "--audit", scenario, "--out", directory], check=True)
                 seconds = round(time.perf_counter()-start, 2)
                 result = dict(seed=seed, arm=arm, seconds=seconds, **summarize(directory))
                 if writer is None:

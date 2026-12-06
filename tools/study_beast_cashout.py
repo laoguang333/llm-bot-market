@@ -26,7 +26,7 @@ def run(spec):
         config_lines.append(line)
     path = folder / "scenario.toml"
     path.write_text("\n".join(config_lines) + "\n", encoding="utf-8")
-    subprocess.run([exe, path, "--out", folder], check=True)
+    subprocess.run([exe, "--audit", path, "--out", folder], check=True)
 
 
 def audit_events(folder):

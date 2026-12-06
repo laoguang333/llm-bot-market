@@ -38,7 +38,7 @@ def main():
         config = config.replace("wind_ticks = 24", f"wind_ticks = {wind}")
         path = dest / "scenario.toml"
         path.write_text(config, encoding="utf-8")
-        subprocess.run([EXE, path, "--out", dest], check=True)
+        subprocess.run([EXE, "--audit", path, "--out", dest], check=True)
 
     with ThreadPoolExecutor(min(budget, args.jobs)) as pool:
         list(pool.map(run, tasks))

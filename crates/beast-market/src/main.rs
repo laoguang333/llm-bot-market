@@ -24,8 +24,10 @@ fn main() -> Result<()> {
     let mut scenario = None;
     let mut output = None;
     let mut seed = None;
+    let mut audit_mode = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--audit" => audit_mode = true,
             "--out" => {
                 output = Some(PathBuf::from(
                     args.next().context("--out requires a directory")?,
@@ -33,7 +35,10 @@ fn main() -> Result<()> {
             }
             "--seed" => seed = Some(args.next().context("--seed requires an integer")?.parse()?),
             "-h" | "--help" => {
-                println!("beast-market [scenario.toml] [--out DIRECTORY] [--seed INTEGER]");
+                println!(
+                    "beast-market [scenario.toml] [--out DIRECTORY] [--seed INTEGER] [--audit]"
+                );
+                println!("Default: final results and closing checks. --audit: full logs and checks on every tick.");
                 return Ok(());
             }
             s if !s.starts_with('-') && scenario.is_none() => scenario = Some(PathBuf::from(s)),
@@ -93,7 +98,7 @@ fn main() -> Result<()> {
         };
         PathBuf::from(format!("runs/beast-{version}-{}", cfg.seed))
     });
-    let summary = season::run(&cfg, &dir)?;
+    let summary = season::run(&cfg, &dir, audit_mode)?;
     println!(
         "{} tables, {} trades, {} upgrades; report in {}",
         summary["ledger"]["tables"],

@@ -92,7 +92,7 @@ def supply_check(out, seed):
     path = ordinary / "scenario.toml"
     path.write_text((shocked / "scenario.toml").read_text() + "\nleopard_drop_chance = 0.0\n")
     start = time.perf_counter()
-    subprocess.run([BIN, path, "--out", ordinary], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([BIN, "--audit", path, "--out", ordinary], check=True, stdout=subprocess.DEVNULL)
     seconds = time.perf_counter() - start
     # Before the first affected table pays out, both worlds expose identical information.
     def before_reward(run):
@@ -131,7 +131,7 @@ def main():
             path = run / "scenario.toml"
             path.write_text(scenario)
             start = time.perf_counter()
-            subprocess.run([BIN, path, "--out", run], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run([BIN, "--audit", path, "--out", run], check=True, stdout=subprocess.DEVNULL)
             seconds = time.perf_counter() - start
             metrics, by_kind = summarize(run, ticks, case, version)
             label = dict(version=version, seed=seed, ticks=ticks, case=case)

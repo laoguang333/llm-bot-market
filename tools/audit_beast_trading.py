@@ -320,7 +320,7 @@ def shock(seed, mode, replay):
             / ("beast-market.exe" if os.name == "nt" else "beast-market")
         )
         start = time.perf_counter()
-        subprocess.run([binary, run / "scenario.toml", "--out", run], check=True)
+        subprocess.run([binary, "--audit", run / "scenario.toml", "--out", run], check=True)
         (run / "wall.txt").write_text(str(time.perf_counter() - start))
     return run
 

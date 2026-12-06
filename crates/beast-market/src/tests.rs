@@ -751,11 +751,17 @@ fn permanent_pieces_leave_the_market_and_keep_their_grade_and_condition() {
         let mut table = Table::open(start, start, &players, &mut ex, &cfg, &mut ledger);
         for tick in start + 1..start + 10 {
             table
-                .advance(tick, &mut ex, &mut ledger, &mut rng, &mut Vec::new())
+                .advance(tick, &mut ex, &mut ledger, &mut rng, Some(&mut Vec::new()))
                 .unwrap();
         }
         table
-            .finish(start + 10, &mut ex, &mut ledger, &mut rng, &mut Vec::new())
+            .finish(
+                start + 10,
+                &mut ex,
+                &mut ledger,
+                &mut rng,
+                Some(&mut Vec::new()),
+            )
             .unwrap();
     }
     assert_eq!(ledger.worn_points, [0; 5]);
@@ -813,12 +819,12 @@ fn timed_equipment_finishes_its_last_table_then_is_destroyed() {
     let mut table = Table::open(1, 14, &players, &mut ex, &cfg, &mut ledger);
     for tick in 15..18 {
         table
-            .advance(tick, &mut ex, &mut ledger, &mut uniforms, &mut log)
+            .advance(tick, &mut ex, &mut ledger, &mut uniforms, Some(&mut log))
             .unwrap();
         assert!(ex.expire_bindings(tick).is_empty());
     }
     table
-        .finish(18, &mut ex, &mut ledger, &mut uniforms, &mut log)
+        .finish(18, &mut ex, &mut ledger, &mut uniforms, Some(&mut log))
         .unwrap();
     let stock_after_awards = ex.accounts[0].qty(asset);
     let cash_after_awards = ex.accounts[0].cash;
@@ -868,11 +874,11 @@ fn naked_players_support_zero_or_unequal_stakes_and_independent_late_awards() {
         let mut log = Vec::new();
         for tick in start + 1..start + 10 {
             table
-                .advance(tick, &mut ex, &mut l, &mut rng, &mut log)
+                .advance(tick, &mut ex, &mut l, &mut rng, Some(&mut log))
                 .unwrap();
         }
         table
-            .finish(start + 10, &mut ex, &mut l, &mut rng, &mut log)
+            .finish(start + 10, &mut ex, &mut l, &mut rng, Some(&mut log))
             .unwrap();
         let rank: Vec<Value> = std::str::from_utf8(&log)
             .unwrap()
@@ -958,11 +964,11 @@ fn a_broken_piece_can_win_the_final_and_extract_the_same_kind_loot() {
         let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(72);
         for tick in 1..10 {
             table
-                .advance(tick, &mut ex, &mut ledger, &mut rng, &mut Vec::new())
+                .advance(tick, &mut ex, &mut ledger, &mut rng, Some(&mut Vec::new()))
                 .unwrap();
         }
         table
-            .finish(10, &mut ex, &mut ledger, &mut rng, &mut Vec::new())
+            .finish(10, &mut ex, &mut ledger, &mut rng, Some(&mut Vec::new()))
             .unwrap();
         assert_eq!(ledger.duels_by_round, [4, 2, 1]);
         assert_eq!(ledger.broken_retirements, 0);
@@ -1017,11 +1023,11 @@ fn all_unarmed_table_pays_the_four_survivors_and_creates_no_scrap() {
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(1);
     for t in 1..10 {
         table
-            .advance(t, &mut ex, &mut ledger, &mut rng, &mut log)
+            .advance(t, &mut ex, &mut ledger, &mut rng, Some(&mut log))
             .unwrap();
     }
     table
-        .finish(10, &mut ex, &mut ledger, &mut rng, &mut log)
+        .finish(10, &mut ex, &mut ledger, &mut rng, Some(&mut log))
         .unwrap();
     let mut cash: Vec<_> = ex.accounts.iter().map(|a| a.cash).collect();
     cash.sort_unstable();
@@ -1046,7 +1052,7 @@ fn replay_season(cfg: Config) {
         std::process::id()
     ));
     fs::create_dir(&dir).unwrap();
-    let s = season::run(&cfg, &dir).unwrap();
+    let s = season::run(&cfg, &dir, true).unwrap();
     let mut locks: BTreeMap<u64, Vec<(u64, u64)>> = BTreeMap::new();
     let mut awards: BTreeMap<u64, (BTreeSet<u64>, i64, [i64; 5])> = BTreeMap::new();
     let mut loot: BTreeMap<u64, [i64; 5]> = BTreeMap::new();

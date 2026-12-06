@@ -41,7 +41,7 @@ def main():
         dest.mkdir(parents=True, exist_ok=True)
         path = dest / "scenario.toml"
         path.write_text(config.replace("seed = 101001", f"seed = {seed}"), encoding="utf-8")
-        subprocess.run([executable, path, "--out", dest], check=True)
+        subprocess.run([executable, "--audit", path, "--out", dest], check=True)
 
     with ThreadPoolExecutor(min(args.jobs, budget)) as pool:
         list(pool.map(run, [(s, a) for s in dict.fromkeys(args.seeds)

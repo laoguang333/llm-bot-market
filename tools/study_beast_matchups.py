@@ -114,7 +114,7 @@ def main():
                 scenario = directory / "scenario.toml"
                 scenario.write_text(source, encoding="utf-8")
                 start = time.perf_counter()
-                subprocess.run([args.exe, scenario, "--out", directory], check=True)
+                subprocess.run([args.exe, "--audit", scenario, "--out", directory], check=True)
                 seconds = round(time.perf_counter()-start, 2)
             t, groups, arena = observe(directory, seed, arm, seconds)
             write(directory / "market.csv", [t])

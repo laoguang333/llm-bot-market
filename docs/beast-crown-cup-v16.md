@@ -50,7 +50,7 @@ Luna 要求预计现金达到 8,000 元才报名。最后一次入场在第 557 
 
 ## 封存与复跑
 
-本提交保留 v16 工作区，正式赛事的 10 个新增或改动源文件保存在 `archive/crown-cup-v16/engine`。复跑时在本提交的独立副本中将该目录的内容按相对路径覆盖到仓库根目录，用项目半核预算构建 release 版 beast-market，再执行以下命令。正式种子由命令行覆盖场景默认值。
+Git 标签 `beast-crown-cup-v16`（`3365156`）保留正式赛时的 v16 工作区，正式赛事的 10 个新增或改动源文件保存在 `archive/crown-cup-v16/engine`。复跑原版时，在该标签的独立副本中将该目录的内容按相对路径覆盖到仓库根目录，用项目半核预算构建 release 版 beast-market，再执行以下命令。正式种子由命令行覆盖场景默认值。
 
 ```powershell
 .\target\release\beast-market.exe archive/crown-cup-v16/seasons/field/official/scenario.toml --seed 7681595545199242 --out runs/cup-v16-replay

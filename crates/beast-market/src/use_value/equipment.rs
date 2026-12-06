@@ -1,5 +1,12 @@
 mod procurement;
 
+// These two inputs are identical across all candidate species for one account.
+#[derive(Default)]
+pub(super) struct RouteValues {
+    baseline: std::cell::OnceCell<f64>,
+    remaining: std::cell::OnceCell<f64>,
+}
+
 use super::*;
 
 #[derive(Clone, Default)]
@@ -318,6 +325,7 @@ impl Prices {
         kind: Kind,
         cfg: &Config,
         c: Championship,
+        common: &RouteValues,
     ) -> Option<UpgradeProject> {
         if !a.can_equip(kind) {
             return None;
@@ -349,8 +357,10 @@ impl Prices {
             (start.level + 1).max(bound.map_or(1, |l| l + 1))
         };
         let value = |gear, cash| self.wager_with(gear, None, a, cfg, cash, true).1;
-        let baseline = self.bound_baseline(a, cfg, |gear| value(gear, a.cash));
-        let remaining = self.future_uses(a, cfg, 0);
+        let baseline = *common
+            .baseline
+            .get_or_init(|| self.bound_baseline(a, cfg, |gear| value(gear, a.cash)));
+        let remaining = *common.remaining.get_or_init(|| self.future_uses(a, cfg, 0));
         let life = |g: Gear| (f64::from(g.durability) / self.outlook(g).wear).max(1.);
         // Another ordinary piece can be saved for later. Charge its displaced play
         // only for tables that both pieces would need within the remaining horizon.
@@ -395,10 +405,10 @@ impl Prices {
         let mut fees: i64 = (start.level..first)
             .map(|level| cfg.upgrade_charge(Gear { level, ..start }))
             .sum();
+        let invested_start = cfg.recipe().invested(start.level);
         for target in first..=first + 5 {
             let goal = cfg.recipe().at_level(start, target);
-            let copies = cfg.recipe().invested(target) - cfg.recipe().invested(start.level)
-                + i64::from(main.is_none());
+            let copies = cfg.recipe().invested(target) - invested_start + i64::from(main.is_none());
             let missing = (copies - held).max(0);
             let patient_price = (cfg.recipe() == Recipe::FiveLevelTiers)
                 .then(|| supply.wait_price(missing, cfg.lock_ticks))
@@ -451,6 +461,7 @@ impl Prices {
             let games =
                 remaining.min(1. + f64::from(last_start - ready) / f64::from(cfg.lock_ticks));
             let invested = procurement as f64 + material_exit(copies - missing) as f64;
+            let mut ordinary = None;
             for (reserve, uses) in [
                 (fees, games.min(life(goal))),
                 (fees + c.bind_fee(goal), self.bound_uses(a, cfg, games)),
@@ -458,8 +469,30 @@ impl Prices {
                 if (reserve != fees && !a.may_bind) || procurement > budget - reserve {
                     continue;
                 }
-                let play =
-                    value(Loadout::Equipped(goal), budget - reserve - procurement) - baseline;
+                // Binding only reduces available cash. If the optimal stake
+                // still fits and a crown has the same value, it stays optimal.
+                let cash = budget - reserve - procurement;
+                let play = match ordinary {
+                    Some((stake, score))
+                        if stake <= cash
+                            && (a.crown_value == 0.
+                                || a.title_value(cash, self.tick, cfg)
+                                    == a.title_value(
+                                        budget - fees - procurement,
+                                        self.tick,
+                                        cfg,
+                                    )) =>
+                    {
+                        score
+                    }
+                    _ => {
+                        let (entry, score) =
+                            self.wager_with(Loadout::Equipped(goal), None, a, cfg, cash, true);
+                        let play = score - baseline;
+                        ordinary = Some((entry.stake, play));
+                        play
+                    }
+                };
                 let displaced = alternative.map_or(0., |(premium, lifetime)| {
                     let overlap = (uses + lifetime - games).max(0.).min(uses.min(lifetime));
                     play.max(0.).min(premium) * overlap
@@ -706,7 +739,7 @@ mod tests {
         assert!(p.routes[0].as_ref().unwrap().projects[base.kind as usize].is_none());
         assert!(ex.quote(1, 1000, Asset::Gear(base), Side::Sell, 3, qty));
         assert!(matches!(
-            p.prepare_entry(&p, 0, &mut ex, &cfg, true),
+            p.prepare_entry(&p, 0, &mut ex, &cfg, true,None),
             Preparation::Upgrade(g) if g == main
         ));
     }
@@ -731,7 +764,7 @@ mod tests {
             ex.accounts[0].mature(tick);
             assert!(ex.quote(1, tick, Asset::Gear(base), Side::Sell, 3, 8));
             let p = history.prices(&field, tick, &cfg, &ex);
-            p.prepare_entry(&p, 0, &mut ex, &cfg, true);
+            p.prepare_entry(&p, 0, &mut ex, &cfg, true, None);
             assert_eq!(
                 ex.accounts[0].owned_gear(base),
                 if tick == 1000 { 8 } else { 16 }
@@ -742,7 +775,7 @@ mod tests {
         ex.accounts[0].mature(1010);
         let p = history.prices(&field, 1010, &cfg, &ex);
         assert!(
-            matches!(p.prepare_entry(&p, 0, &mut ex, &cfg, true), Preparation::Upgrade(g) if g == main)
+            matches!(p.prepare_entry(&p, 0, &mut ex, &cfg, true,None), Preparation::Upgrade(g) if g == main)
         );
         assert!(ex.upgrade_with_copies(0, 1010, main, &cfg));
         assert_eq!(ex.accounts[0].ready_gear(ex.recipe.at_level(main, 7)), 1);
@@ -772,7 +805,7 @@ mod tests {
         assert_eq!(ex.best(asset, Side::Sell), None);
         let field = Appearances::from([(Some((Kind::Lion, 6)), 100)]);
         let p = History::default().prices(&field, 1000, &cfg, &ex);
-        p.prepare_entry(&p, 0, &mut ex, &cfg, true);
+        p.prepare_entry(&p, 0, &mut ex, &cfg, true, None);
         let order = ex.accounts[0].orders[&(asset, Side::Buy)];
         assert!(order.for_upgrade && order.side == Side::Buy && order.price == 4);
         assert_eq!(ex.accounts[0].cash, cfg.opening_cash_cents - order.qty * 5);
@@ -804,11 +837,11 @@ mod tests {
         let p = history.prices(&field, tick, &cfg, &ex);
         assert!(!p.buy_match_gear(0, &mut ex, &cfg, tick, 0.));
         assert!(matches!(
-            p.prepare_entry(&p, 0, &mut ex, &cfg, false),
+            p.prepare_entry(&p, 0, &mut ex, &cfg, false, None),
             Preparation::Enter
         ));
         assert!(matches!(
-            p.prepare_entry(&p, 0, &mut ex, &cfg, true),
+            p.prepare_entry(&p, 0, &mut ex, &cfg, true, None),
             Preparation::Wait
         ));
         assert_eq!(ex.accounts[0].owned_gear(g), 1);

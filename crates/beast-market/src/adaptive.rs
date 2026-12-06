@@ -17,29 +17,33 @@ pub struct SideDepth {
 
 impl SideDepth {
     pub fn read(book: &StockMarket, side: Side, threshold: i64, own: Option<&Order>) -> Self {
-        let mut found = Self::default();
-        for (price, units, count) in book.price_levels(side) {
-            let own = own.filter(|o| o.side == side && o.price == price);
-            let count = count - usize::from(own.is_some());
-            if count == 0 {
-                continue;
+        let [(units, orders), (near_units, near_orders)] = book.range_depth(side, threshold);
+        let mut found = Self {
+            units,
+            orders,
+            near_units,
+            near_orders,
+            best: book.best(side),
+        };
+        if let Some(o) = own.filter(|o| o.side == side) {
+            found.units -= o.qty;
+            found.orders -= 1;
+            if match side {
+                Side::Buy => o.price >= threshold,
+                Side::Sell => o.price <= threshold,
+            } {
+                found.near_units -= o.qty;
+                found.near_orders -= 1;
             }
-            let units = units - own.map_or(0, |o| o.qty);
-            found.orders += count;
-            found.units += units;
-            let near = match side {
-                Side::Buy => {
-                    found.best = Some(price);
-                    price >= threshold
+            if found.best == Some(o.price) {
+                let mut levels = book.price_levels(side);
+                let mut next = || match side {
+                    Side::Buy => levels.next_back(),
+                    Side::Sell => levels.next(),
+                };
+                if next().is_some_and(|(_, _, count)| count == 1) {
+                    found.best = next().map(|level| level.0);
                 }
-                Side::Sell => {
-                    found.best.get_or_insert(price);
-                    price <= threshold
-                }
-            };
-            if near {
-                found.near_orders += count;
-                found.near_units += units;
             }
         }
         found

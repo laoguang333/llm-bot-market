@@ -111,7 +111,7 @@ def main():
             text = re.sub(r"(?m)^seed = \d+$", f"seed = {seed}", text)
             path = folder/"scenario.toml"
             path.write_text(text, encoding="utf-8")
-            subprocess.run([EXE, path, "--out", folder], check=True)
+            subprocess.run([EXE, "--audit", path, "--out", folder], check=True)
         result, cohorts = observe(folder, seed, arm)
         assert result["ticks"] == args.ticks
         assert json.loads((folder/"summary.json").read_bytes())["config"]["upgrade_fee_cents"] == args.upgrade_fee_cents

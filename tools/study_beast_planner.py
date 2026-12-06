@@ -111,7 +111,7 @@ def main():
             path = run / "scenario.toml"
             path.write_text(scenario_text(source, seed, ticks, percent, mirror))
             start = time.perf_counter()
-            subprocess.run([BIN, path, "--out", run], check=True,
+            subprocess.run([BIN, "--audit", path, "--out", run], check=True,
                            stdout=subprocess.DEVNULL)
             seconds = time.perf_counter() - start
             metrics, group = read_groups(run)

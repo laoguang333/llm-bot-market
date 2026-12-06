@@ -179,7 +179,7 @@ impl Championship {
         ]
     }
 
-    pub fn odds(self, a: Entry, b: Entry, wind: Kind, unarmed: f64) -> f64 {
+    fn matchup(self, a: Loadout, b: Loadout, unarmed: f64) -> (f64, f64) {
         let normalized = |x| match x {
             Loadout::Equipped(g) if self.small_steps => (
                 Loadout::Equipped(Gear { level: 0, ..g }),
@@ -187,8 +187,8 @@ impl Championship {
             ),
             _ => (x, 0.),
         };
-        let (ga, la) = normalized(a.gear);
-        let (gb, lb) = normalized(b.gear);
+        let (ga, la) = normalized(a);
+        let (gb, lb) = normalized(b);
         let (base, levels) = match (ga, gb) {
             (Loadout::Equipped(x), Loadout::Equipped(y)) if self.uniform_matchups => {
                 let base = match (x.kind, y.kind) {
@@ -202,9 +202,42 @@ impl Championship {
             }
             _ => (bout_probability(ga, gb, 0., unarmed), 0.),
         };
-        let advantage = levels + la - lb + self.boost(a.gear, a.stake as f64, wind)
-            - self.boost(b.gear, b.stake as f64, wind);
         let matchup_points = POINTS_PER_ODDS_DECADE * (base / (1. - base)).log10();
+        (matchup_points, levels + la - lb)
+    }
+
+    pub fn odds(self, a: Entry, b: Entry, wind: Kind, unarmed: f64) -> f64 {
+        let (points, levels) = self.matchup(a.gear, b.gear, unarmed);
+        let advantage = levels + self.boost(a.gear, a.stake as f64, wind)
+            - self.boost(b.gear, b.stake as f64, wind);
+        self.probability(points, advantage)
+    }
+
+    // All eight stakes face the same mix of opponents. Share matchup and
+    // boost work while accumulating each column in the original field order.
+    pub fn field_odds(
+        self,
+        gear: Loadout,
+        field: &[(Loadout, f64)],
+        other: i64,
+        wind: Kind,
+        unarmed: f64,
+    ) -> [f64; 8] {
+        let boosts = self.wagers_cents.map(|s| self.boost(gear, s as f64, wind));
+        let mut sums = [0.; 8];
+        let mut total = 0.;
+        for &(op, weight) in field {
+            let (points, levels) = self.matchup(gear, op, unarmed);
+            let rival = self.boost(op, other as f64, wind);
+            total += weight;
+            for i in 0..8 {
+                sums[i] += self.probability(points, levels + boosts[i] - rival) * weight;
+            }
+        }
+        sums.map(|sum| sum / total)
+    }
+
+    fn probability(self, matchup_points: f64, advantage: f64) -> f64 {
         let advantage_points = (POINTS_PER_ODDS_DECADE * 3_f64.log10()) * advantage;
         let score = matchup_points + advantage_points;
         let [min, max] = self.duel_win_bounds();

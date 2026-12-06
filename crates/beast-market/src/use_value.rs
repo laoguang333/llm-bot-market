@@ -127,7 +127,7 @@ impl History {
             },
             unarmed_base: cfg.unarmed_win_chance,
             unarmed: None,
-            cache: BTreeMap::new(),
+            cache: Vec::new(),
             resale: MarketMarks::new(ex, cfg, tick),
             drops: {
                 let bids = drop_bids(ex);
@@ -191,16 +191,16 @@ impl Prices {
                 }
             }
         }
-        for k in KINDS {
-            for level in 0..=max_level {
-                let g = Gear {
-                    level,
-                    ..Gear::new(k)
-                };
-                self.cache
-                    .insert((k, level), self.compute(Loadout::Equipped(g)));
-            }
-        }
+        self.cache = (0..=max_level)
+            .map(|level| {
+                KINDS.map(|k| {
+                    self.compute(Loadout::Equipped(Gear {
+                        level,
+                        ..Gear::new(k)
+                    }))
+                })
+            })
+            .collect();
         if self.rules == ArenaRules::Open {
             self.unarmed = Some(self.compute(Loadout::Unarmed));
         }
@@ -227,7 +227,7 @@ impl Prices {
         future.wind = wind;
         future.drop_lots = lots;
         if wind != self.wind || lots != self.drop_lots {
-            let max_level = self.cache.keys().map(|(_, l)| *l).max().unwrap_or(0);
+            let max_level = self.cache.len() as u32 - 1;
             future.fill_cache(max_level);
         }
         Some(future)
@@ -262,10 +262,16 @@ pub struct Prices {
     unarmed_base: f64,
     unarmed: Option<Outlook>,
     bonus: f64,
-    cache: BTreeMap<(Kind, u32), Outlook>,
+    cache: Vec<[Outlook; 5]>,
     resale: MarketMarks,
     drops: [f64; 2],
 }
+#[derive(Default)]
+struct TradeValues {
+    baseline: std::cell::OnceCell<f64>,
+    demand: [std::cell::OnceCell<(f64, bool)>; 5],
+}
+
 struct Routes {
     buys: i64,
     sells: i64,
@@ -284,6 +290,7 @@ struct UpgradeProject {
 }
 pub enum Preparation {
     Enter,
+    Recheck,
     Wait,
     Upgrade(Gear),
 }
@@ -339,7 +346,19 @@ impl Prices {
         Forecast { raw, rounds }
     }
     fn forecasts(&self, c: Championship, max_level: u32) -> Vec<[Forecast; 8]> {
-        let row = |gear| c.wagers_cents.map(|s| self.forecast(gear, s, c));
+        let row = |gear| {
+            c.field_odds(
+                gear,
+                &self.field,
+                self.mean_stake,
+                self.wind,
+                self.unarmed_base,
+            )
+            .map(|raw| Forecast {
+                raw,
+                rounds: self.fight_history.chances(raw, c.duel_win_bounds()),
+            })
+        };
         let mut rows = Vec::with_capacity(1 + (max_level as usize + 1) * KINDS.len());
         rows.push(row(Loadout::Unarmed));
         for level in 0..=max_level {
@@ -382,8 +401,8 @@ impl Prices {
     fn outlook(&self, g: Gear) -> Outlook {
         let mut o = self
             .cache
-            .get(&(g.kind, g.level))
-            .copied()
+            .get(g.level as usize)
+            .map(|row| row[g.kind as usize])
             .unwrap_or_else(|| self.compute(Loadout::Equipped(g)));
         if self.beast_loot {
             let p = o.win;
@@ -542,16 +561,14 @@ impl Prices {
         let extra = crown_value + f64::from(self.drop_lots.champion_extra) * drop_value;
         let drops = f64::from(self.drop_lots.top_four) * drop_value;
         let mut best = (Entry::from(gear), f64::NEG_INFINITY);
-        let championship = self.championship.expect("wagering rules");
-        for (idx, stake) in championship
-            .wagers_cents
-            .into_iter()
-            .enumerate()
-            .take_while(|&(_, s)| s <= cash)
-        {
+        let championship = self.championship.as_ref().expect("wagering rules");
+        for (idx, &stake) in championship.wagers_cents.iter().enumerate() {
+            if stake > cash {
+                break;
+            }
             let forecast = cached.map_or_else(
                 || {
-                    let mut c = championship;
+                    let mut c = *championship;
                     if neutral {
                         c.wind_bonus = 0.;
                     }
@@ -628,6 +645,7 @@ impl Prices {
         ex: &Exchange,
         cfg: &Config,
         rng: &mut impl Rng,
+        entry_value: &mut Option<f64>,
     ) -> Option<Entry> {
         let bought_ready = a
             .match_purchase
@@ -642,8 +660,8 @@ impl Prices {
             4
         };
         let usual_turn = rng.gen_ratio(1, interval);
-        if !a.plans_cashout {
-            return usual_turn.then(|| self.owned_entry(a, ex, cfg).0);
+        if !a.plans_cashout && !usual_turn {
+            return None;
         }
         // Resting orders can fill while competing. Leave time to list surplus
         // rewards, and let the procurement planner handle due projects first.
@@ -662,6 +680,10 @@ impl Prices {
             }
         }
         let (entry, value) = self.owned_entry(a, ex, cfg);
+        *entry_value = Some(value);
+        if !a.plans_cashout {
+            return Some(entry);
+        }
         // On an optional outing require at least half an equal seat's
         // share of the subsidy to justify giving up the next market turns.
         let threshold = if usual_turn {
@@ -822,6 +844,16 @@ impl Prices {
     /// Expected incremental value of the next entry over fighting unarmed,
     /// including the fraction of the piece's value at risk through wear.
     pub(crate) fn play_premium(&self, g: Gear, exit: i64, a: &Account, cfg: &Config) -> f64 {
+        self.premium_over(g, exit, a, cfg, &Default::default())
+    }
+    fn premium_over(
+        &self,
+        g: Gear,
+        exit: i64,
+        a: &Account,
+        cfg: &Config,
+        baseline: &std::cell::OnceCell<f64>,
+    ) -> f64 {
         if !a.can_equip(g.kind) {
             return 0.;
         }
@@ -829,7 +861,7 @@ impl Prices {
             let value = self
                 .best_wager(Loadout::Equipped(g), false, exit as f64, a, cfg)
                 .1;
-            return (value - self.permanent_option(a, cfg).1).max(0.);
+            return (value - *baseline.get_or_init(|| self.permanent_option(a, cfg).1)).max(0.);
         }
         let bare = self.unarmed.expect("planners compete in open tournaments");
         let o = self.outlook(g);
@@ -872,13 +904,21 @@ impl Prices {
         )
     }
 
-    fn base_demand(&self, a: &Account, kind: Kind, cfg: &Config, drop_bid: f64) -> (f64, bool) {
+    fn base_demand(
+        &self,
+        a: &Account,
+        kind: Kind,
+        cfg: &Config,
+        drop_bid: f64,
+        baseline: &std::cell::OnceCell<f64>,
+    ) -> (f64, bool) {
         let base = cfg.recipe().base(kind);
-        let play = self.account_use(a, base, cfg, drop_bid);
+        let play = self.account_use(a, base, cfg, drop_bid, baseline);
         if !cfg.beast_loot {
             return (play, false);
         }
         let ready = a.ready_gear(base);
+        let premium = |g, exit| self.premium_over(g, exit, a, cfg, baseline);
         let upgrade_value = a
             .bag
             .keys()
@@ -891,8 +931,8 @@ impl Prices {
                     return None;
                 }
                 let new = cfg.recipe().at_level(g, g.level + 1);
-                let extra_play = self.play_premium(new, self.mark(Asset::Gear(new)), a, cfg)
-                    - self.play_premium(g, self.mark(*asset), a, cfg);
+                let extra_play =
+                    premium(new, self.mark(Asset::Gear(new))) - premium(g, self.mark(*asset));
                 Some(
                     (extra_play
                         + (self.mark(Asset::Gear(new)) - self.mark(*asset) - cfg.upgrade_charge(g))
@@ -912,7 +952,7 @@ impl Prices {
     fn upgrade_project(&self, a: &Account, kind: Kind, cfg: &Config) -> Option<UpgradeProject> {
         let c = self.championship?;
         if a.equipment_planner {
-            return self.equipment_route(a, kind, cfg, c);
+            return self.equipment_route(a, kind, cfg, c, &Default::default());
         }
         if c.plan_progression {
             return self.progression(a, kind, cfg, c);
@@ -1217,12 +1257,20 @@ impl Prices {
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(g, _)| g)
     }
-    fn account_use(&self, a: &Account, g: Gear, cfg: &Config, drop_bid: f64) -> f64 {
+    fn account_use(
+        &self,
+        a: &Account,
+        g: Gear,
+        cfg: &Config,
+        drop_bid: f64,
+        baseline: &std::cell::OnceCell<f64>,
+    ) -> f64 {
         if self.championship.is_none() {
             return self.use_value(g, cfg, drop_bid);
         }
         let gross = self.best_wager(Loadout::Equipped(g), true, 0., a, cfg).1;
-        (gross - self.permanent_option(a, cfg).1).max(0.) * f64::from(g.durability)
+        (gross - *baseline.get_or_init(|| self.permanent_option(a, cfg).1)).max(0.)
+            * f64::from(g.durability)
             / self.outlook(g).wear
     }
 
@@ -1258,7 +1306,7 @@ impl Prices {
         ex: &Exchange,
         tick: u32,
         cfg: &Config,
-        drop_bid: f64,
+        demand: impl Fn(&Self, Kind) -> (f64, bool),
     ) -> Option<(Asset, Side)> {
         let can_use = tick + cfg.purchase_delay_ticks.max(1) <= cfg.ticks - cfg.lock_ticks;
         KINDS
@@ -1275,7 +1323,7 @@ impl Prices {
                 let owned = a.qty(asset);
                 let resale = self.mark(asset) as f64;
                 let (useful, needs_inputs) = if a.can_equip(kind) {
-                    (if owned == 0 { delivery } else { self }).base_demand(a, kind, cfg, drop_bid)
+                    demand(if owned == 0 { delivery } else { self }, kind)
                 } else {
                     (resale * 0.9, false)
                 };
@@ -1334,8 +1382,16 @@ impl Prices {
         }
         let a = &ex.accounts[id];
         let drop_bid = expected_drop(self.drops, a.patience);
+        // One immutable decision only. The scan and the chosen quote often
+        // ask the same question. A wind/purse change requires a separate row.
+        let values: [TradeValues; 2] = Default::default();
+        let demand = |prices: &Self, kind: Kind| {
+            let row = &values[usize::from(!std::ptr::eq(prices, self))];
+            *row.demand[kind as usize]
+                .get_or_init(|| prices.base_demand(a, kind, cfg, drop_bid, &row.baseline))
+        };
         let opportunity = if scan {
-            self.market_opportunity(delivery, a, ex, tick, cfg, drop_bid)
+            self.market_opportunity(delivery, a, ex, tick, cfg, demand)
         } else {
             None
         };
@@ -1388,9 +1444,9 @@ impl Prices {
         let use_price = if !a.can_equip(k) {
             self.mark(asset) as f64 * if sell { 0.95 } else { 0.80 }
         } else if cfg.beast_loot && asset == Asset::Gear(cfg.recipe().base(k)) {
-            play_prices.base_demand(a, k, cfg, drop_bid).0
+            demand(play_prices, k).0
         } else if let Asset::Gear(g) = asset {
-            play_prices.account_use(a, g, cfg, drop_bid)
+            play_prices.account_use(a, g, cfg, drop_bid, &Default::default())
         } else {
             self.value(asset, cfg, drop_bid)
         };

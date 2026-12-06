@@ -35,7 +35,7 @@ def run_control(task):
     assert scenario.count("wind_bonus = 0.5") == 1
     cfg = path / "scenario.toml"
     cfg.write_text(scenario.replace("wind_bonus = 0.5", "wind_bonus = 0.0"), encoding="utf-8")
-    subprocess.run([EXE, cfg, "--out", path], check=True)
+    subprocess.run([EXE, "--audit", cfg, "--out", path], check=True)
 
 
 def write(path, data):

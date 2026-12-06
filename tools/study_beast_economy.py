@@ -271,7 +271,7 @@ def main():
             (dir / "scenario.toml").write_text(source)
             start = time.perf_counter()
             subprocess.run(
-                [BINARY, dir / "scenario.toml", "--out", dir, "--seed", str(seed)],
+                [BINARY, "--audit", dir / "scenario.toml", "--out", dir, "--seed", str(seed)],
                 check=True,
             )
             (dir / "wall.txt").write_text(str(time.perf_counter() - start))

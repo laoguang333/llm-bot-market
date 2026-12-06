@@ -42,10 +42,13 @@ impl Prices {
                     && a.equipment_planner
                     && a.match_purchase.is_none()
                 {
+                    let common = RouteValues::default();
                     *slot = Some(Routes {
                         buys: a.stats.buys,
                         sells: a.stats.sells,
-                        projects: KINDS.map(|k| self.upgrade_project(a, k, cfg)),
+                        projects: KINDS.map(|k| {
+                            self.equipment_route(a, k, cfg, self.championship.unwrap(), &common)
+                        }),
                     });
                 }
             }
@@ -210,6 +213,7 @@ impl Prices {
         ex: &Exchange,
         cfg: &Config,
         wait_cost: f64,
+        current: Option<f64>,
     ) -> Option<(EntryPlan, f64)> {
         if self.finished_offers.is_empty() {
             return None;
@@ -218,7 +222,7 @@ impl Prices {
         let ready = self.tick + cfg.purchase_delay_ticks;
         let remaining = (1. + f64::from(last_start - ready) / f64::from(cfg.lock_ticks))
             .min(self.future_uses(a, cfg, 0).max(1.));
-        let current = self.owned_entry(a, ex, cfg).1;
+        let current = current.unwrap_or_else(|| self.owned_entry(a, ex, cfg).1);
         let neutral = self.neutral_alternative(a, ex, cfg);
         self.finished_offers
             .iter()
@@ -263,6 +267,7 @@ impl Prices {
         ex: &mut Exchange,
         cfg: &Config,
         market_access: bool,
+        entry_value: Option<f64>,
     ) -> Preparation {
         let a = &ex.accounts[id];
         let tick = self.tick;
@@ -283,7 +288,8 @@ impl Prices {
         let last_start = cfg.ticks - lock;
         let delay = cfg.purchase_delay_ticks;
         let can_buy = market_access && tick.saturating_add(delay) <= last_start;
-        let now = self.owned_entry(a, ex, cfg).1.max(0.);
+        let current = entry_value.unwrap_or_else(|| self.owned_entry(a, ex, cfg).1);
+        let now = current.max(0.);
         let rate =
             (f64::from(a.stats.starts) + 4.) / (f64::from(tick) + 4. * (f64::from(lock) + 4.));
         // If both choices still fit the last table, waiting uses no additional seat.
@@ -297,9 +303,13 @@ impl Prices {
             .get(id)
             .and_then(Option::as_ref)
             .filter(|r| r.buys == a.stats.buys && r.sells == a.stats.sells);
+        let common = RouteValues::default();
         let projects = KINDS.into_iter().filter_map(|kind| {
             let project = match cached {
                 Some(r) => r.projects[kind as usize],
+                None if a.equipment_planner => {
+                    self.equipment_route(a, kind, cfg, self.championship?, &common)
+                }
                 None => self.upgrade_project(a, kind, cfg),
             }?;
             self.workshop_offer(
@@ -312,7 +322,15 @@ impl Prices {
             )
         });
         let finished = can_buy
-            .then(|| delivery.finished_offer(a, ex, cfg, wait_cost))
+            .then(|| {
+                delivery.finished_offer(
+                    a,
+                    ex,
+                    cfg,
+                    wait_cost,
+                    std::ptr::eq(self, delivery).then_some(current),
+                )
+            })
             .flatten();
         let best = projects
             .chain(finished)
@@ -333,7 +351,7 @@ impl Prices {
                 ));
                 a.workshop = None;
                 if delay == 0 {
-                    Preparation::Enter
+                    Preparation::Recheck
                 } else {
                     Preparation::Wait
                 }
@@ -355,10 +373,11 @@ impl Prices {
                 if self.stocked_for_next_step(a, base.kind, cfg) {
                     Preparation::Wait
                 } else {
-                    Preparation::Enter
+                    Preparation::Recheck
                 }
             }
-            _ => Preparation::Enter,
+            Some(_) => Preparation::Recheck,
+            None => Preparation::Enter,
         }
     }
 
