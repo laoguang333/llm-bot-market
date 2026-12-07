@@ -2,6 +2,10 @@
 //! path, synthetic fills or background book replenishment.
 #[path = "retail/net.rs"]
 mod net;
+#[path = "retail/roundtrip.rs"]
+mod roundtrip;
+#[path = "retail/study.rs"]
+mod study;
 use anyhow::{ensure, Result};
 use bot_api::Side::*;
 use market::book::{Resting, StockMarket};
@@ -61,6 +65,8 @@ struct Bar {
     spread: i64,
     quotes: i64,
     oi: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace: Option<study::Trace>,
 }
 impl Bar {
     fn new(p: i64) -> Self {
@@ -84,6 +90,7 @@ struct Account {
     last_loss: Option<usize>,
     order: u64,
     post_opened: [bool; 2],
+    learning: study::Memory,
 }
 impl Account {
     fn pnl(&self, p: i64) -> f32 {
@@ -143,6 +150,8 @@ struct World {
     expiry: [u64; LIFE],
     clock: usize,
     rng: ChaCha8Rng,
+    context: Option<study::Context>,
+    fixed_price: Option<i64>,
 }
 impl World {
     fn new(seed: u64) -> Self {
@@ -155,6 +164,8 @@ impl World {
             expiry: [0; LIFE],
             clock: 0,
             rng: ChaCha8Rng::seed_from_u64(seed),
+            context: None,
+            fixed_price: None,
         }
     }
     fn branch(&self) -> Self {
@@ -172,6 +183,8 @@ impl World {
             expiry: self.expiry,
             clock: self.clock,
             rng: self.rng.clone(),
+            context: self.context,
+            fixed_price: self.fixed_price,
         }
     }
     fn audit(&self) {
@@ -185,10 +198,21 @@ impl World {
         }
     }
     fn submit(&mut self, i: usize, n: i64, limit: i64, rest: bool, why: Reason) {
+        // Experimental fixed-price auction. Do not manufacture willingness:
+        // a bid below the price or an offer above it cannot participate.
+        let limit = if let Some(price) = self.fixed_price {
+            if (n > 0 && limit < price) || (n < 0 && limit > price) {
+                return;
+            }
+            price
+        } else {
+            limit
+        };
         let t = self.history.len();
         let side = if n > 0 { Buy } else { Sell };
         let j = usize::from(n < 0);
         let mut left = n.abs();
+        let before_order = self.a[i].pos;
         for f in self.book.take(
             side,
             Some(limit),
@@ -225,7 +249,29 @@ impl World {
                 }
             }
             let signed = n.signum() * f.qty;
-            a.fill(signed, f.price, t);
+            if let Some(trace) = &mut self.bar.trace {
+                if i == 0 || maker == 0 {
+                    trace.whale_fill(f.price);
+                    if maker == 0 {
+                        self.bar.whale -= signed;
+                        trace.passive += f.qty;
+                    }
+                }
+                if i != 0 && f.qty > close {
+                    if before_order == 0 {
+                        trace.fresh[j] += f.qty;
+                    } else if before_order * n < 0 {
+                        trace.reversal[j] += f.qty - close;
+                    } else {
+                        trace.add[j] += f.qty;
+                    }
+                }
+            }
+            if let Some(ctx) = self.context.filter(|c| c.memory) {
+                ctx.observe(a, signed, f.price, t);
+                ctx.observe(&mut self.a[maker], -signed, f.price, t);
+            }
+            self.a[i].fill(signed, f.price, t);
             self.a[maker].fill(-signed, f.price, t);
             self.bar.v += f.qty;
             self.bar.h = self.bar.h.max(f.price);
@@ -244,7 +290,9 @@ impl World {
                 reserve_per_share: 0,
             });
             self.a[i].order = self.seq;
-            self.expiry[self.clock % LIFE] = self.seq;
+            if i != 0 {
+                self.expiry[self.clock % LIFE] = self.seq;
+            }
         }
     }
     fn retail(&mut self, brain: &Brain, job: Job, forecast: [f32; 4]) {
@@ -299,7 +347,15 @@ impl World {
             (s - b - 1).clamp(0, 5) as f32,
             (2 * last - b - s).clamp(-1, 1) as f32,
         ];
-        let (p, active) = brain.policy(i, private, forecast, micro, job.loss_only);
+        let (mut p, active) = brain.policy(i, private, forecast, micro, job.loss_only);
+        if let Some(trace) = &mut self.bar.trace {
+            if pos == 0 {
+                trace.flat += 1;
+                if let Some(ctx) = self.context.filter(|c| c.memory) {
+                    ctx.adjust(&a.learning, t, &mut p, trace);
+                }
+            }
+        }
         let sign = if u(2) < p[0] {
             -1
         } else if u(2) < p[0] + p[1] {
@@ -332,38 +388,40 @@ impl World {
         self.submit(i, sign * qty, price.max(1), !cross, Reason::Normal);
     }
     fn minute(&mut self, brain: &Brain, job: Job, external: i64) {
-        let forecast = brain.forecast(job.variant, &self.history);
-        self.bar = Bar::new(self.book.last);
-        let mut remaining = external;
-        for k in 0..RATE {
-            self.clock += 1;
-            if external != 0 && k % 6 == 0 {
-                let due =
-                    external * ((k / 6 + 1) as i64) / (RATE / 6) as i64 - (external - remaining);
-                if due != 0 {
-                    let start = self.a[0].pos;
-                    self.submit(
-                        0,
-                        due,
-                        if due > 0 { 2 * START } else { 1 },
-                        false,
-                        Reason::Normal,
-                    );
-                    remaining -= self.a[0].pos - start;
-                }
+        self.advance(brain, job, RATE, study::Order::sweep(external));
+    }
+    fn advance(&mut self, brain: &Brain, job: Job, rate: usize, order: study::Order) {
+        let mut forecast = brain.forecast(job.variant, &self.history);
+        if let Some(ctx) = self.context {
+            for (v, m) in forecast[..3].iter_mut().zip(ctx.direction) {
+                *v *= m;
             }
-            self.retail(brain, job, forecast);
-            if k % 6 == 5 {
-                if let (Some((b, q, _)), Some((s, r, _))) = (
-                    self.book.price_levels(Buy).next_back(),
-                    self.book.price_levels(Sell).next(),
-                ) {
-                    assert!(b < s);
-                    self.bar.quotes += 1;
-                    self.bar.depth[0] += q;
-                    self.bar.depth[1] += r;
-                    self.bar.spread += s - b;
+        }
+        self.bar = Bar::new(self.book.last);
+        if self.context.is_some() {
+            self.bar.trace = Some(study::Trace {
+                rate,
+                ..Default::default()
+            });
+        }
+        let start = self.a[0].pos;
+        for slice in 0..30 {
+            for k in slice * rate / 30..(slice + 1) * rate / 30 {
+                self.clock += 1;
+                if k == slice * rate / 30 {
+                    order.execute(self, start, slice);
                 }
+                self.retail(brain, job, forecast);
+            }
+            if let (Some((b, q, _)), Some((s, r, _))) = (
+                self.book.price_levels(Buy).next_back(),
+                self.book.price_levels(Sell).next(),
+            ) {
+                assert!(b < s);
+                self.bar.quotes += 1;
+                self.bar.depth[0] += q;
+                self.bar.depth[1] += r;
+                self.bar.spread += s - b;
             }
         }
         self.bar.oi = self.a.iter().map(|a| a.pos.max(0)).sum();
@@ -440,6 +498,9 @@ fn simulate(m: &Brain, job: Job) -> Run {
 }
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
+    if args.len() == 4 {
+        return study::run(Path::new(&args[1]), &args[2], Path::new(&args[3]));
+    }
     ensure!(args.len() == 3, "usage: retail-lab MODEL_DIR PRODUCT");
     let brain = Brain::load(Path::new(&args[1]), &args[2])?;
     for line in io::stdin().lock().lines() {

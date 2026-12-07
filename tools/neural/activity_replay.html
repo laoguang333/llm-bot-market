@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>建仓与退出 · 期货模拟实验</title>
+<style>
+:root{--ink:#182f3d;--muted:#536b78;--teal:#006d60;--stroke:#d7e0e2;--paper:#f0f4f3}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.6 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1230px;margin:auto;padding:26px 28px}header,.row,.group,.picks{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.row{justify-content:space-between}.row{gap:8px}header{margin-bottom:20px}h1,h2,p{margin:0}h1{font-size:29px;font-weight:700;letter-spacing:.5px}h2{font-size:20px}
+p,small,label,.legend,footer{color:var(--muted)}p{margin:4px 0 12px}small,footer,.legend{font-size:13px}header p{margin:4px 0 0}
+.tag{background:#e0ebe7;color:#236356;border-radius:4px;letter-spacing:1px;padding:4px 10px;font-size:13px}
+section{background:white;padding:20px 24px;border:1px solid var(--stroke);border-radius:12px;margin-bottom:18px}
+button,select{background:white;font:inherit;color:var(--ink);border:1px solid #c8d5da;border-radius:5px;cursor:pointer;padding:5px 10px}
+select{margin-left:5px}button:hover,select:hover{border-color:#009584}button:focus-visible,select:focus-visible{outline:2px solid #d07d12;outline-offset:2px}
+.picks{gap:4px}.picks button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:white}
+.scroll{overflow:auto}table{border-collapse:separate;border-spacing:5px;min-width:855px;width:100%;text-align:center;table-layout:fixed;margin:-3px -4px 3px}
+th{font-size:13px;color:var(--muted);font-weight:400}th:first-child{width:100px;text-align:left}th:last-child{width:108px}
+td{padding:0}td:last-child{border-left:1px solid #bccbcf;padding-left:10px}
+td button{width:100%;font-weight:600;border:0;font-size:15px;padding:8px 2px;white-space:nowrap}
+td button[aria-pressed="true"]{box-shadow:inset 0 0 0 2px #172e43,inset 0 0 0 4px #fff}
+.numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;padding:10px 0 6px}.numbers b{display:block;font-size:23px;font-weight:600;line-height:1.4}.numbers small{display:block}
+#detail{background:#f1f6f5;padding:10px 15px;border-radius:6px;margin:10px 0 9px}
+#detail .numbers{padding:4px 0 0}#detail b{font-size:20px}#choice{color:var(--teal);font-size:14px;font-weight:600}
+#breakdown{display:flex;flex-wrap:wrap;gap:5px 20px;border-top:1px solid #dbe6e2;margin-top:8px;padding-top:7px;color:#355965;font-size:13px}
+.controls,.legend{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.legend{gap:18px;margin:8px 0 2px}
+svg{display:block;width:100%;min-width:810px;font-size:13px;touch-action:pan-y}#hint{font-size:13px;background:#f1f5f7;border-radius:5px;padding:8px 12px;min-height:36px}
+footer{padding-bottom:20px}#result{font-size:14px;font-weight:600}#result.good{color:#04735e}#result.bad{color:#a24a22}
+@media(max-width:750px){main{padding:12px}h1{font-size:24px}section{padding:14px}.numbers{grid-template-columns:repeat(2,1fr);gap:8px}.numbers b{font-size:20px}header{margin:5px 0 12px}.controls{gap:6px}}
+</style>
+<main>
+<header><div><h1>大资金建仓与退出</h1><p>每个世界先买入，停手 15 分钟，再卖出实际持仓。两段都足额成交才算完成。</p></div>
+<div class="tag">期货模拟实验　03　／　五品种 · 320 个起点</div></header>
+<section>
+<div class="row"><h2>不同时间和价格范围下的完成率</h2>
+<div class="picks" id="sizes"><small>目标手数　</small><button>90</button><button>300</button><button>600</button></div></div>
+<p>每行是建仓、退出各自的时限。列头表示允许成交价相对每段起点的偏离，单位为该品种训练期的分钟振幅中位数。点击色块查看明细。</p>
+<div class="scroll"><table aria-label="完整进出完成率" id="table"></table></div>
+<div id="detail" aria-live="polite"></div>
+<small>前八列按进度主动成交，超出区间的更优价也跳过。最右列把整笔挂在建仓起点，退出也用同一价，按价格和时间排队。两种方式都允许其他人自由成交。</small>
+</section>
+<section>
+<div class="row"><h2>逐分钟复盘　·　300 手，买卖各 30 分钟</h2><span id="result"></span></div>
+<p>在同一品种和种子下切换下单方式，观察成交价格、市场波动和剩余持仓。这里固定手数与时限，独立于上方统计表。</p>
+<div class="controls">
+<label>品种<select id="code"><option value="v">PVC · V</option><option value="l">聚乙烯 · L</option><option value="pp">聚丙烯 · PP</option><option value="p">棕榈油 · P</option><option value="bu">沥青 · BU</option></select></label>
+<label>种子<select id="seed"></select></label>
+<button id="prev" aria-label="上个种子">上一组</button><button id="next" aria-label="下个种子">下一组</button>
+<label>下单方式<select id="route"><option value="peg_joint">两段同价排队</option><option value="exact_joint">两段同价主动成交</option><option value="4">主动成交 ±4 倍</option><option value="8">主动成交 ±8 倍</option><option value="16">主动成交 ±16 倍</option><option value="-1">主动成交 · 不限价差</option></select></label>
+</div>
+<div class="numbers" id="stats"></div>
+<div class="legend"><span style="color:#c8493e">■ 阳线</span><span style="color:#008577">■ 阴线</span><span style="color:#a05c05">● 大户每分钟成交价范围</span><span style="color:#405b9d">━ 大户持仓</span><span>┄ 建仓起点价</span></div>
+<div class="scroll"><svg id="chart" viewBox="0 0 1110 390" role="img" aria-label="75 分钟价格、成交和大户持仓"></svg></div>
+<div id="hint"></div>
+</section>
+<footer>模拟手数和价位不对应真实合约。每个品种独立训练，共享相同种子编号。截止时未平仓的部分保留在账户，不补成交。表中波幅变化分别对比全程静默与已建仓但继续持有的分支，均含未完成样本。</footer>
+</main>
+<script>
+const grid=/*GRID*/, records=/*PATHS*/;
+const $=id=>document.getElementById(id);
+const pct=x=>(100*x).toFixed(1)+'%', signed=x=>(x>0?'+':'')+x, two=x=>signed(+x.toFixed(2));
+const stats=list=>list.map(([label,value])=>'<div><small>'+label+'</small><b>'+value+'</b></div>').join('');
+let qty=300, minutes=30, key='8';
+const columns=['0','1','2','4','8','16','32','-1','peg_joint'];
+const label=k=>k==='peg_joint'?'同价排队':k==='-1'?'不限制':k==='0'?'仅起点价':'±'+k+' 倍';
+function overview(){
+ const row=(t,k)=>grid.find(r=>r.qty===qty&&r.minutes===t&&r.band===k);
+ document.querySelectorAll('#sizes button').forEach(b=>b.setAttribute('aria-pressed',+b.textContent===qty));
+ let s='<thead><tr><th>每段时限</th>'+columns.map(k=>'<th>'+label(k)+'</th>').join('')+'</tr></thead><tbody>';
+ for(const t of [3,10,30]){
+  s+='<tr><th>'+t+' 分钟</th>';
+  for(const k of columns){
+   const r=row(t,k),bg=r.both===0?'#eef2f4':'hsl(168 47% '+(94-r.both*66)+'%)',fg=r.both>.79?'white':'#0c2e32';
+   s+='<td><button data-t="'+t+'" data-k="'+k+'" aria-pressed="'+(t===minutes&&k===key)+'" style="background:'+bg+';color:'+fg+'" title="'+r.completed+' / '+r.n+'">'+pct(r.both)+'</button></td>';
+  }s+='</tr>';
+ }
+ $('table').innerHTML=s+'</tbody>';
+ for(const b of document.querySelectorAll('td button')) b.onclick=()=>{minutes=+b.dataset.t;key=b.dataset.k;overview();document.querySelector('button[data-t="'+minutes+'"][data-k="'+key+'"]').focus({preventScroll:true})};
+ const r=row(minutes,key);
+ $('detail').innerHTML='<div id="choice">'+qty+' 手　·　每段 '+minutes+' 分钟　·　'+label(key)+'</div><div class="numbers">'+stats([
+  ['建仓完成 / 全部',r.entries+' / 320'],['完整进出 / 全部',r.completed+' / 320'],['至少完成 99% / 全部',r.near_complete+' / 320'],['建仓 / 退出波幅变化（价位）',two(r.in_extra)+' / '+two(r.out_extra)]])+'</div>';
+ const names={v:'PVC',l:'聚乙烯',pp:'聚丙烯',p:'棕榈油',bu:'沥青'};
+ $('detail').insertAdjacentHTML('beforeend','<div id="breakdown"><strong>分品种完整进出</strong>'+Object.entries(names).map(([c,name])=>'<span>'+name+'　'+r.products[c]+' / 64</span>').join('')+'</div>');
+}
+for(const btn of document.querySelectorAll('#sizes button'))btn.onclick=()=>{qty=+btn.textContent;overview()};
+const code=$('code'),seed=$('seed'),route=$('route'),chart=$('chart');
+for(const k of Object.keys(records.v)) seed.add(new Option(k,k));
+let inspect;
+function draw(){
+ const bars=records[code.value][seed.value][route.value],filled=bars.filter(b=>b[5]!==0),ref=bars[0][0];
+ let lots=0;
+ const pos=bars.map(b=>lots+=b[5]),bought=pos[29],sold=bought-lots;
+ const span=filled.length?Math.max(...filled.map(b=>b[7]))-Math.min(...filled.map(b=>b[6])):'无成交';
+ const bottom=Math.min(...bars.map(b=>b[2])),top=Math.max(...bars.map(b=>b[1]));
+ const ok=sold===300;
+ $('result').textContent=ok?'两段足额完成':bought<300?'建仓未足额 · 剩余 '+lots+' 手':'退出未完成 · 剩余 '+lots+' 手';
+ $('result').className=ok?'good':'bad';
+ $('stats').innerHTML=stats([['实际买入 / 卖出（手）',bought+' / '+sold],['大户全部成交价跨度',span],['全市场高低差',top-bottom],['剩余持仓（手）',lots]]);
+ const pad=Math.max(2,Math.round((top-bottom)*.08)),low=bottom-pad,high=top+pad;
+ const x=i=>68+(i+.5)*13.55,y=p=>237-199*(p-low)/(high-low),z=n=>353-74*n/300;
+ let s='';
+ function line(x1,y1,x2,y2,color,width=1,dash=''){s+='<line x1="'+x1+'" x2="'+x2+'" y1="'+y1+'" y2="'+y2+'" stroke="'+color+'" stroke-width="'+width+'" stroke-dasharray="'+dash+'"/>'}
+ function text(a,b,v,col='#59707d',align='middle'){s+='<text x="'+a+'" y="'+b+'" fill="'+col+'" text-anchor="'+align+'">'+v+'</text>'}
+ for(const [a,b,name,bg] of [[0,30,'建仓 30 分钟','#f7faf9'],[30,45,'停手 15 分钟','#e9eff3'],[45,75,'退出 30 分钟','#f8faf9']]){
+  s+='<rect x="'+x(a-.5)+'" y="26" width="'+((b-a)*13.55)+'" height="329" fill="'+bg+'"/>';
+  text(x((a+b-1)/2),17,name,'#375366');
+ }
+ for(let i=0;i<=4;i++){
+  const p=Math.round(low+(high-low)*i/4);
+  line(68,y(p),1084,y(p),'#dde5e8');text(58,y(p)+4,p,undefined,'end');
+ }
+ line(68,y(ref),1084,y(ref),'#84949b',1.25,'4 4');
+ for(const [i,b] of bars.entries()){
+  const [o,h,l,c,v,q,min,max]=b,col=c>=o?'#c8493e':'#008577';
+  line(x(i),y(l),x(i),y(h),col,1.3);line(x(i),y(o),x(i),y(c)+(o===c?1.5:0),col,7);
+  if(q){
+   line(x(i),y(min),x(i),y(max),'#ac670b',3.3);
+   for(const at of new Set([min,max]))s+='<circle cx="'+x(i)+'" cy="'+y(at)+'" r="3.3" fill="#ce7c0c" stroke="white" stroke-width=".9"/>';
+  }
+ }
+ text(68,260,'持仓（手）','#405b9d','start');
+ for(const n of [0,150,300]){line(68,z(n),1084,z(n),'#dce4ea');text(58,z(n)+4,n,undefined,'end')}
+ let d='M68 353';
+ for(let i=0;i<bars.length;i++)d+='H'+x(i)+'V'+z(pos[i]);
+ s+='<path d="'+d+'H1084V353Z" fill="#4969a5" opacity=".1"/><path d="'+d+'H1084" fill="none" stroke="#405b9d" stroke-width="2.3"/>';
+ for(const t of [0,10,20,30,45,55,65,75])text(x(t-.5),377,t);
+ chart.innerHTML=s+'<path id="crosshair" stroke="#315465" stroke-dasharray="3 3"/>';
+ inspect=i=>{
+  const [o,h,l,c,v,q,min,max,maker,rate]=bars[i],prices=q?(min===max?min:min+'–'+max):'—';
+  $('crosshair').setAttribute('d','M'+x(i)+' 26V355');
+  $('hint').textContent='第 '+(i+1)+' 分钟　开 '+o+'　高 '+h+'　低 '+l+'　收 '+c+'　成交 '+v+' 手　大户 '+signed(q)+' 手　成交价 '+prices+'　其中挂单成交 '+maker+' 手　持仓 '+pos[i]+' 手　决策机会 '+rate;
+ };
+ inspect(29);
+}
+chart.onpointermove=e=>{const b=chart.getBoundingClientRect();inspect(Math.max(0,Math.min(74,Math.floor(((e.clientX-b.left)*1110/b.width-68)/13.55))))};
+for(const el of [code,seed,route])el.onchange=draw;
+for(const [id,delta] of [['prev',-1],['next',1]])$(id).onclick=()=>{seed.selectedIndex=(seed.selectedIndex+delta+64)%64;draw()};
+overview();draw();
+</script></html>

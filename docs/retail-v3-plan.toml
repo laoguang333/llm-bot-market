@@ -1,0 +1,33 @@
+# Design recorded before v3 evaluation. These dates were examined in v2.
+products = ["v", "l", "pp", "p", "bu"]
+snapshot = "causal-main-20261108-v1"
+first = 20220101
+train_end = 20251231
+validation_end = 20260630
+last = 20261030
+# Volume mean and range median in the v2 no-intervention sample, rounded.
+volume_scale = [142, 119, 123, 111, 106]
+range_scale = [7, 6, 6, 11, 4]
+development = [76001,76008]
+evaluation = [77001,77064]
+replication = [78001,78064]
+modes = ["fixed","memory","iid","flow","adaptive"]
+# After development rates averaged 128 instead of 180. Calibrate log intercepts
+# on 76001-76008 only. Lock four flow interventions to the matched idle schedule
+# as a mechanism control. Both additions precede 77001+ and 78001+ evaluation.
+# Primary quality checks per 60 continuous minutes, comparing with the mixed
+# real market as a reference, not fitting the simulated price path.
+quality = ["volume_cv","volume_ac","range_ac","volume_range","efficiency"]
+# Primary causal contrasts = total opens and their share of active retail lots,
+# first 10 minutes after each intervention vs paired silence. Do not select
+# models for increasing momentum. No hard stops. Memory is a sensitivity test.
+cases = ["idle","up","down","rise","fall"]
+# Independent replication for actual two-leg completion. The flow model is
+# the candidate. Repeat a subgrid with fixed opportunities and memory.
+sizes = [90,300,600]
+minutes = [3,10,30]
+# Half-width, in frozen pre-shock units (training median 1-minute range).
+bands = [0,1,2,4,8,16,32,-1]
+hold = 15
+# Goal = complete BOTH legs in full, not conditional on getting the entry.
+# Measure actual trade price span and whole-market range separately.

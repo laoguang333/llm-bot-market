@@ -4,7 +4,7 @@ use serde::Deserialize;
 use std::{fs, path::Path};
 
 #[derive(Deserialize)]
-struct Layer {
+pub(super) struct Layer {
     mean: Vec<f32>,
     std: Vec<f32>,
     w: Vec<f32>,
@@ -16,7 +16,7 @@ struct Layer {
 }
 
 impl Layer {
-    fn forward(&self, x: &[f32]) -> [f32; 4] {
+    pub(super) fn forward(&self, x: &[f32]) -> [f32; 4] {
         let mut z = [0.; 45];
         for i in 0..x.len() {
             z[i] = ((x[i] - self.mean[i]) / self.std[i]).clamp(-5., 5.);
@@ -36,7 +36,7 @@ impl Layer {
         }
         y
     }
-    fn verify(&self, n: usize, h: usize, k: usize) -> Result<()> {
+    pub(super) fn verify(&self, n: usize, h: usize, k: usize) -> Result<()> {
         ensure!(
             self.w.len() == h * n
                 && self.mean.len() == n

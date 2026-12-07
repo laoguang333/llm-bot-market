@@ -1,0 +1,5 @@
+# The 81001 / 82001 diagnostics motivated the calibrated specification.
+# Repeat the *same* execution matrix on new seeds with only that specification.
+# Compare qualitatively with the previous flow cohort (not paired across cohorts).
+seeds = [83001,83064]
+mode = "calibrated"
