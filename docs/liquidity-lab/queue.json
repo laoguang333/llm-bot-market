@@ -1,0 +1,782 @@
+{
+  "plan": {
+    "first_seed": 50001,
+    "seeds": 32,
+    "sides": [
+      "Buy",
+      "Sell"
+    ],
+    "target_percent": [
+      20
+    ],
+    "main_ticks": 5000,
+    "policies": [
+      "fixed"
+    ],
+    "collars": [
+      -1,
+      0
+    ],
+    "shocks": [
+      0,
+      50
+    ],
+    "queue": [
+      {
+        "delay": 0
+      },
+      {
+        "delay": 250
+      },
+      {
+        "delay": 0,
+        "clip": 10000
+      },
+      {
+        "delay": 250,
+        "clip": 10000
+      }
+    ]
+  },
+  "worlds": 1024,
+  "workers": 8,
+  "seconds": 4.01,
+  "summaries": [
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 0,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        25.6544,
+        20.106,
+        31.2027
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 1.6583,
+      "shares": 513087,
+      "people": 1085
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 250,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        25.1671,
+        19.8316,
+        30.5025
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 2.8653,
+      "shares": 503342,
+      "people": 1073
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 0,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        24.6857,
+        19.2842,
+        30.0871
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 1.6833,
+      "shares": 493713,
+      "people": 1063
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 250,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        23.5017,
+        18.2063,
+        28.797
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 2.8153,
+      "shares": 470033,
+      "people": 1023
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 0,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        70.7599,
+        66.1612,
+        75.3586
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 6.8423,
+      "shares": 1415198,
+      "people": 2379
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 250,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        68.5084,
+        64.1091,
+        72.9076
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 9.4629,
+      "shares": 1370167,
+      "people": 2359
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 0,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        56.5488,
+        51.9856,
+        61.112
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 10.647,
+      "shares": 1130976,
+      "people": 2239
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 250,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        53.614,
+        49.2956,
+        57.9324
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 10.8656,
+      "shares": 1072280,
+      "people": 2198
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 0,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        81.5152,
+        79.5061,
+        83.5243
+      ],
+      "delta_fill": [
+        55.8608,
+        52.1412,
+        59.5804
+      ],
+      "range": 0.0,
+      "shares": 1630304,
+      "people": 996
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 250,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        74.711,
+        72.5308,
+        76.8911
+      ],
+      "delta_fill": [
+        49.5439,
+        46.2114,
+        52.8764
+      ],
+      "range": 0.0,
+      "shares": 1494220,
+      "people": 894
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 0,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        28.4078,
+        26.1148,
+        30.7009
+      ],
+      "delta_fill": [
+        3.7222,
+        0.5109,
+        6.9335
+      ],
+      "range": 0.0,
+      "shares": 568157,
+      "people": 842
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 250,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        26.6643,
+        24.3166,
+        29.0119
+      ],
+      "delta_fill": [
+        3.1626,
+        0.0915,
+        6.2337
+      ],
+      "range": 0.0,
+      "shares": 533285,
+      "people": 771
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 0,
+      "clip": null,
+      "completed": 32,
+      "fill": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "delta_fill": [
+        29.2401,
+        24.6414,
+        33.8388
+      ],
+      "range": 0.0,
+      "shares": 2000000,
+      "people": 1662
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 250,
+      "clip": null,
+      "completed": 31,
+      "fill": [
+        99.9426,
+        99.8301,
+        100.0551
+      ],
+      "delta_fill": [
+        31.4342,
+        27.0592,
+        35.8093
+      ],
+      "range": 0.0,
+      "shares": 1998852,
+      "people": 1660
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 0,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        49.5801,
+        46.0279,
+        53.1323
+      ],
+      "delta_fill": [
+        -6.9687,
+        -9.406,
+        -4.5314
+      ],
+      "range": 0.0,
+      "shares": 991602,
+      "people": 1650
+    },
+    {
+      "side": "Buy",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 250,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        47.6051,
+        44.0411,
+        51.169
+      ],
+      "delta_fill": [
+        -6.0089,
+        -8.923,
+        -3.0949
+      ],
+      "range": 0.0,
+      "shares": 952102,
+      "people": 1628
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 0,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        22.6197,
+        18.8538,
+        26.3857
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 1.6875,
+      "shares": 452395,
+      "people": 1103
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 250,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        21.801,
+        18.1337,
+        25.4683
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 3.1462,
+      "shares": 436019,
+      "people": 1069
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 0,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        20.8409,
+        17.0264,
+        24.6554
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 1.7031,
+      "shares": 416818,
+      "people": 1041
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 250,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        20.9524,
+        17.2485,
+        24.6563
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 3.0396,
+      "shares": 419048,
+      "people": 1027
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 0,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        61.277,
+        56.8439,
+        65.71
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 8.2482,
+      "shares": 1225539,
+      "people": 2451
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 250,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        55.681,
+        51.214,
+        60.148
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 11.0686,
+      "shares": 1113620,
+      "people": 2385
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 0,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        46.1879,
+        41.7444,
+        50.6315
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 11.3555,
+      "shares": 923759,
+      "people": 2219
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": -1,
+      "delay": 250,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        41.8943,
+        38.4626,
+        45.3261
+      ],
+      "delta_fill": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "range": 12.0128,
+      "shares": 837887,
+      "people": 2153
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 0,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        82.8535,
+        80.572,
+        85.135
+      ],
+      "delta_fill": [
+        60.2338,
+        58.5807,
+        61.8868
+      ],
+      "range": 0.0,
+      "shares": 1657070,
+      "people": 1129
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 250,
+      "clip": null,
+      "completed": 0,
+      "fill": [
+        76.5914,
+        74.2037,
+        78.979
+      ],
+      "delta_fill": [
+        54.7904,
+        53.3558,
+        56.225
+      ],
+      "range": 0.0,
+      "shares": 1531827,
+      "people": 1012
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 0,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        35.5598,
+        33.1075,
+        38.012
+      ],
+      "delta_fill": [
+        14.7189,
+        13.1841,
+        16.2537
+      ],
+      "range": 0.0,
+      "shares": 711196,
+      "people": 993
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 0,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 250,
+      "clip": 10000,
+      "completed": 0,
+      "fill": [
+        34.0826,
+        31.5943,
+        36.5709
+      ],
+      "delta_fill": [
+        13.1302,
+        11.7867,
+        14.4737
+      ],
+      "range": 0.0,
+      "shares": 681652,
+      "people": 925
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 0,
+      "clip": null,
+      "completed": 32,
+      "fill": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "delta_fill": [
+        38.723,
+        34.29,
+        43.1561
+      ],
+      "range": 0.0,
+      "shares": 2000000,
+      "people": 2036
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 250,
+      "clip": null,
+      "completed": 32,
+      "fill": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "delta_fill": [
+        44.319,
+        39.852,
+        48.786
+      ],
+      "range": 0.0,
+      "shares": 2000000,
+      "people": 2056
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 0,
+      "clip": 10000,
+      "completed": 2,
+      "fill": [
+        78.7902,
+        74.3515,
+        83.229
+      ],
+      "delta_fill": [
+        32.6023,
+        29.0692,
+        36.1354
+      ],
+      "range": 0.0,
+      "shares": 1575805,
+      "people": 2232
+    },
+    {
+      "side": "Sell",
+      "percent": 20,
+      "shock": 50,
+      "policy": "fixed",
+      "collar": 0,
+      "delay": 250,
+      "clip": 10000,
+      "completed": 2,
+      "fill": [
+        76.9743,
+        72.3781,
+        81.5704
+      ],
+      "delta_fill": [
+        35.0799,
+        31.9007,
+        38.2591
+      ],
+      "range": 0.0,
+      "shares": 1539485,
+      "people": 2216
+    }
+  ]
+}

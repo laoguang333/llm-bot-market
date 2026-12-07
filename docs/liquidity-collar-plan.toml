@@ -1,0 +1,11 @@
+# Follow-up after analysis of the main grid. Reset all outstanding orders
+# in every arm, including -1 (free prices). Reject incompatible limits.
+# Primary outcome: 20% net completion and fill at zero range vs free prices.
+first_seed = 49001
+seeds = 32
+sides = ["Buy", "Sell"]
+target_percent = [5, 20]
+main_ticks = 5000
+policies = ["idle", "fixed", "sweep"]
+collars = [-1, 0, 5, 10, 25, 50, 75]
+shocks = [0, 50]
