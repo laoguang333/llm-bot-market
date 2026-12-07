@@ -1,0 +1,23 @@
+# Freeze before training. v1 left October 2026 for evaluation; it was already seen.
+products = ["v", "l", "pp", "p", "bu"]
+snapshot = "causal-main-20261108-v1"
+first = 20220101
+train_end = 20251231
+validation_end = 20260630
+last = 20261030
+features = ["tick", "bars", "boll", "full"]
+# Control plus eight interventions. Orders specified before outcomes.
+cases = ["idle", "up", "down", "rise", "fall", "breakout", "retry", "concentrated", "concentrated_idle"]
+# No selection on realized candle length. Breakout uses a separate
+# low-range subset selected on the pre-window of the paired control.
+development = [73001,73008]
+evaluation = [74001,74032]
+# Added after the main run. Full coverage caused large endogenous trends.
+stop_check = [75001,75032]
+# Same market starts with 640 free minutes. Stop at t=0, compare next
+# 1-10, 11-30 and 31-60 minutes to silent controls and the previous 30.
+# At 15-45 minutes a new range must retain >= 1/2 of displacement,
+# positive paired center, and |half-to-half drift| <= 1/3 of its range.
+# Classify only a move exceeding initial 30-minute range / 2, min 3 ticks.
+# A further leg needs another 1/2 pre-range in the last 10-minute center.
+# No required frequency of success, failure, oscillation or trend.

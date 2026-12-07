@@ -1,0 +1,550 @@
+//! Autonomous neural limit-order experiment. No aggregate flow replay, price
+//! path, synthetic fills or background book replenishment.
+#[path = "retail/net.rs"]
+mod net;
+use anyhow::{ensure, Result};
+use bot_api::Side::*;
+use market::book::{Resting, StockMarket};
+use net::Brain;
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
+use serde::{Deserialize, Serialize};
+use std::{
+    io::{self, BufRead},
+    path::Path,
+};
+
+const N: usize = 4000;
+const RATE: usize = 180;
+const LIFE: usize = 48;
+const BURN: usize = 640;
+const START: i64 = 10000;
+
+#[derive(Clone, Copy, Deserialize, Serialize, Debug)]
+#[serde(rename_all = "lowercase")]
+enum Variant {
+    Tick,
+    Bars,
+    Boll,
+    Full,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct Job {
+    seed: u64,
+    variant: Variant,
+    #[serde(default)]
+    guards: bool,
+    #[serde(default)]
+    protection: u8,
+    #[serde(default)]
+    loss_only: bool,
+}
+
+#[derive(Clone, Default, Serialize)]
+struct Bar {
+    o: i64,
+    h: i64,
+    l: i64,
+    c: i64,
+    v: i64,
+    whale: i64,
+    // Aggressive retail volume only. Indices 0 = buys, 1 = sells.
+    open: [i64; 2],
+    close: [i64; 2],
+    loss: [i64; 2],
+    stop: [i64; 2],
+    forced: [i64; 2],
+    first: [i64; 2],
+    depth: [i64; 2],
+    spread: i64,
+    quotes: i64,
+    oi: i64,
+}
+impl Bar {
+    fn new(p: i64) -> Self {
+        Self {
+            o: p,
+            h: p,
+            l: p,
+            c: p,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct Account {
+    pos: i64,
+    avg: f32,
+    ledger: i64,
+    peak: f32,
+    entered: usize,
+    last_loss: Option<usize>,
+    order: u64,
+    post_opened: [bool; 2],
+}
+impl Account {
+    fn pnl(&self, p: i64) -> f32 {
+        (p as f32 - self.avg) * self.pos.signum() as f32
+    }
+    fn fill(&mut self, n: i64, price: i64, t: usize) {
+        let new = self.pos + n;
+        if self.pos * n < 0 && self.pnl(price) < 0. {
+            self.last_loss = Some(t);
+        }
+        if self.pos * new <= 0 {
+            self.avg = price as f32;
+            self.entered = t;
+            self.peak = 0.;
+        } else if self.pos * n > 0 {
+            self.avg = (self.avg * self.pos.abs() as f32 + price as f32 * n.abs() as f32)
+                / new.abs() as f32;
+        }
+        self.pos = new;
+        self.ledger += n * price;
+    }
+    fn private(&mut self, last: i64, t: usize, unit: f32) -> [f32; 10] {
+        let pos = (self.pos as f32 / 12.).clamp(-1., 1.);
+        let profit = self.pnl(last) / (unit * 4.);
+        self.peak = self.peak.max(profit);
+        let cooldown = self
+            .last_loss
+            .map_or(0., |s| 1. - ((t - s) as f32 / 20.).min(1.));
+        [
+            1.,
+            pos,
+            pos * (-profit).clamp(0., 2.),
+            pos * profit.clamp(0., 2.),
+            pos * (self.peak - profit).clamp(0., 2.),
+            pos * ((t - self.entered) as f32 / 30.).min(1.),
+            cooldown,
+            0.,
+            0.,
+            pos.abs(),
+        ]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Reason {
+    Normal,
+    Guard,
+    Margin,
+}
+
+struct World {
+    book: StockMarket,
+    a: Vec<Account>,
+    history: Vec<Bar>,
+    bar: Bar,
+    seq: u64,
+    expiry: [u64; LIFE],
+    clock: usize,
+    rng: ChaCha8Rng,
+}
+impl World {
+    fn new(seed: u64) -> Self {
+        Self {
+            book: StockMarket::new(START, 1),
+            a: vec![Account::default(); N + 1],
+            history: vec![Bar::new(START)],
+            bar: Bar::default(),
+            seq: 0,
+            expiry: [0; LIFE],
+            clock: 0,
+            rng: ChaCha8Rng::seed_from_u64(seed),
+        }
+    }
+    fn branch(&self) -> Self {
+        let mut book = StockMarket::new(self.book.last, 1);
+        // Resting orders iterate in FIFO order within each price.
+        for order in self.book.resting_orders() {
+            book.add(order.clone());
+        }
+        Self {
+            book,
+            a: self.a.clone(),
+            history: self.history.clone(),
+            bar: Bar::default(),
+            seq: self.seq,
+            expiry: self.expiry,
+            clock: self.clock,
+            rng: self.rng.clone(),
+        }
+    }
+    fn audit(&self) {
+        assert_eq!(self.a.iter().map(|a| a.ledger).sum::<i64>(), 0);
+        assert_eq!(self.a.iter().map(|a| a.pos).sum::<i64>(), 0);
+        if let (Some(b), Some(a)) = (self.book.best(Buy), self.book.best(Sell)) {
+            assert!(b < a);
+        }
+        for o in self.book.resting_orders() {
+            assert_eq!(o.id, self.a[o.account as usize].order);
+        }
+    }
+    fn submit(&mut self, i: usize, n: i64, limit: i64, rest: bool, why: Reason) {
+        let t = self.history.len();
+        let side = if n > 0 { Buy } else { Sell };
+        let j = usize::from(n < 0);
+        let mut left = n.abs();
+        for f in self.book.take(
+            side,
+            Some(limit),
+            left,
+            i as u32,
+            self.clock as u32,
+            &mut |_, q| q,
+        ) {
+            let maker = f.account as usize;
+            assert_ne!(maker, i);
+            let a = &mut self.a[i];
+            let close = if a.pos * n < 0 {
+                f.qty.min(a.pos.abs())
+            } else {
+                0
+            };
+            if i == 0 {
+                self.bar.whale += n.signum() * f.qty;
+            } else {
+                self.bar.close[j] += close;
+                if a.pnl(f.price) < 0. {
+                    self.bar.loss[j] += close;
+                }
+                if why == Reason::Guard {
+                    self.bar.stop[j] += close;
+                }
+                if why == Reason::Margin {
+                    self.bar.forced[j] += close;
+                }
+                self.bar.open[j] += f.qty - close;
+                if f.qty > close && !a.post_opened[j] {
+                    self.bar.first[j] += 1;
+                    a.post_opened[j] = true;
+                }
+            }
+            let signed = n.signum() * f.qty;
+            a.fill(signed, f.price, t);
+            self.a[maker].fill(-signed, f.price, t);
+            self.bar.v += f.qty;
+            self.bar.h = self.bar.h.max(f.price);
+            self.bar.l = self.bar.l.min(f.price);
+            self.bar.c = f.price;
+            left -= f.qty;
+        }
+        if rest && left > 0 {
+            self.seq += 1;
+            self.book.add(Resting {
+                id: self.seq,
+                account: i as u32,
+                side,
+                price: limit,
+                qty: left,
+                reserve_per_share: 0,
+            });
+            self.a[i].order = self.seq;
+            self.expiry[self.clock % LIFE] = self.seq;
+        }
+    }
+    fn retail(&mut self, brain: &Brain, job: Job, forecast: [f32; 4]) {
+        let slot = self.clock % LIFE;
+        let old = std::mem::take(&mut self.expiry[slot]);
+        if old != 0 {
+            self.book.cancel(old);
+        }
+        // Consume a fixed random packet even on an inactive decision.
+        let r: [u32; 6] = self.rng.gen();
+        let u = |k: usize| (r[k] >> 8) as f32 / 16777216.;
+        let i = 1 + r[0] as usize % if r[1].is_multiple_of(2) { 400 } else { N };
+        let a = &mut self.a[i];
+        if a.order != 0 {
+            self.book.cancel(std::mem::take(&mut a.order));
+        }
+        let last = self.book.last;
+        let t = self.history.len();
+        let private = a.private(last, t, brain.unit);
+        let pos = a.pos;
+        let equity = 40_000 + pos * last - a.ledger;
+        let cap = (equity / (last / 10).max(1)).clamp(0, 36);
+        let forced = pos.abs() > cap;
+        let protected = job.guards || ((i * 37) % 100) < job.protection as usize;
+        let guard = protected && pos != 0 && a.pnl(last) <= -brain.unit * (2. + (i % 4) as f32);
+        if forced || guard {
+            self.submit(
+                i,
+                -pos,
+                if pos > 0 { 1 } else { 2 * START },
+                false,
+                if forced {
+                    Reason::Margin
+                } else {
+                    Reason::Guard
+                },
+            );
+            return;
+        }
+        let (b, bq, _) = self
+            .book
+            .price_levels(Buy)
+            .next_back()
+            .unwrap_or((last - 1, 0, 0));
+        let (s, sq, _) = self
+            .book
+            .price_levels(Sell)
+            .next()
+            .unwrap_or((last + 1, 0, 0));
+        let micro = [
+            (bq - sq) as f32 / (bq + sq).max(1) as f32,
+            (s - b - 1).clamp(0, 5) as f32,
+            (2 * last - b - s).clamp(-1, 1) as f32,
+        ];
+        let (p, active) = brain.policy(i, private, forecast, micro, job.loss_only);
+        let sign = if u(2) < p[0] {
+            -1
+        } else if u(2) < p[0] + p[1] {
+            return;
+        } else {
+            1
+        };
+        let qty = (1 + r[3] as i64 % 5).min(cap - sign * pos);
+        if qty <= 0 {
+            return;
+        }
+        // The placement kernel is common to all variants. No inventory or
+        // directional signal here. More active prints favor immediate orders.
+        let cross = u(4) < 0.12 + 0.38 * active;
+        let price = if cross {
+            if sign > 0 {
+                s
+            } else {
+                b
+            }
+        } else {
+            let away = (u(5) * brain.unit * 0.75) as i64;
+            let twice_mid = if bq > 0 && sq > 0 { b + s } else { 2 * last };
+            if sign > 0 {
+                (twice_mid / 2).min(s - 1) - away
+            } else {
+                ((twice_mid + 1) / 2).max(b + 1) + away
+            }
+        };
+        self.submit(i, sign * qty, price.max(1), !cross, Reason::Normal);
+    }
+    fn minute(&mut self, brain: &Brain, job: Job, external: i64) {
+        let forecast = brain.forecast(job.variant, &self.history);
+        self.bar = Bar::new(self.book.last);
+        let mut remaining = external;
+        for k in 0..RATE {
+            self.clock += 1;
+            if external != 0 && k % 6 == 0 {
+                let due =
+                    external * ((k / 6 + 1) as i64) / (RATE / 6) as i64 - (external - remaining);
+                if due != 0 {
+                    let start = self.a[0].pos;
+                    self.submit(
+                        0,
+                        due,
+                        if due > 0 { 2 * START } else { 1 },
+                        false,
+                        Reason::Normal,
+                    );
+                    remaining -= self.a[0].pos - start;
+                }
+            }
+            self.retail(brain, job, forecast);
+            if k % 6 == 5 {
+                if let (Some((b, q, _)), Some((s, r, _))) = (
+                    self.book.price_levels(Buy).next_back(),
+                    self.book.price_levels(Sell).next(),
+                ) {
+                    assert!(b < s);
+                    self.bar.quotes += 1;
+                    self.bar.depth[0] += q;
+                    self.bar.depth[1] += r;
+                    self.bar.spread += s - b;
+                }
+            }
+        }
+        self.bar.oi = self.a.iter().map(|a| a.pos.max(0)).sum();
+        self.history.push(std::mem::take(&mut self.bar));
+        self.book.tape.clear();
+    }
+}
+
+fn demand(case: &str, t: usize, size: i64) -> i64 {
+    match case {
+        "up" if t == 9 => size,
+        "down" if t == 9 => -size,
+        "rise" | "concentrated" => size / 3,
+        "fall" => -size / 3,
+        "breakout" if t >= 8 => size / 2,
+        "retry" if !(3..7).contains(&t) => size / 2,
+        _ => 0,
+    }
+}
+const CASES: [&str; 9] = [
+    "idle",
+    "up",
+    "down",
+    "rise",
+    "fall",
+    "breakout",
+    "retry",
+    "concentrated",
+    "concentrated_idle",
+];
+#[derive(Serialize)]
+struct Run {
+    job: Job,
+    size: i64,
+    pre: Vec<Bar>,
+    runs: Vec<(&'static str, Vec<Bar>)>,
+}
+fn simulate(m: &Brain, job: Job) -> Run {
+    let mut base = World::new(job.seed);
+    for _ in 0..BURN + 30 {
+        base.minute(m, job, 0);
+    }
+    base.audit();
+    let pre = base.history[base.history.len() - 30..].to_vec();
+    let size = 90;
+    let mut runs = vec![];
+    for case in CASES {
+        let mut w = base.branch();
+        if case.starts_with("concentrated") {
+            // Reset reference costs only. Preserve positions and economic equity.
+            for a in &mut w.a[1..] {
+                a.avg = w.book.last as f32;
+                a.peak = 0.;
+            }
+        }
+        for t in 0..10 {
+            w.minute(m, job, demand(case, t, size));
+        }
+        for a in &mut w.a {
+            a.post_opened = [false, false];
+        }
+        for _ in 0..60 {
+            w.minute(m, job, 0);
+        }
+        w.audit();
+        runs.push((case, w.history.split_off(base.history.len())));
+    }
+    Run {
+        job,
+        size,
+        pre,
+        runs,
+    }
+}
+fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().collect();
+    ensure!(args.len() == 3, "usage: retail-lab MODEL_DIR PRODUCT");
+    let brain = Brain::load(Path::new(&args[1]), &args[2])?;
+    for line in io::stdin().lock().lines() {
+        let job: Job = serde_json::from_str(&line?)?;
+        ensure!(job.protection <= 100, "invalid stop coverage");
+        println!("{}", serde_json::to_string(&simulate(&brain, job))?);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn branch_preserves_fifo_and_classifies_reversal() {
+        let mut w = World::new(17);
+        w.bar = Bar::new(START);
+        w.submit(1, -3, START, true, Reason::Normal);
+        w.submit(2, -3, START, true, Reason::Normal);
+        let mut b = w.branch();
+        b.submit(3, 4, START, false, Reason::Normal);
+        assert_eq!((b.a[1].pos, b.a[2].pos, b.a[3].pos), (-3, -1, 4));
+        assert_eq!(w.a[1].pos, 0);
+        b.book.cancel(b.a[2].order);
+        b.submit(4, -6, START + 3, true, Reason::Normal);
+        b.submit(1, 5, START + 3, false, Reason::Normal);
+        assert_eq!((b.a[1].pos, b.a[1].avg), (2, (START + 3) as f32));
+        assert_eq!(
+            (b.bar.close[0], b.bar.loss[0], b.bar.open[0], b.bar.stop[0]),
+            (3, 3, 6, 0)
+        );
+        b.submit(2, 1, START + 3, false, Reason::Guard);
+        assert_eq!(b.bar.stop[0], 1);
+        b.audit();
+    }
+
+    #[test]
+    fn windows_agree_with_numpy_reference() {
+        let bars: Vec<_> = (0..700)
+            .map(|i| {
+                let c = START + i * 17 % 29;
+                Bar {
+                    o: c - 1,
+                    h: c + 3,
+                    l: c - 2,
+                    c,
+                    v: i % 19 + 10,
+                    ..Bar::default()
+                }
+            })
+            .collect();
+        let x = net::features(&bars, 4.);
+        let expected = [
+            [
+                0.25, 0.75, 0.5, -3., 4.25, 0.24748, 0.46188, 8.24379, 0.2625, -0.27252, 4.14286,
+                0.03030, -0.75, -2.25, 6.,
+            ],
+            [
+                1.22984, 0.33541, 2.68328, -0.22361, -0.22361, 0.17888, 0.36341, 4.16869, 0.10062,
+                -0.06215, 3.15445, 0.01884, 0.59256, -1.00623, 2.68328,
+            ],
+            [
+                0.04564, 0.41079, 1.09545, -0.54772, 0.77594, 0.01812, 0.41759, 1.50510, 0.04793,
+                -0.04976, 1.50624, 0.03027, -0.13693, -0.41079, 1.09545,
+            ],
+        ];
+        for (a, b) in x.iter().flatten().zip(expected.iter().flatten()) {
+            assert!((a - b).abs() < 0.0005, "{a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn shared_prefix_and_silent_post_window() {
+        let mut job = Job {
+            seed: 73,
+            variant: Variant::Full,
+            guards: false,
+            loss_only: false,
+            protection: 0,
+        };
+        let dir = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../models/retail-v2"
+        ));
+        for code in ["v", "l", "pp", "p", "bu"] {
+            let brain = Brain::load(dir, code).unwrap();
+            let mut w = World::new(job.seed);
+            for _ in 0..5 {
+                w.minute(&brain, job, 0);
+            }
+            let mut b = w.branch();
+            w.minute(&brain, job, 0);
+            b.minute(&brain, job, 0);
+            assert_eq!(
+                serde_json::to_string(&w.history).unwrap(),
+                serde_json::to_string(&b.history).unwrap()
+            );
+            b.minute(&brain, job, 90);
+            assert!(b.a[0].pos > 0);
+            let pos = b.a[0].pos;
+            b.minute(&brain, job, 0);
+            assert_eq!(pos, b.a[0].pos);
+            b.audit();
+            job.protection += 5;
+        }
+    }
+}

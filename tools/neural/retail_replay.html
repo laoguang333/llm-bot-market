@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>大户停手之后 · 期货模拟复盘</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f4f6;color:#152f40;font:14px/1.6 "Microsoft YaHei",sans-serif}
+main{max-width:1300px;margin:auto;padding:24px 32px}header,.line,.tools,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:29px;margin:0;letter-spacing:1px}small,label,p{color:#53687a}small{font-size:13px}p{margin:6px 0 15px}
+button,select{padding:7px 12px;border:1px solid #cdd8dc;border-radius:6px;background:white;color:#173749;font:inherit;cursor:pointer}
+button:hover,select:hover{border-color:#007d77;color:#007d77}select{margin-left:6px}button:focus-visible,select:focus-visible{outline:2px solid teal}
+.tools{justify-content:flex-start}.tools button{padding:6px 10px}article{margin:16px 0;background:white;border:1px solid #dce4e7;border-radius:10px;padding:15px 22px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:8px}
+b{font-size:24px;display:block;line-height:1.5;font-variant-numeric:tabular-nums}
+.legend{justify-content:flex-start;gap:18px;font-size:13px}.legend span{white-space:nowrap}#info{font-variant-numeric:tabular-nums;background:#f4f7f9;padding:7px 10px;border-radius:5px;color:#304758}
+svg{display:block;width:100%;font:13px "Microsoft YaHei";touch-action:pan-y}
+#examples button{font-size:13px}footer{color:#53687a;font-size:13px}
+@media(max-width:780px){main{padding:14px}article{padding:12px}.stats{grid-template-columns:1fr 1fr}svg{min-width:830px}.chart{overflow:auto}}
+</style>
+<main>
+<header><h1>大户停手之后</h1><small>神经网络散户实验　/　五个品种 · 160 组配对世界</small></header>
+<p>两条路径从相同的盘口和持仓出发。橙色区域为大户执行窗口，竖线之后只剩散户自主交易。</p>
+<div class="tools">
+<label>品种<select id="code"><option value="v">PVC · V</option><option value="l">聚乙烯 · L</option><option value="pp">聚丙烯 · PP</option><option value="p">棕榈油 · P</option><option value="bu">沥青 · BU</option></select></label>
+<label>干预<select id="arm"><option value="rise">连续买入 10 分钟</option><option value="up">单分钟买入</option><option value="down">单分钟卖出</option><option value="fall">连续卖出 10 分钟</option><option value="breakout">两分钟买入</option><option value="retry">买入、暂停、再买入</option><option value="concentrated">成本集中后买入</option><option value="idle">纯散户静默对照</option></select></label>
+<label>种子<select id="seed"></select></label><button id="prev">上一组</button><button id="next">下一组</button>
+</div>
+<article>
+<div class="stats" id="stats"></div>
+<div class="line"><div class="legend"><span style="color:#c13f37">■ 阳线</span><span style="color:#008773">■ 阴线</span><span style="color:#657b97">┄ 静默收盘价</span><span style="color:#315ab1">━ BOLL 中轨及上下轨</span></div>
+<small>移动指针查看每分钟记录</small></div>
+<div class="chart"><svg id="plot" viewBox="0 0 1160 465" role="img" aria-label="模拟K线和无干预路径，附散户主动开平仓差额"></svg></div>
+<div id="info"></div>
+</article>
+<div class="tools" id="examples"><strong>按结果选出的案例</strong><button data-p="p" data-s="74009">棕榈油 · 平台后再次上涨</button><button data-p="pp" data-s="74010">聚丙烯 · 拉升后回落</button><button data-p="v" data-s="74001">PVC · 新区间扩大</button></div>
+<footer><p>图中均为模拟分钟和模拟手数。BOLL 为最近 20 个已显示收盘价的均值 ± 2 个总体标准差。下图按干预方向统计主动成交，亏损平仓是平仓量的子集，不能单凭亏损认定止损动机。主实验没有硬止损。成本集中组和同样重置成本的静默组配对。</p></footer>
+</main>
+<script>
+const data=/*RECORDS*/;
+const $=id=>document.getElementById(id),code=$('code'),arm=$('arm'),seed=$('seed'),plot=$('plot');
+for(const n of Object.keys(data.v))seed.add(new Option(n,n));
+const avg=a=>a.reduce((s,v)=>s+v,0)/a.length;
+const diff=v=>(v>0?'+':'')+v;
+let inspect;
+function render(){
+ const r=data[code.value][seed.value],k=arm.value,rows=r.pre.concat(r[k]),ref=r.pre.concat(r[k==='concentrated'?'concentrated_idle':'idle']);
+ const sell=['down','fall'].includes(k), j=Number(sell),dir=sell?'空':'多',opp=sell?'多':'空';
+ const start=k==='up'||k==='down'?39:k==='breakout'?38:30;
+ const gap=(i,f)=>rows[i][f+j]-ref[i][f+j];
+ const total=f=>rows.slice(40,50).reduce((v,b,i)=>v+gap(i+40,f),0);
+ $('stats').innerHTML=[['大户净成交 · 手',diff(rows.reduce((v,b)=>v+b[5],0))],['停手时相对静默 · 价位',diff(rows[39][3]-ref[39][3])],['随后 10 分钟 · 主动开'+dir+'差额',diff(total(6))],['随后 10 分钟 · 主动平'+opp+'差额',diff(total(8))]].map(([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>').join('');
+ const band=rows.map((b,i)=>{if(i<19)return [];const a=rows.slice(i-19,i+1).map(v=>v[3]),m=avg(a),s=Math.sqrt(avg(a.map(v=>(v-m)**2)));return [m-2*s,m,m+2*s]});
+ const lo=Math.floor(Math.min(...rows.map(v=>v[2]),...ref.map(v=>v[3]),...band.flat())-3),hi=Math.ceil(Math.max(...rows.map(v=>v[1]),...ref.map(v=>v[3]),...band.flat())+3);
+ const x=i=>66+(i+.5)*10.7,y=p=>288-262*(p-lo)/(hi-lo);
+ let svg='';
+ function line(a,b,c,d,color,w=1,dash=''){svg+='<line x1="'+a+'" y1="'+b+'" x2="'+c+'" y2="'+d+'" stroke="'+color+'" stroke-width="'+w+'" stroke-dasharray="'+dash+'"/>'}
+ function text(a,b,v,color='#586f80',anchor='start'){svg+='<text x="'+a+'" y="'+b+'" text-anchor="'+anchor+'" fill="'+color+'">'+v+'</text>'}
+ function path(points,color,w,dash=''){svg+='<polyline fill="none" stroke="'+color+'" stroke-width="'+w+'" stroke-dasharray="'+dash+'" points="'+points.join(' ')+'"/>'}
+ if(k!=='idle'){svg+='<rect x="'+x(start-.5)+'" y="23" width="'+((40-start)*10.7)+'" height="411" fill="#fff1df"/>';text(x(39.5)+7,16,'大户停手','#a05412')}
+ for(let i=0;i<6;i++){const p=Math.round(lo+(hi-lo)*i/5);line(66,y(p),1136,y(p),'#e2e8ec');text(57,y(p)+4,p,undefined,'end')}
+ for(let b=0;b<3;b++)path(band.slice(19).map((v,i)=>x(i+19)+','+y(v[b])),b===1?'#3b61ad':'#a6bce3',b===1?1.45:1);
+ path(ref.map((v,i)=>x(i)+','+y(v[3])),'#657b97',1.75,'5 3');
+ rows.forEach(([o,h,l,c],i)=>{const col=c>=o?'#ca473b':'#008773';line(x(i),y(h),x(i),y(l),col,1.25);line(x(i),y(o),x(i),y(c)+(o===c?1.3:0),col,6.5)});
+ line(x(39.5),22,x(39.5),435,'#c27a37',1.3,'4 4');
+ for(let i=0;i<=100;i+=10){text(x(i-.5),456,(i-40>0?'+':'')+(i-40),undefined,'middle')}
+ text(66,314,'相对静默的主动成交差额（手）');text(294,314,'■ 开'+dir,'#315ab1');text(374,314,'■ 平'+opp,'#c27a37');
+ const max=Math.max(1,...rows.flatMap((v,i)=>[Math.abs(gap(i,6)),Math.abs(gap(i,8))]));
+ line(66,380,1136,380,'#a5b2bc');
+ for(const t of [-1,0,1])text(57,384-t*49,t*max,undefined,'end');
+ rows.forEach((_,i)=>[6,8].forEach((f,z)=>{line(x(i)-2+4*z,380,x(i)-2+4*z,380-49*gap(i,f)/max,z?'#c27a37':'#315ab1',3.8)}));
+ plot.innerHTML=svg+'<path id="cursor" stroke="#273c55" stroke-dasharray="2 3"/>';
+ inspect=i=>{const b=rows[i];$('cursor').setAttribute('d','M'+x(i)+' 22V434');$('info').textContent='第 '+(i<40?i-40:'+'+(i-39))+' 分钟　开 '+b[0]+'　高 '+b[1]+'　低 '+b[2]+'　收 '+b[3]+'　静默收 '+ref[i][3]+'　成交 '+b[4]+'　大户 '+diff(b[5])+'　主动开'+dir+' '+b[6+j]+'　平'+opp+' '+b[8+j]+'　其中亏损 '+b[10+j]+'　持仓量 '+b[14]};
+ inspect(39);
+}
+plot.onpointermove=e=>{const r=plot.getBoundingClientRect();inspect(Math.max(0,Math.min(99,Math.floor(((e.clientX-r.left)*1160/r.width-66)/10.7))))};
+for(const e of [code,arm,seed])e.onchange=render;
+for(const [id,delta] of [['prev',-1],['next',1]])$(id).onclick=()=>{seed.selectedIndex=(seed.selectedIndex+delta+32)%32;render()};
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{code.value=b.dataset.p;seed.value=b.dataset.s;arm.value='rise';render()});
+code.value='p';seed.value='74009';render();
+</script></html>
