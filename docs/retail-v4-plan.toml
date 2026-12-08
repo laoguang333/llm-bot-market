@@ -1,0 +1,21 @@
+# After pilot 85001–2, before 86001+. Added local, paced, short_grid and fresh accounts. No parameter sweep.
+products = ["v","l","pp","p","bu"]
+development = [85001,85002]
+first = 86001
+seeds = 32
+modes = ["base","mixed","hard","charts","signals","wide","uniform","joint","slow","paced","local"]
+rules = ["cross","boll","breakout","trail","random","martingale","equal_add","double_add","grid","touch_grid","short_grid"]
+warm = 36060
+fresh = 660
+settle = 120
+minutes = 480
+fee = 0.5
+fees = [0,0.5,1]
+# Per 60-minute block, absolute displacement >= 20 training units
+# and >= 85% of high-low. Also record legacy two-cross oscillation.
+displacement = 20
+efficiency = 0.85
+unit = {v=4,l=4,pp=4,p=8,bu=3}
+# Balance alternating intervention directions within each product.
+# Uncertainty: differences paired on product/seed; cluster by seed.
+performance = [84001,84002,84003]

@@ -42,7 +42,7 @@ pub(super) struct Context {
     pub memory: bool,
     pub direction: [f32; 3],
     trend: f32,
-    unit: f32,
+    pub(super) unit: f32,
 }
 impl Context {
     pub fn observe(self, a: &mut Account, n: i64, price: i64, t: usize) {
@@ -173,6 +173,7 @@ fn is_zero(n: &usize) -> bool {
 #[derive(Clone, Copy)]
 pub(super) enum Order {
     Sweep(i64),
+    Trader(strategies::Instruction, i64),
     // Both sides of the interval are binding, including advantageous quotes.
     Band {
         origin: i64,
@@ -194,6 +195,12 @@ impl Order {
     }
     pub fn execute(self, w: &mut World, start: i64, slice: usize) {
         let (goal, lo, hi, rest) = match self {
+            Self::Trader(action, whale) => {
+                if slice == 0 || matches!(action, strategies::Instruction::Clear) {
+                    action.execute(w);
+                }
+                return Self::Sweep(whale).execute(w, start, slice);
+            }
             Self::Sweep(0) => return,
             Self::Sweep(n) => (start + n * (slice + 1) as i64 / 30, 1, 2 * START, false),
             Self::Band {
@@ -235,9 +242,9 @@ impl Order {
 }
 
 pub(super) struct Environment<'a> {
-    brain: &'a Brain,
+    pub(super) brain: &'a Brain,
     activity: &'a Activity,
-    job: Job,
+    pub(super) job: Job,
     mode: Mode,
     innovations: Vec<usize>,
     direction: [f32; 3],
@@ -247,6 +254,25 @@ impl Environment<'_> {
     // tomorrow's counterparties or alter tomorrow's common innovation.
     pub fn step(&self, w: &mut World, order: Order) {
         self.controlled_step(w, order, None);
+    }
+    pub(super) fn scaled_step(&self, w: &mut World, n: usize) {
+        let t = w.history.len() - 1;
+        let rate = self
+            .activity
+            .rate(&w.history, self.mode, self.innovations[t]);
+        // Scale decision opportunities per capita. Keep the activity
+        // network's volume input in the original per-4,000 units.
+        let expanded = rate * n / N;
+        w.rng.set_word_pos((t * RATE * 4 * 6 * n / N) as u128);
+        w.context = Some(Context {
+            memory: false,
+            direction: self.direction,
+            trend: 0.,
+            unit: self.brain.unit,
+        });
+        w.advance(self.brain, self.job, expanded, Order::Sweep(0));
+        let b = w.history.last_mut().unwrap();
+        b.v = (b.v * N as i64 + n as i64 / 2) / n as i64;
     }
     fn controlled_step(&self, w: &mut World, order: Order, fixed: Option<usize>) {
         let t = w.history.len() - 1;
@@ -269,6 +295,69 @@ impl Environment<'_> {
         w.advance(self.brain, self.job, rate, order);
     }
 }
+pub(super) fn research(root: &Path, code: &str, dir: &Path, kind: &str) -> Result<()> {
+    let brain = Brain::load(root, code)?;
+    let activity = Activity::load(dir, code)?;
+    let table: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.with_file_name("retail-v3-reliability.json"))?)?;
+    let direction: [f32; 3] = serde_json::from_value(table[code]["weights"].clone())?;
+    ensure!(
+        direction.iter().all(|v| (0.0..=1.0).contains(v)),
+        "invalid calibration"
+    );
+    for line in io::stdin().lock().lines() {
+        let seed: u64 = serde_json::from_str(&line?)?;
+        let mut noise = ChaCha8Rng::seed_from_u64(seed ^ 0xa9f4_b8e1_3940_122c);
+        let mut env = Environment {
+            direction,
+            brain: &brain,
+            activity: &activity,
+            mode: Mode::Calibrated,
+            job: Job {
+                seed,
+                variant: Variant::Full,
+                guards: false,
+                loss_only: false,
+                protection: 0,
+            },
+            innovations: (0..90000).map(|_| noise.gen::<u8>() as usize).collect(),
+        };
+        match kind {
+            "bench" => lab::bench(&env, seed)?,
+            "experiment" => lab::experiment(&mut env, seed)?,
+            "diagnose" => lab::diagnose(&mut env, seed)?,
+            "confirm" => {
+                let mut base = World::new(seed);
+                for _ in 0..670 {
+                    env.step(&mut base, Order::Sweep(0));
+                }
+                base.audit();
+                let mut trials = vec![];
+                for label in ["calibrated", "neutral"] {
+                    if label == "neutral" {
+                        env.direction = [0.; 3];
+                    }
+                    let mut rows = vec![];
+                    for rule in [strategies::Rule::Breakout, strategies::Rule::Cross] {
+                        rows.push(strategies::play(
+                            &env,
+                            &base,
+                            rule,
+                            0,
+                            &[1; strategies::LENGTH],
+                            false,
+                        ));
+                    }
+                    trials.push((label, rows));
+                }
+                println!("{}", serde_json::to_string(&(seed, trials))?);
+            }
+            _ => anyhow::bail!("expected bench, experiment, diagnose or confirm"),
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn run(root: &Path, code: &str, activity: &Path) -> Result<()> {
     let brain = Brain::load(root, code)?;
     let calibration = activity.with_file_name("retail-v3-reliability.json");

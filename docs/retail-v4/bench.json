@@ -1,0 +1,588 @@
+{
+  "manifest": {
+    "phase": "bench",
+    "seeds": [
+      84001,
+      84002,
+      84003
+    ],
+    "codes": [
+      "v"
+    ],
+    "workers": 1,
+    "seconds": 75.68,
+    "hashes": {
+      "target/release/retail-lab.exe": "e0ae33428823734af5449c0edbfcb458a2bddac26583d81e1829812cd7a260ca",
+      "docs/retail-v4-plan.toml": "b31af01bca10689ee65aab2cccaa5b1cdc1948ad5ea0795e5a9c4aeeaf6c1c9c",
+      "models/retail-v3-reliability.json": "156772a151f954a61403d2eda2129da47ef02de031cc6620760d2168caa0e9ab",
+      "models/retail-v3/v.json": "bf768619a4d99c4112adda1cdc646843f6bc56fad76327a1175a488e706b51f2",
+      "models/retail-v2/v.json": "873d73e54658755580e0944fb71d6b2eb100a9c3238cc0be9ad9e104d7e97f95",
+      "models/retail-v2/v.bin": "a5812d0a558b0426d15c88abf1810dfcdf8bc5758276984f2b2fb9fc272977e4",
+      "models/retail-v2/v.loss.bin": "53ac778434d9517a0baff427796ef340462be7e537667a2c2f190370745a9ac4"
+    }
+  },
+  "trials": [
+    {
+      "features": 0.1009908,
+      "policy": 0.2994012,
+      "rows": [
+        {
+          "calls": 14028747,
+          "close": 8831,
+          "days": 240,
+          "elapsed": 7.2678907,
+          "laps": [
+            0.0240613,
+            0.6191602,
+            7.2678902
+          ],
+          "n": 4000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 1134580,
+          "close": 8698,
+          "days": 20,
+          "elapsed": 0.875856,
+          "laps": [
+            0.0230357,
+            0.8758557
+          ],
+          "n": 4000,
+          "profile": {
+            "enabled": true,
+            "matching": 119608700,
+            "policy": 493769700,
+            "public": 38115900
+          },
+          "scaled": false
+        },
+        {
+          "calls": 196504,
+          "close": 10249,
+          "days": 3,
+          "elapsed": 0.1306821,
+          "laps": [
+            0.0306439
+          ],
+          "n": 10000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 213081,
+          "close": 10175,
+          "days": 3,
+          "elapsed": 0.2585643,
+          "laps": [
+            0.0639518
+          ],
+          "n": 50000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 210350,
+          "close": 10107,
+          "days": 3,
+          "elapsed": 0.5305153,
+          "laps": [
+            0.1414623
+          ],
+          "n": 100000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 163625,
+          "close": 10051,
+          "days": 3,
+          "elapsed": 0.0983721,
+          "laps": [
+            0.0324173
+          ],
+          "n": 4000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        },
+        {
+          "calls": 463172,
+          "close": 10225,
+          "days": 3,
+          "elapsed": 0.2755728,
+          "laps": [
+            0.0651381
+          ],
+          "n": 10000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        },
+        {
+          "calls": 3312409,
+          "close": 10089,
+          "days": 3,
+          "elapsed": 1.8032889,
+          "laps": [
+            0.4939915
+          ],
+          "n": 50000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        },
+        {
+          "calls": 8696825,
+          "close": 9983,
+          "days": 3,
+          "elapsed": 5.4794501,
+          "laps": [
+            1.7579481000000001
+          ],
+          "n": 100000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        }
+      ],
+      "seed": 84001
+    },
+    {
+      "features": 0.0996413,
+      "policy": 0.2994417,
+      "rows": [
+        {
+          "calls": 14489445,
+          "close": 9469,
+          "days": 240,
+          "elapsed": 7.9594534,
+          "laps": [
+            0.0223111,
+            0.5928203,
+            7.9594532000000005
+          ],
+          "n": 4000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 1218807,
+          "close": 11037,
+          "days": 20,
+          "elapsed": 0.7398857,
+          "laps": [
+            0.0251766,
+            0.7398855
+          ],
+          "n": 4000,
+          "profile": {
+            "enabled": true,
+            "matching": 107843400,
+            "policy": 427001400,
+            "public": 27054200
+          },
+          "scaled": false
+        },
+        {
+          "calls": 162339,
+          "close": 10014,
+          "days": 3,
+          "elapsed": 0.0874193,
+          "laps": [
+            0.0285399
+          ],
+          "n": 10000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 187907,
+          "close": 9926,
+          "days": 3,
+          "elapsed": 0.1937083,
+          "laps": [
+            0.0583008
+          ],
+          "n": 50000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 182622,
+          "close": 9469,
+          "days": 3,
+          "elapsed": 0.3464983,
+          "laps": [
+            0.1037444
+          ],
+          "n": 100000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 140307,
+          "close": 10205,
+          "days": 3,
+          "elapsed": 0.0765077,
+          "laps": [
+            0.0253551
+          ],
+          "n": 4000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        },
+        {
+          "calls": 391245,
+          "close": 9590,
+          "days": 3,
+          "elapsed": 0.2068639,
+          "laps": [
+            0.0604406
+          ],
+          "n": 10000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        },
+        {
+          "calls": 3278528,
+          "close": 10052,
+          "days": 3,
+          "elapsed": 2.0129808,
+          "laps": [
+            0.5403091
+          ],
+          "n": 50000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        },
+        {
+          "calls": 8787775,
+          "close": 10073,
+          "days": 3,
+          "elapsed": 6.0628975,
+          "laps": [
+            1.7590168
+          ],
+          "n": 100000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        }
+      ],
+      "seed": 84002
+    },
+    {
+      "features": 0.1121307,
+      "policy": 0.3212114,
+      "rows": [
+        {
+          "calls": 14349244,
+          "close": 9666,
+          "days": 240,
+          "elapsed": 7.8822122,
+          "laps": [
+            0.0366923,
+            0.6352175,
+            7.8822119
+          ],
+          "n": 4000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 1175626,
+          "close": 9549,
+          "days": 20,
+          "elapsed": 0.7801955,
+          "laps": [
+            0.0486603,
+            0.7801952
+          ],
+          "n": 4000,
+          "profile": {
+            "enabled": true,
+            "matching": 111802800,
+            "policy": 449107800,
+            "public": 30380900
+          },
+          "scaled": false
+        },
+        {
+          "calls": 227462,
+          "close": 10171,
+          "days": 3,
+          "elapsed": 0.1535027,
+          "laps": [
+            0.0618289
+          ],
+          "n": 10000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 243973,
+          "close": 9735,
+          "days": 3,
+          "elapsed": 0.2654497,
+          "laps": [
+            0.1015884
+          ],
+          "n": 50000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 255446,
+          "close": 9775,
+          "days": 3,
+          "elapsed": 0.5562724,
+          "laps": [
+            0.2059519
+          ],
+          "n": 100000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": false
+        },
+        {
+          "calls": 181721,
+          "close": 9964,
+          "days": 3,
+          "elapsed": 0.1213851,
+          "laps": [
+            0.0531749
+          ],
+          "n": 4000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        },
+        {
+          "calls": 540757,
+          "close": 9890,
+          "days": 3,
+          "elapsed": 0.2857136,
+          "laps": [
+            0.1175468
+          ],
+          "n": 10000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        },
+        {
+          "calls": 3839399,
+          "close": 9943,
+          "days": 3,
+          "elapsed": 2.4104219000000002,
+          "laps": [
+            0.8444562
+          ],
+          "n": 50000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        },
+        {
+          "calls": 9357775,
+          "close": 10153,
+          "days": 3,
+          "elapsed": 6.6078443,
+          "laps": [
+            2.1698429
+          ],
+          "n": 100000,
+          "profile": {
+            "enabled": false,
+            "matching": 0,
+            "policy": 0,
+            "public": 0
+          },
+          "scaled": true
+        }
+      ],
+      "seed": 84003
+    }
+  ],
+  "summary": {
+    "ordinary4000": {
+      "days": 240,
+      "seconds": 7.8822122,
+      "first_day": 0.0240613,
+      "opportunities": 14349244,
+      "per_second": 1820458.9823146
+    },
+    "profile": {
+      "days": 20,
+      "seconds": 0.7801955,
+      "first_day": 0.0251766,
+      "opportunities": 1175626,
+      "per_second": 1506835.1458064
+    },
+    "ordinary10000": {
+      "days": 3,
+      "seconds": 0.1306821,
+      "first_day": 0.0306439,
+      "opportunities": 196504,
+      "per_second": 1503679.5398911
+    },
+    "ordinary50000": {
+      "days": 3,
+      "seconds": 0.2585643,
+      "first_day": 0.0639518,
+      "opportunities": 213081,
+      "per_second": 919093.1464605
+    },
+    "ordinary100000": {
+      "days": 3,
+      "seconds": 0.5305153,
+      "first_day": 0.1414623,
+      "opportunities": 210350,
+      "per_second": 459210.2718021
+    },
+    "scaled4000": {
+      "days": 3,
+      "seconds": 0.0983721,
+      "first_day": 0.0324173,
+      "opportunities": 163625,
+      "per_second": 1663327.3052014
+    },
+    "scaled10000": {
+      "days": 3,
+      "seconds": 0.2755728,
+      "first_day": 0.0651381,
+      "opportunities": 463172,
+      "per_second": 1891315.9811838
+    },
+    "scaled50000": {
+      "days": 3,
+      "seconds": 2.0129808,
+      "first_day": 0.5403091,
+      "opportunities": 3312409,
+      "per_second": 1628693.1301083
+    },
+    "scaled100000": {
+      "days": 3,
+      "seconds": 6.0628975,
+      "first_day": 1.7590168,
+      "opportunities": 8787775,
+      "per_second": 1449434.8617967
+    }
+  },
+  "policy_per_second": 3339548.2325942,
+  "features_us": 1.009908,
+  "month": 0.6191602,
+  "percent": {
+    "policy": 57.5634953,
+    "matching": 14.3301006,
+    "public": 3.8940112
+  }
+}

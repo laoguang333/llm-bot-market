@@ -1,9 +1,13 @@
 //! Autonomous neural limit-order experiment. No aggregate flow replay, price
 //! path, synthetic fills or background book replenishment.
+#[path = "retail/lab.rs"]
+mod lab;
 #[path = "retail/net.rs"]
 mod net;
 #[path = "retail/roundtrip.rs"]
 mod roundtrip;
+#[path = "retail/strategies.rs"]
+mod strategies;
 #[path = "retail/study.rs"]
 mod study;
 use anyhow::{ensure, Result};
@@ -112,20 +116,20 @@ impl Account {
         self.pos = new;
         self.ledger += n * price;
     }
-    fn private(&mut self, last: i64, t: usize, unit: f32) -> [f32; 10] {
+    fn private(&mut self, last: i64, t: usize, unit: f32, scale: f32) -> [f32; 10] {
         let pos = (self.pos as f32 / 12.).clamp(-1., 1.);
         let profit = self.pnl(last) / (unit * 4.);
         self.peak = self.peak.max(profit);
         let cooldown = self
             .last_loss
-            .map_or(0., |s| 1. - ((t - s) as f32 / 20.).min(1.));
+            .map_or(0., |s| 1. - ((t - s) as f32 / (20. * scale)).min(1.));
         [
             1.,
             pos,
             pos * (-profit).clamp(0., 2.),
             pos * profit.clamp(0., 2.),
             pos * (self.peak - profit).clamp(0., 2.),
-            pos * ((t - self.entered) as f32 / 30.).min(1.),
+            pos * ((t - self.entered) as f32 / (30. * scale)).min(1.),
             cooldown,
             0.,
             0.,
@@ -152,6 +156,13 @@ struct World {
     rng: ChaCha8Rng,
     context: Option<study::Context>,
     fixed_price: Option<i64>,
+    periods: lab::Periods,
+    population: usize,
+    probe: lab::Probe,
+    trader_volume: i64,
+    trader_passive: i64,
+    far_passive: i64,
+    grid_expiry: usize,
 }
 impl World {
     fn new(seed: u64) -> Self {
@@ -166,6 +177,13 @@ impl World {
             rng: ChaCha8Rng::seed_from_u64(seed),
             context: None,
             fixed_price: None,
+            periods: Default::default(),
+            population: N,
+            probe: Default::default(),
+            trader_volume: 0,
+            trader_passive: 0,
+            far_passive: 0,
+            grid_expiry: 0,
         }
     }
     fn branch(&self) -> Self {
@@ -174,10 +192,12 @@ impl World {
         for order in self.book.resting_orders() {
             book.add(order.clone());
         }
+        let mut history = Vec::with_capacity(self.history.len() + 512);
+        history.extend_from_slice(&self.history);
         Self {
             book,
             a: self.a.clone(),
-            history: self.history.clone(),
+            history,
             bar: Bar::default(),
             seq: self.seq,
             expiry: self.expiry,
@@ -185,6 +205,13 @@ impl World {
             rng: self.rng.clone(),
             context: self.context,
             fixed_price: self.fixed_price,
+            periods: self.periods,
+            population: self.population,
+            probe: Default::default(),
+            trader_volume: self.trader_volume,
+            trader_passive: self.trader_passive,
+            far_passive: self.far_passive,
+            grid_expiry: self.grid_expiry,
         }
     }
     fn audit(&self) {
@@ -198,6 +225,7 @@ impl World {
         }
     }
     fn submit(&mut self, i: usize, n: i64, limit: i64, rest: bool, why: Reason) {
+        let timer = self.probe.start();
         // Experimental fixed-price auction. Do not manufacture willingness:
         // a bid below the price or an offer above it cannot participate.
         let limit = if let Some(price) = self.fixed_price {
@@ -213,6 +241,7 @@ impl World {
         let j = usize::from(n < 0);
         let mut left = n.abs();
         let before_order = self.a[i].pos;
+        let mut prior = self.book.last;
         for f in self.book.take(
             side,
             Some(limit),
@@ -229,9 +258,22 @@ impl World {
             } else {
                 0
             };
+            if i > self.population || maker > self.population {
+                self.trader_volume += f.qty;
+                if maker > self.population {
+                    self.trader_passive += f.qty;
+                    if self
+                        .context
+                        .is_some_and(|ctx| (f.price - prior).abs() > ctx.unit as i64)
+                    {
+                        self.far_passive += f.qty;
+                    }
+                }
+            }
+            prior = f.price;
             if i == 0 {
                 self.bar.whale += n.signum() * f.qty;
-            } else {
+            } else if i <= self.population {
                 self.bar.close[j] += close;
                 if a.pnl(f.price) < 0. {
                     self.bar.loss[j] += close;
@@ -257,7 +299,7 @@ impl World {
                         trace.passive += f.qty;
                     }
                 }
-                if i != 0 && f.qty > close {
+                if i != 0 && i <= self.population && f.qty > close {
                     if before_order == 0 {
                         trace.fresh[j] += f.qty;
                     } else if before_order * n < 0 {
@@ -290,12 +332,16 @@ impl World {
                 reserve_per_share: 0,
             });
             self.a[i].order = self.seq;
-            if i != 0 {
+            if i != 0 && i <= self.population {
                 self.expiry[self.clock % LIFE] = self.seq;
             }
         }
+        lab::Probe::add(timer, &mut self.probe.matching);
     }
     fn retail(&mut self, brain: &Brain, job: Job, forecast: [f32; 4]) {
+        if self.grid_expiry == self.clock {
+            strategies::cancel_grid(self);
+        }
         let slot = self.clock % LIFE;
         let old = std::mem::take(&mut self.expiry[slot]);
         if old != 0 {
@@ -304,25 +350,36 @@ impl World {
         // Consume a fixed random packet even on an inactive decision.
         let r: [u32; 6] = self.rng.gen();
         let u = |k: usize| (r[k] >> 8) as f32 / 16777216.;
-        let i = 1 + r[0] as usize % if r[1].is_multiple_of(2) { 400 } else { N };
+        let i = 1 + r[0] as usize
+            % if r[1].is_multiple_of(2) {
+                self.population / 10
+            } else {
+                self.population
+            };
+        let group = self.periods.group(i);
+        if !self.periods.awake(group, r[1]) {
+            return;
+        }
+        let (forecast, unit, scale, stop) = self.periods.inputs(group, forecast, brain.unit);
         let a = &mut self.a[i];
         if a.order != 0 {
             self.book.cancel(std::mem::take(&mut a.order));
         }
         let last = self.book.last;
         let t = self.history.len();
-        let private = a.private(last, t, brain.unit);
+        let private = a.private(last, t, unit, scale);
         let pos = a.pos;
         let equity = 40_000 + pos * last - a.ledger;
         let cap = (equity / (last / 10).max(1)).clamp(0, 36);
         let forced = pos.abs() > cap;
         let protected = job.guards || ((i * 37) % 100) < job.protection as usize;
-        let guard = protected && pos != 0 && a.pnl(last) <= -brain.unit * (2. + (i % 4) as f32);
+        let guard = protected && pos != 0 && a.pnl(last) <= -stop * (2. + (i % 4) as f32);
         if forced || guard {
+            let (qty, limit) = self.periods.exit(pos, last, brain.unit as i64, forced);
             self.submit(
                 i,
-                -pos,
-                if pos > 0 { 1 } else { 2 * START },
+                qty,
+                limit,
                 false,
                 if forced {
                     Reason::Margin
@@ -347,7 +404,10 @@ impl World {
             (s - b - 1).clamp(0, 5) as f32,
             (2 * last - b - s).clamp(-1, 1) as f32,
         ];
-        let (mut p, active) = brain.policy(i, private, forecast, micro, job.loss_only);
+        let timer = self.probe.start();
+        let (mut p, active) =
+            brain.policy((i - 1) % N + 1, private, forecast, micro, job.loss_only);
+        lab::Probe::add(timer, &mut self.probe.policy);
         if let Some(trace) = &mut self.bar.trace {
             if pos == 0 {
                 trace.flat += 1;
@@ -370,6 +430,13 @@ impl World {
         // The placement kernel is common to all variants. No inventory or
         // directional signal here. More active prints favor immediate orders.
         let cross = u(4) < 0.12 + 0.38 * active;
+        // Sensitivity only. Normal agents need a nearby quote before they
+        // will cross or use a two-sided midpoint. No synthetic replacement.
+        let near = self.periods.take_near();
+        let radius = brain.unit as i64;
+        if near && cross && (if sign > 0 { s - last } else { last - b }) > radius {
+            return;
+        }
         let price = if cross {
             if sign > 0 {
                 s
@@ -378,7 +445,14 @@ impl World {
             }
         } else {
             let away = (u(5) * brain.unit * 0.75) as i64;
-            let twice_mid = if bq > 0 && sq > 0 { b + s } else { 2 * last };
+            let twice_mid = if bq > 0
+                && sq > 0
+                && (!self.periods.mid_near() || (s - last <= radius && last - b <= radius))
+            {
+                b + s
+            } else {
+                2 * last
+            };
             if sign > 0 {
                 (twice_mid / 2).min(s - 1) - away
             } else {
@@ -391,12 +465,15 @@ impl World {
         self.advance(brain, job, RATE, study::Order::sweep(external));
     }
     fn advance(&mut self, brain: &Brain, job: Job, rate: usize, order: study::Order) {
+        let timer = self.probe.start();
         let mut forecast = brain.forecast(job.variant, &self.history);
         if let Some(ctx) = self.context {
             for (v, m) in forecast[..3].iter_mut().zip(ctx.direction) {
                 *v *= m;
             }
         }
+        self.periods.update(brain, &self.history, self.context);
+        lab::Probe::add(timer, &mut self.probe.public);
         self.bar = Bar::new(self.book.last);
         if self.context.is_some() {
             self.bar.trace = Some(study::Trace {
@@ -498,6 +575,9 @@ fn simulate(m: &Brain, job: Job) -> Run {
 }
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
+    if args.len() == 5 {
+        return study::research(Path::new(&args[1]), &args[2], Path::new(&args[3]), &args[4]);
+    }
     if args.len() == 4 {
         return study::run(Path::new(&args[1]), &args[2], Path::new(&args[3]));
     }

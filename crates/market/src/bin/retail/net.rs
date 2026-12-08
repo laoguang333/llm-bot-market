@@ -110,13 +110,19 @@ impl Brain {
         Ok(m)
     }
     pub fn forecast(&self, kind: Variant, bars: &[Bar]) -> [f32; 4] {
+        self.scaled(kind, bars, 1)
+    }
+    pub fn scaled(&self, kind: Variant, bars: &[Bar], scale: usize) -> [f32; 4] {
         let (n, layer) = match kind {
             Variant::Tick => return [0., 0., 0., 0.75],
             Variant::Bars => (6, &self.bars),
             Variant::Boll => (10, &self.boll),
             Variant::Full => (15, &self.full),
         };
-        let x = features(bars, self.unit);
+        let x = scaled_features(bars, self.unit, scale);
+        self.predict(x, n, layer)
+    }
+    fn predict(&self, x: [[f32; 15]; 3], n: usize, layer: &Layer) -> [f32; 4] {
         let mut input = [0.; 45];
         for i in 0..3 {
             input[i * n..(i + 1) * n].copy_from_slice(&x[i][..n]);
@@ -184,8 +190,12 @@ impl Brain {
 // Trailing 1, 5 and 30 trading-minute bars, aligned to the last complete
 // minute. Missing prehistory at launch is flat; the first 640 minutes burn in.
 pub fn features(bars: &[Bar], unit: f32) -> [[f32; 15]; 3] {
+    scaled_features(bars, unit, 1)
+}
+fn scaled_features(bars: &[Bar], unit: f32, scale: usize) -> [[f32; 15]; 3] {
     let mut out = [[0.; 15]; 3];
     for (q, k) in [1, 5, 30].into_iter().enumerate() {
+        let k = k * scale;
         let mut c = [0.; 21];
         let (mut hi, mut lo, mut vol) = ([0.; 20], [0.; 20], [0.; 20]);
         let mut open = 0.;
