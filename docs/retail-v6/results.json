@@ -1,0 +1,1269 @@
+{
+  "worlds": 720,
+  "reference": 1833,
+  "fit": {
+    "abs_corr": 0.4218887534375201,
+    "within": 0.6605757632056034,
+    "across": 0.3765382215815842,
+    "same_task_view": 0.6543676061074746,
+    "high_corr": 0.1280952380952381,
+    "effective_rank": 3.6793294278531796,
+    "split_vote": 0.7489186504023769,
+    "return5_corr": [
+      0.0004985083971405402,
+      0.004277071368414908,
+      0.021646199841052295,
+      -0.013673468166962266,
+      -0.026257623732089997,
+      -0.0025227989186532795
+    ],
+    "target_corr": [
+      0.008417206630110741,
+      0.003729362227022648,
+      0.38865054249763487,
+      0.5094785153865814,
+      0.5970912098884582,
+      0.0023076886485796423
+    ],
+    "goal_matrix": [
+      [
+        1.0,
+        0.24288999999999997,
+        -0.29496,
+        0.322218,
+        0.211456,
+        0.7742600000000001
+      ],
+      [
+        0.24288999999999997,
+        1.0,
+        0.4930040000000001,
+        -0.30998200000000004,
+        -0.48398599999999997,
+        0.36691
+      ],
+      [
+        -0.29496,
+        0.4930040000000001,
+        1.0,
+        -0.7428380000000001,
+        -0.967572,
+        -0.27934
+      ],
+      [
+        0.322218,
+        -0.30998200000000004,
+        -0.7428380000000001,
+        1.0,
+        0.703688,
+        0.29260800000000003
+      ],
+      [
+        0.211456,
+        -0.48398599999999997,
+        -0.967572,
+        0.703688,
+        1.0,
+        0.22930799999999998
+      ],
+      [
+        0.7742600000000001,
+        0.36691,
+        -0.27934,
+        0.29260800000000003,
+        0.22930799999999998,
+        1.0
+      ]
+    ]
+  },
+  "4000": {
+    "legacy": {
+      "idle": {
+        "candle": 0.6164209052726068,
+        "path": 0.1981788927313645,
+        "volatility": 0.6585080240211513,
+        "volume": 2.089568053445148,
+        "price": 0.49103594067504086,
+        "all": 0.8906689688675677,
+        "worlds": 40,
+        "range": 5.540208333333333,
+        "lots": 82.06734375,
+        "drift": 110.7,
+        "max_move": 300,
+        "opportunities": 151.9415625,
+        "two_sides": 0.9002326388888889,
+        "spread": 1.7501340317124818,
+        "depth": 5.92590167664994,
+        "market_share": 0.24963751477246077,
+        "market_fill": 0.9451045774488824,
+        "limit_rest": 0.8759905474092069,
+        "forced": 355
+      },
+      "impact": {
+        "count": 80,
+        "latest_exit": 72,
+        "fill": {
+          "mean": 293.9625,
+          "median": 296.0,
+          "positive": 1.0
+        },
+        "after_entry": {
+          "mean": 76.3625,
+          "median": 67.0,
+          "positive": 1.0
+        },
+        "after_pause": {
+          "mean": 90.4,
+          "median": 80.5,
+          "positive": 1.0
+        },
+        "at70": {
+          "mean": 16.1375,
+          "median": 15.0,
+          "positive": 0.7375
+        },
+        "unclosed70": {
+          "mean": 0.5875,
+          "median": 1.0,
+          "positive": 0.5875
+        },
+        "last_fill": {
+          "mean": 70.65,
+          "median": 71.0,
+          "positive": 1.0
+        },
+        "after_hour": {
+          "mean": 8.6625,
+          "median": 7.0,
+          "positive": 0.5875
+        },
+        "follow": {
+          "mean": -22.925,
+          "median": -27.0,
+          "positive": 0.3625
+        },
+        "flat": {
+          "mean": 1.0,
+          "median": 1.0,
+          "positive": 1.0
+        },
+        "pnl": {
+          "mean": 4189.65,
+          "median": 3401.0,
+          "positive": 0.7
+        },
+        "net": {
+          "mean": 3895.6875,
+          "median": 3113.0,
+          "positive": 0.7
+        },
+        "active_delta": {
+          "mean": 0.12031249999999998,
+          "median": 0.15,
+          "positive": 0.6875
+        },
+        "forced": {
+          "mean": 8.675,
+          "median": 0.0,
+          "positive": 0.3
+        },
+        "idle20": {
+          "mean": 5.313125000000001,
+          "median": 4.7125,
+          "positive": 1.0
+        },
+        "shock20": {
+          "mean": 5.4334375,
+          "median": 4.825,
+          "positive": 1.0
+        },
+        "idle70": {
+          "mean": 5.6425,
+          "median": 5.058333333333334,
+          "positive": 1.0
+        },
+        "shock70": {
+          "mean": 5.639166666666666,
+          "median": 4.9,
+          "positive": 1.0
+        },
+        "net_seed_interval": [
+          2846.9928125,
+          4983.575
+        ],
+        "net_per_product": {
+          "v": 2647.25,
+          "l": 5390.625,
+          "pp": 2856.3125,
+          "p": 6549.375,
+          "bu": 2034.875
+        },
+        "net_paired_positive": 0.85,
+        "range_interval": [
+          0.01030468749999999,
+          0.23281249999999998
+        ],
+        "closed": {
+          "count": 80,
+          "mean": 4189.65,
+          "win": 0.7
+        }
+      }
+    },
+    "consensus": {
+      "idle": {
+        "candle": 0.6380545492893537,
+        "path": 0.18443876526158565,
+        "volatility": 0.6757821770205826,
+        "volume": 2.0538850339464565,
+        "price": 0.499425163857174,
+        "all": 0.8880401313794946,
+        "worlds": 40,
+        "range": 5.534427083333333,
+        "lots": 81.69885416666666,
+        "drift": 86.475,
+        "max_move": 186,
+        "opportunities": 151.66640625,
+        "two_sides": 0.900748263888889,
+        "spread": 1.7514604948432149,
+        "depth": 5.9028498682615345,
+        "market_share": 0.2494975534998413,
+        "market_fill": 0.9456926260068117,
+        "limit_rest": 0.876537333865214,
+        "forced": 129
+      },
+      "impact": {
+        "count": 80,
+        "latest_exit": 72,
+        "fill": {
+          "mean": 294.25,
+          "median": 297.0,
+          "positive": 1.0
+        },
+        "after_entry": {
+          "mean": 76.3,
+          "median": 69.0,
+          "positive": 1.0
+        },
+        "after_pause": {
+          "mean": 89.675,
+          "median": 83.0,
+          "positive": 1.0
+        },
+        "at70": {
+          "mean": 11.85,
+          "median": 10.5,
+          "positive": 0.7
+        },
+        "unclosed70": {
+          "mean": 0.5625,
+          "median": 1.0,
+          "positive": 0.5625
+        },
+        "last_fill": {
+          "mean": 70.5875,
+          "median": 71.0,
+          "positive": 1.0
+        },
+        "after_hour": {
+          "mean": 4.575,
+          "median": 2.0,
+          "positive": 0.525
+        },
+        "follow": {
+          "mean": -14.8125,
+          "median": -12.0,
+          "positive": 0.4
+        },
+        "flat": {
+          "mean": 1.0,
+          "median": 1.0,
+          "positive": 1.0
+        },
+        "pnl": {
+          "mean": 3425.2375,
+          "median": 3001.0,
+          "positive": 0.6875
+        },
+        "net": {
+          "mean": 3130.9875,
+          "median": 2721.5,
+          "positive": 0.675
+        },
+        "active_delta": {
+          "mean": 0.031875,
+          "median": 0.037500000000000006,
+          "positive": 0.5375
+        },
+        "forced": {
+          "mean": 5.5625,
+          "median": 0.0,
+          "positive": 0.2125
+        },
+        "idle20": {
+          "mean": 5.395625,
+          "median": 4.7875,
+          "positive": 1.0
+        },
+        "shock20": {
+          "mean": 5.4275,
+          "median": 4.8375,
+          "positive": 1.0
+        },
+        "idle70": {
+          "mean": 5.558333333333334,
+          "median": 4.991666666666667,
+          "positive": 1.0
+        },
+        "shock70": {
+          "mean": 5.602916666666667,
+          "median": 4.975,
+          "positive": 1.0
+        },
+        "net_seed_interval": [
+          1929.3928125000002,
+          4280.1293749999995
+        ],
+        "net_per_product": {
+          "v": 4028.6875,
+          "l": 3436.625,
+          "pp": 3965.5,
+          "p": 4499.875,
+          "bu": -275.75
+        },
+        "net_paired_positive": 0.775,
+        "range_interval": [
+          -0.04875,
+          0.123125
+        ],
+        "closed": {
+          "count": 80,
+          "mean": 3425.2375,
+          "win": 0.6875
+        }
+      }
+    },
+    "diverse": {
+      "idle": {
+        "candle": 0.625628993526384,
+        "path": 0.15692520786598524,
+        "volatility": 0.6339685410327863,
+        "volume": 2.058176010459951,
+        "price": 0.4721742474750519,
+        "all": 0.8686746882212767,
+        "worlds": 40,
+        "range": 5.540364583333333,
+        "lots": 81.52546875,
+        "drift": 88.65,
+        "max_move": 208,
+        "opportunities": 151.53567708333333,
+        "two_sides": 0.9007395833333334,
+        "spread": 1.7506890556756987,
+        "depth": 5.899521226769669,
+        "market_share": 0.24965549923124805,
+        "market_fill": 0.9449307525797028,
+        "limit_rest": 0.8766422089838282,
+        "forced": 183
+      },
+      "impact": {
+        "count": 80,
+        "latest_exit": 72,
+        "fill": {
+          "mean": 294.0875,
+          "median": 296.0,
+          "positive": 1.0
+        },
+        "after_entry": {
+          "mean": 76.1375,
+          "median": 66.0,
+          "positive": 1.0
+        },
+        "after_pause": {
+          "mean": 89.525,
+          "median": 77.0,
+          "positive": 1.0
+        },
+        "at70": {
+          "mean": 12.0375,
+          "median": 10.5,
+          "positive": 0.65
+        },
+        "unclosed70": {
+          "mean": 0.6,
+          "median": 1.0,
+          "positive": 0.6
+        },
+        "last_fill": {
+          "mean": 70.65,
+          "median": 71.0,
+          "positive": 1.0
+        },
+        "after_hour": {
+          "mean": 6.4125,
+          "median": 2.5,
+          "positive": 0.5375
+        },
+        "follow": {
+          "mean": -21.1875,
+          "median": -28.0,
+          "positive": 0.3375
+        },
+        "flat": {
+          "mean": 1.0,
+          "median": 1.0,
+          "positive": 1.0
+        },
+        "pnl": {
+          "mean": 3196.5,
+          "median": 2822.5,
+          "positive": 0.65
+        },
+        "net": {
+          "mean": 2902.4125,
+          "median": 2525.5,
+          "positive": 0.6375
+        },
+        "active_delta": {
+          "mean": 0.1209375,
+          "median": 0.075,
+          "positive": 0.55
+        },
+        "forced": {
+          "mean": 5.6,
+          "median": 0.0,
+          "positive": 0.25
+        },
+        "idle20": {
+          "mean": 5.3225,
+          "median": 4.7,
+          "positive": 1.0
+        },
+        "shock20": {
+          "mean": 5.4434375,
+          "median": 4.8125,
+          "positive": 1.0
+        },
+        "idle70": {
+          "mean": 5.545416666666666,
+          "median": 4.925000000000001,
+          "positive": 1.0
+        },
+        "shock70": {
+          "mean": 5.522291666666667,
+          "median": 4.866666666666667,
+          "positive": 1.0
+        },
+        "net_seed_interval": [
+          2128.5928125,
+          3808.3071874999996
+        ],
+        "net_per_product": {
+          "v": 1561.6875,
+          "l": 2491.125,
+          "pp": 3318.3125,
+          "p": 6017.9375,
+          "bu": 1123.0
+        },
+        "net_paired_positive": 0.9,
+        "range_interval": [
+          0.05875000000000001,
+          0.1878125
+        ],
+        "closed": {
+          "count": 80,
+          "mean": 3196.5,
+          "win": 0.65
+        }
+      },
+      "changed": 0.006438962355751467,
+      "probability_delta": 0.006402386752912808,
+      "flow": [
+        [
+          1.2625,
+          4.7,
+          9.7,
+          1.1,
+          1.8875,
+          1.3875
+        ],
+        [
+          20.6875,
+          35.6875,
+          54.5625,
+          19.3875,
+          12.4,
+          24.825
+        ]
+      ]
+    },
+    "amplified": {
+      "idle": {
+        "candle": 0.606477847024077,
+        "path": 0.17690915487735917,
+        "volatility": 0.6368009633737045,
+        "volume": 2.027361415198612,
+        "price": 0.4733959884250469,
+        "all": 0.8618873451184381,
+        "worlds": 40,
+        "range": 5.54078125,
+        "lots": 81.98963541666667,
+        "drift": 96.7,
+        "max_move": 289,
+        "opportunities": 151.95291666666665,
+        "two_sides": 0.9016666666666667,
+        "spread": 1.749154728897104,
+        "depth": 5.9291002387553915,
+        "market_share": 0.24943303741535253,
+        "market_fill": 0.9454663010651466,
+        "limit_rest": 0.8761490028383773,
+        "forced": 317
+      },
+      "impact": {
+        "count": 80,
+        "latest_exit": 72,
+        "fill": {
+          "mean": 294.85,
+          "median": 297.0,
+          "positive": 1.0
+        },
+        "after_entry": {
+          "mean": 76.8375,
+          "median": 68.0,
+          "positive": 1.0
+        },
+        "after_pause": {
+          "mean": 91.8875,
+          "median": 81.5,
+          "positive": 1.0
+        },
+        "at70": {
+          "mean": 16.7875,
+          "median": 14.5,
+          "positive": 0.825
+        },
+        "unclosed70": {
+          "mean": 0.6125,
+          "median": 1.0,
+          "positive": 0.6125
+        },
+        "last_fill": {
+          "mean": 70.6625,
+          "median": 71.0,
+          "positive": 1.0
+        },
+        "after_hour": {
+          "mean": 9.5625,
+          "median": 16.0,
+          "positive": 0.6375
+        },
+        "follow": {
+          "mean": -17.7875,
+          "median": -10.0,
+          "positive": 0.3875
+        },
+        "flat": {
+          "mean": 1.0,
+          "median": 1.0,
+          "positive": 1.0
+        },
+        "pnl": {
+          "mean": 4326.4125,
+          "median": 4815.0,
+          "positive": 0.6875
+        },
+        "net": {
+          "mean": 4031.5625,
+          "median": 4517.5,
+          "positive": 0.675
+        },
+        "active_delta": {
+          "mean": 0.011874999999999993,
+          "median": 0.0125,
+          "positive": 0.5
+        },
+        "forced": {
+          "mean": 6.25,
+          "median": 0.0,
+          "positive": 0.2375
+        },
+        "idle20": {
+          "mean": 5.344375,
+          "median": 4.775,
+          "positive": 1.0
+        },
+        "shock20": {
+          "mean": 5.35625,
+          "median": 4.825,
+          "positive": 1.0
+        },
+        "idle70": {
+          "mean": 5.658333333333333,
+          "median": 5.074999999999999,
+          "positive": 1.0
+        },
+        "shock70": {
+          "mean": 5.606458333333333,
+          "median": 5.033333333333333,
+          "positive": 1.0
+        },
+        "net_seed_interval": [
+          2914.3950000000004,
+          4975.5553125
+        ],
+        "net_per_product": {
+          "v": 2461.9375,
+          "l": 3845.6875,
+          "pp": 3223.625,
+          "p": 9353.0625,
+          "bu": 1273.5
+        },
+        "net_paired_positive": 0.9,
+        "range_interval": [
+          -0.05781250000000002,
+          0.0828125
+        ],
+        "closed": {
+          "count": 80,
+          "mean": 4326.4125,
+          "win": 0.6875
+        }
+      },
+      "changed": 0.02378250278236602,
+      "probability_delta": 0.023774708696692435,
+      "flow": [
+        [
+          -4.975,
+          10.9,
+          28.65,
+          -2.8125,
+          -6.5125,
+          0.9875
+        ],
+        [
+          9.6,
+          58.7,
+          132.3,
+          -13.8375,
+          -37.575,
+          21.8625
+        ]
+      ]
+    },
+    "diverse_minus_legacy": {
+      "mean": -993.275,
+      "seed_interval": [
+        -1478.6375,
+        -506.14593750000046
+      ]
+    },
+    "diverse_minus_consensus": {
+      "mean": -228.575,
+      "seed_interval": [
+        -960.2375,
+        578.6181249999997
+      ]
+    },
+    "amplified_minus_diverse": {
+      "mean": 1129.15,
+      "seed_interval": [
+        121.39999999999998,
+        2112.0728125
+      ]
+    }
+  },
+  "20000": {
+    "legacy": {
+      "idle": {
+        "candle": 1.1643120011542527,
+        "path": 0.3555546708251767,
+        "volatility": 0.6957196977937544,
+        "volume": 3.192467531712468,
+        "price": 0.7385287899243945,
+        "all": 1.3520134753714128,
+        "worlds": 20,
+        "range": 4.958541666666667,
+        "lots": 484.1177083333333,
+        "drift": 89.3,
+        "max_move": 243,
+        "opportunities": 816.7578125,
+        "two_sides": 0.996375,
+        "spread": 1.3991134529335507,
+        "depth": 15.331172723344345,
+        "market_share": 0.2504205580823944,
+        "market_fill": 0.9986659097448888,
+        "limit_rest": 0.8486997821001471,
+        "forced": 1578
+      },
+      "impact": {
+        "count": 40,
+        "latest_exit": 71,
+        "fill": {
+          "mean": 299.95,
+          "median": 300.0,
+          "positive": 1.0
+        },
+        "after_entry": {
+          "mean": 25.875,
+          "median": 23.5,
+          "positive": 1.0
+        },
+        "after_pause": {
+          "mean": 31.225,
+          "median": 29.5,
+          "positive": 1.0
+        },
+        "at70": {
+          "mean": 2.35,
+          "median": 4.0,
+          "positive": 0.575
+        },
+        "unclosed70": {
+          "mean": 0.075,
+          "median": 0.0,
+          "positive": 0.075
+        },
+        "last_fill": {
+          "mean": 70.075,
+          "median": 70.0,
+          "positive": 1.0
+        },
+        "after_hour": {
+          "mean": 0.15,
+          "median": 2.5,
+          "positive": 0.525
+        },
+        "follow": {
+          "mean": 13.425,
+          "median": 3.0,
+          "positive": 0.5
+        },
+        "flat": {
+          "mean": 1.0,
+          "median": 1.0,
+          "positive": 1.0
+        },
+        "pnl": {
+          "mean": 1018.125,
+          "median": 1801.5,
+          "positive": 0.625
+        },
+        "net": {
+          "mean": 718.175,
+          "median": 1501.5,
+          "positive": 0.625
+        },
+        "active_delta": {
+          "mean": 0.06499999999999999,
+          "median": 0.1,
+          "positive": 0.65
+        },
+        "forced": {
+          "mean": 77.4,
+          "median": 70.0,
+          "positive": 0.75
+        },
+        "idle20": {
+          "mean": 4.73375,
+          "median": 4.2875,
+          "positive": 1.0
+        },
+        "shock20": {
+          "mean": 4.79875,
+          "median": 4.3875,
+          "positive": 1.0
+        },
+        "idle70": {
+          "mean": 5.050833333333333,
+          "median": 4.683333333333334,
+          "positive": 1.0
+        },
+        "shock70": {
+          "mean": 5.073333333333333,
+          "median": 4.733333333333333,
+          "positive": 1.0
+        },
+        "net_seed_interval": [
+          -1162.65,
+          2172.95
+        ],
+        "net_per_product": {
+          "v": -135.125,
+          "l": 1309.75,
+          "pp": 2423.0,
+          "p": 1324.375,
+          "bu": -1331.125
+        },
+        "net_paired_positive": 0.6,
+        "range_interval": [
+          -0.02437499999999999,
+          0.15000000000000002
+        ],
+        "closed": {
+          "count": 40,
+          "mean": 1018.125,
+          "win": 0.625
+        }
+      }
+    },
+    "consensus": {
+      "idle": {
+        "candle": 1.2373699187885188,
+        "path": 0.4225161064552723,
+        "volatility": 0.6952321649367823,
+        "volume": 3.2175733255364545,
+        "price": 0.7850393967268579,
+        "all": 1.393172878929257,
+        "worlds": 20,
+        "range": 4.9617708333333335,
+        "lots": 481.376875,
+        "drift": 51.65,
+        "max_move": 156,
+        "opportunities": 815.2494791666667,
+        "two_sides": 0.99646875,
+        "spread": 1.397845865434538,
+        "depth": 15.234754323426824,
+        "market_share": 0.2504410404656985,
+        "market_fill": 0.9986547321608447,
+        "limit_rest": 0.8492641330798838,
+        "forced": 1101
+      },
+      "impact": {
+        "count": 40,
+        "latest_exit": 71,
+        "fill": {
+          "mean": 299.925,
+          "median": 300.0,
+          "positive": 1.0
+        },
+        "after_entry": {
+          "mean": 26.825,
+          "median": 25.0,
+          "positive": 1.0
+        },
+        "after_pause": {
+          "mean": 29.775,
+          "median": 26.0,
+          "positive": 1.0
+        },
+        "at70": {
+          "mean": 0.825,
+          "median": 1.5,
+          "positive": 0.575
+        },
+        "unclosed70": {
+          "mean": 0.075,
+          "median": 0.0,
+          "positive": 0.075
+        },
+        "last_fill": {
+          "mean": 70.075,
+          "median": 70.0,
+          "positive": 1.0
+        },
+        "after_hour": {
+          "mean": -3.175,
+          "median": -3.0,
+          "positive": 0.425
+        },
+        "follow": {
+          "mean": -3.325,
+          "median": -4.5,
+          "positive": 0.45
+        },
+        "flat": {
+          "mean": 1.0,
+          "median": 1.0,
+          "positive": 1.0
+        },
+        "pnl": {
+          "mean": 465.075,
+          "median": 1092.0,
+          "positive": 0.575
+        },
+        "net": {
+          "mean": 165.15,
+          "median": 793.0,
+          "positive": 0.55
+        },
+        "active_delta": {
+          "mean": 0.08562499999999999,
+          "median": 0.075,
+          "positive": 0.675
+        },
+        "forced": {
+          "mean": 44.5,
+          "median": 18.0,
+          "positive": 0.5
+        },
+        "idle20": {
+          "mean": 4.71125,
+          "median": 4.225,
+          "positive": 1.0
+        },
+        "shock20": {
+          "mean": 4.796875,
+          "median": 4.300000000000001,
+          "positive": 1.0
+        },
+        "idle70": {
+          "mean": 4.972499999999999,
+          "median": 4.725,
+          "positive": 1.0
+        },
+        "shock70": {
+          "mean": 5.004166666666666,
+          "median": 4.666666666666667,
+          "positive": 1.0
+        },
+        "net_seed_interval": [
+          -1307.7,
+          1638.0
+        ],
+        "net_per_product": {
+          "v": -458.5,
+          "l": -728.375,
+          "pp": -499.5,
+          "p": 1662.875,
+          "bu": 849.25
+        },
+        "net_paired_positive": 0.55,
+        "range_interval": [
+          0.03375,
+          0.14
+        ],
+        "closed": {
+          "count": 40,
+          "mean": 465.075,
+          "win": 0.575
+        }
+      }
+    },
+    "diverse": {
+      "idle": {
+        "candle": 1.1874747693780772,
+        "path": 0.4011394244786386,
+        "volatility": 0.6825791872025158,
+        "volume": 3.205214427688238,
+        "price": 0.7570644603530772,
+        "all": 1.3691019521868673,
+        "worlds": 20,
+        "range": 4.9503125,
+        "lots": 481.3075,
+        "drift": 56.05,
+        "max_move": 218,
+        "opportunities": 815.0166666666667,
+        "two_sides": 0.9964861111111111,
+        "spread": 1.398354635037005,
+        "depth": 15.260425523018384,
+        "market_share": 0.25049117102592416,
+        "market_fill": 0.9986610867632721,
+        "limit_rest": 0.8493210230183427,
+        "forced": 1070
+      },
+      "impact": {
+        "count": 40,
+        "latest_exit": 71,
+        "fill": {
+          "mean": 299.9,
+          "median": 300.0,
+          "positive": 1.0
+        },
+        "after_entry": {
+          "mean": 26.925,
+          "median": 26.0,
+          "positive": 1.0
+        },
+        "after_pause": {
+          "mean": 31.875,
+          "median": 31.5,
+          "positive": 1.0
+        },
+        "at70": {
+          "mean": 2.875,
+          "median": 5.0,
+          "positive": 0.675
+        },
+        "unclosed70": {
+          "mean": 0.075,
+          "median": 0.0,
+          "positive": 0.075
+        },
+        "last_fill": {
+          "mean": 70.075,
+          "median": 70.0,
+          "positive": 1.0
+        },
+        "after_hour": {
+          "mean": -4.075,
+          "median": -5.0,
+          "positive": 0.475
+        },
+        "follow": {
+          "mean": 13.25,
+          "median": 13.0,
+          "positive": 0.525
+        },
+        "flat": {
+          "mean": 1.0,
+          "median": 1.0,
+          "positive": 1.0
+        },
+        "pnl": {
+          "mean": 884.75,
+          "median": 1282.5,
+          "positive": 0.625
+        },
+        "net": {
+          "mean": 584.85,
+          "median": 982.5,
+          "positive": 0.625
+        },
+        "active_delta": {
+          "mean": -0.023749999999999997,
+          "median": -0.0125,
+          "positive": 0.4
+        },
+        "forced": {
+          "mean": 36.675,
+          "median": 0.0,
+          "positive": 0.425
+        },
+        "idle20": {
+          "mean": 4.744999999999999,
+          "median": 4.25,
+          "positive": 1.0
+        },
+        "shock20": {
+          "mean": 4.72125,
+          "median": 4.25,
+          "positive": 1.0
+        },
+        "idle70": {
+          "mean": 5.016666666666667,
+          "median": 4.583333333333333,
+          "positive": 1.0
+        },
+        "shock70": {
+          "mean": 5.008750000000001,
+          "median": 4.608333333333333,
+          "positive": 1.0
+        },
+        "net_seed_interval": [
+          -792.6,
+          1962.3000000000002
+        ],
+        "net_per_product": {
+          "v": -7.5,
+          "l": 956.5,
+          "pp": 507.375,
+          "p": 2062.5,
+          "bu": -594.625
+        },
+        "net_paired_positive": 0.65,
+        "range_interval": [
+          -0.07874999999999999,
+          0.031249999999999997
+        ],
+        "closed": {
+          "count": 40,
+          "mean": 884.75,
+          "win": 0.625
+        }
+      },
+      "changed": 0.0056264409750912845,
+      "probability_delta": 0.005604197217474633,
+      "flow": [
+        [
+          -5.675,
+          10.65,
+          20.45,
+          -0.725,
+          1.175,
+          -1.15
+        ],
+        [
+          15.95,
+          42.525,
+          102.575,
+          0.55,
+          -2.075,
+          33.425
+        ]
+      ]
+    },
+    "amplified": {
+      "idle": {
+        "candle": 1.176816927301514,
+        "path": 0.4265289178239642,
+        "volatility": 0.7319724322978648,
+        "volume": 3.2262686175500845,
+        "price": 0.778439425807781,
+        "all": 1.3903967237433568,
+        "worlds": 20,
+        "range": 4.951770833333334,
+        "lots": 481.2217708333333,
+        "drift": 50.45,
+        "max_move": 142,
+        "opportunities": 814.8734375,
+        "two_sides": 0.9963402777777778,
+        "spread": 1.3973325991649996,
+        "depth": 15.25102981048699,
+        "market_share": 0.2504651181256563,
+        "market_fill": 0.9986148288954289,
+        "limit_rest": 0.849256539674485,
+        "forced": 1066
+      },
+      "impact": {
+        "count": 40,
+        "latest_exit": 71,
+        "fill": {
+          "mean": 299.825,
+          "median": 300.0,
+          "positive": 1.0
+        },
+        "after_entry": {
+          "mean": 27.1,
+          "median": 26.0,
+          "positive": 1.0
+        },
+        "after_pause": {
+          "mean": 31.2,
+          "median": 26.5,
+          "positive": 1.0
+        },
+        "at70": {
+          "mean": 0.875,
+          "median": 3.0,
+          "positive": 0.55
+        },
+        "unclosed70": {
+          "mean": 0.05,
+          "median": 0.0,
+          "positive": 0.05
+        },
+        "last_fill": {
+          "mean": 70.05,
+          "median": 70.0,
+          "positive": 1.0
+        },
+        "after_hour": {
+          "mean": -2.575,
+          "median": 1.5,
+          "positive": 0.525
+        },
+        "follow": {
+          "mean": 1.325,
+          "median": 16.0,
+          "positive": 0.525
+        },
+        "flat": {
+          "mean": 1.0,
+          "median": 1.0,
+          "positive": 1.0
+        },
+        "pnl": {
+          "mean": 621.4,
+          "median": 535.5,
+          "positive": 0.55
+        },
+        "net": {
+          "mean": 321.575,
+          "median": 236.5,
+          "positive": 0.525
+        },
+        "active_delta": {
+          "mean": -0.015000000000000003,
+          "median": -0.037500000000000006,
+          "positive": 0.425
+        },
+        "forced": {
+          "mean": 59.7,
+          "median": 35.5,
+          "positive": 0.55
+        },
+        "idle20": {
+          "mean": 4.755,
+          "median": 4.362500000000001,
+          "positive": 1.0
+        },
+        "shock20": {
+          "mean": 4.74,
+          "median": 4.3125,
+          "positive": 1.0
+        },
+        "idle70": {
+          "mean": 5.035833333333334,
+          "median": 4.708333333333334,
+          "positive": 1.0
+        },
+        "shock70": {
+          "mean": 5.011666666666668,
+          "median": 4.6083333333333325,
+          "positive": 1.0
+        },
+        "net_seed_interval": [
+          -1493.85,
+          1923.725
+        ],
+        "net_per_product": {
+          "v": 745.5,
+          "l": 493.25,
+          "pp": -577.0,
+          "p": 1296.5,
+          "bu": -350.375
+        },
+        "net_paired_positive": 0.55,
+        "range_interval": [
+          -0.06062499999999999,
+          0.018750000000000003
+        ],
+        "closed": {
+          "count": 40,
+          "mean": 621.4,
+          "win": 0.55
+        }
+      },
+      "changed": 0.019586199385305914,
+      "probability_delta": 0.019603264249933132,
+      "flow": [
+        [
+          -19.85,
+          22.325,
+          54.375,
+          -11.825,
+          -16.7,
+          -1.6
+        ],
+        [
+          -32.7,
+          110.65,
+          302.575,
+          -91.0,
+          -134.65,
+          7.375
+        ]
+      ]
+    },
+    "diverse_minus_legacy": {
+      "mean": -133.325,
+      "seed_interval": [
+        -537.9749999999999,
+        348.65
+      ]
+    },
+    "diverse_minus_consensus": {
+      "mean": 419.7,
+      "seed_interval": [
+        249.0,
+        681.6500000000001
+      ]
+    },
+    "amplified_minus_diverse": {
+      "mean": -263.275,
+      "seed_interval": [
+        -777.55,
+        251.0
+      ]
+    }
+  }
+}

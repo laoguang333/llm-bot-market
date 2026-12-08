@@ -40,7 +40,10 @@ def summarize(rows, reference):
         max_move=int(abs(b[:, -1, 3] - b[:, 0, 0]).max()),
     )
     if x.shape[1] > 5:
-        sums = {k: sum(d["summary"][k] for d in rows) for k in rows[0]["summary"]}
+        sums = {
+            k: sum(d["summary"][k] for d in rows)
+            for k in ("market", "limit", "market_filled", "posted")
+        }
         result.update(
             opportunities=float(x[:, 8].mean()),
             two_sides=float(x[:, 5].mean() / 30),

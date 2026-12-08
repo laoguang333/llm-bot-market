@@ -6,6 +6,8 @@ mod lab;
 mod macd;
 #[path = "retail/net.rs"]
 mod net;
+#[path = "retail/panel.rs"]
+mod panel;
 #[path = "retail/roundtrip.rs"]
 mod roundtrip;
 #[path = "retail/strategies.rs"]
@@ -577,8 +579,21 @@ fn simulate(m: &Brain, job: Job) -> Run {
 }
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
-    if args.len() == 5 && args[4] == "macd" {
-        return macd::run(Path::new(&args[1]), &args[2], Path::new(&args[3]));
+    if args.len() == 6 && args[1] == "panel-bench" {
+        return panel::benchmark(
+            Path::new(&args[2]),
+            &args[3],
+            args[4].parse()?,
+            Path::new(&args[5]),
+        );
+    }
+    if matches!(args.len(), 5 | 6) && args[4] == "macd" {
+        return macd::run(
+            Path::new(&args[1]),
+            &args[2],
+            Path::new(&args[3]),
+            args.get(5).map(Path::new),
+        );
     }
     if args.len() == 5 {
         return study::research(Path::new(&args[1]), &args[2], Path::new(&args[3]), &args[4]);

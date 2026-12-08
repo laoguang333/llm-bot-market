@@ -1,0 +1,1106 @@
+{
+  "4000": [
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0142107,
+        0.0454127
+      ],
+      "job": {
+        "allocation": "legacy",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 4000,
+        "seed": 91401,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 10087,
+      "opportunities": 186300,
+      "policy_seconds_128": [],
+      "seconds": 0.0454128,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 186300,
+        "expired": 88025,
+        "forced": 0,
+        "goal_flow": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "limit": 226358,
+        "limit_crossed": 30002,
+        "market": 76082,
+        "market_filled": 73427,
+        "posted": 196356,
+        "probability_delta": 0.0,
+        "replaced": 4914
+      },
+      "trace": [],
+      "volume": 103429,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0327769,
+        0.0951575
+      ],
+      "job": {
+        "allocation": "diverse",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 4000,
+        "seed": 91401,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 10293,
+      "opportunities": 186300,
+      "policy_seconds_128": [],
+      "seconds": 0.0951576,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 186299,
+        "expired": 88650,
+        "forced": 36,
+        "goal_flow": [
+          [
+            -14,
+            -23,
+            -73,
+            -46,
+            50,
+            28
+          ],
+          [
+            109,
+            -59,
+            97,
+            115,
+            32,
+            54
+          ]
+        ],
+        "limit": 226310,
+        "limit_crossed": 29763,
+        "market": 76114,
+        "market_filled": 73393,
+        "posted": 196547,
+        "probability_delta": 0.0,
+        "replaced": 4735
+      },
+      "trace": [],
+      "volume": 103162,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0171094,
+        0.0486668
+      ],
+      "job": {
+        "allocation": "legacy",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 4000,
+        "seed": 91402,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 10123,
+      "opportunities": 186300,
+      "policy_seconds_128": [],
+      "seconds": 0.0486669,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 186300,
+        "expired": 88862,
+        "forced": 0,
+        "goal_flow": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "limit": 226870,
+        "limit_crossed": 30017,
+        "market": 75826,
+        "market_filled": 73092,
+        "posted": 196853,
+        "probability_delta": 0.0,
+        "replaced": 4889
+      },
+      "trace": [],
+      "volume": 103109,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0320693,
+        0.0932056
+      ],
+      "job": {
+        "allocation": "diverse",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 4000,
+        "seed": 91402,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 10293,
+      "opportunities": 186300,
+      "policy_seconds_128": [],
+      "seconds": 0.0932057,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 186300,
+        "expired": 89528,
+        "forced": 0,
+        "goal_flow": [
+          [
+            31,
+            -15,
+            50,
+            -29,
+            -40,
+            36
+          ],
+          [
+            15,
+            -61,
+            -62,
+            -134,
+            17,
+            110
+          ]
+        ],
+        "limit": 227407,
+        "limit_crossed": 30098,
+        "market": 75609,
+        "market_filled": 72875,
+        "posted": 197309,
+        "probability_delta": 0.0,
+        "replaced": 4824
+      },
+      "trace": [],
+      "volume": 102973,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0162766,
+        0.0464007
+      ],
+      "job": {
+        "allocation": "legacy",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 4000,
+        "seed": 91403,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 10061,
+      "opportunities": 186300,
+      "policy_seconds_128": [],
+      "seconds": 0.0464008,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 186300,
+        "expired": 88512,
+        "forced": 0,
+        "goal_flow": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "limit": 226141,
+        "limit_crossed": 29409,
+        "market": 77089,
+        "market_filled": 74164,
+        "posted": 196732,
+        "probability_delta": 0.0,
+        "replaced": 4666
+      },
+      "trace": [],
+      "volume": 103573,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0354175,
+        0.1112645
+      ],
+      "job": {
+        "allocation": "diverse",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 4000,
+        "seed": 91403,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 9795,
+      "opportunities": 186300,
+      "policy_seconds_128": [],
+      "seconds": 0.1112645,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 186300,
+        "expired": 88758,
+        "forced": 0,
+        "goal_flow": [
+          [
+            28,
+            38,
+            -67,
+            -35,
+            29,
+            -33
+          ],
+          [
+            96,
+            -39,
+            -21,
+            67,
+            -135,
+            112
+          ]
+        ],
+        "limit": 225968,
+        "limit_crossed": 29344,
+        "market": 76683,
+        "market_filled": 73757,
+        "posted": 196624,
+        "probability_delta": 0.0,
+        "replaced": 4779
+      },
+      "trace": [],
+      "volume": 103101,
+      "whale_pnl": 0,
+      "whale_position": 0
+    }
+  ],
+  "20000": [
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0627904,
+        0.1839977
+      ],
+      "job": {
+        "allocation": "legacy",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 20000,
+        "seed": 91401,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 10175,
+      "opportunities": 931500,
+      "policy_seconds_128": [],
+      "seconds": 0.1839978,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 931498,
+        "expired": 375524,
+        "forced": 72,
+        "goal_flow": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "limit": 1121621,
+        "limit_crossed": 175628,
+        "market": 373346,
+        "market_filled": 373304,
+        "posted": 945993,
+        "probability_delta": 0.0,
+        "replaced": 21453
+      },
+      "trace": [],
+      "volume": 549004,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0782259,
+        0.2456437
+      ],
+      "job": {
+        "allocation": "diverse",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 20000,
+        "seed": 91401,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 10063,
+      "opportunities": 931500,
+      "policy_seconds_128": [],
+      "seconds": 0.2456438,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 931500,
+        "expired": 374608,
+        "forced": 0,
+        "goal_flow": [
+          [
+            5,
+            -129,
+            -128,
+            52,
+            3,
+            -194
+          ],
+          [
+            90,
+            139,
+            -291,
+            305,
+            201,
+            35
+          ]
+        ],
+        "limit": 1122028,
+        "limit_crossed": 175934,
+        "market": 374369,
+        "market_filled": 374336,
+        "posted": 946094,
+        "probability_delta": 0.0,
+        "replaced": 21235
+      },
+      "trace": [],
+      "volume": 550270,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0620003,
+        0.1826669
+      ],
+      "job": {
+        "allocation": "legacy",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 20000,
+        "seed": 91402,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 9495,
+      "opportunities": 931500,
+      "policy_seconds_128": [],
+      "seconds": 0.182667,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 931489,
+        "expired": 372924,
+        "forced": 373,
+        "goal_flow": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "limit": 1133594,
+        "limit_crossed": 180024,
+        "market": 379020,
+        "market_filled": 378959,
+        "posted": 953570,
+        "probability_delta": 0.0,
+        "replaced": 21290
+      },
+      "trace": [],
+      "volume": 559348,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0728279,
+        0.2227296
+      ],
+      "job": {
+        "allocation": "diverse",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 20000,
+        "seed": 91402,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 9975,
+      "opportunities": 931500,
+      "policy_seconds_128": [],
+      "seconds": 0.2227297,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 931496,
+        "expired": 374406,
+        "forced": 143,
+        "goal_flow": [
+          [
+            -168,
+            -82,
+            42,
+            -124,
+            -37,
+            -93
+          ],
+          [
+            -335,
+            73,
+            -42,
+            46,
+            -102,
+            -4
+          ]
+        ],
+        "limit": 1125103,
+        "limit_crossed": 176673,
+        "market": 376170,
+        "market_filled": 376117,
+        "posted": 948430,
+        "probability_delta": 0.0,
+        "replaced": 21102
+      },
+      "trace": [],
+      "volume": 552933,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0718567,
+        0.2078671
+      ],
+      "job": {
+        "allocation": "legacy",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 20000,
+        "seed": 91403,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 9077,
+      "opportunities": 931500,
+      "policy_seconds_128": [],
+      "seconds": 0.2078672,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 931497,
+        "expired": 377055,
+        "forced": 92,
+        "goal_flow": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "limit": 1137179,
+        "limit_crossed": 179782,
+        "market": 379391,
+        "market_filled": 379340,
+        "posted": 957397,
+        "probability_delta": 0.0,
+        "replaced": 21086
+      },
+      "trace": [],
+      "volume": 559214,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.0778688,
+        0.2303316
+      ],
+      "job": {
+        "allocation": "diverse",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 20000,
+        "seed": 91403,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 9787,
+      "opportunities": 931500,
+      "policy_seconds_128": [],
+      "seconds": 0.2303317,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 931499,
+        "expired": 376869,
+        "forced": 35,
+        "goal_flow": [
+          [
+            147,
+            10,
+            -99,
+            78,
+            7,
+            30
+          ],
+          [
+            -28,
+            -249,
+            75,
+            262,
+            69,
+            -236
+          ]
+        ],
+        "limit": 1124151,
+        "limit_crossed": 175728,
+        "market": 374627,
+        "market_filled": 374559,
+        "posted": 948423,
+        "probability_delta": 0.0,
+        "replaced": 21245
+      },
+      "trace": [],
+      "volume": 550322,
+      "whale_pnl": 0,
+      "whale_position": 0
+    }
+  ],
+  "100000": [
+    {
+      "bars": [],
+      "checkpoints": [
+        0.4576435,
+        1.296523
+      ],
+      "job": {
+        "allocation": "legacy",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 100000,
+        "seed": 91401,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 9990,
+      "opportunities": 4657500,
+      "policy_seconds_128": [],
+      "seconds": 1.296523,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 4657500,
+        "expired": 1826086,
+        "forced": 0,
+        "goal_flow": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "limit": 5582971,
+        "limit_crossed": 897828,
+        "market": 1860283,
+        "market_filled": 1860283,
+        "posted": 4685143,
+        "probability_delta": 0.0,
+        "replaced": 100936
+      },
+      "trace": [],
+      "volume": 2758111,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.3909754,
+        1.1919774
+      ],
+      "job": {
+        "allocation": "diverse",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 100000,
+        "seed": 91401,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 9970,
+      "opportunities": 4657500,
+      "policy_seconds_128": [],
+      "seconds": 1.1919775,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 4657500,
+        "expired": 1831076,
+        "forced": 0,
+        "goal_flow": [
+          [
+            -113,
+            -332,
+            228,
+            -242,
+            156,
+            236
+          ],
+          [
+            -396,
+            204,
+            1373,
+            380,
+            522,
+            74
+          ]
+        ],
+        "limit": 5595982,
+        "limit_crossed": 899547,
+        "market": 1864505,
+        "market_filled": 1864505,
+        "posted": 4696435,
+        "probability_delta": 0.0,
+        "replaced": 101206
+      },
+      "trace": [],
+      "volume": 2764052,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.4753719,
+        1.3950982
+      ],
+      "job": {
+        "allocation": "legacy",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 100000,
+        "seed": 91402,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 9983,
+      "opportunities": 4657500,
+      "policy_seconds_128": [],
+      "seconds": 1.3950982,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 4657500,
+        "expired": 1827613,
+        "forced": 0,
+        "goal_flow": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "limit": 5586848,
+        "limit_crossed": 899495,
+        "market": 1857604,
+        "market_filled": 1857604,
+        "posted": 4687353,
+        "probability_delta": 0.0,
+        "replaced": 102349
+      },
+      "trace": [],
+      "volume": 2757099,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.4002869,
+        1.2008548000000001
+      ],
+      "job": {
+        "allocation": "diverse",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 100000,
+        "seed": 91402,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 9973,
+      "opportunities": 4657500,
+      "policy_seconds_128": [],
+      "seconds": 1.2008549,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 4657500,
+        "expired": 1825836,
+        "forced": 0,
+        "goal_flow": [
+          [
+            75,
+            -127,
+            -217,
+            442,
+            -147,
+            -134
+          ],
+          [
+            -527,
+            -46,
+            -124,
+            -201,
+            104,
+            -954
+          ]
+        ],
+        "limit": 5589241,
+        "limit_crossed": 899914,
+        "market": 1860212,
+        "market_filled": 1860212,
+        "posted": 4689327,
+        "probability_delta": 0.0,
+        "replaced": 103235
+      },
+      "trace": [],
+      "volume": 2760126,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.4038747,
+        1.2206211
+      ],
+      "job": {
+        "allocation": "legacy",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 100000,
+        "seed": 91403,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 10019,
+      "opportunities": 4657500,
+      "policy_seconds_128": [],
+      "seconds": 1.2206212,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 4657500,
+        "expired": 1831042,
+        "forced": 0,
+        "goal_flow": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "limit": 5587235,
+        "limit_crossed": 899611,
+        "market": 1855685,
+        "market_filled": 1855685,
+        "posted": 4687624,
+        "probability_delta": 0.0,
+        "replaced": 101029
+      },
+      "trace": [],
+      "volume": 2755296,
+      "whale_pnl": 0,
+      "whale_position": 0
+    },
+    {
+      "bars": [],
+      "checkpoints": [
+        0.4310827,
+        1.2778299
+      ],
+      "job": {
+        "allocation": "diverse",
+        "benchmark": true,
+        "capture": false,
+        "fixed": true,
+        "gain": 0.25,
+        "life_seconds": 16,
+        "market_pct": 25,
+        "minutes": 1035,
+        "mixed": true,
+        "population": 100000,
+        "seed": 91403,
+        "shift": 0.0,
+        "whale": 0
+      },
+      "last": 9984,
+      "opportunities": 4657500,
+      "policy_seconds_128": [],
+      "seconds": 1.2778306,
+      "summary": {
+        "changed_actions": 0,
+        "decisions": 4657500,
+        "expired": 1835161,
+        "forced": 0,
+        "goal_flow": [
+          [
+            339,
+            82,
+            132,
+            -136,
+            411,
+            -34
+          ],
+          [
+            -345,
+            111,
+            -48,
+            -479,
+            -501,
+            -71
+          ]
+        ],
+        "limit": 5586299,
+        "limit_crossed": 897965,
+        "market": 1854192,
+        "market_filled": 1854192,
+        "posted": 4688334,
+        "probability_delta": 0.0,
+        "replaced": 100828
+      },
+      "trace": [],
+      "volume": 2752157,
+      "whale_pnl": 0,
+      "whale_position": 0
+    }
+  ]
+}

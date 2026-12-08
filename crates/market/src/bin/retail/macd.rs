@@ -1,6 +1,7 @@
 //! v5: closed OHLCV, last trade and private state only. The policy never sees
 //! depth or quotes. A market order consumes the book, a limit can rest.
 use super::*;
+use panel::{Allocation, Opinions, Panel};
 use serde_json::json;
 use std::{collections::VecDeque, fs, hint::black_box, time::Instant};
 use study::{Activity, Mode};
@@ -20,6 +21,8 @@ struct Model {
     mirror_check: [f32; 4],
     #[serde(skip)]
     weights: Vec<[f32; 30]>,
+    #[serde(skip)]
+    panel: Option<Panel>,
 }
 impl Model {
     fn load(dir: &Path, code: &str) -> Result<Self> {
@@ -59,13 +62,7 @@ impl Model {
     }
     fn predict(&self, mut x: [f32; 48]) -> [f32; 4] {
         let mut y = self.network.forward(&x);
-        for r in x.as_chunks_mut::<16>().0 {
-            r.swap(1, 2);
-            r.swap(14, 15);
-            for j in [0, 3, 4, 6, 8, 10, 11, 12, 13, 14, 15] {
-                r[j] = -r[j];
-            }
-        }
+        panel::reflect(&mut x);
         let mirror = self.network.forward(&x);
         for j in 0..4 {
             y[j] = 0.5 * (y[j] + if j == 3 { mirror[j] } else { -mirror[j] });
@@ -114,12 +111,14 @@ impl Ema {
 struct Signals {
     states: [[Ema; 36]; 5],
     forecast: [[f32; 4]; 5],
+    opinions: [Opinions; 5],
 }
 impl Signals {
     fn new() -> Self {
         Self {
             states: [[Ema::default(); 36]; 5],
             forecast: [[0.; 4]; 5],
+            opinions: [[[0.; 2]; panel::COUNT]; 5],
         }
     }
     fn push(&mut self, g: usize, t: usize, close: i64) -> [[f32; 3]; 3] {
@@ -127,14 +126,33 @@ impl Signals {
         let j = t / s;
         [0, 1 + j % 5, 6 + j % 30].map(|k| self.states[g][k].push(close as f64))
     }
-    fn update(&mut self, m: &Model, h: &[Bar], mixed: bool) {
+    fn update(&mut self, m: &Model, h: &[Bar], config: Job5) {
         let t = h.len() - 1;
-        for (g, &s) in PERIODS.iter().enumerate().take(if mixed { 5 } else { 1 }) {
+        for (g, &s) in PERIODS
+            .iter()
+            .enumerate()
+            .take(if config.mixed { 5 } else { 1 })
+        {
             if !t.is_multiple_of(s) {
                 continue;
             }
             let macd = self.push(g, t, h[t].c);
             let x = inputs(h, m.unit, s, macd);
+            if config.allocation != Allocation::Legacy {
+                let opinions = m.panel.as_ref().unwrap().predict(x);
+                let mean =
+                    |j: usize| opinions.iter().map(|o| o[j]).sum::<f32>() / panel::COUNT as f32;
+                let d = mean(0);
+                self.forecast[g] = [d, d, d, mean(1)];
+                self.opinions[g] = if config.allocation == Allocation::Amplified {
+                    // Sensitivity arm: hold the unweighted panel mean fixed,
+                    // amplify only disagreement on direction, never volatility.
+                    opinions.map(|[v, vol]| [d + 4. * (v - d), vol])
+                } else {
+                    opinions
+                };
+                continue;
+            }
             let mut f = m.predict(x);
             for i in 0..3 {
                 f[i] *= m.direction[i];
@@ -178,6 +196,8 @@ struct Job5 {
     benchmark: bool,
     #[serde(default)]
     capture: bool,
+    #[serde(default)]
+    allocation: Allocation,
 }
 fn direction_gain() -> f32 {
     0.25
@@ -203,6 +223,9 @@ impl Job5 {
 #[derive(Default, Serialize)]
 struct Stats {
     decisions: usize,
+    changed_actions: usize,
+    probability_delta: f64,
+    goal_flow: [[i64; 6]; 2],
     market: i64,
     limit: i64,
     market_filled: i64,
@@ -301,20 +324,45 @@ impl<'a> Simulation<'a> {
         let head = (i - 1) % N;
         let f = self.signals.forecast[g];
         let mut x = a.private(last, w.history.len(), m.unit * s.sqrt(), s);
-        x[7] = (self.config.gain * f[m.horizon[head]]).clamp(-1., 1.);
-        x[8] = x[1] * f[3].clamp(0.1, 2.);
+        let diverse = matches!(
+            self.config.allocation,
+            Allocation::Diverse | Allocation::Amplified
+        );
+        let opinion = if diverse {
+            self.signals.opinions[g][panel::member(i)]
+        } else {
+            [f[m.horizon[head]], f[3]]
+        };
+        x[7] = (self.config.gain * opinion[0]).clamp(-1., 1.);
+        x[8] = x[1] * opinion[1].clamp(0.1, 2.);
         let prob = m.policy(head, x);
         if self.config.capture && self.elapsed >= WARM && self.samples.len() < 32768 {
             self.samples.push(Example { head, x, prob });
         }
         self.stats.decisions += 1;
-        let sign = if u(2) < prob[0] {
-            -1
-        } else if u(2) < prob[0] + prob[1] {
-            return;
-        } else {
-            1
+        let draw = |p: [f32; 3]| {
+            if u(2) < p[0] {
+                -1i64
+            } else if u(2) < p[0] + p[1] {
+                0
+            } else {
+                1
+            }
         };
+        let sign = draw(prob);
+        if diverse && !self.config.benchmark && self.elapsed >= WARM {
+            // Shadow computation only. Same state, same uniform draw, no extra order.
+            let mut common = x;
+            common[7] = (self.config.gain * f[0]).clamp(-1., 1.);
+            common[8] = x[1] * f[3].clamp(0.1, 2.);
+            let other = m.policy(head, common);
+            self.stats.changed_actions += usize::from(draw(other) != sign);
+            self.stats.probability_delta +=
+                f64::from(((prob[2] - prob[0]) - (other[2] - other[0])).abs());
+        }
+        if sign == 0 {
+            return;
+        }
         // Use conditional conviction (given a trade), with idiosyncratic
         // sizing and reservation-price noise. These are execution rules,
         // not an estimate of real traders' unobserved orders.
@@ -335,6 +383,10 @@ impl<'a> Simulation<'a> {
         } else {
             (last - sign * (u(5) * m.unit * (1. - 0.5 * conviction)) as i64).max(1)
         };
+        if diverse && (WARM + 10..WARM + 60).contains(&self.elapsed) {
+            self.stats.goal_flow[usize::from(self.elapsed >= WARM + 20)][panel::member(i) / 20] +=
+                sign * qty;
+        }
         let volume = w.bar.v;
         w.submit(i, sign * qty, limit, !market, Reason::Normal);
         let filled = w.bar.v - volume;
@@ -374,7 +426,7 @@ impl<'a> Simulation<'a> {
             / N;
         self.w.rng.set_word_pos((t * RATE * 4 * 6 * n / N) as u128);
         self.signals
-            .update(self.model, &self.w.history, self.config.mixed);
+            .update(self.model, &self.w.history, self.config);
         self.w.bar = Bar::new(self.w.book.last);
         let start = self.w.a[0].pos;
         for slice in 0..30 {
@@ -478,13 +530,20 @@ fn simulate(m: &Model, activity: &Activity, job: Job5, prefix: &[Bar]) -> serde_
         "summary":sim.stats,"last":sim.w.book.last,"whale_position":a.pos,"whale_pnl":sim.w.book.last*a.pos-a.ledger,
         "bars":rows,"trace":sim.samples,"policy_seconds_128":timings})
 }
-pub fn run(root: &Path, code: &str, activity: &Path) -> Result<()> {
-    let m = Model::load(root, code)?;
+pub fn run(root: &Path, code: &str, activity: &Path, panel: Option<&Path>) -> Result<()> {
+    let mut m = Model::load(root, code)?;
+    if let Some(path) = panel {
+        m.panel = Some(Panel::load(path, code, m.unit)?);
+    }
     let activity = Activity::load(activity, code)?;
     let mut history = vec![];
     for line in io::stdin().lock().lines() {
         let j: Job5 = serde_json::from_str(&line?)?;
         j.validate()?;
+        ensure!(
+            j.allocation == Allocation::Legacy || m.panel.is_some(),
+            "missing v6 models"
+        );
         if j.mixed && history.is_empty() {
             let config = Job5 {
                 fixed: true,
@@ -497,6 +556,7 @@ pub fn run(root: &Path, code: &str, activity: &Path) -> Result<()> {
                 life_seconds: 16,
                 minutes: 3600,
                 capture: false,
+                allocation: Allocation::Legacy,
                 benchmark: false,
                 whale: 0,
             };
@@ -595,6 +655,44 @@ mod tests {
             b.open = [0, 400];
         }
         assert_eq!(x, inputs(&h, 4., 1, values));
+    }
+
+    #[test]
+    fn amplified_preserves_panel_average_and_shadow_does_not_trade() {
+        let (mut model, activity, mut job) = models();
+        let path = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../models/retail-v6"
+        ));
+        model.panel = Some(Panel::load(path, "v", model.unit).unwrap());
+        job.allocation = Allocation::Diverse;
+        job.capture = false;
+        let mut normal = Simulation::new(&model, &activity, job, &[]);
+        job.allocation = Allocation::Amplified;
+        let mut stress = Simulation::new(&model, &activity, job, &[]);
+        job.benchmark = true;
+        let mut plain = Simulation::new(&model, &activity, job, &[]);
+        for sim in [&mut normal, &mut stress, &mut plain] {
+            sim.elapsed = WARM;
+            sim.w.history.push(Bar::new(START + 6));
+        }
+        normal.step(0);
+        assert_eq!(stress.step(0), plain.step(0));
+        let original = normal.signals.opinions[0];
+        let amplified = stress.signals.opinions[0];
+        let avg = |a: &Opinions| a.iter().map(|v| v[0]).sum::<f32>() / panel::COUNT as f32;
+        assert!((avg(&original) - avg(&amplified)).abs() < 1e-6);
+        for (a, b) in original.iter().zip(amplified) {
+            assert_eq!(a[1], b[1]);
+            assert!((b[0] - avg(&original) - 4. * (a[0] - avg(&original))).abs() < 1e-6);
+        }
+        for _ in 0..30 {
+            assert_eq!(stress.step(0), plain.step(0));
+        }
+        assert!(stress.stats.changed_actions > 0);
+        assert_eq!(plain.stats.changed_actions, 0);
+        stress.w.audit();
+        plain.w.audit();
     }
 
     #[test]

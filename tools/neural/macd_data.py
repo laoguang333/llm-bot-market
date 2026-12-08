@@ -29,7 +29,7 @@ def macd(close, step, segment):
     return dif, dea, 2 * (dif - dea)
 
 
-def export(dest, code):
+def export(dest, code, *, extra_targets=None):
     path = SOURCE / f"{code}.parquet"
     expected = json.loads(
         (ROOT / f"models/retail-v2/{code}.fit.json").read_text("utf8")
@@ -86,6 +86,7 @@ def export(dest, code):
         x=x[ix],
         y=y.astype("f"),
         history=history.astype("f"),
+        **({"targets": extra_targets(bars,ix,unit)} if extra_targets else {}),
     )
     meta = {
         "code": code,

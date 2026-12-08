@@ -28,9 +28,12 @@ def job(seed, **opts):
     } | opts
 
 
-def run(code, jobs):
+def run(code, jobs, *, panel=None):
+    args = [BIN, MODELS, code, ROOT / "models/retail-v3", "macd"]
+    if panel is not None:
+        args.append(panel)
     result = subprocess.run(
-        [BIN, MODELS, code, ROOT / "models/retail-v3", "macd"],
+        args,
         input="".join(json.dumps(j) + "\n" for j in jobs),
         text=True,
         capture_output=True,
