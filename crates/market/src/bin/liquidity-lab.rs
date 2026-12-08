@@ -59,6 +59,8 @@ struct Job {
     clip: Option<i64>,
     #[serde(default)]
     trace: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    candles: bool,
 }
 
 fn normal_size() -> i64 {
@@ -223,6 +225,9 @@ struct Outcome {
     last_price: Option<i64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     series: Vec<(Tick, i64, i64)>,
+    /// Tick OHLCV including previous close, only over the execution window.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    bars: Vec<[i64; 5]>,
 }
 
 fn run(job: Job) -> Result<Outcome> {
@@ -264,6 +269,7 @@ fn run(job: Job) -> Result<Outcome> {
         first_price: None,
         last_price: None,
         series: vec![],
+        bars: vec![],
     };
     let mut seen = vec![false; N + 1];
     let mut previous = START;
@@ -334,6 +340,15 @@ fn run(job: Job) -> Result<Outcome> {
             }
         }
         if (WARM..end).contains(&t) {
+            if job.candles {
+                let mut bar = [previous, previous, previous, w.book.last, 0];
+                for f in &w.book.tape {
+                    bar[1] = bar[1].max(f.price);
+                    bar[2] = bar[2].min(f.price);
+                    bar[4] += f.qty;
+                }
+                result.bars.push(bar);
+            }
             for f in &w.book.tape {
                 if let Some((lo, hi)) = w.bounds {
                     assert!((lo..=hi).contains(&f.price));
@@ -404,7 +419,30 @@ mod tests {
             delay: 0,
             clip: None,
             trace: false,
+            candles: false,
         }
+    }
+
+    #[test]
+    fn recording_ohlcv_preserves_the_market() {
+        let mut recorded = run(Job {
+            candles: true,
+            ..sample()
+        })
+        .unwrap();
+        let bars = std::mem::take(&mut recorded.bars);
+        assert_eq!(bars.len(), sample().ticks as usize);
+        assert_eq!(bars[0][0], recorded.arrival);
+        assert!(bars.windows(2).all(|b| b[0][3] == b[1][0]));
+        assert_eq!(bars.last().unwrap()[3], recorded.close);
+        assert_eq!(bars.iter().map(|b| b[4]).sum::<i64>(), recorded.turnover);
+        assert_eq!(bars.iter().map(|b| b[1]).max(), Some(recorded.high));
+        assert_eq!(bars.iter().map(|b| b[2]).min(), Some(recorded.low));
+        recorded.job.candles = false;
+        assert_eq!(
+            serde_json::to_value(recorded).unwrap(),
+            serde_json::to_value(run(sample()).unwrap()).unwrap()
+        );
     }
 
     #[test]
