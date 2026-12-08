@@ -80,7 +80,7 @@ impl Context {
 }
 
 #[derive(Deserialize)]
-struct Activity {
+pub(super) struct Activity {
     code: String,
     volume: f32,
     scale: f32,
@@ -93,7 +93,7 @@ struct Activity {
     iid_center: f32,
 }
 impl Activity {
-    fn load(path: &Path, code: &str) -> Result<Self> {
+    pub(super) fn load(path: &Path, code: &str) -> Result<Self> {
         let model: Self = serde_json::from_slice(&fs::read(path.join(format!("{code}.json")))?)?;
         ensure!(
             model.code == code
@@ -120,14 +120,28 @@ impl Activity {
         }
         x
     }
-    fn rate(&self, h: &[Bar], mode: Mode, shock: usize) -> usize {
+    pub(super) fn rate(&self, h: &[Bar], mode: Mode, shock: usize) -> usize {
+        self.adjusted_rate(h, mode, shock, 1., 0.)
+    }
+    pub(super) fn adjusted_rate(
+        &self,
+        h: &[Bar],
+        mode: Mode,
+        shock: usize,
+        response: f32,
+        shift: f32,
+    ) -> usize {
         if !mode.variable() || h.len() <= 20 {
             return RATE;
         }
         let log_rate = if mode == Mode::Iid {
             self.iid[shock] + self.iid_center
-        } else {
+        } else if response == 1. && shift == 0. {
             self.network.forward(&self.features(h))[0] + self.shocks[shock] + self.center
+        } else {
+            (self.network.forward(&self.features(h))[0] + self.center) * response
+                + self.shocks[shock]
+                + shift
         };
         (RATE as f32 * log_rate.exp())
             .round()
@@ -137,7 +151,7 @@ impl Activity {
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum Mode {
+pub(super) enum Mode {
     Fixed,
     Memory,
     Iid,

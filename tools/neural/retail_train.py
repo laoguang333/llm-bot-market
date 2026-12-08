@@ -63,6 +63,10 @@ def fit(x, y, day, tick=False):
             mirror = mirror.view(len(mirror), 3, -1)
             width = mirror.size(2)
             mirror[:, :, [1, 2]] = mirror[:, :, [2, 1]]
+            if width == 16:
+                # v5: DIF, DEA and the histogram all reverse under reflection.
+                mirror[:, :, [14, 15]] = mirror[:, :, [15, 14]]
+                mirror[:, :, [10, 15]] *= -1
             if width == 15:
                 mirror[:, :, [13, 14]] = mirror[:, :, [14, 13]]
             mirror[

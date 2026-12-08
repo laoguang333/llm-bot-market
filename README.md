@@ -1,5 +1,7 @@
 # llm-bot-market
 
+[期货世界第五版研究报告](docs/retail-v5.md) · [打开新旧 K 线盲测](docs/retail-v5/compare.html)。散户用 BOLL、MACD（24、52、9）和账户状态决策，不读取报价。完整订单簿撮合限价和市价委托。比较 4,000 至 100,000 户的流动性、300 手大户实验与 CPU、CUDA 推理性能。
+
 [真实期货与模拟 K 线对照](docs/candle-comparison.md) · [打开四图盲看](docs/candle-comparison/compare.html)。对照五个期货品种、神经网络散户、默认 v18 和 4,000 户手写策略，比较影线、走势、波动和量价。
 
 [期货世界第四版研究报告](docs/retail-v4.md) · [打开策略复盘](docs/retail-v4/replay.html)。用五个期货品种测试均线、通道突破、两种马丁和三种网格，比较多周期散户的止损、大户冲击与交易速度。可切换盘口规则查看网格的盈亏变化。

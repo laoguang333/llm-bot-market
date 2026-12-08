@@ -2,6 +2,8 @@
 //! path, synthetic fills or background book replenishment.
 #[path = "retail/lab.rs"]
 mod lab;
+#[path = "retail/macd.rs"]
+mod macd;
 #[path = "retail/net.rs"]
 mod net;
 #[path = "retail/roundtrip.rs"]
@@ -575,6 +577,9 @@ fn simulate(m: &Brain, job: Job) -> Run {
 }
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
+    if args.len() == 5 && args[4] == "macd" {
+        return macd::run(Path::new(&args[1]), &args[2], Path::new(&args[3]));
+    }
     if args.len() == 5 {
         return study::research(Path::new(&args[1]), &args[2], Path::new(&args[3]), &args[4]);
     }

@@ -1,0 +1,335 @@
+{
+  "4000": {
+    "count": 80,
+    "latest_exit": 74,
+    "fill": {
+      "mean": 287.7625,
+      "median": 292.0,
+      "positive": 1.0
+    },
+    "after_entry": {
+      "mean": 76.5625,
+      "median": 68.5,
+      "positive": 1.0
+    },
+    "after_pause": {
+      "mean": 90.425,
+      "median": 81.5,
+      "positive": 1.0
+    },
+    "at70": {
+      "mean": 19.225,
+      "median": 20.0,
+      "positive": 0.775
+    },
+    "unclosed70": {
+      "mean": 0.4125,
+      "median": 0.0,
+      "positive": 0.4125
+    },
+    "last_fill": {
+      "mean": 70.4875,
+      "median": 70.0,
+      "positive": 1.0
+    },
+    "after_hour": {
+      "mean": 11.175,
+      "median": 13.5,
+      "positive": 0.625
+    },
+    "follow": {
+      "mean": -30.15,
+      "median": -32.5,
+      "positive": 0.275
+    },
+    "flat": {
+      "mean": 1.0,
+      "median": 1.0,
+      "positive": 1.0
+    },
+    "pnl": {
+      "mean": 4330.6,
+      "median": 4036.0,
+      "positive": 0.7
+    },
+    "net": {
+      "mean": 4042.8375,
+      "median": 3749.0,
+      "positive": 0.675
+    },
+    "active_delta": {
+      "mean": 0.12562500000000001,
+      "median": 0.125,
+      "positive": 0.6125
+    },
+    "forced": {
+      "mean": 1.375,
+      "median": 0.0,
+      "positive": 0.0875
+    },
+    "idle20": {
+      "mean": 5.56625,
+      "median": 4.9375,
+      "positive": 1.0
+    },
+    "shock20": {
+      "mean": 5.6918750000000005,
+      "median": 5.125,
+      "positive": 1.0
+    },
+    "idle70": {
+      "mean": 5.503333333333333,
+      "median": 4.9,
+      "positive": 1.0
+    },
+    "shock70": {
+      "mean": 5.565208333333333,
+      "median": 4.991666666666667,
+      "positive": 1.0
+    },
+    "net_seed_interval": [
+      2992.4378125,
+      5110.60625
+    ],
+    "net_per_product": {
+      "v": 5526.25,
+      "l": 4114.9375,
+      "pp": 5880.75,
+      "p": 4257.625,
+      "bu": 434.625
+    },
+    "net_paired_positive": 0.85,
+    "range_interval": [
+      0.02656250000000001,
+      0.23375
+    ],
+    "closed": {
+      "count": 80,
+      "mean": 4330.6,
+      "win": 0.7
+    },
+    "control_volume": 80.91133333333333
+  },
+  "10000": {
+    "count": 80,
+    "latest_exit": 71,
+    "fill": {
+      "mean": 298.4875,
+      "median": 300.0,
+      "positive": 1.0
+    },
+    "after_entry": {
+      "mean": 53.0,
+      "median": 49.0,
+      "positive": 1.0
+    },
+    "after_pause": {
+      "mean": 60.1625,
+      "median": 57.5,
+      "positive": 1.0
+    },
+    "at70": {
+      "mean": 14.1625,
+      "median": 11.0,
+      "positive": 0.6625
+    },
+    "unclosed70": {
+      "mean": 0.1625,
+      "median": 0.0,
+      "positive": 0.1625
+    },
+    "last_fill": {
+      "mean": 70.1625,
+      "median": 70.0,
+      "positive": 1.0
+    },
+    "after_hour": {
+      "mean": 10.1625,
+      "median": 7.5,
+      "positive": 0.5875
+    },
+    "follow": {
+      "mean": -11.0125,
+      "median": -13.0,
+      "positive": 0.4375
+    },
+    "flat": {
+      "mean": 1.0,
+      "median": 1.0,
+      "positive": 1.0
+    },
+    "pnl": {
+      "mean": 2449.1625,
+      "median": 2865.0,
+      "positive": 0.6375
+    },
+    "net": {
+      "mean": 2150.675,
+      "median": 2565.5,
+      "positive": 0.6125
+    },
+    "active_delta": {
+      "mean": -0.0040624999999999915,
+      "median": 0.0,
+      "positive": 0.4625
+    },
+    "forced": {
+      "mean": 14.3125,
+      "median": 0.0,
+      "positive": 0.3625
+    },
+    "idle20": {
+      "mean": 5.4725,
+      "median": 4.9125,
+      "positive": 1.0
+    },
+    "shock20": {
+      "mean": 5.4684375,
+      "median": 4.875,
+      "positive": 1.0
+    },
+    "idle70": {
+      "mean": 5.6125,
+      "median": 5.074999999999999,
+      "positive": 1.0
+    },
+    "shock70": {
+      "mean": 5.639999999999999,
+      "median": 5.05,
+      "positive": 1.0
+    },
+    "net_seed_interval": [
+      -104.27499999999986,
+      4469.055624999999
+    ],
+    "net_per_product": {
+      "v": 1915.0,
+      "l": 3022.0,
+      "pp": 1898.5625,
+      "p": 3480.625,
+      "bu": 437.1875
+    },
+    "net_paired_positive": 0.675,
+    "range_interval": [
+      -0.11843749999999999,
+      0.11625000000000002
+    ],
+    "closed": {
+      "count": 80,
+      "mean": 2449.1625,
+      "win": 0.6375
+    },
+    "control_volume": 232.57716666666667
+  },
+  "20000": {
+    "count": 80,
+    "latest_exit": 71,
+    "fill": {
+      "mean": 299.8375,
+      "median": 300.0,
+      "positive": 1.0
+    },
+    "after_entry": {
+      "mean": 28.65,
+      "median": 27.0,
+      "positive": 1.0
+    },
+    "after_pause": {
+      "mean": 34.1625,
+      "median": 32.0,
+      "positive": 1.0
+    },
+    "at70": {
+      "mean": 7.6125,
+      "median": 6.0,
+      "positive": 0.6625
+    },
+    "unclosed70": {
+      "mean": 0.05,
+      "median": 0.0,
+      "positive": 0.05
+    },
+    "last_fill": {
+      "mean": 70.05,
+      "median": 70.0,
+      "positive": 1.0
+    },
+    "after_hour": {
+      "mean": 4.7375,
+      "median": 2.5,
+      "positive": 0.525
+    },
+    "follow": {
+      "mean": 3.3125,
+      "median": -1.5,
+      "positive": 0.4875
+    },
+    "flat": {
+      "mean": 1.0,
+      "median": 1.0,
+      "positive": 1.0
+    },
+    "pnl": {
+      "mean": 1441.9125,
+      "median": 755.0,
+      "positive": 0.5625
+    },
+    "net": {
+      "mean": 1142.075,
+      "median": 455.0,
+      "positive": 0.5375
+    },
+    "active_delta": {
+      "mean": 0.0024999999999999953,
+      "median": -0.025,
+      "positive": 0.4375
+    },
+    "forced": {
+      "mean": 21.5875,
+      "median": 17.0,
+      "positive": 0.5375
+    },
+    "idle20": {
+      "mean": 4.91375,
+      "median": 4.4875,
+      "positive": 1.0
+    },
+    "shock20": {
+      "mean": 4.91625,
+      "median": 4.45,
+      "positive": 1.0
+    },
+    "idle70": {
+      "mean": 5.050833333333333,
+      "median": 4.516666666666667,
+      "positive": 1.0
+    },
+    "shock70": {
+      "mean": 5.023958333333333,
+      "median": 4.558333333333334,
+      "positive": 1.0
+    },
+    "net_seed_interval": [
+      -250.6149999999999,
+      2583.8500000000004
+    ],
+    "net_per_product": {
+      "v": 574.75,
+      "l": 1518.8125,
+      "pp": 1307.5,
+      "p": 1765.4375,
+      "bu": 543.875
+    },
+    "net_paired_positive": 0.6,
+    "range_interval": [
+      -0.03875000000000001,
+      0.042499999999999996
+    ],
+    "closed": {
+      "count": 80,
+      "mean": 1441.9125,
+      "win": 0.5625
+    },
+    "control_volume": 481.865
+  }
+}

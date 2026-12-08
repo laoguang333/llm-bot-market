@@ -11,13 +11,13 @@ pub(super) struct Layer {
     bias: Vec<f32>,
     out: Vec<f32>,
     offset: Vec<f32>,
-    input: Vec<f32>,
+    pub(super) input: Vec<f32>,
     check: Vec<f32>,
 }
 
 impl Layer {
     pub(super) fn forward(&self, x: &[f32]) -> [f32; 4] {
-        let mut z = [0.; 45];
+        let mut z = [0.; 48];
         for i in 0..x.len() {
             z[i] = ((x[i] - self.mean[i]) / self.std[i]).clamp(-5., 5.);
         }
@@ -193,6 +193,14 @@ pub fn features(bars: &[Bar], unit: f32) -> [[f32; 15]; 3] {
     scaled_features(bars, unit, 1)
 }
 fn scaled_features(bars: &[Bar], unit: f32, scale: usize) -> [[f32; 15]; 3] {
+    shared_features::<true>(bars, unit, scale)
+}
+
+pub(super) fn shared_features<const LEGACY: bool>(
+    bars: &[Bar],
+    unit: f32,
+    scale: usize,
+) -> [[f32; 15]; 3] {
     let mut out = [[0.; 15]; 3];
     for (q, k) in [1, 5, 30].into_iter().enumerate() {
         let k = k * scale;
@@ -225,11 +233,16 @@ fn scaled_features(bars: &[Bar], unit: f32, scale: usize) -> [[f32; 15]; 3] {
         let prev = mean(&c[1..]);
         let sd = dev(&c[..20], ma);
         let old = dev(&c[1..], prev);
-        let atr = (0..14)
-            .map(|i| hi[i].max(c[i + 1]) - lo[i].min(c[i + 1]))
-            .sum::<f32>()
-            / 14.;
-        let abs = (0..14).map(|i| (c[i] - c[i + 1]).abs()).sum::<f32>();
+        let (range, momentum) = if LEGACY {
+            let atr = (0..14)
+                .map(|i| hi[i].max(c[i + 1]) - lo[i].min(c[i + 1]))
+                .sum::<f32>()
+                / 14.;
+            let abs = (0..14).map(|i| (c[i] - c[i + 1]).abs()).sum::<f32>();
+            (atr / d, (c[0] - c[14]) / (abs + 0.01 * d))
+        } else {
+            (0., 0.)
+        };
         let top = hi[1..].iter().copied().fold(f32::NEG_INFINITY, f32::max);
         let bottom = lo[1..].iter().copied().fold(f32::INFINITY, f32::min);
         out[q] = [
@@ -243,8 +256,8 @@ fn scaled_features(bars: &[Bar], unit: f32, scale: usize) -> [[f32; 15]; 3] {
             4. * sd / d,
             (ma - prev) / d,
             4. * (sd - old) / d,
-            atr / d,
-            (c[0] - c[14]) / (abs + 0.01 * d),
+            range,
+            momentum,
             (mean(&c[..5]) - ma) / d,
             (c[0] - top) / d,
             (c[0] - bottom) / d,

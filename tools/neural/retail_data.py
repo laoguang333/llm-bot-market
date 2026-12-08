@@ -19,7 +19,7 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def features(bars, unit):
+def features(bars, unit, *, macd=None):
     """t is the last completed minute. Each scale rolls forward by one minute."""
     out = []
     for k in (1, 5, 30):
@@ -60,11 +60,14 @@ def features(bars, unit):
             (ma - prev.mean(0)) / d,
             4 * (sigma - sigma0) / d,
         ]
-        tr = np.maximum(hi, prev) - np.minimum(lo, prev)
-        rsi = delta[:14].sum(0) / (np.abs(delta[:14]).sum(0) + 0.01 * d)
+        if macd is None:
+            tr = np.maximum(hi, prev) - np.minimum(lo, prev)
+            rsi = delta[:14].sum(0) / (np.abs(delta[:14]).sum(0) + 0.01 * d)
+            extra = [tr[:14].mean(0) / d, rsi]
+        else:
+            extra = [field / d for field in macd(c, k)]
         full = [
-            tr[:14].mean(0) / d,
-            rsi,
+            *extra,
             (close[:5].mean(0) - ma) / d,
             (c - hi[1:].max(0)) / d,
             (c - lo[1:].min(0)) / d,
