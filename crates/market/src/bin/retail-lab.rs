@@ -149,7 +149,16 @@ enum Reason {
     Margin,
 }
 
+#[derive(Default)]
+struct AcceptanceFlow {
+    profitable_longs: i64,
+    closed_longs: i64,
+    entrants: std::collections::HashSet<usize>,
+    quotes: Vec<[i64; 3]>,
+}
+
 struct World {
+    measured: Option<AcceptanceFlow>,
     book: StockMarket,
     a: Vec<Account>,
     history: Vec<Bar>,
@@ -171,6 +180,7 @@ struct World {
 impl World {
     fn new(seed: u64) -> Self {
         Self {
+            measured: None,
             book: StockMarket::new(START, 1),
             a: vec![Account::default(); N + 1],
             history: vec![Bar::new(START)],
@@ -199,6 +209,7 @@ impl World {
         let mut history = Vec::with_capacity(self.history.len() + 512);
         history.extend_from_slice(&self.history);
         Self {
+            measured: None,
             book,
             a: self.a.clone(),
             history,
@@ -256,6 +267,25 @@ impl World {
         ) {
             let maker = f.account as usize;
             assert_ne!(maker, i);
+            if let Some(flow) = &mut self.measured {
+                let seller = if n < 0 { i } else { maker };
+                if seller != 0 && seller <= self.population {
+                    let a = &self.a[seller];
+                    let closing = a.pos.clamp(0, f.qty);
+                    flow.closed_longs += closing;
+                    if (f.price as f32) > a.avg {
+                        flow.profitable_longs += closing;
+                    }
+                }
+                if i > 0
+                    && i <= self.population
+                    && n > 0
+                    && self.a[i].pos <= 0
+                    && self.a[i].pos + f.qty > 0
+                {
+                    flow.entrants.insert(i);
+                }
+            }
             let a = &mut self.a[i];
             let close = if a.pos * n < 0 {
                 f.qty.min(a.pos.abs())

@@ -1,5 +1,7 @@
 # llm-bot-market
 
+**期货世界第六版未通过散户行为验收。** 扩容后常规网格的盈利降到阈值内，五个品种的量价形态与三轮拉升后的走势仍未达标。[验收标准](docs/retail-acceptance.md) · [五品种实测、K 线与三轮拉升图](docs/retail-acceptance/results.md)
+
 [期货世界第六版研究报告](docs/retail-v6.md) · [打开分歧矩阵与 K 线盲测](docs/retail-v6/compare.html)。每个品种训练 120 个网络，观察同一行情下的预测差异、交易选择和大户停手后的散户委托。
 
 [期货世界第五版研究报告](docs/retail-v5.md) · [打开新旧 K 线盲测](docs/retail-v5/compare.html)。散户用 BOLL、MACD（24、52、9）和账户状态决策，不读取报价。完整订单簿撮合限价和市价委托。比较 4,000 至 100,000 户的流动性、300 手大户实验与 CPU、CUDA 推理性能。

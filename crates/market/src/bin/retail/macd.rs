@@ -6,6 +6,9 @@ use serde_json::json;
 use std::{collections::VecDeque, fs, hint::black_box, time::Instant};
 use study::{Activity, Mode};
 
+#[path = "acceptance.rs"]
+mod acceptance;
+
 const PERIODS: [usize; 5] = [1, 5, 15, 30, 60];
 const PREFIX: usize = 104 * 30 * 60;
 const WARM: usize = 3300;
@@ -198,6 +201,8 @@ struct Job5 {
     capture: bool,
     #[serde(default)]
     allocation: Allocation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    acceptance: Option<[i64; 2]>,
 }
 fn direction_gain() -> f32 {
     0.25
@@ -216,6 +221,18 @@ impl Job5 {
                 && (self.whale == 0 || self.minutes >= 80),
             "invalid v5 job"
         );
+        if let Some([low, high]) = self.acceptance {
+            ensure!(
+                self.whale == 0
+                    && self.minutes == 480
+                    && low >= 3000
+                    && high >= low
+                    && high <= 100000
+                    && !self.benchmark
+                    && !self.capture,
+                "invalid acceptance setup"
+            );
+        }
         Ok(())
     }
 }
@@ -410,6 +427,10 @@ impl<'a> Simulation<'a> {
         }
     }
     fn step(&mut self, whale: i64) -> [i64; 13] {
+        self.step_with(whale, None)
+    }
+    fn step_with(&mut self, whale: i64, instruction: Option<strategies::Instruction>) -> [i64; 13] {
+        let trader_before = self.w.trader_volume - self.w.trader_passive;
         let t = self.elapsed;
         let n = self.w.population;
         let rate = self.activity.adjusted_rate(
@@ -433,8 +454,29 @@ impl<'a> Simulation<'a> {
             for j in slice * rate / 30..(slice + 1) * rate / 30 {
                 let now = t * 60000 + j * 60000 / rate;
                 self.expire(now);
+                if j == 0 {
+                    if let Some(action) = instruction {
+                        action.execute(&mut self.w);
+                    }
+                }
+                if self.w.grid_expiry != 0 && self.w.grid_expiry == self.w.clock {
+                    strategies::cancel_grid(&mut self.w);
+                }
                 if whale != 0 && j == slice * rate / 30 {
-                    study::Order::sweep(whale).execute(&mut self.w, start, slice);
+                    if self.config.acceptance.is_some() {
+                        let due = start + whale * (slice + 1) as i64 / 30 - self.w.a[0].pos;
+                        if due != 0 {
+                            self.w.submit(
+                                0,
+                                due,
+                                if due > 0 { i64::MAX } else { 1 },
+                                false,
+                                Reason::Normal,
+                            );
+                        }
+                    } else {
+                        study::Order::sweep(whale).execute(&mut self.w, start, slice);
+                    }
                 }
                 self.decide(now);
             }
@@ -444,6 +486,9 @@ impl<'a> Simulation<'a> {
                 self.w.book.price_levels(Sell).next(),
             ) {
                 assert!(ask > bid);
+                if let Some(flow) = &mut self.w.measured {
+                    flow.quotes.push([bq, aq, ask - bid]);
+                }
                 self.w.bar.quotes += 1;
                 self.w.bar.spread += ask - bid;
                 self.w.bar.depth[0] += bq;
@@ -469,7 +514,10 @@ impl<'a> Simulation<'a> {
         ];
         assert_eq!(
             b.v,
-            b.whale.abs() + b.open.iter().sum::<i64>() + b.close.iter().sum::<i64>()
+            b.whale.abs()
+                + b.open.iter().sum::<i64>()
+                + b.close.iter().sum::<i64>()
+                + (w.trader_volume - w.trader_passive - trader_before)
         );
         // Actual volume remains in the output. Normalize only model history.
         b.v = (b.v * N as i64 + n as i64 / 2) / n as i64;
@@ -486,6 +534,9 @@ fn simulate(m: &Model, activity: &Activity, job: Job5, prefix: &[Bar]) -> serde_
         sim.step(0);
     }
     sim.w.audit();
+    if let Some(doses) = job.acceptance {
+        return acceptance::suite(&sim, doses);
+    }
     sim.stats = Stats::default();
     let initial = sim.w.clock;
     let mut rows = Vec::new();
@@ -557,6 +608,7 @@ pub fn run(root: &Path, code: &str, activity: &Path, panel: Option<&Path>) -> Re
                 minutes: 3600,
                 capture: false,
                 allocation: Allocation::Legacy,
+                acceptance: None,
                 benchmark: false,
                 whale: 0,
             };

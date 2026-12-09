@@ -2,6 +2,7 @@
 use super::*;
 use study::{Environment, Order};
 
+#[cfg(test)]
 const ID: usize = N + 1;
 const CASH: i64 = 40000;
 const MAX: i64 = 15;
@@ -44,15 +45,15 @@ pub enum Instruction {
 }
 impl Instruction {
     pub fn execute(self, w: &mut World) {
-        let pos = w.a[ID].pos;
+        let pos = w.a[w.population + 1].pos;
         match self {
             Self::Grid(bid, ask, cap) => {
                 // One lot per side, both cancelled before the next decision.
                 if pos < cap && bid > 0 {
-                    w.submit(ID, 1, bid, true, Reason::Normal);
+                    w.submit(w.population + 1, 1, bid, true, Reason::Normal);
                 }
                 if pos > -cap {
-                    w.submit(ID, -1, ask.max(1), true, Reason::Normal);
+                    w.submit(w.population + 1, -1, ask.max(1), true, Reason::Normal);
                 }
             }
             Self::Target(_) | Self::Clear => {
@@ -60,7 +61,7 @@ impl Instruction {
                 let n = goal - pos;
                 if n != 0 {
                     w.submit(
-                        ID,
+                        w.population + 1,
                         n,
                         if n > 0 { i64::MAX } else { 1 },
                         false,
@@ -73,7 +74,7 @@ impl Instruction {
 }
 
 #[derive(Default)]
-struct State {
+pub(super) struct State {
     bet: i64,
     prior_net: i64,
     direction: i64,
@@ -82,21 +83,35 @@ struct State {
     level: u32,
 }
 fn gross(w: &World) -> i64 {
-    let a = &w.a[ID];
+    let a = &w.a[w.population + 1];
     a.pos * w.book.last - a.ledger
 }
 // Twice net P&L at the base fee of half a tick per lot and side.
-fn net2(w: &World) -> i64 {
+pub(super) fn net2(w: &World) -> i64 {
     2 * gross(w) - w.trader_volume
 }
-fn cap(w: &World) -> i64 {
+pub(super) fn cap(w: &World) -> i64 {
     ((2 * CASH + net2(w)) / (2 * (w.book.last / 10).max(1))).clamp(0, MAX)
 }
 impl State {
-    fn decide(&mut self, w: &World, rule: Rule, t: usize, u: i64, coin: i64) -> Instruction {
+    pub(super) fn new(anchor: i64) -> Self {
+        Self {
+            anchor,
+            bet: 1,
+            ..Default::default()
+        }
+    }
+    pub(super) fn decide(
+        &mut self,
+        w: &World,
+        rule: Rule,
+        t: usize,
+        u: i64,
+        coin: i64,
+    ) -> Instruction {
         use Rule::*;
         let p = w.book.last;
-        let a = &w.a[ID];
+        let a = &w.a[w.population + 1];
         let pos = a.pos;
         let max = cap(w);
         let h = &w.history[w.history.len() - 21..];
@@ -216,7 +231,7 @@ pub fn cancel_grid(w: &mut World) {
     let ids: Vec<_> = w
         .book
         .resting_orders()
-        .filter(|o| o.account as usize == ID)
+        .filter(|o| o.account as usize == w.population + 1)
         .map(|o| o.id)
         .collect();
     for id in ids {
@@ -234,16 +249,12 @@ pub fn play(
 ) -> ResultRow {
     let mut w = base.branch();
     w.a.push(Account::default());
-    let mut s = State {
-        anchor: w.book.last,
-        bet: 1,
-        ..Default::default()
-    };
+    let mut s = State::new(w.book.last);
     let (mut peak, mut dd, mut lots, mut margin) = (0, 0, 0, false);
     let mut path = vec![];
     let mut entry = 0;
     for (t, &coin) in coins.iter().enumerate() {
-        margin |= w.a[ID].pos.abs() > cap(&w) || 2 * CASH + net2(&w) <= 0;
+        margin |= w.a[w.population + 1].pos.abs() > cap(&w) || 2 * CASH + net2(&w) <= 0;
         let action = if margin || t >= LENGTH - 5 {
             Instruction::Clear
         } else {
@@ -267,9 +278,14 @@ pub fn play(
         let net = net2(&w);
         peak = peak.max(net);
         dd = dd.max(peak - net);
-        lots = lots.max(w.a[ID].pos.abs());
+        lots = lots.max(w.a[w.population + 1].pos.abs());
         if trace {
-            path.push([w.book.last, w.a[ID].pos, gross(&w), w.trader_volume]);
+            path.push([
+                w.book.last,
+                w.a[w.population + 1].pos,
+                gross(&w),
+                w.trader_volume,
+            ]);
         }
     }
     w.audit();
@@ -284,7 +300,7 @@ pub fn play(
         whale_end: w.a[0].pos,
         drawdown2: dd,
         peak_lots: lots,
-        residual: w.a[ID].pos,
+        residual: w.a[w.population + 1].pos,
         margin,
         path,
     }
