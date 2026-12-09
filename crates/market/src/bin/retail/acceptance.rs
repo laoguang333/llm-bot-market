@@ -12,6 +12,7 @@ impl<'a> Simulation<'a> {
             model: self.model,
             activity: self.activity,
             config: self.config,
+            prices: self.prices.clone(),
             signals: self.signals.clone(),
             noise: self.noise.clone(),
             queue: self.queue.clone(),
@@ -153,7 +154,7 @@ fn strategies(base: &Simulation) -> Vec<Value> {
         .collect()
 }
 
-fn evaluate_rule(base: &Simulation, rule: strategies::Rule, coins: &[i64]) -> Value {
+pub(super) fn evaluate_rule(base: &Simulation, rule: strategies::Rule, coins: &[i64]) -> Value {
     use strategies::{Instruction, Rule};
     let mut sim = base.fork();
     sim.w.measured = None;
@@ -208,6 +209,26 @@ pub(super) fn suite(base: &Simulation, plan: PulseStudy) -> Value {
             distribution: settings,
         } => distribution::suite(base, settings),
         PulseStudy::BuyPace { buy_pace } => distribution::pace_study(base, buy_pace),
+        PulseStudy::IntentStudy { intent_study } => intent::suite(
+            base,
+            intent_study,
+            &[
+                intent::Mode::Original,
+                intent::Mode::Price,
+                intent::Mode::Target,
+                intent::Mode::Both,
+            ],
+        ),
+        PulseStudy::IntentMixture { intent_mixture } => intent::suite(
+            base,
+            intent_mixture,
+            &[
+                intent::Mode::Original,
+                intent::Mode::Target,
+                intent::Mode::Mixed,
+                intent::Mode::MixedTarget,
+            ],
+        ),
     }
 }
 

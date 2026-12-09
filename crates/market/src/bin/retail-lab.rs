@@ -177,12 +177,23 @@ impl PulseEpisode {
 
 #[derive(Default)]
 struct AcceptanceFlow {
+    support: Option<PullbackBids>,
     release: Option<ReleaseFlow>,
     profitable_longs: i64,
     closed_longs: i64,
     entrants: std::collections::HashSet<usize>,
     quotes: Vec<[i64; 3]>,
     episode: Option<PulseEpisode>,
+}
+
+#[derive(Default)]
+struct PullbackBids {
+    stop: i64,
+    last_order: u64,
+    old_fills: i64,
+    new_fills: i64,
+    open_longs: i64,
+    cover_shorts: i64,
 }
 
 #[derive(Default)]
@@ -333,6 +344,18 @@ impl World {
             let maker = f.account as usize;
             assert_ne!(maker, i);
             if let Some(flow) = &mut self.measured {
+                if let Some(s) = &mut flow.support {
+                    if n < 0 && (1..=self.population).contains(&maker) && f.price < s.stop {
+                        let covered = (-self.a[maker].pos).clamp(0, f.qty);
+                        s.cover_shorts += covered;
+                        s.open_longs += f.qty - covered;
+                        if f.id <= s.last_order {
+                            s.old_fills += f.qty;
+                        } else {
+                            s.new_fills += f.qty;
+                        }
+                    }
+                }
                 if let Some(r) = &mut flow.release {
                     let a = &self.a[i];
                     if why == Reason::Profit {

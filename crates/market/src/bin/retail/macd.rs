@@ -10,6 +10,8 @@ use study::{Activity, Mode};
 mod acceptance;
 #[path = "distribution.rs"]
 mod distribution;
+#[path = "intent.rs"]
+mod intent;
 
 const PERIODS: [usize; 5] = [1, 5, 15, 30, 60];
 const PREFIX: usize = 104 * 30 * 60;
@@ -196,6 +198,12 @@ enum PulseStudy {
     BuyPace {
         buy_pace: i64,
     },
+    IntentStudy {
+        intent_study: i64,
+    },
+    IntentMixture {
+        intent_mixture: i64,
+    },
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -221,6 +229,8 @@ struct Job5 {
     capture: bool,
     #[serde(default)]
     allocation: Allocation,
+    #[serde(default)]
+    execution: intent::Mode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     acceptance: Option<PulseStudy>,
 }
@@ -249,6 +259,17 @@ impl Job5 {
                 } => [dose, dose],
                 PulseStudy::Distribution { distribution } => [distribution.dose; 2],
                 PulseStudy::BuyPace { buy_pace } => [buy_pace; 2],
+                PulseStudy::IntentStudy { intent_study }
+                | PulseStudy::IntentMixture {
+                    intent_mixture: intent_study,
+                } => {
+                    ensure!(
+                        self.execution == intent::Mode::Original
+                            && self.allocation == Allocation::Diverse,
+                        "intent study starts from the original diverse population"
+                    );
+                    [intent_study; 2]
+                }
             };
             ensure!(
                 self.whale == 0
@@ -267,6 +288,11 @@ impl Job5 {
 
 #[derive(Default, Serialize)]
 struct Stats {
+    // Only discretionary, target-aware accounts. Lots below are actual taker fills.
+    target_active: i64,
+    target_satisfied: i64,
+    bull_long_sold: i64,
+    bear_short_bought: i64,
     decisions: usize,
     changed_actions: usize,
     probability_delta: f64,
@@ -291,6 +317,7 @@ struct Simulation<'a> {
     model: &'a Model,
     activity: &'a Activity,
     config: Job5,
+    prices: Vec<intent::PriceMemo>,
     signals: Signals,
     noise: ChaCha8Rng,
     queue: VecDeque<(usize, u64)>,
@@ -329,6 +356,7 @@ impl<'a> Simulation<'a> {
             model,
             activity,
             config,
+            prices: config.execution.price_memory(config.population),
             signals,
             noise: ChaCha8Rng::seed_from_u64(config.seed ^ 0xa9f4_b8e1_3940_122c),
             queue: VecDeque::new(),
@@ -428,17 +456,43 @@ impl<'a> Simulation<'a> {
                 1
             }
         };
-        let sign = draw(prob);
+        let sampled = draw(prob);
+        let execution = self.config.execution.account(i);
+        let goal_gap = |score| intent::target(i, cap, score) - pos;
         if diverse && !self.config.benchmark && self.elapsed >= WARM {
             // Shadow computation only. Same state, same uniform draw, no extra order.
             let mut common = x;
             common[7] = (self.config.gain * f[0]).clamp(-1., 1.);
             common[8] = x[1] * f[3].clamp(0.1, 2.);
             let other = m.policy(head, common);
-            self.stats.changed_actions += usize::from(draw(other) != sign);
+            let changed = if execution.has_target() {
+                let action = |choice, score| {
+                    if choice == 0 {
+                        0
+                    } else {
+                        goal_gap(score).signum()
+                    }
+                };
+                action(draw(other), f[0]) != action(sampled, opinion[0])
+            } else {
+                draw(other) != sampled
+            };
+            self.stats.changed_actions += usize::from(changed);
             self.stats.probability_delta +=
                 f64::from(((prob[2] - prob[0]) - (other[2] - other[0])).abs());
         }
+        if sampled == 0 {
+            return;
+        }
+        let gap = if execution.has_target() {
+            self.stats.target_active += 1;
+            let gap = goal_gap(opinion[0]);
+            self.stats.target_satisfied += i64::from(gap == 0);
+            gap
+        } else {
+            sampled * (cap - sampled * pos)
+        };
+        let sign = gap.signum();
         if sign == 0 {
             return;
         }
@@ -446,14 +500,22 @@ impl<'a> Simulation<'a> {
         // sizing and reservation-price noise. These are execution rules,
         // not an estimate of real traders' unobserved orders.
         let conviction = prob[if sign > 0 { 2 } else { 0 }] / (prob[0] + prob[2]).max(1e-8);
-        let qty = (1 + (u(3) * 4. + conviction) as i64).min(cap - sign * pos);
+        let qty = (1 + (u(3) * 4. + conviction) as i64).min(gap.abs());
         if qty <= 0 {
             return;
         }
         // No quote fallback or midpoint. Limit distance is measured from the
         // last actual print, independently of whether the opposite book exists.
         let market = u(4) * 100. < self.config.market_pct as f32;
-        let limit = if market {
+        let limit = if execution.has_price() {
+            let fair = self.prices[i].fair(i, PERIODS[g], &w.history, opinion[0], m.unit);
+            let offset = if market {
+                0.5 * m.unit
+            } else {
+                -u(5) * m.unit * (1. - 0.5 * conviction)
+            };
+            (fair + sign * offset.round() as i64).max(1)
+        } else if market {
             if sign > 0 {
                 i64::MAX
             } else {
@@ -469,6 +531,13 @@ impl<'a> Simulation<'a> {
         let volume = w.bar.v;
         w.submit(i, sign * qty, limit, !market, Reason::Normal);
         let filled = w.bar.v - volume;
+        if execution.has_target() {
+            if opinion[0] > 0. && sign < 0 && pos > 0 {
+                self.stats.bull_long_sold += filled.min(pos);
+            } else if opinion[0] < 0. && sign > 0 && pos < 0 {
+                self.stats.bear_short_bought += filled.min(-pos);
+            }
+        }
         if market {
             self.stats.market += qty;
             self.stats.market_filled += filled;
@@ -676,6 +745,7 @@ pub fn run(root: &Path, code: &str, activity: &Path, panel: Option<&Path>) -> Re
                 minutes: 3600,
                 capture: false,
                 allocation: Allocation::Legacy,
+                execution: intent::Mode::Original,
                 acceptance: None,
                 benchmark: false,
                 whale: 0,
