@@ -250,6 +250,39 @@ pub(super) fn suite(base: &Simulation, settings: Settings) -> Value {
     json!({"job":base.config,"prefix":bars,"idle_prefix":idle_prefix,"idle":reference,"cases":cases})
 }
 
+/// Change only the time allowed for the same buy target; keep each starting book.
+pub(super) fn pace_study(base: &Simulation, q: i64) -> Value {
+    let mut states = vec![];
+    for prior_dose in [0, q] {
+        let (start, prefix_bars) = prefix(base, prior_dose);
+        let mut cases = vec![];
+        for minutes in [0, 30, 60, 120] {
+            let mut sim = start.fork();
+            let position = sim.w.a[0].pos;
+            let mut bars = vec![];
+            let mut closes = vec![];
+            let mut decisions = vec![];
+            for m in 0..150 {
+                let buy = if m < minutes {
+                    position + q * (m + 1) / minutes - sim.w.a[0].pos
+                } else {
+                    0
+                };
+                bars.push(sim.step(buy));
+                let b = sim.w.history.last().unwrap();
+                closes.push([b.close[0], b.close[1], b.forced[0], b.forced[1]]);
+                decisions.push([sim.stats.decisions, sim.stats.changed_actions]);
+                sim.w.measured.as_mut().unwrap().quotes.clear();
+            }
+            sim.w.audit();
+            cases
+                .push(json!({"minutes":minutes,"bars":bars,"closes":closes,"decisions":decisions}));
+        }
+        states.push(json!({"prior_dose":prior_dose,"prefix":prefix_bars,"cases":cases}));
+    }
+    json!({"job":base.config,"states":states})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -207,6 +207,7 @@ pub(super) fn suite(base: &Simulation, plan: PulseStudy) -> Value {
         PulseStudy::Distribution {
             distribution: settings,
         } => distribution::suite(base, settings),
+        PulseStudy::BuyPace { buy_pace } => distribution::pace_study(base, buy_pace),
     }
 }
 

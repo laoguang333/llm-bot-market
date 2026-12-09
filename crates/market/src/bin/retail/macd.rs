@@ -193,6 +193,9 @@ enum PulseStudy {
     Distribution {
         distribution: distribution::Settings,
     },
+    BuyPace {
+        buy_pace: i64,
+    },
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -245,6 +248,7 @@ impl Job5 {
                     delay_short_cover: dose,
                 } => [dose, dose],
                 PulseStudy::Distribution { distribution } => [distribution.dose; 2],
+                PulseStudy::BuyPace { buy_pace } => [buy_pace; 2],
             };
             ensure!(
                 self.whale == 0
