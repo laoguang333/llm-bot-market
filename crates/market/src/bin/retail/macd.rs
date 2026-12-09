@@ -12,6 +12,8 @@ mod acceptance;
 mod distribution;
 #[path = "intent.rs"]
 mod intent;
+#[path = "lines.rs"]
+mod lines;
 
 const PERIODS: [usize; 5] = [1, 5, 15, 30, 60];
 const PREFIX: usize = 104 * 30 * 60;
@@ -30,6 +32,8 @@ struct Model {
     weights: Vec<[f32; 30]>,
     #[serde(skip)]
     panel: Option<Panel>,
+    #[serde(skip)]
+    lines: Option<lines::Network>,
 }
 impl Model {
     fn load(dir: &Path, code: &str) -> Result<Self> {
@@ -119,6 +123,7 @@ struct Signals {
     states: [[Ema; 36]; 5],
     forecast: [[f32; 4]; 5],
     opinions: [Opinions; 5],
+    lines: Option<lines::State>,
 }
 impl Signals {
     fn new() -> Self {
@@ -126,6 +131,7 @@ impl Signals {
             states: [[Ema::default(); 36]; 5],
             forecast: [[0.; 4]; 5],
             opinions: [[[0.; 2]; panel::COUNT]; 5],
+            lines: None,
         }
     }
     fn push(&mut self, g: usize, t: usize, close: i64) -> [[f32; 3]; 3] {
@@ -135,6 +141,10 @@ impl Signals {
     }
     fn update(&mut self, m: &Model, h: &[Bar], config: Job5) {
         let t = h.len() - 1;
+        if let Some(network) = &m.lines {
+            self.lines.as_mut().unwrap().update(network, h[t].c);
+            return;
+        }
         for (g, &s) in PERIODS
             .iter()
             .enumerate()
@@ -186,6 +196,9 @@ fn inputs(h: &[Bar], unit: f32, s: usize, macd: [[f32; 3]; 3]) -> [f32; 48] {
 #[serde(untagged)]
 enum PulseStudy {
     Three([i64; 2]),
+    LineWaves {
+        line_waves: i64,
+    },
     Extended {
         five_waves: [i64; 2],
     },
@@ -231,11 +244,22 @@ struct Job5 {
     allocation: Allocation,
     #[serde(default)]
     execution: intent::Mode,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    mirror_line_prefix: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    neutral_line_direction: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    quote_at_live_trade: bool,
+    #[serde(default, skip_serializing_if = "default_line_prefix")]
+    line_prefix: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     acceptance: Option<PulseStudy>,
 }
 fn direction_gain() -> f32 {
     0.25
+}
+fn default_line_prefix(start: &usize) -> bool {
+    *start == 0
 }
 impl Job5 {
     fn validate(self) -> Result<()> {
@@ -253,6 +277,7 @@ impl Job5 {
         );
         if let Some(plan) = self.acceptance {
             let [low, high] = match plan {
+                PulseStudy::LineWaves { line_waves } => [line_waves; 2],
                 PulseStudy::Three(doses) | PulseStudy::Extended { five_waves: doses } => doses,
                 PulseStudy::CoverDelay {
                     delay_short_cover: dose,
@@ -331,6 +356,10 @@ impl<'a> Simulation<'a> {
         w.population = config.population;
         w.a.resize(config.population + 1, Account::default());
         let mut signals = Signals::new();
+        signals.lines = model
+            .lines
+            .as_ref()
+            .map(|m| lines::State::new(m, config.line_prefix, config.mirror_line_prefix));
         if !prefix.is_empty() {
             // Preserve only endogenous history; portfolios and orders start fresh.
             assert_eq!(prefix.len(), PREFIX + 1);
@@ -430,19 +459,29 @@ impl<'a> Simulation<'a> {
         }
         let head = (i - 1) % N;
         let f = self.signals.forecast[g];
-        let mut x = a.private(last, w.history.len(), m.unit * s.sqrt(), s);
         let diverse = matches!(
             self.config.allocation,
             Allocation::Diverse | Allocation::Amplified
         );
-        let opinion = if diverse {
-            self.signals.opinions[g][panel::member(i)]
+        let mut x = [0.; 10];
+        let (prob, opinion) = if let Some(network) = &m.lines {
+            let mut prob = network.action(self.signals.lines.as_ref().unwrap(), i);
+            if self.config.neutral_line_direction {
+                let each = 0.5 * (prob[0] + prob[2]);
+                prob = [each, prob[1], each];
+            }
+            (prob, [0.; 2])
         } else {
-            [f[m.horizon[head]], f[3]]
+            let opinion = if diverse {
+                self.signals.opinions[g][panel::member(i)]
+            } else {
+                [f[m.horizon[head]], f[3]]
+            };
+            x = a.private(last, w.history.len(), m.unit * s.sqrt(), s);
+            x[7] = (self.config.gain * opinion[0]).clamp(-1., 1.);
+            x[8] = x[1] * opinion[1].clamp(0.1, 2.);
+            (m.policy(head, x), opinion)
         };
-        x[7] = (self.config.gain * opinion[0]).clamp(-1., 1.);
-        x[8] = x[1] * opinion[1].clamp(0.1, 2.);
-        let prob = m.policy(head, x);
         if self.config.capture && self.elapsed >= WARM && self.samples.len() < 32768 {
             self.samples.push(Example { head, x, prob });
         }
@@ -500,12 +539,17 @@ impl<'a> Simulation<'a> {
         // sizing and reservation-price noise. These are execution rules,
         // not an estimate of real traders' unobserved orders.
         let conviction = prob[if sign > 0 { 2 } else { 0 }] / (prob[0] + prob[2]).max(1e-8);
-        let qty = (1 + (u(3) * 4. + conviction) as i64).min(gap.abs());
+        let clip = 1 + (u(3) * 4. + conviction) as i64;
+        let qty = if execution == intent::Mode::LineBudget {
+            lines::available_clip(clip, sign, pos)
+        } else {
+            clip
+        }
+        .min(gap.abs());
         if qty <= 0 {
             return;
         }
-        // No quote fallback or midpoint. Limit distance is measured from the
-        // last actual print, independently of whether the opposite book exists.
+        // The quote uses the strategy's price reference and never peeks at the opposite book.
         let market = u(4) * 100. < self.config.market_pct as f32;
         let limit = if execution.has_price() {
             let fair = self.prices[i].fair(i, PERIODS[g], &w.history, opinion[0], m.unit);
@@ -522,7 +566,12 @@ impl<'a> Simulation<'a> {
                 1
             }
         } else {
-            (last - sign * (u(5) * m.unit * (1. - 0.5 * conviction)) as i64).max(1)
+            let anchor = if m.lines.is_some() && !self.config.quote_at_live_trade {
+                w.history.last().unwrap().c
+            } else {
+                last
+            };
+            (anchor - sign * (u(5) * m.unit * (1. - 0.5 * conviction)) as i64).max(1)
         };
         if diverse && (WARM + 10..WARM + 60).contains(&self.elapsed) {
             self.stats.goal_flow[usize::from(self.elapsed >= WARM + 20)][panel::member(i) / 20] +=
@@ -672,7 +721,17 @@ fn simulate(m: &Model, activity: &Activity, job: Job5, prefix: &[Bar]) -> serde_
     }
     sim.w.audit();
     if let Some(plan) = job.acceptance {
-        return acceptance::suite(&sim, plan);
+        let mut result = acceptance::suite(&sim, plan);
+        if matches!(plan, PulseStudy::LineWaves { .. }) {
+            let warm = &sim.w.history[sim.w.history.len() - WARM..];
+            result["warm"] = json!({
+                "close": ([1,60,480,1440,WARM].map(|t| warm[t-1].c)),
+                "min":warm.iter().map(|b| b.l).min(),
+                "max":warm.iter().map(|b| b.h).max(),
+                "floor_minutes":warm.iter().filter(|b| b.l==1).count()
+            });
+        }
+        return result;
     }
     sim.stats = Stats::default();
     let initial = sim.w.clock;
@@ -718,16 +777,49 @@ fn simulate(m: &Model, activity: &Activity, job: Job5, prefix: &[Bar]) -> serde_
         "summary":sim.stats,"last":sim.w.book.last,"whale_position":a.pos,"whale_pnl":sim.w.book.last*a.pos-a.ledger,
         "bars":rows,"trace":sim.samples,"policy_seconds_128":timings})
 }
-pub fn run(root: &Path, code: &str, activity: &Path, panel: Option<&Path>) -> Result<()> {
+pub fn run(
+    root: &Path,
+    code: &str,
+    activity: &Path,
+    panel: Option<&Path>,
+    two_lines: Option<&Path>,
+) -> Result<()> {
     let mut m = Model::load(root, code)?;
     if let Some(path) = panel {
         m.panel = Some(Panel::load(path, code, m.unit)?);
+    }
+    if let Some(path) = two_lines {
+        m.lines = Some(lines::Network::load(path, code)?);
     }
     let activity = Activity::load(activity, code)?;
     let mut history = vec![];
     for line in io::stdin().lock().lines() {
         let j: Job5 = serde_json::from_str(&line?)?;
         j.validate()?;
+        if m.lines.is_some() {
+            ensure!(
+                j.fixed
+                    && !j.mixed
+                    && j.line_prefix <= 4
+                    && j.allocation == Allocation::Legacy
+                    && matches!(
+                        j.execution,
+                        intent::Mode::Original | intent::Mode::LineBudget
+                    )
+                    && !j.capture
+                    && matches!(j.acceptance, None | Some(PulseStudy::LineWaves { .. })),
+                "two-lines requires fixed opportunities, mixed=false, a valid training prefix and compatible execution"
+            );
+        } else {
+            ensure!(
+                j.line_prefix == 0
+                    && !j.mirror_line_prefix
+                    && !j.neutral_line_direction
+                    && !j.quote_at_live_trade
+                    && j.execution != intent::Mode::LineBudget,
+                "line options require two-lines"
+            );
+        }
         ensure!(
             j.allocation == Allocation::Legacy || m.panel.is_some(),
             "missing v6 models"
@@ -746,6 +838,10 @@ pub fn run(root: &Path, code: &str, activity: &Path, panel: Option<&Path>) -> Re
                 capture: false,
                 allocation: Allocation::Legacy,
                 execution: intent::Mode::Original,
+                mirror_line_prefix: false,
+                neutral_line_direction: false,
+                quote_at_live_trade: false,
+                line_prefix: 0,
                 acceptance: None,
                 benchmark: false,
                 whale: 0,
@@ -905,6 +1001,39 @@ mod tests {
         );
         a.w.audit();
         b.w.audit();
+    }
+
+    #[test]
+    fn two_lines_quote_from_closed_history_even_when_last_trade_differs() {
+        let (mut model, activity, mut job) = models();
+        let dir = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../models/retail-lines"
+        ));
+        model.lines = Some(lines::Network::load(dir, "v").unwrap());
+        job.capture = false;
+        job.fixed = true;
+        job.market_pct = 0;
+        let mut a = Simulation::new(&model, &activity, job, &[]);
+        let mut b = Simulation::new(&model, &activity, job, &[]);
+        a.signals.update(&model, &a.w.history, job);
+        b.signals.update(&model, &b.w.history, job);
+        b.w.book.last = START + 100;
+        for t in 0..15 {
+            a.decide(t);
+            b.decide(t);
+        }
+        let orders = |s: &Simulation| {
+            let mut rows: Vec<_> =
+                s.w.book
+                    .resting_orders()
+                    .map(|o| (o.id, o.account, o.price, o.qty))
+                    .collect();
+            rows.sort_unstable();
+            rows
+        };
+        assert!(!orders(&a).is_empty());
+        assert_eq!(orders(&a), orders(&b));
     }
 
     #[test]

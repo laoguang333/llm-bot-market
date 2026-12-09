@@ -168,6 +168,7 @@ impl State {
                     } else {
                         1
                     };
+                    debug_assert!(coin == -1 || coin == 1);
                     self.direction = coin;
                     self.prior_net = now;
                 }

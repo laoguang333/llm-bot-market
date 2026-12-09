@@ -1,0 +1,26 @@
+{
+  "product": "v",
+  "mode": "two-lines",
+  "population": 90000,
+  "minutes": 480,
+  "warmup_excluded": 3300,
+  "threads": 1,
+  "release": true,
+  "runs": [
+    {
+      "seed": 94701,
+      "seconds": 0.6476599,
+      "opportunities": 1944000
+    },
+    {
+      "seed": 94702,
+      "seconds": 0.5829969,
+      "opportunities": 1944000
+    },
+    {
+      "seed": 94703,
+      "seconds": 0.5879424,
+      "opportunities": 1944000
+    }
+  ]
+}

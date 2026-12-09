@@ -7,6 +7,7 @@ use serde_json::Value;
 pub(super) enum Mode {
     #[default]
     Original,
+    LineBudget,
     Price,
     Target,
     Both,
@@ -78,7 +79,7 @@ pub(super) fn target(i: usize, capacity: i64, opinion: f32) -> i64 {
     ((opinion / 0.06).tanh() * budget.min(capacity) as f32).round() as i64
 }
 
-fn path(base: &Simulation, q: i64, rounds: usize) -> Value {
+pub(super) fn path(base: &Simulation, q: i64, rounds: usize) -> Value {
     let mut sim = base.fork();
     let mut bars = vec![];
     let mut supports = vec![];

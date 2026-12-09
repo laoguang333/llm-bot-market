@@ -1,0 +1,37 @@
+{
+  "v": {
+    "same_time_split": 0.30940204563335955,
+    "switching_heads": 0.727,
+    "non_tie_period_times": 5084,
+    "heads": 4000,
+    "stress_peak": 0.5458164811134338
+  },
+  "l": {
+    "same_time_split": 0.2595419847328244,
+    "switching_heads": 0.71575,
+    "non_tie_period_times": 5109,
+    "heads": 4000,
+    "stress_peak": 0.5346071124076843
+  },
+  "pp": {
+    "same_time_split": 0.16656880015658643,
+    "switching_heads": 0.7135,
+    "non_tie_period_times": 5109,
+    "heads": 4000,
+    "stress_peak": 0.5524654388427734
+  },
+  "p": {
+    "same_time_split": 0.16144814090019569,
+    "switching_heads": 0.73475,
+    "non_tie_period_times": 5110,
+    "heads": 4000,
+    "stress_peak": 0.5740993022918701
+  },
+  "bu": {
+    "same_time_split": 0.1781305114638448,
+    "switching_heads": 0.43225,
+    "non_tie_period_times": 5103,
+    "heads": 4000,
+    "stress_peak": 0.5953797698020935
+  }
+}

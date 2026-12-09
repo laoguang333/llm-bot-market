@@ -1,5 +1,7 @@
 # llm-bot-market
 
+[双均线散户实验与 PVC K 线](docs/retail-lines/results.md)使用 2,048 分钟图形训练回归和远离冲动，比较散户自由交易、重复买入和停手后的走势。
+
 [心理价位与目标仓位四组实测](docs/retail-intent/results.md)比较原网络和三种执行方式，追踪低位买单的实际成交、重复拉升和网格净利，附 PVC 同一波次续涨、震荡和回落的 K 线。
 
 [第三波边拉边出与散户多杀多实验](docs/retail-distribution/results.md)从同一盘口对比挂单出货、主动出货和持续持仓，按个人成本追踪第一批亏损卖盘会不会带动第二批多头平仓，附逐分钟 K 线和成交量。

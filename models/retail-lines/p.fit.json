@@ -1,0 +1,156 @@
+{
+  "source": "ad8c8fe1cb44bce9182e80a296e6793ca6fa603f0993923c8bc871c9209024b4",
+  "seed": 94301,
+  "eligible": [
+    193927,
+    24233,
+    16568
+  ],
+  "used": [
+    24000,
+    2400,
+    4800
+  ],
+  "periods": {
+    "5": {
+      "logloss": 1.1047903299331665,
+      "prior_logloss": 1.1043471097946167,
+      "accuracy": 0.3543750047683716,
+      "max_probability": 0.5159635543823242,
+      "short64": {
+        "logloss": 1.102545976638794,
+        "prior_logloss": 1.1043471097946167,
+        "accuracy": 0.3537500202655792,
+        "max_probability": 0.5020726323127747
+      },
+      "old_history_probability_delta": 0.04358440265059471,
+      "shock_peak": 0.44410955905914307
+    },
+    "10": {
+      "logloss": 1.1035374402999878,
+      "prior_logloss": 1.102349042892456,
+      "accuracy": 0.351458340883255,
+      "max_probability": 0.4925398528575897,
+      "short64": {
+        "logloss": 1.102038025856018,
+        "prior_logloss": 1.102349042892456,
+        "accuracy": 0.34812501072883606,
+        "max_probability": 0.4810388684272766
+      },
+      "old_history_probability_delta": 0.04447697103023529,
+      "shock_peak": 0.4382142722606659
+    },
+    "20": {
+      "logloss": 1.1034283638000488,
+      "prior_logloss": 1.102044939994812,
+      "accuracy": 0.3460416793823242,
+      "max_probability": 0.4938577115535736,
+      "short64": {
+        "logloss": 1.1019843816757202,
+        "prior_logloss": 1.102044939994812,
+        "accuracy": 0.34354168176651,
+        "max_probability": 0.4735727310180664
+      },
+      "old_history_probability_delta": 0.0533287338912487,
+      "shock_peak": 0.4538246691226959
+    },
+    "40": {
+      "logloss": 1.1056703329086304,
+      "prior_logloss": 1.1015976667404175,
+      "accuracy": 0.3420833349227905,
+      "max_probability": 0.49749886989593506,
+      "short64": {
+        "logloss": 1.105245590209961,
+        "prior_logloss": 1.1015976667404175,
+        "accuracy": 0.33937501907348633,
+        "max_probability": 0.47809267044067383
+      },
+      "old_history_probability_delta": 0.04968828335404396,
+      "shock_peak": 0.4588436484336853
+    },
+    "80": {
+      "logloss": 1.1037209033966064,
+      "prior_logloss": 1.101256251335144,
+      "accuracy": 0.3412500023841858,
+      "max_probability": 0.5087937116622925,
+      "short64": {
+        "logloss": 1.1024105548858643,
+        "prior_logloss": 1.101256251335144,
+        "accuracy": 0.34333333373069763,
+        "max_probability": 0.4850638508796692
+      },
+      "old_history_probability_delta": 0.056330736726522446,
+      "shock_peak": 0.531649112701416
+    },
+    "125": {
+      "logloss": 1.1044913530349731,
+      "prior_logloss": 1.1016079187393188,
+      "accuracy": 0.3368750214576721,
+      "max_probability": 0.49459370970726013,
+      "short64": {
+        "logloss": 1.1027339696884155,
+        "prior_logloss": 1.1016079187393188,
+        "accuracy": 0.3343749940395355,
+        "max_probability": 0.4775429368019104
+      },
+      "old_history_probability_delta": 0.04103385657072067,
+      "shock_peak": 0.49204838275909424
+    },
+    "200": {
+      "logloss": 1.1023979187011719,
+      "prior_logloss": 1.1017392873764038,
+      "accuracy": 0.34958332777023315,
+      "max_probability": 0.5523058772087097,
+      "short64": {
+        "logloss": 1.1009031534194946,
+        "prior_logloss": 1.1017392873764038,
+        "accuracy": 0.3425000011920929,
+        "max_probability": 0.4910431504249573
+      },
+      "old_history_probability_delta": 0.045064810663461685,
+      "shock_peak": 0.5093576908111572
+    },
+    "320": {
+      "logloss": 1.104833722114563,
+      "prior_logloss": 1.1017972230911255,
+      "accuracy": 0.33895835280418396,
+      "max_probability": 0.5294025540351868,
+      "short64": {
+        "logloss": 1.1017842292785645,
+        "prior_logloss": 1.1017972230911255,
+        "accuracy": 0.3375000059604645,
+        "max_probability": 0.47733256220817566
+      },
+      "old_history_probability_delta": 0.055296529084444046,
+      "shock_peak": 0.4998331665992737
+    },
+    "600": {
+      "logloss": 1.106661081314087,
+      "prior_logloss": 1.1016453504562378,
+      "accuracy": 0.3425000011920929,
+      "max_probability": 0.47711825370788574,
+      "short64": {
+        "logloss": 1.1053571701049805,
+        "prior_logloss": 1.1016453504562378,
+        "accuracy": 0.33541667461395264,
+        "max_probability": 0.49680864810943604
+      },
+      "old_history_probability_delta": 0.030353834852576256,
+      "shock_peak": 0.49906066060066223
+    },
+    "1000": {
+      "logloss": 1.1065322160720825,
+      "prior_logloss": 1.1018402576446533,
+      "accuracy": 0.33125001192092896,
+      "max_probability": 0.5197449922561646,
+      "short64": {
+        "logloss": 1.1038200855255127,
+        "prior_logloss": 1.1018402576446533,
+        "accuracy": 0.335625022649765,
+        "max_probability": 0.47837114334106445
+      },
+      "old_history_probability_delta": 0.03938915580511093,
+      "shock_peak": 0.49097493290901184
+    }
+  }
+}

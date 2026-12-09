@@ -736,12 +736,17 @@ fn main() -> Result<()> {
             Path::new(&args[5]),
         );
     }
-    if matches!(args.len(), 5 | 6) && args[4] == "macd" {
+    if (matches!(args.len(), 5 | 6) && args[4] == "macd")
+        || (args.len() == 6 && args[4] == "two-lines")
+    {
         return macd::run(
             Path::new(&args[1]),
             &args[2],
             Path::new(&args[3]),
-            args.get(5).map(Path::new),
+            args.get(5).filter(|_| args[4] == "macd").map(Path::new),
+            args.get(5)
+                .filter(|_| args[4] == "two-lines")
+                .map(Path::new),
         );
     }
     if args.len() == 5 {

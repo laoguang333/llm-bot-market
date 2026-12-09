@@ -143,12 +143,12 @@ fn market(base: &Simulation, dose: i64, rounds: usize, extended: bool) -> Value 
     }
 }
 
-fn strategies(base: &Simulation) -> Vec<Value> {
+fn strategies(base: &Simulation, rules: &[strategies::Rule]) -> Vec<Value> {
     let mut rng = ChaCha8Rng::seed_from_u64(base.config.seed ^ 0xc014_52a1);
     let coins: Vec<i64> = (0..480)
         .map(|_| if rng.gen::<bool>() { 1 } else { -1 })
         .collect();
-    strategies::RULES
+    rules
         .iter()
         .map(|&rule| evaluate_rule(base, rule, &coins))
         .collect()
@@ -191,9 +191,15 @@ pub(super) fn evaluate_rule(base: &Simulation, rule: strategies::Rule, coins: &[
 
 pub(super) fn suite(base: &Simulation, plan: PulseStudy) -> Value {
     match plan {
+        PulseStudy::LineWaves { line_waves } => {
+            let paths = [0, 1, 2, 3].map(|rounds| intent::path(base, line_waves, rounds));
+            use strategies::Rule::{Cross, Grid, Martingale};
+            let rules = strategies(base, &[Cross, Grid, Martingale]);
+            json!({"job":base.config,"paths":paths,"rules":rules})
+        }
         PulseStudy::Three(doses) => {
             let cases = [0, doses[0], doses[1]].map(|q| market(base, q, 3, false));
-            json!({"job":base.config,"cases":cases,"rules":strategies(base)})
+            json!({"job":base.config,"cases":cases,"rules":strategies(base,&strategies::RULES)})
         }
         PulseStudy::Extended { five_waves } => {
             let mut cases = vec![market(base, 0, 0, true)];
