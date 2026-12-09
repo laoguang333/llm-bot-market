@@ -179,6 +179,14 @@ fn inputs(h: &[Bar], unit: f32, s: usize, macd: [[f32; 3]; 3]) -> [f32; 48] {
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(untagged)]
+enum PulseStudy {
+    Three([i64; 2]),
+    Extended { five_waves: [i64; 2] },
+    CoverDelay { delay_short_cover: i64 },
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Job5 {
     seed: u64,
@@ -202,7 +210,7 @@ struct Job5 {
     #[serde(default)]
     allocation: Allocation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    acceptance: Option<[i64; 2]>,
+    acceptance: Option<PulseStudy>,
 }
 fn direction_gain() -> f32 {
     0.25
@@ -221,7 +229,13 @@ impl Job5 {
                 && (self.whale == 0 || self.minutes >= 80),
             "invalid v5 job"
         );
-        if let Some([low, high]) = self.acceptance {
+        if let Some(plan) = self.acceptance {
+            let [low, high] = match plan {
+                PulseStudy::Three(doses) | PulseStudy::Extended { five_waves: doses } => doses,
+                PulseStudy::CoverDelay {
+                    delay_short_cover: dose,
+                } => [dose, dose],
+            };
             ensure!(
                 self.whale == 0
                     && self.minutes == 480
@@ -326,6 +340,13 @@ impl<'a> Simulation<'a> {
         let pos = a.pos;
         let cap = ((40000 + last * pos - a.ledger) / (last / 10).max(1)).clamp(0, 36);
         if pos.abs() > cap {
+            // Diagnostic branch only. Over-limit shorts remain barred from taking risk.
+            if pos < 0
+                && matches!(self.config.acceptance, Some(PulseStudy::CoverDelay { .. }))
+                && acceptance::fifth_pause(self.elapsed)
+            {
+                return;
+            }
             self.stats.forced += pos.abs();
             w.submit(
                 i,
@@ -481,10 +502,16 @@ impl<'a> Simulation<'a> {
                 self.decide(now);
             }
             // Read-only telemetry after decisions. This data never enters a model.
-            if let (Some((bid, bq, _)), Some((ask, aq, _))) = (
-                self.w.book.price_levels(Buy).next_back(),
-                self.w.book.price_levels(Sell).next(),
-            ) {
+            let best_ask = self.w.book.price_levels(Sell).next();
+            if let Some(episode) = self.w.measured.as_mut().and_then(|f| f.episode.as_mut()) {
+                if let Some((_, qty, _)) = best_ask {
+                    episode.ask_samples += 1;
+                    episode.ask_lots += qty;
+                }
+            }
+            if let (Some((bid, bq, _)), Some((ask, aq, _))) =
+                (self.w.book.price_levels(Buy).next_back(), best_ask)
+            {
                 assert!(ask > bid);
                 if let Some(flow) = &mut self.w.measured {
                     flow.quotes.push([bq, aq, ask - bid]);
@@ -534,8 +561,8 @@ fn simulate(m: &Model, activity: &Activity, job: Job5, prefix: &[Bar]) -> serde_
         sim.step(0);
     }
     sim.w.audit();
-    if let Some(doses) = job.acceptance {
-        return acceptance::suite(&sim, doses);
+    if let Some(plan) = job.acceptance {
+        return acceptance::suite(&sim, plan);
     }
     sim.stats = Stats::default();
     let initial = sim.w.clock;

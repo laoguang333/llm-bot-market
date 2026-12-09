@@ -25,17 +25,58 @@ const PERIOD: usize = 50;
 const PUSH: usize = 30;
 const START_AT: usize = 60;
 
-fn market(base: &Simulation, dose: i64) -> Value {
+pub(super) fn fifth_pause(elapsed: usize) -> bool {
+    let start = WARM + START_AT + 4 * PERIOD + PUSH;
+    (start..start + PERIOD - PUSH).contains(&elapsed)
+}
+
+fn cohort_snapshot(w: &World, t: usize) -> Value {
+    let e = w.measured.as_ref().unwrap().episode.as_ref().unwrap();
+    let mut accounts = 0;
+    let mut capacity_lots = 0;
+    let mut equity = 0;
+    for (i, a) in w.a.iter().enumerate().skip(1) {
+        if e.never_long[i] && a.pos == 0 {
+            accounts += 1;
+            let funds = 40000 - a.ledger;
+            capacity_lots += (funds / (w.book.last / 10).max(1)).clamp(0, 36);
+            equity += funds;
+        }
+    }
+    let waiting: i64 = w
+        .book
+        .resting_orders()
+        .filter(|o| {
+            let i = o.account as usize;
+            i > 0 && e.never_long[i] && w.a[i].pos == 0 && o.side == Buy && o.price < w.book.last
+        })
+        .map(|o| o.qty)
+        .sum();
+    json!({"minute":t,"flat":accounts,"buy_capacity_lots":capacity_lots,"equity":equity,"lower_bids_lots":waiting})
+}
+
+fn market(base: &Simulation, dose: i64, rounds: usize, extended: bool) -> Value {
     let mut sim = base.fork();
     let mut bars = vec![];
     let mut flows = vec![];
     let mut order_start = 0;
     let mut samples = vec![];
     let mut phase_flow = vec![];
+    let mut episode_rows = vec![];
+    let mut cohort = vec![];
     for t in 0usize..480 {
         let cycle = t.saturating_sub(START_AT);
         let offset = cycle % PERIOD;
-        let in_waves = (START_AT..START_AT + 3 * PERIOD).contains(&t);
+        let in_waves = (START_AT..START_AT + rounds * PERIOD).contains(&t);
+        if extended && t == START_AT {
+            sim.w.measured.as_mut().unwrap().episode = Some(PulseEpisode {
+                never_long: sim.w.a.iter().map(|a| a.pos == 0).collect(),
+                ..Default::default()
+            });
+        }
+        if extended && t >= START_AT && (offset == 0 || offset == PUSH) {
+            cohort.push(cohort_snapshot(&sim.w, t));
+        }
         if in_waves && (offset == 0 || offset == PUSH) {
             let f = sim.w.measured.as_mut().unwrap();
             f.entrants.clear();
@@ -48,14 +89,30 @@ fn market(base: &Simulation, dose: i64) -> Value {
         let before = sim.w.a[0].pos;
         let due = if in_waves && offset < PUSH {
             order_start + dose * (offset + 1) as i64 / PUSH as i64 - before
-        } else if t >= START_AT + 3 * PERIOD + 30 {
+        } else if !extended && t >= START_AT + rounds * PERIOD + 30 {
             -before.min((dose + PUSH as i64 - 1) / PUSH as i64)
         } else {
             0
         };
+        let profit_before = sim.w.measured.as_ref().unwrap().profitable_longs;
         let row = sim.step(due);
         let f = sim.w.measured.as_mut().unwrap();
-        if dose == 0 {
+        if let Some(e) = &mut f.episode {
+            let bar = sim.w.history.last().unwrap();
+            episode_rows.push([
+                std::mem::take(&mut e.first_active),
+                std::mem::take(&mut e.first_passive),
+                std::mem::take(&mut e.passive_short),
+                std::mem::take(&mut e.whale_notional),
+                std::mem::take(&mut e.ask_samples),
+                std::mem::take(&mut e.ask_lots),
+                bar.loss[0],
+                bar.close[0],
+                bar.forced[0],
+                f.profitable_longs - profit_before,
+            ]);
+        }
+        if dose == 0 && !extended {
             samples.append(&mut f.quotes);
         } else {
             f.quotes.clear();
@@ -78,7 +135,11 @@ fn market(base: &Simulation, dose: i64) -> Value {
     });
     sim.w.audit();
     assert_eq!(bars.iter().map(|b| b[9]).sum::<i64>(), sim.w.a[0].pos);
-    json!({"dose":dose,"bars":bars,"retail_closes":flows,"phase_flow":phase_flow,"quote_medians":quotes,"quote_samples":samples.len(),"residual":sim.w.a[0].pos})
+    if extended {
+        json!({"dose":dose,"rounds":rounds,"bars":bars,"episode":episode_rows,"cohort":cohort,"held":sim.w.a[0].pos})
+    } else {
+        json!({"dose":dose,"bars":bars,"retail_closes":flows,"phase_flow":phase_flow,"quote_medians":quotes,"quote_samples":samples.len(),"residual":sim.w.a[0].pos})
+    }
 }
 
 fn strategies(base: &Simulation) -> Vec<Value> {
@@ -127,14 +188,42 @@ fn evaluate_rule(base: &Simulation, rule: strategies::Rule, coins: &[i64]) -> Va
         "max_lots":max_lots,"margin":margin})
 }
 
-pub(super) fn suite(base: &Simulation, doses: [i64; 2]) -> Value {
-    let cases = [0, doses[0], doses[1]].map(|q| market(base, q));
-    json!({"job":base.config,"cases":cases,"rules":strategies(base)})
+pub(super) fn suite(base: &Simulation, plan: PulseStudy) -> Value {
+    match plan {
+        PulseStudy::Three(doses) => {
+            let cases = [0, doses[0], doses[1]].map(|q| market(base, q, 3, false));
+            json!({"job":base.config,"cases":cases,"rules":strategies(base)})
+        }
+        PulseStudy::Extended { five_waves } => {
+            let mut cases = vec![market(base, 0, 0, true)];
+            for dose in five_waves {
+                for rounds in 3..=5 {
+                    cases.push(market(base, dose, rounds, true));
+                }
+            }
+            json!({"job":base.config,"cases":cases})
+        }
+        PulseStudy::CoverDelay { delay_short_cover } => market(base, delay_short_cover, 5, true),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn initial_flat_cohort_counts_only_the_first_long_on_either_side() {
+        let mut e = PulseEpisode {
+            never_long: vec![false, true, true, false],
+            ..Default::default()
+        };
+        e.observe(1, true, -3, 3); // Just covered.
+        e.observe(1, false, -2, 3); // Flipped long on a resting bid.
+        e.observe(1, true, 0, 1); // Later round trip.
+        e.observe(2, true, 0, 2);
+        e.observe(3, true, 0, 1); // Already held a position at the start.
+        e.observe(0, true, 0, 1000);
+        assert_eq!((e.first_active, e.first_passive), (1, 1));
+    }
     #[test]
     fn observes_both_sides_of_profitable_exits_and_distinct_active_entrants() {
         let mut w = World::new(19);

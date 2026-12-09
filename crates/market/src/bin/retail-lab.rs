@@ -150,11 +150,37 @@ enum Reason {
 }
 
 #[derive(Default)]
+struct PulseEpisode {
+    // One cohort established just before the first pulse in all paired branches.
+    never_long: Vec<bool>,
+    first_active: i64,
+    first_passive: i64,
+    passive_short: i64,
+    whale_notional: i64,
+    ask_samples: i64,
+    ask_lots: i64,
+}
+
+impl PulseEpisode {
+    fn observe(&mut self, buyer: usize, active: bool, position: i64, lots: i64) {
+        if buyer > 0 && self.never_long[buyer] && position + lots > 0 {
+            self.never_long[buyer] = false;
+            if active {
+                self.first_active += 1;
+            } else {
+                self.first_passive += 1;
+            }
+        }
+    }
+}
+
+#[derive(Default)]
 struct AcceptanceFlow {
     profitable_longs: i64,
     closed_longs: i64,
     entrants: std::collections::HashSet<usize>,
     quotes: Vec<[i64; 3]>,
+    episode: Option<PulseEpisode>,
 }
 
 struct World {
@@ -269,6 +295,16 @@ impl World {
             assert_ne!(maker, i);
             if let Some(flow) = &mut self.measured {
                 let seller = if n < 0 { i } else { maker };
+                if let Some(episode) = &mut flow.episode {
+                    let buyer = if n > 0 { i } else { maker };
+                    episode.observe(buyer, n > 0, self.a[buyer].pos, f.qty);
+                    if n > 0 && seller > 0 {
+                        episode.passive_short += f.qty - self.a[seller].pos.clamp(0, f.qty);
+                    }
+                    if i == 0 {
+                        episode.whale_notional += f.qty * f.price;
+                    }
+                }
                 if seller != 0 && seller <= self.population {
                     let a = &self.a[seller];
                     let closing = a.pos.clamp(0, f.qty);
