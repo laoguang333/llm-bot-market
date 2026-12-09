@@ -135,14 +135,40 @@ pub(super) struct State {
     sums: [Vec<i64>; GROUPS],
     hidden: [[f32; HIDDEN]; GROUPS],
     sign: [i64; GROUPS],
+    fast_quote_chance: [f32; GROUPS],
 }
 impl State {
+    pub(super) fn last_close(&self) -> i64 {
+        let n = self.closes.len();
+        self.closes[n - 1] - self.closes[n - 2]
+    }
+    pub(super) fn quote_chance(&self, account: usize) -> f32 {
+        self.fast_quote_chance[(account - 1) % GROUPS]
+    }
+    // Rank the absolute one-minute change of (fast line - personal SMA) against
+    // its preceding 64 samples. The common period denominator cancels.
+    pub(super) fn update_quote_chance(&mut self) {
+        let t = self.closes.len() - 1;
+        let close = |j: usize| self.closes[j] - self.closes[j - 1];
+        for (g, &p) in PERIODS.iter().enumerate() {
+            let movement =
+                |j: usize| (p as i64 * (close(j) - close(j - 1)) - (close(j) - close(j - p))).abs();
+            let recent = movement(t);
+            let mut rank2 = 0;
+            for j in t - 64..t {
+                let prior = movement(j);
+                rank2 += i32::from(prior < recent) * 2 + i32::from(prior == recent);
+            }
+            self.fast_quote_chance[g] = (rank2 as f32 / 128.).powi(3);
+        }
+    }
     pub(super) fn new(model: &Network, start: usize, mirror: bool) -> Self {
         let mut state = Self {
             closes: vec![0],
             sums: std::array::from_fn(|_| vec![0]),
             hidden: [[0.; HIDDEN]; GROUPS],
             sign: [0; GROUPS],
+            fast_quote_chance: [0.125; GROUPS],
         };
         let prefix = if start == 0 {
             &model.prefix

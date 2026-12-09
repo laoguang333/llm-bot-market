@@ -84,6 +84,7 @@ pub(super) fn path(base: &Simulation, q: i64, rounds: usize) -> Value {
     let mut bars = vec![];
     let mut supports = vec![];
     let mut decisions = vec![];
+    let mut mid_closes = vec![];
     let mut inventory = 0;
     let mut depth = 0;
     let duration = if rounds == 0 {
@@ -120,6 +121,9 @@ pub(super) fn path(base: &Simulation, q: i64, rounds: usize) -> Value {
             0
         };
         bars.push(sim.step(due));
+        if sim.config.line_quotes.is_some() {
+            mid_closes.push(sim.stats.last_mid_twice);
+        }
         let stats = &mut sim.stats;
         decisions.push([
             std::mem::take(&mut stats.target_active),
@@ -146,7 +150,16 @@ pub(super) fn path(base: &Simulation, q: i64, rounds: usize) -> Value {
         }
     }
     sim.w.audit();
-    json!({"rounds":rounds,"bars":bars,"support":supports,"decisions":decisions})
+    let mut result = json!({"rounds":rounds,"bars":bars,"support":supports,"decisions":decisions});
+    if sim.config.line_quotes.is_some() {
+        result["mid_close_twice"] = json!(mid_closes);
+        let s = &sim.stats;
+        assert_eq!(s.quote_distances.iter().sum::<i64>(), s.limit);
+        result["orders"] = json!({"market":s.market,"limit":s.limit,"market_filled":s.market_filled,
+            "limit_crossed":s.limit_crossed, "posted":s.posted, "distances":s.quote_distances,
+            "through":s.quote_through});
+    }
+    result
 }
 
 pub(super) fn suite(base: &Simulation, q: i64, modes: &[Mode]) -> Value {

@@ -14,6 +14,8 @@ mod distribution;
 mod intent;
 #[path = "lines.rs"]
 mod lines;
+#[path = "quotes.rs"]
+mod quotes;
 
 const PERIODS: [usize; 5] = [1, 5, 15, 30, 60];
 const PREFIX: usize = 104 * 30 * 60;
@@ -123,7 +125,8 @@ struct Signals {
     states: [[Ema; 36]; 5],
     forecast: [[f32; 4]; 5],
     opinions: [Opinions; 5],
-    lines: Option<lines::State>,
+    lines: Vec<lines::State>,
+    quote_states: [bool; 8],
 }
 impl Signals {
     fn new() -> Self {
@@ -131,7 +134,8 @@ impl Signals {
             states: [[Ema::default(); 36]; 5],
             forecast: [[0.; 4]; 5],
             opinions: [[[0.; 2]; panel::COUNT]; 5],
-            lines: None,
+            lines: vec![],
+            quote_states: [false; 8],
         }
     }
     fn push(&mut self, g: usize, t: usize, close: i64) -> [[f32; 3]; 3] {
@@ -139,10 +143,17 @@ impl Signals {
         let j = t / s;
         [0, 1 + j % 5, 6 + j % 30].map(|k| self.states[g][k].push(close as f64))
     }
+    fn line_close(&mut self, phase: usize, price: i64, network: &lines::Network, config: Job5) {
+        let line = &mut self.lines[phase];
+        line.update(network, price);
+        if config.line_quotes.is_some_and(quotes::Style::reads_shape) {
+            line.update_quote_chance();
+        }
+    }
     fn update(&mut self, m: &Model, h: &[Bar], config: Job5) {
         let t = h.len() - 1;
         if let Some(network) = &m.lines {
-            self.lines.as_mut().unwrap().update(network, h[t].c);
+            self.line_close(0, h[t].c, network, config);
             return;
         }
         for (g, &s) in PERIODS
@@ -250,6 +261,10 @@ struct Job5 {
     neutral_line_direction: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     quote_at_live_trade: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    line_quotes: Option<quotes::Style>,
+    #[serde(default = "one_phase", skip_serializing_if = "single_phase")]
+    line_phases: usize,
     #[serde(default, skip_serializing_if = "default_line_prefix")]
     line_prefix: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -260,6 +275,12 @@ fn direction_gain() -> f32 {
 }
 fn default_line_prefix(start: &usize) -> bool {
     *start == 0
+}
+fn one_phase() -> usize {
+    1
+}
+fn single_phase(n: &usize) -> bool {
+    *n == 1
 }
 impl Job5 {
     fn validate(self) -> Result<()> {
@@ -313,6 +334,13 @@ impl Job5 {
 
 #[derive(Default, Serialize)]
 struct Stats {
+    // Submitted limit lots at 0, 1–2, 3–5, 6–11, and 12+ quote ticks from the closed price.
+    #[serde(skip)]
+    quote_distances: [i64; 5],
+    #[serde(skip)]
+    quote_through: i64,
+    #[serde(skip)]
+    last_mid_twice: Option<i64>,
     // Only discretionary, target-aware accounts. Lots below are actual taker fills.
     target_active: i64,
     target_satisfied: i64,
@@ -356,10 +384,16 @@ impl<'a> Simulation<'a> {
         w.population = config.population;
         w.a.resize(config.population + 1, Account::default());
         let mut signals = Signals::new();
-        signals.lines = model
-            .lines
-            .as_ref()
-            .map(|m| lines::State::new(m, config.line_prefix, config.mirror_line_prefix));
+        if let Some(m) = &model.lines {
+            let state = lines::State::new(m, config.line_prefix, config.mirror_line_prefix);
+            signals.lines = vec![state; config.line_phases];
+            for phase in signals.lines.iter_mut().skip(1) {
+                phase.update(m, START);
+                if config.line_quotes.is_some_and(quotes::Style::reads_shape) {
+                    phase.update_quote_chance();
+                }
+            }
+        }
         if !prefix.is_empty() {
             // Preserve only endogenous history; portfolios and orders start fresh.
             assert_eq!(prefix.len(), PREFIX + 1);
@@ -464,8 +498,9 @@ impl<'a> Simulation<'a> {
             Allocation::Diverse | Allocation::Amplified
         );
         let mut x = [0.; 10];
+        let phase = quotes::phase(i, self.config.line_phases);
         let (prob, opinion) = if let Some(network) = &m.lines {
-            let mut prob = network.action(self.signals.lines.as_ref().unwrap(), i);
+            let mut prob = network.action(&self.signals.lines[phase], i);
             if self.config.neutral_line_direction {
                 let each = 0.5 * (prob[0] + prob[2]);
                 prob = [each, prob[1], each];
@@ -550,7 +585,31 @@ impl<'a> Simulation<'a> {
             return;
         }
         // The quote uses the strategy's price reference and never peeks at the opposite book.
-        let market = u(4) * 100. < self.config.market_pct as f32;
+        let (market_pct, distance) = if let Some(style) = self.config.line_quotes {
+            if let Some(fast) = style.liquidity(
+                i,
+                r[1],
+                &self.signals.quote_states,
+                self.signals.lines[phase].quote_chance(i),
+            ) {
+                quotes::liquidity_terms(
+                    style,
+                    fast,
+                    self.config.market_pct,
+                    m.unit,
+                    u(5),
+                    u(4) * 100.,
+                )
+            } else {
+                style.terms(i, r[1], self.config.market_pct, m.unit, conviction, u(5))
+            }
+        } else {
+            (
+                self.config.market_pct as f32,
+                (u(5) * m.unit * (1. - 0.5 * conviction)) as i64,
+            )
+        };
+        let market = u(4) * 100. < market_pct;
         let limit = if execution.has_price() {
             let fair = self.prices[i].fair(i, PERIODS[g], &w.history, opinion[0], m.unit);
             let offset = if market {
@@ -567,12 +626,24 @@ impl<'a> Simulation<'a> {
             }
         } else {
             let anchor = if m.lines.is_some() && !self.config.quote_at_live_trade {
-                w.history.last().unwrap().c
+                self.signals.lines[phase].last_close()
             } else {
                 last
             };
-            (anchor - sign * (u(5) * m.unit * (1. - 0.5 * conviction)) as i64).max(1)
+            (anchor - sign * distance).max(1)
         };
+        if self.config.line_quotes.is_some() && !market && w.measured.is_some() {
+            let offset = sign * (limit - self.signals.lines[phase].last_close());
+            self.stats.quote_through += i64::from(offset > 0) * qty;
+            let ticks = offset.abs();
+            self.stats.quote_distances[match ticks {
+                0 => 0,
+                1..=2 => 1,
+                3..=5 => 2,
+                6..=11 => 3,
+                _ => 4,
+            }] += qty;
+        }
         if diverse && (WARM + 10..WARM + 60).contains(&self.elapsed) {
             self.stats.goal_flow[usize::from(self.elapsed >= WARM + 20)][panel::member(i) / 20] +=
                 sign * qty;
@@ -630,8 +701,31 @@ impl<'a> Simulation<'a> {
             .update(self.model, &self.w.history, self.config);
         self.w.bar = Bar::new(self.w.book.last);
         let start = self.w.a[0].pos;
+        let mut next_phase = 1;
+        if matches!(
+            self.config.line_quotes,
+            Some(quotes::Style::LiquidityCommon | quotes::Style::LiquidityGroups)
+        ) {
+            quotes::refresh(&mut self.signals.quote_states, self.config.seed, t);
+        }
+        self.stats.last_mid_twice = None;
         for slice in 0..30 {
             for j in slice * rate / 30..(slice + 1) * rate / 30 {
+                if next_phase < self.config.line_phases
+                    && j * self.config.line_phases >= next_phase * rate
+                {
+                    // Sample only prints from strictly earlier opportunities. Each cohort
+                    // gets one new completed minute per minute; never an intra-bar signal.
+                    if t > 0 {
+                        self.signals.line_close(
+                            next_phase,
+                            self.w.book.last,
+                            self.model.lines.as_ref().unwrap(),
+                            self.config,
+                        );
+                    }
+                    next_phase += 1;
+                }
                 let now = t * 60000 + j * 60000 / rate;
                 self.expire(now);
                 if j == 0 {
@@ -672,6 +766,9 @@ impl<'a> Simulation<'a> {
                 (self.w.book.price_levels(Buy).next_back(), best_ask)
             {
                 assert!(ask > bid);
+                if slice == 29 && self.config.line_quotes.is_some() {
+                    self.stats.last_mid_twice = Some(ask + bid);
+                }
                 if let Some(flow) = &mut self.w.measured {
                     flow.quotes.push([bq, aq, ask - bid]);
                 }
@@ -800,6 +897,9 @@ pub fn run(
             ensure!(
                 j.fixed
                     && !j.mixed
+                    && !(j.line_quotes.is_some() && j.quote_at_live_trade)
+                    && (1..=30).contains(&j.line_phases)
+                    && (j.line_phases == 1 || (j.line_quotes.is_some() && 30%j.line_phases==0))
                     && j.line_prefix <= 4
                     && j.allocation == Allocation::Legacy
                     && matches!(
@@ -813,6 +913,8 @@ pub fn run(
         } else {
             ensure!(
                 j.line_prefix == 0
+                    && j.line_phases == 1
+                    && j.line_quotes.is_none()
                     && !j.mirror_line_prefix
                     && !j.neutral_line_direction
                     && !j.quote_at_live_trade
@@ -841,6 +943,8 @@ pub fn run(
                 mirror_line_prefix: false,
                 neutral_line_direction: false,
                 quote_at_live_trade: false,
+                line_quotes: None,
+                line_phases: 1,
                 line_prefix: 0,
                 acceptance: None,
                 benchmark: false,
@@ -1034,6 +1138,36 @@ mod tests {
         };
         assert!(!orders(&a).is_empty());
         assert_eq!(orders(&a), orders(&b));
+    }
+
+    #[test]
+    fn staggered_charts_use_only_completed_closes_and_keep_decision_count() {
+        let (mut model, activity, mut job) = models();
+        let dir = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../models/retail-lines"
+        ));
+        model.lines = Some(lines::Network::load(dir, "v").unwrap());
+        job.fixed = true;
+        job.capture = false;
+        job.line_quotes = Some(quotes::Style::Baseline);
+        job.line_phases = 6;
+        job.market_pct = 100;
+        let mut sim = Simulation::new(&model, &activity, job, &[]);
+        sim.step(0);
+        for (old, price) in [(START, START + 17), (START + 17, START + 31)] {
+            // No other resting orders. The first buy in this minute hits this offer.
+            sim.w.submit(0, -1, price, true, Reason::Normal);
+            let before = sim.w.clock;
+            let b = sim.step(0);
+            assert_eq!(sim.w.clock - before, RATE);
+            assert_eq!(b[3], price);
+            assert_eq!(sim.signals.lines[0].last_close(), old);
+            assert!(sim.signals.lines[1..]
+                .iter()
+                .all(|s| s.last_close() == price));
+        }
+        sim.w.audit();
     }
 
     #[test]
