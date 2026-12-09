@@ -147,6 +147,7 @@ enum Reason {
     Normal,
     Guard,
     Margin,
+    Profit,
 }
 
 #[derive(Default)]
@@ -176,11 +177,27 @@ impl PulseEpisode {
 
 #[derive(Default)]
 struct AcceptanceFlow {
+    release: Option<ReleaseFlow>,
     profitable_longs: i64,
     closed_longs: i64,
     entrants: std::collections::HashSet<usize>,
     quotes: Vec<[i64; 3]>,
     episode: Option<PulseEpisode>,
+}
+
+#[derive(Default)]
+struct ReleaseFlow {
+    first_wave: usize,
+    third_price: i64,
+    solvent_at_stop: Vec<Option<(usize, f32)>>,
+    defer: bool,
+    pure_exit_only: bool,
+    initial_losers: Option<Vec<Option<usize>>>,
+    profit_orders: [i64; 2],
+    high_loss: i64,
+    new_loss: i64,
+    high_new_loss: i64,
+    new_sellers: std::collections::HashSet<usize>,
 }
 
 struct World {
@@ -279,6 +296,28 @@ impl World {
         };
         let t = self.history.len();
         let side = if n > 0 { Buy } else { Sell };
+        // A paired diagnostic temporarily withholds marketable sell orders from
+        // underwater retail longs. Resting orders and other accounts still trade.
+        if n < 0
+            && i > 0
+            && i <= self.population
+            && self
+                .measured
+                .as_ref()
+                .and_then(|f| f.release.as_ref())
+                .is_some_and(|r| {
+                    r.defer
+                        && (!r.pure_exit_only || -n <= self.a[i].pos)
+                        && r.initial_losers
+                            .as_ref()
+                            .is_none_or(|v| v[i] == Some(self.a[i].entered))
+                })
+            && self.a[i].pos > 0
+            && self.a[i].pnl(self.book.last) < 0.
+            && self.book.best(Buy).is_some_and(|bid| bid >= limit)
+        {
+            return;
+        }
         let j = usize::from(n < 0);
         let mut left = n.abs();
         let before_order = self.a[i].pos;
@@ -294,6 +333,27 @@ impl World {
             let maker = f.account as usize;
             assert_ne!(maker, i);
             if let Some(flow) = &mut self.measured {
+                if let Some(r) = &mut flow.release {
+                    let a = &self.a[i];
+                    if why == Reason::Profit {
+                        r.profit_orders[j] += f.qty.min(a.pos.abs());
+                    }
+                    if i > 0 && n < 0 && a.pos > 0 && a.pnl(f.price) < 0. {
+                        let closed = a.pos.min(f.qty);
+                        if a.entered >= r.first_wave && a.avg >= r.third_price as f32 {
+                            r.high_loss += closed;
+                        }
+                        if r.solvent_at_stop.get(i).copied().flatten().is_some_and(
+                            |(entry, cost)| entry == a.entered && (f.price as f32) < cost,
+                        ) {
+                            r.new_loss += closed;
+                            if a.entered >= r.first_wave && a.avg >= r.third_price as f32 {
+                                r.high_new_loss += closed;
+                            }
+                            r.new_sellers.insert(i);
+                        }
+                    }
+                }
                 let seller = if n < 0 { i } else { maker };
                 if let Some(episode) = &mut flow.episode {
                     let buyer = if n > 0 { i } else { maker };

@@ -1,5 +1,7 @@
 # llm-bot-market
 
+[第三波边拉边出与散户多杀多实验](docs/retail-distribution/results.md)从同一盘口对比挂单出货、主动出货和持续持仓，按个人成本追踪第一批亏损卖盘会不会带动第二批多头平仓，附逐分钟 K 线和成交量。
+
 [五轮拉升实验与 K 线图](docs/retail-waves/results.md)复测在第三、第四、第五波分别停手的路径。第五波后 120 条新路径均续涨，配对实验量出了空头强平对停手后行情的影响。
 
 **期货世界第六版未通过散户行为验收。** 扩容后常规网格的盈利降到阈值内，五个品种的量价形态与三轮拉升后的走势仍未达标。[验收标准](docs/retail-acceptance.md) · [五品种实测、K 线与三轮拉升图](docs/retail-acceptance/results.md)

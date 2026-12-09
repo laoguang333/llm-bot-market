@@ -3,7 +3,7 @@ use super::*;
 use serde_json::{json, Value};
 
 impl<'a> Simulation<'a> {
-    fn fork(&self) -> Self {
+    pub(super) fn fork(&self) -> Self {
         let mut w = self.w.branch();
         w.audit();
         w.measured = Some(AcceptanceFlow::default());
@@ -204,6 +204,9 @@ pub(super) fn suite(base: &Simulation, plan: PulseStudy) -> Value {
             json!({"job":base.config,"cases":cases})
         }
         PulseStudy::CoverDelay { delay_short_cover } => market(base, delay_short_cover, 5, true),
+        PulseStudy::Distribution {
+            distribution: settings,
+        } => distribution::suite(base, settings),
     }
 }
 

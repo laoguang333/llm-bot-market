@@ -8,6 +8,8 @@ use study::{Activity, Mode};
 
 #[path = "acceptance.rs"]
 mod acceptance;
+#[path = "distribution.rs"]
+mod distribution;
 
 const PERIODS: [usize; 5] = [1, 5, 15, 30, 60];
 const PREFIX: usize = 104 * 30 * 60;
@@ -182,8 +184,15 @@ fn inputs(h: &[Bar], unit: f32, s: usize, macd: [[f32; 3]; 3]) -> [f32; 48] {
 #[serde(untagged)]
 enum PulseStudy {
     Three([i64; 2]),
-    Extended { five_waves: [i64; 2] },
-    CoverDelay { delay_short_cover: i64 },
+    Extended {
+        five_waves: [i64; 2],
+    },
+    CoverDelay {
+        delay_short_cover: i64,
+    },
+    Distribution {
+        distribution: distribution::Settings,
+    },
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -235,6 +244,7 @@ impl Job5 {
                 PulseStudy::CoverDelay {
                     delay_short_cover: dose,
                 } => [dose, dose],
+                PulseStudy::Distribution { distribution } => [distribution.dose; 2],
             };
             ensure!(
                 self.whale == 0
@@ -359,6 +369,33 @@ impl<'a> Simulation<'a> {
         }
         let g = if self.config.mixed { (i - 1) % 5 } else { 0 };
         let s = PERIODS[g] as f32;
+        if let Some(PulseStudy::Distribution {
+            distribution: settings,
+        }) = self.config.acceptance
+        {
+            let gains_active = settings.bank_gains
+                && (!settings.gains_from_third || self.elapsed >= WARM + distribution::THIRD_START);
+            let reduction = if gains_active && distribution::take_gain(i, a, last, s, m.unit) {
+                Some((3, Reason::Profit))
+            } else if settings.responsive
+                && distribution::reduce_loss(i, a, last, &w.history, s, m.unit)
+            {
+                Some((4, Reason::Guard))
+            } else {
+                None
+            };
+            if let Some((max_lots, reason)) = reduction {
+                let lots = ((pos.abs() + 2) / 3).min(max_lots);
+                w.submit(
+                    i,
+                    -pos.signum() * lots,
+                    if pos > 0 { 1 } else { i64::MAX },
+                    false,
+                    reason,
+                );
+                return;
+            }
+        }
         let head = (i - 1) % N;
         let f = self.signals.forecast[g];
         let mut x = a.private(last, w.history.len(), m.unit * s.sqrt(), s);
