@@ -39,6 +39,7 @@ def spec(code, arm, seed, side, args):
         "warm": args.warm,
         "audit": args.audit,
         "idle_only": args.idle_only,
+        **({"frontload": True} if args.frontload else {}),
     }
 
 
@@ -108,7 +109,12 @@ def verify(w):
 
 def run(code, arm, seed, side, args):
     job = spec(code, arm, seed, side, args)
-    cmd = [str(args.binary), "horizons", str(args.models), code]
+    cmd = [
+        str(args.binary),
+        "plans" if args.plans else "horizons",
+        str(args.models),
+        code,
+    ]
     p = subprocess.run(
         cmd, input=json.dumps(job) + "\n", text=True, capture_output=True, check=False
     )
@@ -127,8 +133,18 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("dest", type=Path)
     p.add_argument("--codes", nargs="+", choices=CODES, default=CODES)
-    p.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
+    p.add_argument("--arms", nargs="+", choices=ARMS)
+    p.add_argument(
+        "--plans",
+        action="store_true",
+        help="Use separate native-bar networks and finite order plans",
+    )
     p.add_argument("--side", nargs="+", type=int, choices=[1, -1], default=[1])
+    p.add_argument(
+        "--frontload",
+        action="store_true",
+        help="Double cumulative eligibility up to the original 5m and 30m budgets",
+    )
     p.add_argument("--dose", type=int, choices=[1, 2], default=1)
     p.add_argument("--warm", type=int, default=180)
     p.add_argument("--funding", type=float, default=1.05)
@@ -140,6 +156,11 @@ def main():
     p.add_argument("--audit", action="store_true")
     p.add_argument("--idle-only", action="store_true")
     a = p.parse_args()
+    if a.frontload and not a.plans:
+        p.error("--frontload requires --plans")
+    a.arms = a.arms or (ARMS[1:] if a.plans else ARMS)
+    if a.plans and ("short" in a.arms or a.warm % 30):
+        p.error("plans requires four clocks and whole 30-minute warmup periods")
     n = min(
         a.workers, windows_build_budget() if os.name == "nt" else os.cpu_count() or 1
     )

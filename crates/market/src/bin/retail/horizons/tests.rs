@@ -14,6 +14,7 @@ fn job() -> Job {
         warm: 30,
         audit: true,
         idle_only: false,
+        frontload: false,
     }
 }
 

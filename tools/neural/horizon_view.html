@@ -17,13 +17,18 @@ button.on{background:#163d58;color:white;border-color:#163d58}button:hover,selec
 #plot{height:clamp(420px,58vh,800px);width:100%}#note{margin:0 0 6px;color:#52647b;font-size:13px}
 aside{line-height:1.9}summary{cursor:pointer}#error{color:#a22} .tabs{gap:4px}
 #inventory{border-top:1px solid #e0e8ee;margin-top:12px;padding-top:12px;overflow-x:auto}
+#clocks{margin-top:12px;overflow-x:auto}#clocks td{white-space:nowrap}
+#wavePanel{margin-bottom:12px}#wavePanel button{margin:0 3px;padding:4px 10px}
+#clocks small{display:block}#clocks b{font-weight:600}
+#clockMinute{font:inherit;border:1px solid #cbd5df;border-radius:4px;width:68px;padding:3px 6px}
+#clocks button{padding:3px 8px}#clocks .done{color:#16776e;background:#ecf8f4}
 table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0 8px}
 td,th{text-align:right;padding:6px 12px;border-bottom:1px solid #edf1f5}th{font-weight:600;background:#f6f8fa}
 td:first-child,th:first-child{text-align:left}
 @media(max-width:770px){main{padding:12px}.data{padding:10px}.cards{grid-template-columns:repeat(2,1fr);gap:10px}.card:nth-child(2){border:none}.card b{font-size:17px}select,button{font-size:12px;padding:6px}#plot{height:530px}#read{min-height:44px}}
 </style>
 <main>
-<header><div><div class="tag">期货模拟研究  /  盘口回放</div><h1>四周期订单流</h1></div>
+<header><div><div class="tag" id="experiment">期货模拟研究  /  盘口回放</div><h1>四周期订单流</h1></div>
 <div class="filters">
 <label>品种<select id="code"></select></label>
 <label>市场组成<select id="arm"></select></label>
@@ -38,10 +43,22 @@ td:first-child,th:first-child{text-align:left}
 <div class="tabs" id="interval"><button data-v="1" class="on">1 分钟</button><button data-v="5">5 分钟</button><button id="reset">全程</button></div>
 </div>
 <div class="cards" id="cards"></div>
+<div id="wavePanel" hidden>只取消这一波
+<button>第 1 波</button><button>第 2 波</button><button>第 3 波</button><button>第 4 波</button><button>第 5 波</button>
+<small id="waveHint"></small></div>
 <p id="note"></p><div id="error" role="alert"></div>
 <div id="read">移动光标查看每根 K 线</div>
 <div id="plot" role="img" aria-label="模拟价格、对照收盘和实际成交量"></div>
 <small>滚轮缩放，拖动平移。点击图例可隐藏或恢复各条路径。红涨绿跌，纵轴为模拟报价点。</small>
+<div id="clocks" hidden>
+<div class="bar"><b id="clockTitle"></b><div>
+<button id="earlier">上一分钟</button>
+<input type="number" min="1" max="310" id="clockMinute" aria-label="查看第几分钟的计划">
+<button id="later">下一分钟</button></div></div>
+<table><thead><tr><th>决策周期</th><th>计划起始分钟</th><th>锚定价</th><th>急买</th><th>急卖</th><th>慢买</th><th>慢卖</th></tr></thead>
+<tbody id="clockRows"></tbody></table>
+<small>每格为剩余手数与买价上限或卖价下限。移动光标看所选 K 线起始分钟的计划，10 秒账户只展示该分钟第一份计划。剩余量包括还未轮到执行的部分。</small>
+</div>
 <div id="inventory" hidden>
 <b>谁接走了大户的仓位</b>
 <table><thead><tr><th>成交与净持仓变化（手）</th><th>普通散户</th><th>刮头皮</th><th>背景账户</th></tr></thead>
@@ -52,8 +69,8 @@ td:first-child,th:first-child{text-align:left}
 </section>
 <aside><details><summary>实验口径与读图方法</summary>
 每条 K 线来自独立账户在同一订单簿的实际撮合。横轴为预热后的第几分钟，从 1 开始。5 分钟线由连续五根 1 分钟线合成，标在末分钟。<br>
-五段浅色区域各为 30 分钟主动交易，间歇 20 分钟。第五波增量取第 290 分钟末两条分支的价格差，按大户方向折算。回吐取随后 20 个分钟收盘中最不利的价格。<br>
-固定意图组使用无大户路径中同一组背景委托模板，仍按自己的盘口重新报价。固定原价组连委托价也固定。散户和刮头皮始终独立决策。<br>
+五段浅色区域各为 30 分钟主动交易，间歇 20 分钟。每波增量取该波交易结束时两条分支的价格差，按大户方向折算。回吐取随后 20 个分钟收盘中最不利的价格。<br>
+<span id="controlText">固定意图组使用无大户路径中同一组背景委托模板，仍按自己的盘口重新报价。固定原价组连委托价也固定。</span>散户和刮头皮始终独立决策。<br>
 资金组在第 311 分钟开始退出，最后 20 分钟尝试清仓。每手单边 0.5 模拟点。剩余持仓不会按最后价虚构成交。真实行情只用于训练和检验，本页不含真实交易日回放。
 </details></aside>
 </main>
@@ -66,13 +83,21 @@ const fmt=n=>new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2}).format(n);
 const signed=n=>(n>0?"+":"")+fmt(n);
 const chart=echarts.init($("plot"),null,{renderer:"canvas"});
 const up="#c04743",down="#128274",navy="#235b96",gold="#c58124",pink="#893cab";
-let key,world,mode="live",period=1;
+let key,world,mode="live",period=1,wave=4;
+if(cfg.plans){
+ document.title="独立周期交易计划 · 盘口回放";
+ $("experiment").textContent="期货模拟研究  /  "+(cfg.dose===2?"双倍手数":"常规手数")+"  /  "+(cfg.frontload?"长周期提前释放额度":"分段执行");
+ document.querySelector("h1").textContent="四个周期，各自收线下单";
+ names.multi="四个独立周期";
+ $("controlText").textContent="固定计划沿用无大户路径抽出的手数、相对限价和时间安排，每个周期到期后以实际收盘价重新定价。固定锚定价组连计划的参考价格也沿用无大户路径。";
+ Array.from($("wavePanel").querySelectorAll("button")).forEach((b,i)=>b.onclick=()=>{wave=i;paint();});
+}
 function opts(id,items,pref){
   for(const v of items) $(id).add(new Option(names[v]||String(v),String(v)));
   if(items.includes(pref)) $(id).value=String(pref);
   $(id).onchange=load;
 }
-opts("code",cfg.codes,"p");opts("arm",cfg.arms,"multi");
+opts("code",cfg.codes,"p");opts("arm",cfg.arms,cfg.frontload?"private":"multi");
 opts("seed",Array.from({length:cfg.count},(_,k)=>k+cfg.seed),cfg.seed);
 opts("side",cfg.side,1);
 function load(){
@@ -106,6 +131,7 @@ function paint(){
  const close=path=>t.map(n=>path[n-1][3]);
  const lines=[];
  let title="实时响应";
+ $("wavePanel").hidden=$("clocks").hidden=!cfg.plans||mode!=="live";
  $("inventory").hidden=mode!=="live";
  if(mode==="live"){
     const ex=w.exposure;
@@ -113,12 +139,18 @@ function paint(){
     $("holdings").innerHTML=tr("五波直接成交",ex.direct)+tr("第一波停手 20 分钟后",ex.after_first)+tr("第五波结束时",ex.fifth_end)+tr("第五波停手 20 分钟后",ex.after_five);
     const [gross,qty,net]=ex.scalpers_live;
     $("scalper").textContent=qty?"刮头皮从第一波开始至第五波停手 20 分钟，盯市毛收益 "+signed(gross)+" 点，按每手单边 0.5 点扣费后 "+signed(net)+" 点。同段无大户时扣费后 "+signed(ex.scalpers_idle[2])+" 点。":"";
-    const end=src[289][3], start=src[260][0], delta=(end-start)*side;
-    const fifth=(end-w.without_fifth[29][3])*side;
-    const pull=Math.max(0,...src.slice(290).map(r=>(end-r[3])*side));
-    addCards([["五波实际成交 · 手",fmt(sum(r=>Math.abs(r[5])))],["第五波顺向变动 · 点",signed(delta)],["第五波新增影响 · 点",signed(fifth)],["第五波停手后最大回吐",delta>0?fmt(100*pull/delta)+"%":"无顺向涨跌"]]);
-    lines.push(line("无大户",close(w.idle),navy),line("固定意图，随盘报价",close(w.relative),gold,"dashed"),line("固定原价",close(w.frozen),"#657484","dotted"),line("取消第五波",t.map(n=>n<260?null:n===260?src[259][3]:w.without_fifth[n-261][3]),pink,"dashed",2.2));
-    $("note").textContent="每波目标 "+fmt(w.dose)+" 手。K 线为背景实时响应的市场。取消第五波时，保留前四波的大户仓位。";
+    const begin=60+wave*50,end=src[begin+29][3],delta=(end-src[begin][0])*side;
+    const ref=cfg.plans?w.skip[wave]:w.without_fifth.map(r=>r[3]);
+    const extra=(end-ref[29])*side,which="第"+"一二三四五"[wave]+"波";
+    const pull=Math.max(0,...src.slice(begin+30,begin+50).map(r=>(end-r[3])*side));
+    addCards([["五波实际成交 · 手",fmt(sum(r=>Math.abs(r[5])))],[which+"顺向变动 · 点",signed(delta)],[which+"新增影响 · 点",signed(extra)],[which+"停手后最大回吐",delta>0?fmt(100*pull/delta)+"%":"无顺向涨跌"]]);
+    lines.push(line("无大户",close(w.idle),navy),line(cfg.plans?"固定计划":"固定意图，随盘报价",close(w.relative),gold,"dashed"),line(cfg.plans?"固定锚定价":"固定原价",close(w.frozen),"#657484","dotted"),line("取消"+which,t.map(n=>n<begin||n>begin+50?null:n===begin?src[begin-1][3]:ref[n-begin-1]),pink,"dashed",2.2));
+    $("note").textContent="每波目标 "+fmt(w.dose)+" 手。紫线保留此前的仓位和挂单，只取消"+which+"的大户订单。";
+    if(cfg.plans){
+       $("wavePanel").querySelectorAll("button").forEach((b,i)=>b.classList.toggle("on",i===wave));
+       const count=w.before[begin].filter(v=>(v[6]-v[7])*side>0).length;
+       $("waveHint").textContent="第 "+(begin+1)+"–"+(begin+30)+" 分钟，开头有 "+count+" 个周期的剩余急单偏向大户方向";
+    }
  }else if(mode==="idle"){
     title="无大户";
     addCards([["开盘",fmt(src[0][0])],["收盘",fmt(src.at(-1)[3])],["全程高低差 · 点",fmt(Math.max(...src.map(r=>r[1]))-Math.min(...src.map(r=>r[2])))],["总成交 · 手",fmt(sum(r=>r[4]))]]);
@@ -138,13 +170,30 @@ function paint(){
  const series=[{type:"candlestick",name:title,data,itemStyle:{color:up,color0:down,borderColor:up,borderColor0:down},barMaxWidth:13,markArea:{silent:true,itemStyle:{color:"#fdf4e5"},data:marks}},...lines,
  {type:"bar",xAxisIndex:1,yAxisIndex:1,name:"成交量",data:rows.map(r=>({value:r[4],itemStyle:{color:r[3]>=r[0]?"#dd9995":"#73b7ac"}}))}];
  const read=i=>{const [o,h,l,c,v,q]=rows[i];$("read").textContent="第 "+(t[i]-period+1)+(period>1?"–"+t[i]:"")+" 分钟　开 "+fmt(o)+"　高 "+fmt(h)+"　低 "+fmt(l)+"　收 "+fmt(c)+"　"+signed(c-o)+" ("+signed(100*(c-o)/o)+"%)　成交 "+fmt(v)+" 手"+(mode!=="idle"?"　大户净买 "+signed(q)+" 手":"");};
- read(rows.length-1);
+ function inspectMinute(m){
+   m=Math.min(309,Math.max(0,Math.trunc(m)||0));
+   $("clockMinute").value=String(m+1);
+   $("clockTitle").textContent="第 "+(m+1)+" 分钟开头的四份计划";
+   $("clockRows").innerHTML=w.before[m].map(([start,px,...v],j)=>{
+       const done=v.slice(4).every(q=>!q);
+       return (done?'<tr class="done">':"<tr>")+"<td>"+["10 秒","1 分钟","5 分钟","30 分钟"][j]+(done?" · 等待收线":"")+"</td><td>"+start+"</td><td>"+fmt(px)+"</td>"+
+       v.slice(4).map((q,k)=>"<td><b>"+fmt(q)+"</b> 手 · "+fmt(v[k])+"</td>").join("")+"</tr>";
+   }).join("");
+ }
+ $("earlier").onclick=()=>inspectMinute(Number($("clockMinute").value)-2);
+ $("later").onclick=()=>inspectMinute(Number($("clockMinute").value));
+ $("clockMinute").onchange=()=>inspectMinute(Number($("clockMinute").value)-1);
+ function inspect(i){
+   read(i);
+   if(cfg.plans&&mode==="live")inspectMinute(t[i]-period);
+ }
+ inspect(mode==="live"&&cfg.plans?(60+wave*50)/period:rows.length-1);
  chart.off("updateAxisPointer");
- chart.on("updateAxisPointer",e=>{const k=e.axesInfo?.[0]?.value;if(rows[k])read(k);});
+ chart.on("updateAxisPointer",e=>{const k=e.axesInfo?.[0]?.value;if(rows[k])inspect(k);});
  const mobile=$("plot").clientWidth<700;
  const common={axisLine:{show:false},axisTick:{show:false},axisLabel:{color:"#68798c",fontSize:11},splitLine:{lineStyle:{color:"#e6ecf1",type:"dashed"}}};
  chart.setOption({animation:false,textStyle:{fontFamily:"Segoe UI, Microsoft YaHei, sans-serif"},
-  legend:{type:"scroll",left:0,right:0,top:0,selected:{"固定原价":false},textStyle:{color:"#405872"},itemHeight:10,itemWidth:19},
+  legend:{type:"scroll",left:0,right:0,top:0,selected:{"固定原价":false,"固定锚定价":false},textStyle:{color:"#405872"},itemHeight:10,itemWidth:19},
   axisPointer:{link:[{xAxisIndex:"all"}]},
   tooltip:{trigger:"axis",confine:true,axisPointer:{type:"cross"},formatter:items=>{
    const k=items[0]?.dataIndex;if(k==null)return "";

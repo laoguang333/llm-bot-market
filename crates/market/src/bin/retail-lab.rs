@@ -1,5 +1,5 @@
-//! Autonomous neural limit-order experiments. The separate "horizons" entry
-//! additionally permits a learned aggregate background. All fills use the book.
+//! Autonomous neural limit-order experiments. The optional horizons and plans
+//! modes use joint and independent neural order flow. All fills use the book.
 #[path = "retail/lab.rs"]
 mod lab;
 #[path = "retail/macd.rs"]
@@ -787,8 +787,8 @@ fn simulate(m: &Brain, job: Job) -> Run {
 }
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
-    if args.len() == 4 && args[1] == "horizons" {
-        return macd::horizons::run(Path::new(&args[2]), &args[3]);
+    if args.len() == 4 && matches!(args[1].as_str(),"horizons" | "plans") {
+        return macd::horizons::run(Path::new(&args[2]), &args[3],args[1]=="plans");
     }
     if args.len() == 6 && args[1] == "panel-bench" {
         return panel::benchmark(

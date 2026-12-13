@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from acceptance_report import natural, reference
 from horizon_run import SCALE, verify
+from plan_stats import summarize, waves
 from resilience_stats import measures
 
 
@@ -134,6 +135,11 @@ def episode(code, arm, w):
         "adaptive": w["adaptive"]["desk"],
     }
     r["exposure"] = exposure(w)
+    if "without_middle" in w:
+        r["plans"] = waves(w)
+        assert r["plans"]["waves"][0]["effect"] == r["first"]
+        assert r["plans"]["waves"][4]["effect"] == r["fifth"]
+        assert sum(e["breakout"] for e in r["plans"]["waves"]) == r["breaks"]
     return r
 
 
@@ -228,6 +234,8 @@ def tally(rows):
         rows,
         lambda r: r["exposure"]["scalpers_live"][2] - r["exposure"]["scalpers_idle"][2],
     )
+    if "plans" in rows[0]:
+        agg["plans"] = summarize(rows, grouped_diff)
     return agg
 
 

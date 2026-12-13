@@ -5,6 +5,8 @@ use serde_json::Value;
 mod network;
 #[path = "horizons/orders.rs"]
 mod orders;
+#[path = "horizons/plans.rs"]
+mod plans;
 #[cfg(test)]
 #[path = "horizons/tests.rs"]
 mod tests;
@@ -31,6 +33,8 @@ struct Job {
     audit: bool,
     #[serde(default)]
     idle_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    frontload: bool,
 }
 impl Job {
     fn config(self) -> Result<Job5> {
@@ -60,13 +64,21 @@ impl Job {
         Ok(cfg)
     }
 }
-struct Market<'a> {
+struct Market<'a, B> {
     s: Simulation<'a>,
+    bg: B,
+    job: Job,
+    top: Inside,
+}
+#[derive(Clone)]
+struct Joint<'a> {
     history: History,
     rng: ChaCha8Rng,
     law: &'a Law,
     job: Job,
     depth: i64,
+    block: [[i32; 5]; 20],
+    actor: usize,
 }
 #[derive(Default, Serialize)]
 struct Row {
@@ -88,6 +100,8 @@ struct Row {
     background_pos: [i64; 2],
     // Direct fills of the test account against retail, scalpers and the background.
     counterpart: [i64; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plans: Option<Box<plans::Progress>>,
 }
 // Keep both the original order and the inputs to the quoting rule. Freezing
 // just the price would otherwise mechanically re-anchor the book every 500 ms.
@@ -98,39 +112,139 @@ struct Recorded {
     actor: usize,
     noise: [f32; 2],
 }
-enum Stream<'a> {
+enum Stream<'a, R> {
     Live,
-    Save(&'a mut Vec<Recorded>),
-    Frozen(&'a [Recorded]),
-    Relative(&'a [Recorded]),
+    Save(&'a mut Vec<R>),
+    Frozen(&'a [R]),
+    Relative(&'a [R]),
 }
 // The order at j * 60_000 / rate belongs to [half * 500, (half + 1) * 500).
 // Rounding down here can expire orders before an earlier decision is made.
 fn boundary(half: usize, rate: usize) -> usize {
     (half * rate).div_ceil(120)
 }
-impl<'a> Market<'a> {
-    fn new(m: &'a Model, act: &'a Activity, law: &'a Law, j: Job) -> Result<Self> {
-        let mut s = Simulation::new(m, act, j.config()?, &[]);
-        let w = &mut s.w;
+trait Background: Clone {
+    type Record;
+    const PER_MIN: usize;
+    const PAIR_EACH_WAVE: bool = false;
+    fn setup(&self, w: &mut World) -> Inside;
+    fn submit(
+        &mut self,
+        w: &mut World,
+        row: &mut Row,
+        step: usize,
+        at: usize,
+        stream: &mut Stream<Self::Record>,
+    );
+    fn observe(
+        &mut self,
+        w: &mut World,
+        row: &mut Row,
+        step: usize,
+        end: Inside,
+        flow: (i64, i64),
+    ) -> Result<()>;
+}
+impl Background for Joint<'_> {
+    type Record = Recorded;
+    const PER_MIN: usize = 120;
+    fn setup(&self, w: &mut World) -> Inside {
         w.a.resize(w.population + EXTRA + 1, Account::default());
-        let depth = (law.depth * j.background_bps as i64 / 10000).max(1);
-        Intent::seed(w, depth);
-        let history = History::new(Inside {
-            bid: START,
-            ask: START + 1,
-            last: START,
-            bq: depth,
-            aq: depth,
-        });
-        let mut sim = Self {
-            s,
-            history,
-            rng: ChaCha8Rng::seed_from_u64(j.seed ^ 0xb772c61e6fc3854d),
-            law,
-            job: j,
-            depth,
+        Intent::seed(w, self.depth);
+        self.history.inside
+    }
+    fn submit(
+        &mut self,
+        w: &mut World,
+        row: &mut Row,
+        step: usize,
+        at: usize,
+        source: &mut Stream<Recorded>,
+    ) {
+        let sub = step % 20;
+        let wish = if let Stream::Frozen(tape) = source {
+            tape[at].absolute
+        } else {
+            let (raw, actor, noise) = if let Stream::Relative(tape) = source {
+                let r = tape[at];
+                (r.raw, r.actor, r.noise)
+            } else {
+                if sub == 0 {
+                    let q = self
+                        .law
+                        .sample(&self.history, self.job.short, self.rng.gen());
+                    self.actor = q.actor;
+                    self.block = *q.ticks;
+                }
+                (self.block[sub], self.actor, self.rng.gen())
+            };
+            let absolute = Intent::new(
+                self.history.inside,
+                raw,
+                actor,
+                self.job.background_bps as f32 / 10000.,
+                self.law.improve(&self.history, noise[0]),
+                noise[1],
+            );
+            if let Stream::Save(tape) = source {
+                tape.push(Recorded {
+                    absolute,
+                    raw,
+                    actor,
+                    noise,
+                });
+            }
+            absolute
         };
+        row.requested += wish.active.abs();
+        wish.apply(w, self.depth);
+    }
+    fn observe(
+        &mut self,
+        _: &mut World,
+        _: &mut Row,
+        step: usize,
+        end: Inside,
+        (volume, last): (i64, i64),
+    ) -> Result<()> {
+        self.history.observe(end, volume, last);
+        if step % 20 == 19 {
+            self.history.finish();
+        }
+        Ok(())
+    }
+}
+impl<'a> Market<'a, Joint<'a>> {
+    fn new(m: &'a Model, act: &'a Activity, law: &'a Law, j: Job) -> Result<Self> {
+        ensure!(!j.frontload, "frontload requires independent plans");
+        let depth = (law.depth * j.background_bps as i64 / 10000).max(1);
+        Self::build(
+            m,
+            act,
+            j,
+            Joint {
+                history: History::new(Inside {
+                    bid: START,
+                    ask: START + 1,
+                    last: START,
+                    bq: depth,
+                    aq: depth,
+                }),
+                rng: ChaCha8Rng::seed_from_u64(j.seed ^ 0xb772c61e6fc3854d),
+                law,
+                job: j,
+                depth,
+                block: [[0; 5]; 20],
+                actor: 0,
+            },
+        )
+    }
+}
+impl<'a, B: Background> Market<'a, B> {
+    fn build(m: &'a Model, act: &'a Activity, j: Job, bg: B) -> Result<Self> {
+        let mut s = Simulation::new(m, act, j.config()?, &[]);
+        let top = bg.setup(&mut s.w);
+        let mut sim = Self { s, bg, job: j, top };
         sim.play(0, j.warm, &mut Pilot::new(Strategy::Idle, j), Stream::Live)?;
         Ok(sim)
     }
@@ -151,11 +265,9 @@ impl<'a> Market<'a> {
                 samples: vec![],
                 elapsed: s.elapsed,
             },
-            rng: self.rng.clone(),
-            history: self.history.clone(),
-            law: self.law,
+            bg: self.bg.clone(),
             job: self.job,
-            depth: self.depth,
+            top: self.top,
         }
     }
     fn play(
@@ -163,10 +275,13 @@ impl<'a> Market<'a> {
         start: usize,
         minutes: usize,
         pilot: &mut Pilot,
-        mut source: Stream,
+        mut source: Stream<B::Record>,
     ) -> Result<Vec<Row>> {
         if let Stream::Frozen(tape) | Stream::Relative(tape) = &source {
-            ensure!(tape.len() == minutes * 120, "incomplete reference stream");
+            ensure!(
+                tape.len() == minutes * B::PER_MIN,
+                "incomplete reference stream"
+            );
         }
         let mut rows = Vec::with_capacity(minutes);
         for minute in start..start + minutes {
@@ -182,112 +297,73 @@ impl<'a> Market<'a> {
             let mut row = Row::default();
             let mut group = 0;
             let groups = s.flow.as_ref().map_or(0, |f| f.groups());
-            for block in 0..6 {
-                let packet = if matches!(source, Stream::Frozen(_) | Stream::Relative(_)) {
-                    None
+            for half in 0..120 {
+                let step = t * 120 + half;
+                let at = (minute - start) * 120 + half;
+                let vol = s.w.bar.v;
+                if rate > 0 {
+                    s.expire(t * 60000 + half * 500);
                 } else {
-                    Some(
-                        self.law
-                            .sample(&self.history, self.job.short, self.rng.gen()),
-                    )
-                };
-                for sub in 0..20 {
-                    let half = block * 20 + sub;
-                    let previous = self.history.inside;
-                    let at = (minute - start) * 120 + half;
-                    let wish = if let Stream::Frozen(tape) = &source {
-                        tape[at].absolute
-                    } else {
-                        let (raw, actor, noise) = if let Stream::Relative(tape) = &source {
-                            let r = tape[at];
-                            (r.raw, r.actor, r.noise)
-                        } else {
-                            let q = packet.as_ref().unwrap();
-                            (q.ticks[sub], q.actor, self.rng.gen())
-                        };
-                        let absolute = Intent::new(
-                            previous,
-                            raw,
-                            actor,
-                            self.job.background_bps as f32 / 10000.,
-                            self.law.improve(&self.history, noise[0]),
-                            noise[1],
-                        );
-                        if let Stream::Save(tape) = &mut source {
-                            tape.push(Recorded {
-                                absolute,
-                                raw,
-                                actor,
-                                noise,
-                            });
-                        }
-                        absolute
-                    };
-                    let vol = s.w.bar.v;
-                    row.requested += wish.active.abs();
-                    if rate > 0 {
-                        s.expire(t * 60000 + half * 500);
-                    } else {
-                        s.w.clock += 1;
-                    }
-                    wish.apply(&mut s.w, self.depth);
-                    if half % 4 == 0 {
-                        group = 0;
-                        pilot.act(&mut s.w, minute, half / 4);
-                    }
-                    // Same count and staggered opportunity offsets as two-lines.
-                    let base = boundary(half / 4 * 4, rate);
-                    let span = boundary(half / 4 * 4 + 4, rate) - base;
-                    for j in boundary(half, rate)..boundary(half + 1, rate) {
-                        let now = t * 60000 + j * 60000 / rate;
-                        s.expire(now);
-                        s.decide(now);
-                        if group < groups && j == base + (2 * group + 1) * span / (2 * groups) {
-                            s.flow.as_mut().unwrap().quote(&mut s.w, s.model, group);
-                            group += 1;
-                        }
-                    }
-                    let w = &mut s.w;
-                    let mut last = 0;
-                    for e in &w.book.tape {
-                        let id = e.taker as usize;
-                        let maker = e.maker as usize;
-                        let other = if maker <= self.job.retail {
-                            0
-                        } else if maker <= w.population {
-                            1
-                        } else {
-                            2
-                        };
-                        let idx = if id == 0 {
-                            6
-                        } else if id <= self.job.retail {
-                            4
-                        } else if id <= w.population {
-                            5
-                        } else {
-                            id - w.population - 1
-                        };
-                        row.flow[idx] += e.qty;
-                        if id == 0 {
-                            row.counterpart[other] += e.qty;
-                        }
-                        row.scalper_sides += e.qty * (i64::from(idx == 5) + i64::from(other == 1));
-                        last = if e.aggressor == Buy { 1 } else { -1 };
-                    }
-                    w.book.tape.clear();
-                    let end = Inside::read(w, previous);
-                    if end.aq > 0 && end.bq > 0 {
-                        row.quotes += 1;
-                        row.depth += end.bq + end.aq;
-                        row.spread += end.ask - end.bid;
-                        if half == 119 {
-                            row.mid2 = Some(end.mid2());
-                        }
-                    }
-                    self.history.observe(end, w.bar.v - vol, last);
+                    s.w.clock += 1;
                 }
-                self.history.finish();
+                self.bg.submit(&mut s.w, &mut row, step, at, &mut source);
+                if half % 4 == 0 {
+                    group = 0;
+                    pilot.act(&mut s.w, minute, half / 4);
+                }
+                // Same count and staggered opportunity offsets as two-lines.
+                let base = boundary(half / 4 * 4, rate);
+                let span = boundary(half / 4 * 4 + 4, rate) - base;
+                for j in boundary(half, rate)..boundary(half + 1, rate) {
+                    let now = t * 60000 + j * 60000 / rate;
+                    s.expire(now);
+                    s.decide(now);
+                    if group < groups && j == base + (2 * group + 1) * span / (2 * groups) {
+                        s.flow.as_mut().unwrap().quote(&mut s.w, s.model, group);
+                        group += 1;
+                    }
+                }
+                let w = &mut s.w;
+                let mut last = 0;
+                for e in &w.book.tape {
+                    let id = e.taker as usize;
+                    let maker = e.maker as usize;
+                    let other = if maker <= self.job.retail {
+                        0
+                    } else if maker <= w.population {
+                        1
+                    } else {
+                        2
+                    };
+                    let idx = if id == 0 {
+                        6
+                    } else if id <= self.job.retail {
+                        4
+                    } else if id <= w.population {
+                        5
+                    } else {
+                        id - w.population - 1
+                    };
+                    row.flow[idx] += e.qty;
+                    if id == 0 {
+                        row.counterpart[other] += e.qty;
+                    }
+                    row.scalper_sides += e.qty * (i64::from(idx == 5) + i64::from(other == 1));
+                    last = if e.aggressor == Buy { 1 } else { -1 };
+                }
+                let end = Inside::read(w, self.top);
+                self.top = end;
+                if end.aq > 0 && end.bq > 0 {
+                    row.quotes += 1;
+                    row.depth += end.bq + end.aq;
+                    row.spread += end.ask - end.bid;
+                    if half == 119 {
+                        row.mid2 = Some(end.mid2());
+                    }
+                }
+                self.bg
+                    .observe(w, &mut row, step, end, (w.bar.v - vol, last))?;
+                w.book.tape.clear();
             }
             let w = &mut s.w;
             let mut b = std::mem::take(&mut w.bar);
@@ -332,9 +408,9 @@ impl<'a> Market<'a> {
         Ok(rows)
     }
 }
-fn study(base: &Market) -> Result<Value> {
+fn study<B: Background>(base: &Market<B>) -> Result<Value> {
     let j = base.job;
-    let mut stream = Vec::with_capacity(310 * 120);
+    let mut stream = Vec::with_capacity(310 * B::PER_MIN);
     let mut idle = base.fork();
     let mut quiet = Pilot::new(Strategy::Idle, j);
     let mut natural = idle.play(0, 310, &mut quiet, Stream::Save(&mut stream))?;
@@ -355,7 +431,21 @@ fn study(base: &Market) -> Result<Value> {
     )?;
     let mut live = base.fork();
     let mut buyer = Pilot::new(Strategy::Pulse, j);
-    let mut active = live.play(0, 260, &mut buyer, Stream::Live)?;
+    let mut active = if B::PAIR_EACH_WAVE {
+        let mut rows = live.play(0, 110, &mut buyer, Stream::Live)?;
+        let mut controls = Vec::new();
+        // First wave already has idle. For each later wave retain the entire
+        // prior inventory, queues and any unfinished native-clock instructions.
+        for start in [110, 160, 210] {
+            let skipped = live.fork().play(start, 50, &mut quiet, Stream::Live)?;
+            controls.push(skipped.into_iter().map(|row| row.bar).collect::<Vec<_>>());
+            rows.extend(live.play(start, 50, &mut buyer, Stream::Live)?);
+        }
+        out["without_middle"] = json!(controls);
+        rows
+    } else {
+        live.play(0, 260, &mut buyer, Stream::Live)?
+    };
     let without = live.fork().play(260, 50, &mut quiet, Stream::Live)?;
     active.extend(live.play(260, 50, &mut buyer, Stream::Live)?);
     out["frozen"] = json!(frozen);
@@ -370,7 +460,7 @@ fn study(base: &Market) -> Result<Value> {
     Ok(out)
 }
 
-pub(crate) fn run(root: &Path, code: &str) -> Result<()> {
+pub(crate) fn run(root: &Path, code: &str, independent: bool) -> Result<()> {
     ensure!(
         matches!(code, "v" | "l" | "pp" | "p" | "bu"),
         "unsupported product"
@@ -383,6 +473,15 @@ pub(crate) fn run(root: &Path, code: &str) -> Result<()> {
         m.unit,
     )?);
     let activity = Activity::load(&root.join("retail-v3"), code)?;
+    if independent {
+        let nets = plans::Models::load(&root.join("retail-plans"), code)?;
+        for line in io::stdin().lock().lines() {
+            let job: Job = serde_json::from_str(&line?)?;
+            let base = Market::build(&m, &activity, job, plans::Agents::new(&nets, job)?)?;
+            println!("{}", study(&base)?);
+        }
+        return Ok(());
+    }
     let law = Law::load(&root.join("retail-horizons"), code)?;
     for line in io::stdin().lock().lines() {
         let job: Job = serde_json::from_str(&line?)?;

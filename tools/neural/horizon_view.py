@@ -8,6 +8,25 @@ from pathlib import Path
 
 from horizon_report import exposure
 from horizon_run import ROOT
+from plan_stats import controls, inventory
+
+
+def decisions(w):
+    live = w["live"]
+    first = inventory(live)[0]
+    state = [None] * 4
+    result = []
+    for t, r in enumerate(live):
+        for i, slot, anchor, *plan in r["plans"]["starts"]:
+            if slot == 0:
+                state[i] = [t + 1, anchor, *plan[4:]]
+        result.append(
+            [
+                part + remaining
+                for part, remaining in zip(state, first[t].tolist(), strict=True)
+            ]
+        )
+    return {"before": result, "skip": [[b[3] for b in group] for group in controls(w)]}
 
 
 def export(folder: Path):
@@ -30,6 +49,8 @@ def export(folder: Path):
                     ) as f:
                         w = json.load(f)
                     package = {"dose": w["job"]["dose"], "exposure": exposure(w)}
+                    if cfg.get("plans"):
+                        package.update(decisions(w))
                     for key in [
                         "idle",
                         "frozen",
@@ -54,6 +75,9 @@ def export(folder: Path):
                         "utf8",
                     )
     public = {k: cfg[k] for k in ("seed", "count", "codes", "arms", "side", "warm")}
+    public["plans"] = cfg.get("plans", False)
+    public["frontload"] = cfg.get("frontload", False)
+    public["dose"] = cfg.get("dose", 1)
     html = Path(__file__).with_suffix(".html").read_text("utf8")
     (view / "index.html").write_text(
         html.replace("/*SETTINGS*/", json.dumps(public)), "utf8"

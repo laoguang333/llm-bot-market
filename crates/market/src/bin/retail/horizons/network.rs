@@ -5,12 +5,12 @@ const WIDTHS: [usize; 4] = [1, 6, 30, 180];
 const D: usize = 36;
 
 #[derive(Deserialize)]
-struct Layer {
+pub(super) struct Layer {
     weight: Vec<f32>,
     bias: Vec<f32>,
 }
 impl Layer {
-    fn valid(&self, input: usize, output: usize) -> bool {
+    pub(super) fn valid(&self, input: usize, output: usize) -> bool {
         self.bias.len() == output
             && self.weight.len() == input * output
             && self
@@ -19,7 +19,7 @@ impl Layer {
                 .chain(&self.bias)
                 .all(|x| x.is_finite() && x.abs() < 1e4)
     }
-    fn apply<const I: usize, const O: usize>(&self, x: &[f32; I]) -> [f32; O] {
+    pub(super) fn apply<const I: usize, const O: usize>(&self, x: &[f32; I]) -> [f32; O] {
         std::array::from_fn(|j| {
             self.weight[j * I..(j + 1) * I]
                 .iter()
@@ -188,7 +188,7 @@ fn mirror(i: usize) -> usize {
     i / 5 * 5 + 4 - i % 5
 }
 
-fn draw(logits: &[f32], u: f32) -> usize {
+pub(super) fn draw(logits: &[f32], u: f32) -> usize {
     let m = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let mut p = [0.; BINS];
     let mut sum = 0.;
