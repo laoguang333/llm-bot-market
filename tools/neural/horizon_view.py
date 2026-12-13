@@ -18,12 +18,18 @@ def decisions(w):
     result = []
     current = [None] * 4
     signals = []
+    estimates = [None] * 4
+    trend = []
     for t, r in enumerate(live):
         for j, (i, slot, anchor, *plan) in enumerate(r["plans"]["starts"]):
             if slot == 0:
                 state[i] = [t + 1, anchor, *plan[4:]]
                 if "signals" in r["plans"]:
                     current[i] = r["plans"]["signals"][j]
+                if "trend" in r["plans"]:
+                    estimates[i] = r["plans"]["trend"][j]
+        if estimates[0] is not None:
+            trend.append(estimates.copy())
         if current[0] is not None:
             signals.append(current.copy())
         result.append(
@@ -36,12 +42,20 @@ def decisions(w):
     if signals:
         assert len(signals) == len(live)
         out["signals"] = signals
+        if trend:
+            assert len(trend) == len(signals)
+            out["trend"] = trend
         for name, rows in (("idle", w["idle"]), ("adaptive", w["adaptive"]["bars"])):
             # Both chart intervals use actual pre-decision values, including warmup.
             out[name + "Signal"] = {
                 str(period): [r["plans"]["signals"][i][:3] for r in rows[::period]]
                 for period, i in ((1, 1), (5, 2))
             }
+            if trend:
+                out[name + "Trend"] = {
+                    str(period): [r["plans"]["trend"][i] for r in rows[::period]]
+                    for period, i in ((1, 1), (5, 2))
+                }
         out["single"] = [[r["bar"][3] for r in live[60:110]]] + [
             [bar[3] for bar, _ in path] for path in w["isolated"]
         ]

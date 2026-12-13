@@ -1,6 +1,8 @@
 //! Streaming counterpart of memory_features.py. Only a native close advances the clock.
 use super::*;
 use network::{draw, Layer};
+#[path = "outlook.rs"]
+mod outlook;
 
 const WARM: usize = 156;
 const K: usize = 15;
@@ -17,6 +19,10 @@ pub(in super::super) enum Policy {
     Timing,
     Limits,
     Execution,
+    Pressure,
+    Indicator,
+    Joint,
+    Cascade,
 }
 impl Policy {
     fn index(self) -> usize {
@@ -172,6 +178,8 @@ pub(in super::super) struct Learned {
     code: String,
     warm: usize,
     heads: [Head; 4],
+    #[serde(skip)]
+    outlook: Option<Box<outlook::Bundle>>,
 }
 
 fn reverse(k: usize) -> usize {
@@ -286,6 +294,15 @@ fn adjust(raw: &mut [i64; 24], delta: [f32; 20], policy: Policy) {
 }
 
 impl Learned {
+    pub(in super::super) fn prepare_policy(&mut self, root: &Path, policy: Policy) -> Result<()> {
+        if !self.supports(policy) {
+            self.outlook = Some(outlook::Bundle::load(&root.join("retail-outlook"), self)?);
+        }
+        Ok(())
+    }
+    pub(super) fn supports(&self, policy: Policy) -> bool {
+        !policy.forecast() || self.outlook.is_some()
+    }
     pub(in super::super) fn load(dir: &Path, code: &str) -> Result<Self> {
         let m: Self = serde_json::from_slice(&fs::read(dir.join(format!("{code}.json")))?)?;
         ensure!(
@@ -322,10 +339,12 @@ impl Learned {
         // Identical short model until this clock, independently, has 156 closes.
         let index = if warm { policy.index() } else { 0 };
         let inputs = h.normalize(&x, index);
-        let scores = if bars.len() >= h.history {
-            h.logits(&inputs, index)
+        let (scores, trend) = if warm && policy.forecast() {
+            self.outlook.as_ref().unwrap().clocks[i].predict(&inputs, h.bias, policy)
+        } else if bars.len() >= h.history {
+            (h.logits(&inputs, index), None)
         } else {
-            h.bias
+            (h.bias, None)
         };
         let k = draw(&scores, draws[0]);
         let pool = &h.plans[k];
@@ -337,6 +356,7 @@ impl Learned {
         Choice {
             raw,
             signal: [x[32], x[34], x[38], k as f32],
+            trend: trend.map(|p| p.map(|v| (10000. * v).round() as u16)),
         }
     }
 }

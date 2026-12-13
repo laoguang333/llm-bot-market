@@ -23,6 +23,9 @@ aside{line-height:1.9}summary{cursor:pointer}#error{color:#a22} .tabs{gap:4px}
 #clocks small{display:block}#clocks b{font-weight:600}
 #signals{color:#36536d;font-size:13px;min-height:28px}#jump{padding:2px 8px;font-size:12px;margin-left:10px}
 #clockRows .peak{background:#fff1da;color:#834209}
+#outlook{margin:4px 0 12px;padding:10px 14px;background:#f0f6fa;border-left:3px solid #317696;display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:#294963}
+#outlook label{font-size:13px;display:flex;align-items:center;gap:8px}
+#outlook select{padding:4px 8px}#outlook b{font-weight:600}#futureRead{font-size:13px}#laterRead{margin-left:auto}
 #clockMinute{font:inherit;border:1px solid #cbd5df;border-radius:4px;width:68px;padding:3px 6px}
 #clocks button{padding:3px 8px}#clocks .done{color:#16776e;background:#ecf8f4}
 table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0 8px}
@@ -53,6 +56,7 @@ td:first-child,th:first-child{text-align:left}
 <p id="note"></p><div id="error" role="alert"></div>
 <div id="read">移动光标查看每根 K 线</div>
 <div id="signals" hidden><span id="values"></span><button id="jump">下一次连续背离</button></div>
+<div id="outlook" hidden><label>预测跨度<select id="ahead"><option value="0">3 根</option><option value="1" selected>6 根</option><option value="2">12 根</option></select></label><b id="forecastTime"></b><span id="futureRead"></span><small id="laterRead"></small></div>
 <div id="plot" role="img" aria-label="模拟价格、对照收盘和实际成交量"></div>
 <small>滚轮缩放，拖动平移。点击图例可隐藏或恢复各条路径。红涨绿跌，纵轴为模拟报价点。</small>
 <div id="clocks" hidden>
@@ -60,7 +64,7 @@ td:first-child,th:first-child{text-align:left}
 <button id="earlier">上一分钟</button>
 <input type="number" min="1" max="310" id="clockMinute" aria-label="查看第几分钟的计划">
 <button id="later">下一分钟</button></div></div>
-<table><thead><tr><th>决策周期</th><th>计划起始分钟</th><th>锚定价</th><th id="signalTitle" hidden>决策时 DIF / DEA</th><th id="recordTitle" hidden>连续背离</th><th>急买</th><th>急卖</th><th>慢买</th><th>慢卖</th></tr></thead>
+<table><thead><tr><th>决策周期</th><th>计划起始分钟</th><th>锚定价</th><th id="signalTitle" hidden>决策时 DIF / DEA</th><th id="recordTitle" hidden>连续背离</th><th id="trendTitle" hidden></th><th>急买</th><th>急卖</th><th>慢买</th><th>慢卖</th></tr></thead>
 <tbody id="clockRows"></tbody></table>
 <small>每格为剩余手数与买价上限或卖价下限。移动光标看所选 K 线起始分钟的计划，10 秒账户只展示该分钟第一份计划。剩余量包括还未轮到执行的部分。</small>
 </div>
@@ -73,6 +77,7 @@ td:first-child,th:first-child{text-align:left}
 </div>
 </section>
 <aside><details><summary>实验口径与读图方法</summary>
+<div id="outlookNote" hidden>预测跨度按每个账户自己的 K 线计算。概率从左到右为 DIF、DEA。上行指到期高于决策时，超出横盘指高于从决策时起价格保持不变时的指标值。事后方向从本路径后续收线读取，供复核，未用于下单。表格保留各账户原计划的预测。只有“预测再下单”组将预测概率直接用于修正本次订单分布，单独学习指标和联合学习组通过共同训练影响下单。<br></div>
 <div id="memoryNote" hidden>四个账户各自预热至少 156 根。MACD（24、52、9）副图显示每根 K 线开头已知的上一根收线值。表格按各自周期最近一次决策记录。DIF 同侧时，收盘峰值高过前一纪录而对应 DIF 减弱计一次顶背离，底背离对称。峰谷等两根收线确认，DIF 过零重置。短历史和长历史对照只记录这些指标，其他模型把指标用于判断。<br>
 同刻首次操作取此前一直未交易的大户在该时点操作一波，与无大户路径比较。它和连续操作分支的起始价可能不同。前波影响等于本波新增影响减去同刻首次操作的新增影响，负值表示前几波让这一次更难推动。</div>
 每条 K 线来自独立账户在同一订单簿的实际撮合。横轴为预热后的第几分钟，从 1 开始。5 分钟线由连续五根 1 分钟线合成，标在末分钟。<br>
@@ -92,7 +97,7 @@ const chart=echarts.init($("plot"),null,{renderer:"canvas"});
 const up="#c04743",down="#128274",navy="#235b96",gold="#c58124",pink="#893cab";
 let key,world,mode="live",period=1,wave=4;
 if(cfg.policies){
- Object.assign(names,{local:"短历史",history:"长历史",macd:"长历史 + MACD",timing:"再学执行节奏",limits:"再学限价",execution:"节奏与限价都学习"});
+ Object.assign(names,{local:"短历史",history:"长历史",macd:"长历史 + MACD",timing:"再学执行节奏",limits:"再学限价",execution:"节奏与限价都学习",pressure:"远期订单流与回撤",indicator:"远期指标",joint:"联合学习",cascade:"预测再下单"});
  $("policyLabel").hidden=$("signalTitle").hidden=$("recordTitle").hidden=$("memoryNote").hidden=false;
 }
 if(cfg.plans){
@@ -102,6 +107,12 @@ if(cfg.plans){
  if(cfg.policies){
    document.title="长历史与逐波阻力 · 盘口回放";
    document.querySelector("h1").textContent="五波操作与 MACD 背离";
+   if(cfg.policies.cascade){
+     document.title="指标预测与逐波阻力 · 盘口回放";
+     document.querySelector("h1").textContent="指标预测与五波操作";
+     $("outlookNote").hidden=false;
+     names.macd="基准 · 只学下一根";
+   }
    $("experiment").textContent="期货模拟研究  /  四个独立周期  /  预热 "+fmt(cfg.warm)+" 分钟";
  }
  names.multi="四个独立周期";
@@ -113,7 +124,7 @@ function opts(id,items,pref){
   if(items.includes(pref)) $(id).value=String(pref);
   $(id).onchange=load;
 }
-const initialPolicy=cfg.policies?.macd?"macd":cfg.policies?.execution?"execution":Object.keys(cfg.policies||{})[0];
+const initialPolicy=cfg.policies?.cascade?"cascade":cfg.policies?.macd?"macd":cfg.policies?.execution?"execution":Object.keys(cfg.policies||{})[0];
 opts("code",cfg.codes,"p");opts("arm",cfg.policies?.[initialPolicy]||cfg.arms,cfg.frontload||cfg.policies?"private":"multi");
 if(cfg.policies){
   opts("policy",Object.keys(cfg.policies),initialPolicy);
@@ -151,6 +162,20 @@ function paint(){
  const t=rows.map((_,i)=>(i+1)*period);
  const context=!w.signals?null:mode==="live"?t.map(n=>w.signals[n-period][period===1?1:2]):w[mode+"Signal"][period];
  $("signals").hidden=!context;
+ const estimates=!w.trend?null:mode==="live"?t.map(n=>w.trend[n-period][period===1?1:2]):w[mode+"Trend"][period];
+ $("outlook").hidden=$("trendTitle").hidden=!estimates;
+ const ahead=()=>Number($("ahead").value);
+ const span=()=>[3,6,12][ahead()];
+ const probabilities=(x,b=0)=>x.slice(ahead()*4+b,ahead()*4+b+2).map(v=>(v/100).toFixed(1)+"%").join(" / ");
+ function forecast(i){
+   if(!estimates)return;
+   const next=i+span(),obs=context[next],current=context[i];
+   const delta=k=>obs[k]>current[k]?"↑":obs[k]<current[k]?"↓":"持平";
+   $("forecastTime").textContent="第 "+(i*period+1)+" 分钟开头 · "+(span()*period)+" 分钟后";
+   $("futureRead").textContent="DIF / DEA　上行 "+probabilities(estimates[i])+"　超出横盘 "+probabilities(estimates[i],2);
+   $("laterRead").textContent=obs?"事后核对 · 第 "+(next*period)+" 分钟收线　DIF "+delta(0)+"　DEA "+delta(1):"后续记录不足";
+   $("trendTitle").textContent=span()+" 根后上行 · DIF / DEA";
+ }
  const sum=(f)=>src.reduce((s,r)=>s+f(r),0);
  const addCards=cards=>$("cards").innerHTML=cards.map(([k,v])=>'<div class="card"><small>'+k+'</small><b>'+v+'</b></div>').join("");
  const line=(name,z,color,type="solid",width=1.5)=>({type:"line",name,data:z,showSymbol:false,silent:true,itemStyle:{color},lineStyle:{color,type,width},emphasis:{disabled:true}});
@@ -175,6 +200,10 @@ function paint(){
     if(w.single){
        const solo=(w.single[wave][29]-w.idle[begin+29][3])*side;
        $("note").textContent+=" 同刻首次操作会额外推动 "+signed(solo)+" 点，前波影响 "+signed(extra-solo)+" 点。";
+       if(cfg.policies?.cascade){
+         const other=Math.max(0,...w.single[wave].slice(30,50).map(c=>(w.single[wave][29]-c)*side));
+         $("note").textContent+=" 停手后最大回吐 "+fmt(pull)+" 点，同刻首次操作回吐 "+fmt(other)+" 点。";
+       }
     }
     if(cfg.plans){
        $("wavePanel").querySelectorAll("button").forEach((b,i)=>b.classList.toggle("on",i===wave));
@@ -217,6 +246,7 @@ function paint(){
        if(w.signals){
          const [dif,dea,run]=w.signals[m][j];
          observation="<td>"+fmt(dif)+" / "+fmt(dea)+"</td><td"+(Math.abs(run)>=2?' class="peak"':"")+">"+divergence(run)+"</td>";
+         if(w.trend)observation+="<td>"+probabilities(w.trend[m][j])+"</td>";
        }
        return (done?'<tr class="done">':"<tr>")+"<td>"+["10 秒","1 分钟","5 分钟","30 分钟"][j]+(done?" · 等待收线":"")+"</td><td>"+start+"</td><td>"+fmt(px)+"</td>"+observation+
        v.slice(4).map((q,k)=>"<td><b>"+fmt(q)+"</b> 手 · "+fmt(v[k])+"</td>").join("")+"</tr>";
@@ -228,6 +258,7 @@ function paint(){
  let cursor=0;
  function inspect(i){
    cursor=i;
+   forecast(i);
    read(i);
    if(context){
      const [d,a,n]=context[i];
@@ -235,6 +266,7 @@ function paint(){
    }
    if(cfg.plans&&mode==="live")inspectMinute(t[i]-period);
  }
+ $("ahead").onchange=()=>{forecast(cursor);if(mode==="live")inspectMinute(Number($("clockMinute").value)-1);};
  inspect(mode==="live"&&cfg.plans?(60+wave*50)/period:rows.length-1);
  if(context){
    const repeated=t.map((_,i)=>i).filter(i=>Math.abs(context[i][2])>=2&&context[i][2]!==context[i-1]?.[2]);

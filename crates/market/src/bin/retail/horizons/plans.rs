@@ -27,6 +27,7 @@ struct Choice {
     raw: [i64; 24],
     // Reference-path signals travel with the plan on frozen branches.
     signal: [f32; 4],
+    trend: Option<[u16; 12]>,
 }
 #[derive(Clone, Copy, Default)]
 pub(super) struct Selection {
@@ -41,6 +42,9 @@ pub(super) struct Progress {
     // In the same order as starts: DIF, DEA, signed divergence run, class.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     signals: Vec<[f32; 4]>,
+    // Predicted probabilities (basis points) from the plan's original decision.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    trend: Vec<[u16; 12]>,
     fills: [[i64; 4]; 4],
     expired: [[i64; 4]; 4],
     // Half seconds spent fully filled before the next close, by clock.
@@ -235,6 +239,7 @@ impl<'a> Agents<'a> {
         let Some(policy) = job.policy else {
             anyhow::bail!("missing history policy")
         };
+        ensure!(models.supports(policy), "missing outlook weights");
         Self::init(Predictor::Memory(models, policy), job)
     }
     fn init(predictor: Predictor<'a>, job: Job) -> Result<Self> {
@@ -310,6 +315,9 @@ impl<'a> Agents<'a> {
             }
             if matches!(self.predictor, Predictor::Memory(..)) {
                 progress.signals.push(selected.choices[i].signal);
+                if let Some(prediction) = selected.choices[i].trend {
+                    progress.trend.push(prediction);
+                }
             }
             let start = std::array::from_fn(|j| w.a[quote_id(w.population + 1, i, j)].pos);
             let mut p = Plan::make(

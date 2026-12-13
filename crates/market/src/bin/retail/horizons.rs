@@ -506,11 +506,13 @@ pub(crate) fn run(root: &Path, code: &str, independent: bool) -> Result<()> {
         let mut learned = None;
         for line in io::stdin().lock().lines() {
             let job: Job = serde_json::from_str(&line?)?;
-            let bg = if job.policy.is_some() {
+            let bg = if let Some(policy) = job.policy {
                 if learned.is_none() {
                     learned = Some(plans::Learned::load(&root.join("retail-memory"), code)?);
                 }
-                plans::Agents::learned(learned.as_ref().unwrap(), job)?
+                let models = learned.as_mut().unwrap();
+                models.prepare_policy(root, policy)?;
+                plans::Agents::learned(models, job)?
             } else {
                 if legacy.is_none() {
                     legacy = Some(plans::Models::load(&root.join("retail-plans"), code)?);

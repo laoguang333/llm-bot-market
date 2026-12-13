@@ -114,6 +114,12 @@ def verify(w):
                 trace = row["plans"]
                 assert len(trace["starts"]) == len(trace["signals"])
                 assert all(0 <= item[3] < 15 for item in trace["signals"])
+                if j["policy"] in ("indicator", "joint", "cascade"):
+                    assert len(trace["trend"]) == len(trace["starts"])
+                    assert all(
+                        len(p) == 12 and all(0 <= v <= 10000 for v in p)
+                        for p in trace["trend"]
+                    )
     assert len(w["without_fifth"]) == 50 and all(
         x["whale"] == 0 for x in w["without_fifth"]
     )
@@ -155,7 +161,18 @@ def main():
     p.add_argument("--side", nargs="+", type=int, choices=[1, -1], default=[1])
     p.add_argument(
         "--policy",
-        choices=["local", "history", "macd", "timing", "limits", "execution"],
+        choices=[
+            "local",
+            "history",
+            "macd",
+            "timing",
+            "limits",
+            "execution",
+            "pressure",
+            "indicator",
+            "joint",
+            "cascade",
+        ],
         help="Matched long-history experiment. Requires --plans and 156 warmup half hours.",
     )
     p.add_argument(

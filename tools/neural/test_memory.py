@@ -89,6 +89,8 @@ class LongHistory(unittest.TestCase):
         rows = [minute(i) for i in range(310)]
         ref = [[100, 100, 99, 99, 1] for _ in range(50)]
         single = [([100, 103, 99, 103, 1], 0) for _ in range(50)]
+        single[30][0][3] = 99
+        single[49][0][3] = 105
         w = {
             "live": rows,
             "idle": rows,
@@ -98,8 +100,10 @@ class LongHistory(unittest.TestCase):
             "job": {"direction": 1, "dose": 10},
         }
         events = waves(w)["waves"]
+        self.assertEqual([v["solo_dip"] for v in events], [0, 4, 4, 4, 4])
         self.assertEqual([v["previous_effect"] for v in events], [0, -2, -2, -2, -3])
         w["job"]["direction"] = -1
+        self.assertEqual(waves(w)["waves"][-1]["solo_dip"], 2)
         self.assertEqual(
             [v["previous_effect"] for v in waves(w)["waves"]], [0, 2, 2, 2, 3]
         )

@@ -63,10 +63,12 @@ class History:
         return offset
 
 
-def collect(t, tick, rng, history, parts):
+def collect(t, tick, rng, history, parts, tape=None):
     for ix in grids(t):
         raw = measured(t, ix, tick, rng)
         offset = history.append(raw[0], t["contract"][ix[0]])
+        if tape is not None:
+            tape.capture(raw, t["contract"][ix[0]], t["day"][ix[0]])
         for out, (h, n) in zip(parts, CLOCKS, strict=True):
             rows = samples(raw, h, n)
             if rows is None:
@@ -77,7 +79,7 @@ def collect(t, tick, rng, history, parts):
             out.append((x, p, sparse, np.full(len(x), t["day"][ix[0]]), spot))
 
 
-def prepare(db, code, dest):
+def prepare(db, code, dest, outlook=False):
     early, sha = early_archive(code)
     current, latest = quotes(db, code)
     t = read_quotes(db, early)
@@ -89,14 +91,21 @@ def prepare(db, code, dest):
     rng = np.random.default_rng(883111)
     parts = [[] for _ in CLOCKS]
     history = History()
+    tape = None
+    if outlook:
+        from outlook_data import Tape, supervision
+
+        tape = Tape()
     for batch in (t, current):
         on = (batch["a"] > batch["b"]) & (batch["b"] > 0) & (batch["a"] < 1e6)
         for key in ("b", "a", "px"):
             z = batch[key][on] / tick
             assert np.allclose(z, np.rint(z), atol=1e-6, rtol=0)
-        collect(batch, tick, rng, history, parts)
+        collect(batch, tick, rng, history, parts, tape)
     del batch, t, current
     close = np.concatenate(history.closes)
+    if tape is not None:
+        blocks = tape.arrays()
     info = []
     for group, (h, n) in zip(parts, CLOCKS, strict=True):
         x, p, sparse, day, spot = (np.concatenate(c) for c in zip(*group, strict=True))
@@ -110,7 +119,11 @@ def prepare(db, code, dest):
         y, vol, side = targets(p, fit)
         assert np.isfinite(x).all() and np.abs(p).max() < 10_000_000
         assert fit.any() and (sparse & ~fit).any()
-        np.savez(dest / f"{code}-{h}.npz", x=x, p=p, y=y, day=day, sparse=sparse)
+        aux = {}
+        if tape is not None:
+            assert np.array_equal(blocks[spot, 5], day)
+            aux = supervision(blocks, close, extra, k, spot, SPLIT)
+        np.savez(dest / f"{code}-{h}.npz", x=x, p=p, y=y, day=day, sparse=sparse, **aux)
         info.append(
             {
                 "seconds": h // 2,
@@ -140,8 +153,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dest", type=Path, default=DATA)
     parser.add_argument("--codes", nargs="+", choices=CODES, default=CODES)
+    parser.add_argument(
+        "--outlook", action="store_true", help="Also prepare 3, 6 and 12-bar targets"
+    )
     args = parser.parse_args()
+    if args.outlook and args.dest == DATA:
+        args.dest = ROOT / "runs/plan-outlook-data"
     args.dest.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(config={"threads": 3}) as connection:
         for product in args.codes:
-            prepare(connection, product, args.dest)
+            prepare(connection, product, args.dest, args.outlook)

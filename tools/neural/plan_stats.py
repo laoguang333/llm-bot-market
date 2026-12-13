@@ -91,8 +91,14 @@ def waves(w):
                 else [(r["bar"], r["whale"]) for r in live[t : t + 50]]
             )
             solo = sign * (single[29][0][3] - w["idle"][t + 29]["bar"][3])
+            # Each pause is measured from its own last trade-minute close.
+            # Comparing waves 1 and 5 alone confounds clock phase with history.
+            solo_dip = max(
+                [0] + [sign * (single[29][0][3] - bar[3]) for bar, _ in single[30:50]]
+            )
             results[-1].update(
                 solo=solo,
+                solo_dip=solo_dip,
                 previous_effect=effect - solo,
                 solo_qty=sign * sum(r[1] for r in single),
             )
