@@ -1,0 +1,177 @@
+"""Multi-scale background, matched interventions and finite-capital round trips."""
+
+import argparse
+import gzip
+import json
+import os
+import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from acceptance_run import BIN, CODES, OUT, ROOT
+from retail_run import windows_build_budget
+
+ARMS = ["short", "multi", "retail", "maker", "private"]
+SCALE = json.loads((OUT / "scale.json").read_text("utf8"))
+
+
+def spec(code, arm, seed, side, args):
+    s = SCALE[code]
+    # One quarter of the old population, rounded to an integral cohort. Do
+    # not subtract a test trader's future volume from its counterparties.
+    retail = (
+        0
+        if arm in ("short", "multi")
+        else 4000 * max(1, round(s["population"] / 16000))
+    )
+    size = s["doses"][args.dose - 1]
+    return {
+        "seed": seed,
+        "short": arm == "short",
+        "retail": retail,
+        "makers": 2 if arm in ("maker", "private") else 0,
+        "private": arm == "private",
+        "background_bps": round(10000 * (1 - retail / s["population"])),
+        "direction": side,
+        "dose": size,
+        "capital": round(size * 5 * 1000 * args.funding),
+        "warm": args.warm,
+        "audit": args.audit,
+        "idle_only": args.idle_only,
+    }
+
+
+def verify(w):
+    j = w["job"]
+    idle = w["idle"]
+    assert len(idle) == 480 and all(r["whale"] == 0 for r in idle)
+    branches = (
+        ["idle"]
+        if j["idle_only"]
+        else ["idle", "live", "frozen", "relative", "even", "adaptive"]
+    )
+    for key in branches:
+        finite = key in ("even", "adaptive")
+        data = w[key]["bars"] if finite else w[key]
+        assert len(data) == (480 if finite or key == "idle" else 310)
+        assert data[:60] == idle[:60]
+        for t, r in enumerate(data):
+            o, h, l, c, v = r["bar"]
+            assert l > 0 and l <= min(o, c) <= max(o, c) <= h and v == sum(r["flow"])
+            assert 0 <= r["quotes"] <= 120
+            # A funded bot can open and be liquidated within the same minute.
+            # Unlike the signed inventory change, turnover then counts both sides.
+            gross, net = r["flow"][6], abs(r["whale"])
+            assert sum(r["counterpart"]) == gross
+            assert gross >= net and (gross - net) % 2 == 0
+            assert finite or gross == net
+            assert r["scalper_sides"] >= r["counterpart"][1]
+            if j["makers"] == 0:
+                assert r["scalper_sides"] == r["scalper_pos"] == r["scalper_mark"] == 0
+            assert t == 0 or o == data[t - 1]["bar"][3]
+            if key in ("frozen", "relative"):
+                assert r["requested"] == idle[t]["requested"]
+            if key in ("live", "frozen", "relative"):
+                assert j["direction"] * r["whale"] >= 0
+                if t < 60 or (t - 60) % 50 >= 30:
+                    assert r["whale"] == 0
+            if j["retail"] == 0:
+                assert r["flow"][4:6] == [0, 0]
+            if j["short"]:
+                assert r["flow"][1:4] == [0, 0, 0]
+        if finite:
+            desk = w[key]["desk"]
+            assert sum(r["whale"] for r in data) == desk["residual"]
+            assert sum(r["flow"][6] for r in data) == desk["opened"] + desk["closed"]
+            assert desk["opened"] <= 5 * j["dose"] and desk["closed"] <= desk["opened"]
+            assert desk["fees"] == 0.5 * (desk["opened"] + desk["closed"])
+            assert (
+                desk["residual"] == (desk["opened"] - desk["closed"]) * j["direction"]
+            )
+            assert (desk["net_flat"] is not None) == (
+                desk["residual"] == 0 and desk["opened"] > 0
+            )
+            if desk["net_flat"] is not None:
+                assert (
+                    desk["net_flat"]
+                    == (desk["exit_value"] - desk["entry_value"]) * j["direction"]
+                    - desk["fees"]
+                )
+    if j["idle_only"]:
+        return
+    assert len(w["without_fifth"]) == 50 and all(
+        x["whale"] == 0 for x in w["without_fifth"]
+    )
+    assert w["without_fifth"][0]["bar"][0] == w["live"][259]["bar"][3]
+
+
+def run(code, arm, seed, side, args):
+    job = spec(code, arm, seed, side, args)
+    cmd = [str(args.binary), "horizons", str(args.models), code]
+    p = subprocess.run(
+        cmd, input=json.dumps(job) + "\n", text=True, capture_output=True, check=False
+    )
+    if p.returncode:
+        raise RuntimeError(f"{code} {arm} {seed} {side}: {p.stderr}")
+    w = json.loads(p.stdout)
+    assert w["job"] == job
+    verify(w)
+    name = f"{code}-{arm}-{seed}-{side:+d}.json.gz"
+    (args.dest / name).write_bytes(
+        gzip.compress(p.stdout.encode(), compresslevel=2, mtime=0)
+    )
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("dest", type=Path)
+    p.add_argument("--codes", nargs="+", choices=CODES, default=CODES)
+    p.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
+    p.add_argument("--side", nargs="+", type=int, choices=[1, -1], default=[1])
+    p.add_argument("--dose", type=int, choices=[1, 2], default=1)
+    p.add_argument("--warm", type=int, default=180)
+    p.add_argument("--funding", type=float, default=1.05)
+    p.add_argument("--seed", type=int, default=97001)
+    p.add_argument("--count", type=int, default=8)
+    p.add_argument("--workers", type=int, default=8)
+    p.add_argument("--binary", type=Path, default=BIN)
+    p.add_argument("--models", type=Path, default=ROOT / "models")
+    p.add_argument("--audit", action="store_true")
+    p.add_argument("--idle-only", action="store_true")
+    a = p.parse_args()
+    n = min(
+        a.workers, windows_build_budget() if os.name == "nt" else os.cpu_count() or 1
+    )
+    if (
+        n <= 0
+        or a.count <= 0
+        or any(len(set(v)) != len(v) for v in [a.codes, a.arms, a.side])
+    ):
+        p.error("invalid or duplicate jobs")
+    a.dest.mkdir(exist_ok=True, parents=True)
+    jobs = [
+        (c, arm, k, s, a)
+        for k in range(a.seed, a.seed + a.count)
+        for c in a.codes
+        for arm in a.arms
+        for s in a.side
+    ]
+    start = time.monotonic()
+    with ThreadPoolExecutor(n) as pool:
+        for f in [pool.submit(run, *j) for j in jobs]:
+            f.result()
+    manifest = {
+        **vars(a),
+        "workers": n,
+        "seconds": time.monotonic() - start,
+        "jobs": len(jobs),
+    }
+    (a.dest / "run.json").write_text(
+        json.dumps(manifest, default=str, indent=2), "utf8"
+    )
+    print(len(jobs), "markets", n, "workers", round(manifest["seconds"], 2), "seconds")
+
+
+if __name__ == "__main__":
+    main()

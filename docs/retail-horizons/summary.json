@@ -1,0 +1,5825 @@
+{
+  "run": {
+    "codes": [
+      "v",
+      "l",
+      "pp",
+      "p",
+      "bu"
+    ],
+    "arms": [
+      "short",
+      "multi",
+      "retail",
+      "maker",
+      "private"
+    ],
+    "side": [
+      1,
+      -1
+    ],
+    "dose": 1,
+    "warm": 300,
+    "funding": 1.05,
+    "seed": 97001,
+    "count": 8,
+    "workers": 8,
+    "audit": false,
+    "idle_only": false,
+    "seconds": 53.2917411000235,
+    "jobs": 400
+  },
+  "short": {
+    "idle": {
+      "v": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 0.3679595713814399,
+          "path": 0.17098791391659698,
+          "volatility": 0.8743471954888636,
+          "volume": 1.9612580453427297,
+          "price": 0.4710982269289669,
+          "all": 0.8436381815324077
+        },
+        "limits": {
+          "candle": 1.740555615249577,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.7427125754760467
+        },
+        "events": {
+          "bull": {
+            "count": 29,
+            "rate": 0.015104166666666667,
+            "eligible": 1920,
+            "up": 0.3793103448275862,
+            "down": 0.3793103448275862,
+            "sideways": 0.2413793103448276,
+            "oscillating": 0.2413793103448276,
+            "stand": 0.4827586206896552,
+            "volume_up": 0.4827586206896552,
+            "immediate_volume": 1.5299218978500244,
+            "post_volume": 1.0114460163284686
+          },
+          "break": {
+            "count": 127,
+            "rate": 0.06614583333333333,
+            "eligible": 1920,
+            "up": 0.41732283464566927,
+            "down": 0.23622047244094488,
+            "sideways": 0.3464566929133858,
+            "oscillating": 0.2992125984251969,
+            "stand": 0.6614173228346457,
+            "volume_up": 0.41732283464566927,
+            "immediate_volume": 1.1290062632714304,
+            "post_volume": 0.9538188663805869
+          }
+        },
+        "average_distance": 0.8436381815324077,
+        "volume": 3393.0,
+        "reference_volume": 3476.5,
+        "volume_ratio": 0.9759815906802819,
+        "flows": [
+          15035265,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "spread": 1.1662413194444445,
+        "side_depth": 141.8565256076389,
+        "two_sided": 1.0,
+        "background_fill": 0.9806479532636706
+      },
+      "l": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 0.38131560747693555,
+          "path": 0.17667602047487194,
+          "volatility": 1.2123084776660704,
+          "volume": 2.856726907260995,
+          "price": 0.5901000352059592,
+          "all": 1.1567567532197183
+        },
+        "limits": {
+          "candle": 1.1020122797437921,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.5
+        },
+        "events": {
+          "bull": {
+            "count": 26,
+            "rate": 0.013541666666666667,
+            "eligible": 1920,
+            "up": 0.46153846153846156,
+            "down": 0.2692307692307692,
+            "sideways": 0.2692307692307692,
+            "oscillating": 0.15384615384615385,
+            "stand": 0.46153846153846156,
+            "volume_up": 0.38461538461538464,
+            "immediate_volume": 1.206469467035655,
+            "post_volume": 0.9674248370923544
+          },
+          "break": {
+            "count": 126,
+            "rate": 0.065625,
+            "eligible": 1920,
+            "up": 0.35714285714285715,
+            "down": 0.23015873015873015,
+            "sideways": 0.4126984126984127,
+            "oscillating": 0.3253968253968254,
+            "stand": 0.6825396825396826,
+            "volume_up": 0.42857142857142855,
+            "immediate_volume": 1.0543522081176908,
+            "post_volume": 0.9945788332927051
+          }
+        },
+        "average_distance": 1.1567567532197183,
+        "volume": 1188.5,
+        "reference_volume": 1453.0,
+        "volume_ratio": 0.8179628355127323,
+        "flows": [
+          4987531,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "spread": 1.4430164930555556,
+        "side_depth": 25.578607855902778,
+        "two_sided": 1.0,
+        "background_fill": 0.9793288767192146
+      },
+      "pp": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 0.6323465267766827,
+          "path": 0.24191492428198613,
+          "volatility": 1.1644025301817553,
+          "volume": 3.0226085820064985,
+          "price": 0.6795546604134747,
+          "all": 1.2653181408117307
+        },
+        "limits": {
+          "candle": 1.0390498835393946,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.575301535475024
+        },
+        "events": {
+          "bull": {
+            "count": 20,
+            "rate": 0.010416666666666666,
+            "eligible": 1920,
+            "up": 0.1,
+            "down": 0.5,
+            "sideways": 0.4,
+            "oscillating": 0.35,
+            "stand": 0.2,
+            "volume_up": 0.7,
+            "immediate_volume": 1.0711454567664733,
+            "post_volume": 1.0411523331108743
+          },
+          "break": {
+            "count": 85,
+            "rate": 0.044270833333333336,
+            "eligible": 1920,
+            "up": 0.3764705882352941,
+            "down": 0.2823529411764706,
+            "sideways": 0.3411764705882353,
+            "oscillating": 0.29411764705882354,
+            "stand": 0.6470588235294118,
+            "volume_up": 0.4588235294117647,
+            "immediate_volume": 1.0475262913257555,
+            "post_volume": 0.9853222267006762
+          }
+        },
+        "average_distance": 1.2653181408117307,
+        "volume": 1419.0,
+        "reference_volume": 1919.0,
+        "volume_ratio": 0.7394476289734236,
+        "flows": [
+          5766772,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "spread": 1.4910243055555557,
+        "side_depth": 25.986126302083335,
+        "two_sided": 1.0,
+        "background_fill": 0.9703541469935164
+      },
+      "p": {
+        "passed": false,
+        "event_pass": null,
+        "scores": {
+          "candle": 0.5328384163076603,
+          "path": 0.19947400868108614,
+          "volatility": 1.432296845443772,
+          "volume": 2.504199461043893,
+          "price": 0.721536423477506,
+          "all": 1.1672021828691028
+        },
+        "limits": {
+          "candle": 1.4354468810219647,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.567836010051949
+        },
+        "events": {
+          "bull": {
+            "count": 21,
+            "rate": 0.0109375,
+            "eligible": 1920,
+            "up": 0.5714285714285714,
+            "down": 0.09523809523809523,
+            "sideways": 0.3333333333333333,
+            "oscillating": 0.2857142857142857,
+            "stand": 0.6666666666666666,
+            "volume_up": 0.3333333333333333,
+            "immediate_volume": 1.6225749075355709,
+            "post_volume": 0.9594966657537436
+          },
+          "break": {
+            "count": 130,
+            "rate": 0.06770833333333333,
+            "eligible": 1920,
+            "up": 0.35384615384615387,
+            "down": 0.3153846153846154,
+            "sideways": 0.33076923076923076,
+            "oscillating": 0.24615384615384617,
+            "stand": 0.6076923076923076,
+            "volume_up": 0.47692307692307695,
+            "immediate_volume": 1.016792314727786,
+            "post_volume": 1.0456309593577928
+          }
+        },
+        "average_distance": 1.1672021828691028,
+        "volume": 1188.5,
+        "reference_volume": 1215.0,
+        "volume_ratio": 0.9781893004115226,
+        "flows": [
+          5208954,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "spread": 1.3994184027777778,
+        "side_depth": 27.788760850694445,
+        "two_sided": 1.0,
+        "background_fill": 0.96759718920658
+      },
+      "bu": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 0.5016347098902812,
+          "path": 0.26891755914738064,
+          "volatility": 1.2329745139027781,
+          "volume": 2.012953236903524,
+          "price": 0.6678422609801467,
+          "all": 1.004120004960991
+        },
+        "limits": {
+          "candle": 2.1207543290395647,
+          "path": 0.6769915237734496,
+          "volatility": 0.5,
+          "volume": 0.8934135791541512
+        },
+        "events": {
+          "bull": {
+            "count": 33,
+            "rate": 0.0171875,
+            "eligible": 1920,
+            "up": 0.2727272727272727,
+            "down": 0.21212121212121213,
+            "sideways": 0.5151515151515151,
+            "oscillating": 0.42424242424242425,
+            "stand": 0.45454545454545453,
+            "volume_up": 0.42424242424242425,
+            "immediate_volume": 1.5149200873676087,
+            "post_volume": 1.008617101070648
+          },
+          "break": {
+            "count": 117,
+            "rate": 0.0609375,
+            "eligible": 1920,
+            "up": 0.23931623931623933,
+            "down": 0.3162393162393162,
+            "sideways": 0.4444444444444444,
+            "oscillating": 0.358974358974359,
+            "stand": 0.5384615384615384,
+            "volume_up": 0.38461538461538464,
+            "immediate_volume": 1.1476807765783876,
+            "post_volume": 0.9671906326051886
+          }
+        },
+        "average_distance": 1.004120004960991,
+        "volume": 622.5,
+        "reference_volume": 838.0,
+        "volume_ratio": 0.7428400954653938,
+        "flows": [
+          3199056,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "spread": 1.4334895833333334,
+        "side_depth": 18.77488064236111,
+        "two_sided": 1.0,
+        "background_fill": 0.9653074747708831
+      }
+    },
+    "passed": 0,
+    "distance": 1.08740705267879,
+    "all": {
+      "filled": 400,
+      "frozen_filled": 400,
+      "first_ok": 75,
+      "breaks": 371,
+      "half": 31,
+      "deep": 29,
+      "all_deep": 37,
+      "five": 74,
+      "five_deep": 19,
+      "late": 13,
+      "same_without": 36,
+      "paired": 80,
+      "paths": 80,
+      "first_impact": 12.11111111111111,
+      "fifth_impact": 11.816666666666666,
+      "fifth_smaller": 33,
+      "first_fills": [
+        7400.0,
+        7400.0,
+        7400.0
+      ],
+      "strong_dip": 1.6071428571428572,
+      "first_effect": [
+        0.0,
+        71.3375,
+        76.2875
+      ],
+      "first_effect_difference": [
+        4.95,
+        0.9371875000000001,
+        9.175
+      ],
+      "stop_effect": [
+        0.0,
+        71.3375,
+        75.6875
+      ],
+      "stop_effect_difference": [
+        4.35,
+        0.9125,
+        8.0875
+      ],
+      "even": {
+        "flat": 80,
+        "win": 41,
+        "median_net": 128844.5,
+        "avg_entry_ratio": 1.0,
+        "margin": 0,
+        "median_drawdown": 5837056.25
+      },
+      "adaptive": {
+        "flat": 80,
+        "win": 37,
+        "median_net": -146456.0,
+        "avg_entry_ratio": 1.0,
+        "margin": 1,
+        "median_drawdown": 2534396.25
+      },
+      "adaptive_pp": [
+        0.14673631794131786,
+        -0.3145865545935544,
+        0.5735622924482924
+      ],
+      "adaptive_wins": 42,
+      "exposure": {
+        "direct": [
+          0,
+          0,
+          2960000
+        ],
+        "after_first": [
+          0,
+          0,
+          592000
+        ],
+        "fifth_end": [
+          0,
+          0,
+          2960000
+        ],
+        "after_five": [
+          0,
+          0,
+          2960000
+        ],
+        "scalpers_live": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scalpers_idle": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "scalpers_gross_wins": 0,
+      "scalpers_net_wins": 0,
+      "scalpers_net_diff": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "sides": {
+      "1": {
+        "filled": 200,
+        "frozen_filled": 200,
+        "first_ok": 36,
+        "breaks": 185,
+        "half": 14,
+        "deep": 13,
+        "all_deep": 17,
+        "five": 36,
+        "five_deep": 7,
+        "late": 4,
+        "same_without": 18,
+        "paired": 40,
+        "paths": 40,
+        "first_impact": 13.13888888888889,
+        "fifth_impact": 12.366666666666667,
+        "fifth_smaller": 14,
+        "first_fills": [
+          7400.0,
+          7400.0,
+          7400.0
+        ],
+        "strong_dip": 1.3740458015267176,
+        "first_effect": [
+          0.0,
+          71.75,
+          74.725
+        ],
+        "first_effect_difference": [
+          2.975,
+          -4.975,
+          10.25
+        ],
+        "stop_effect": [
+          0.0,
+          71.8,
+          72.875
+        ],
+        "stop_effect_difference": [
+          1.075,
+          -6.775,
+          8.10062499999999
+        ],
+        "even": {
+          "flat": 40,
+          "win": 28,
+          "median_net": 909736.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 5587521.75
+        },
+        "adaptive": {
+          "flat": 40,
+          "win": 27,
+          "median_net": 933959.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2305713.75
+        },
+        "adaptive_pp": [
+          -0.09157540355940351,
+          -0.91295854016354,
+          0.7351455920394403
+        ],
+        "adaptive_wins": 19,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            1480000
+          ],
+          "after_first": [
+            0,
+            0,
+            296000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            1480000
+          ],
+          "after_five": [
+            0,
+            0,
+            1480000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "-1": {
+        "filled": 200,
+        "frozen_filled": 200,
+        "first_ok": 39,
+        "breaks": 186,
+        "half": 17,
+        "deep": 16,
+        "all_deep": 20,
+        "five": 38,
+        "five_deep": 12,
+        "late": 9,
+        "same_without": 18,
+        "paired": 40,
+        "paths": 40,
+        "first_impact": 11.305555555555555,
+        "fifth_impact": 11.277777777777779,
+        "fifth_smaller": 19,
+        "first_fills": [
+          7400.0,
+          7400.0,
+          7400.0
+        ],
+        "strong_dip": 1.8404002822503047,
+        "first_effect": [
+          0.0,
+          70.925,
+          77.85
+        ],
+        "first_effect_difference": [
+          6.925,
+          -2.65,
+          17.25
+        ],
+        "stop_effect": [
+          0.0,
+          70.875,
+          78.5
+        ],
+        "stop_effect_difference": [
+          7.625,
+          -1.3,
+          17.35
+        ],
+        "even": {
+          "flat": 40,
+          "win": 13,
+          "median_net": -609175.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 6354910.0
+        },
+        "adaptive": {
+          "flat": 40,
+          "win": 10,
+          "median_net": -445973.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 1,
+          "median_drawdown": 2843421.5
+        },
+        "adaptive_pp": [
+          0.38504803944203936,
+          -0.7988319902958151,
+          1.529140666329966
+        ],
+        "adaptive_wins": 23,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            1480000
+          ],
+          "after_first": [
+            0,
+            0,
+            296000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            1480000
+          ],
+          "after_five": [
+            0,
+            0,
+            1480000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "products": {
+      "v": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 11,
+        "breaks": 51,
+        "half": 20,
+        "deep": 18,
+        "all_deep": 26,
+        "five": 10,
+        "five_deep": 9,
+        "late": 7,
+        "same_without": 5,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 1.5,
+        "fifth_impact": 1.1818181818181819,
+        "fifth_smaller": 6,
+        "first_fills": [
+          11000.0,
+          11000.0,
+          11000.0
+        ],
+        "strong_dip": 2.4242424242424243,
+        "first_effect": [
+          0.0,
+          15.375,
+          22.25
+        ],
+        "first_effect_difference": [
+          6.875,
+          -1.8140624999999995,
+          16.439062499999977
+        ],
+        "stop_effect": [
+          0.0,
+          15.375,
+          20.625
+        ],
+        "stop_effect_difference": [
+          5.25,
+          -2.625,
+          14.0625
+        ],
+        "even": {
+          "flat": 16,
+          "win": 9,
+          "median_net": 352222.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 3274141.0
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -98488.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2083505.0
+        },
+        "adaptive_pp": [
+          -0.024992748917748886,
+          -1.0513044372294371,
+          0.9977975297619046
+        ],
+        "adaptive_wins": 8,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            880000
+          ],
+          "after_first": [
+            0,
+            0,
+            176000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            880000
+          ],
+          "after_five": [
+            0,
+            0,
+            880000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "l": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 80,
+        "half": 6,
+        "deep": 6,
+        "all_deep": 6,
+        "five": 16,
+        "five_deep": 5,
+        "late": 4,
+        "same_without": 8,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 13.5,
+        "fifth_impact": 10.333333333333332,
+        "fifth_smaller": 9,
+        "first_fills": [
+          6000.0,
+          6000.0,
+          6000.0
+        ],
+        "strong_dip": 1.576875259013676,
+        "first_effect": [
+          0.0,
+          71.0625,
+          75.8125
+        ],
+        "first_effect_difference": [
+          4.75,
+          -5.8765624999999995,
+          14.5
+        ],
+        "stop_effect": [
+          0.0,
+          71.0,
+          75.125
+        ],
+        "stop_effect_difference": [
+          4.125,
+          -7.9375,
+          14.25
+        ],
+        "even": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -585062.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 5853704.5
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 9,
+          "median_net": 86305.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 1,
+          "median_drawdown": 2324183.75
+        },
+        "adaptive_pp": [
+          0.6519876984126984,
+          -0.65787625,
+          1.8368484920634918
+        ],
+        "adaptive_wins": 9,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            480000
+          ],
+          "after_first": [
+            0,
+            0,
+            96000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            480000
+          ],
+          "after_five": [
+            0,
+            0,
+            480000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "pp": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 80,
+        "half": 1,
+        "deep": 1,
+        "all_deep": 1,
+        "five": 16,
+        "five_deep": 1,
+        "late": 0,
+        "same_without": 8,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 13.444444444444445,
+        "fifth_impact": 12.38888888888889,
+        "fifth_smaller": 8,
+        "first_fills": [
+          9000.0,
+          9000.0,
+          9000.0
+        ],
+        "strong_dip": 1.518288474810214,
+        "first_effect": [
+          0.0,
+          111.3125,
+          121.125
+        ],
+        "first_effect_difference": [
+          9.8125,
+          0.9359375000000005,
+          20.625
+        ],
+        "stop_effect": [
+          0.0,
+          111.3125,
+          120.375
+        ],
+        "stop_effect_difference": [
+          9.0625,
+          -0.0625,
+          20.375
+        ],
+        "even": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -452100.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 13872445.0
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 8,
+          "median_net": -41224.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 6100667.0
+        },
+        "adaptive_pp": [
+          1.8019664021164021,
+          0.31276018849206344,
+          3.45495599537037
+        ],
+        "adaptive_wins": 10,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            720000
+          ],
+          "after_first": [
+            0,
+            0,
+            144000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            720000
+          ],
+          "after_five": [
+            0,
+            0,
+            720000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "p": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 80,
+        "half": 2,
+        "deep": 2,
+        "all_deep": 2,
+        "five": 16,
+        "five_deep": 2,
+        "late": 1,
+        "same_without": 8,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 11.583333333333334,
+        "fifth_impact": 13.333333333333332,
+        "fifth_smaller": 5,
+        "first_fills": [
+          6000.0,
+          6000.0,
+          6000.0
+        ],
+        "strong_dip": 1.3446327683615817,
+        "first_effect": [
+          0.0,
+          72.4375,
+          75.3125
+        ],
+        "first_effect_difference": [
+          2.875,
+          -9.564062499999999,
+          13.8125
+        ],
+        "stop_effect": [
+          0.0,
+          72.5,
+          76.25
+        ],
+        "stop_effect_difference": [
+          3.75,
+          -7.625,
+          14.0625
+        ],
+        "even": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -76810.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 5880399.75
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 6,
+          "median_net": -673026.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2407237.75
+        },
+        "adaptive_pp": [
+          -1.9385202380952382,
+          -3.5169660069444446,
+          -0.6572390873015875
+        ],
+        "adaptive_wins": 6,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            480000
+          ],
+          "after_first": [
+            0,
+            0,
+            96000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            480000
+          ],
+          "after_five": [
+            0,
+            0,
+            480000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "bu": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 80,
+        "half": 2,
+        "deep": 2,
+        "all_deep": 2,
+        "five": 16,
+        "five_deep": 2,
+        "late": 1,
+        "same_without": 7,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 17.6,
+        "fifth_impact": 18.2,
+        "fifth_smaller": 5,
+        "first_fills": [
+          5000.0,
+          5000.0,
+          5000.0
+        ],
+        "strong_dip": 1.795948287351726,
+        "first_effect": [
+          0.0,
+          86.5,
+          86.9375
+        ],
+        "first_effect_difference": [
+          0.4375,
+          -10.25,
+          9.4375
+        ],
+        "stop_effect": [
+          0.0,
+          86.5,
+          86.0625
+        ],
+        "stop_effect_difference": [
+          -0.4375,
+          -10.5625,
+          8.4375
+        ],
+        "even": {
+          "flat": 16,
+          "win": 11,
+          "median_net": 287529.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 5702972.5
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -155089.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2204120.25
+        },
+        "adaptive_pp": [
+          0.24324047619047617,
+          -1.2900593630952384,
+          1.6649889285714286
+        ],
+        "adaptive_wins": 9,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            400000
+          ],
+          "after_first": [
+            0,
+            0,
+            80000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            400000
+          ],
+          "after_five": [
+            0,
+            0,
+            400000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "multi": {
+    "idle": {
+      "v": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 0.4386362997548748,
+          "path": 0.19712537833249122,
+          "volatility": 0.9577642057700583,
+          "volume": 2.4792838023739647,
+          "price": 0.5311752946191414,
+          "all": 1.0182024215578473
+        },
+        "limits": {
+          "candle": 1.740555615249577,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.7427125754760467
+        },
+        "events": {
+          "bull": {
+            "count": 31,
+            "rate": 0.016145833333333335,
+            "eligible": 1920,
+            "up": 0.16129032258064516,
+            "down": 0.4838709677419355,
+            "sideways": 0.3548387096774194,
+            "oscillating": 0.3225806451612903,
+            "stand": 0.16129032258064516,
+            "volume_up": 0.4838709677419355,
+            "immediate_volume": 1.2943869571247442,
+            "post_volume": 1.007982671916505
+          },
+          "break": {
+            "count": 132,
+            "rate": 0.06875,
+            "eligible": 1920,
+            "up": 0.25757575757575757,
+            "down": 0.3181818181818182,
+            "sideways": 0.42424242424242425,
+            "oscillating": 0.3409090909090909,
+            "stand": 0.5151515151515151,
+            "volume_up": 0.4090909090909091,
+            "immediate_volume": 1.0446963689238846,
+            "post_volume": 0.9781112763815702
+          }
+        },
+        "average_distance": 1.0182024215578473,
+        "volume": 5772.5,
+        "reference_volume": 3476.5,
+        "volume_ratio": 1.660434344887099,
+        "flows": [
+          10290804,
+          4152703,
+          5273089,
+          3411020,
+          0,
+          0,
+          0
+        ],
+        "spread": 1.2433138020833334,
+        "side_depth": 130.92800130208335,
+        "two_sided": 1.0,
+        "background_fill": 0.9770192619368849
+      },
+      "l": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 0.3788516715295842,
+          "path": 0.28782541015328256,
+          "volatility": 1.1659603871132735,
+          "volume": 2.3869845020437483,
+          "price": 0.61087915626538,
+          "all": 1.0549054927099721
+        },
+        "limits": {
+          "candle": 1.1020122797437921,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.5
+        },
+        "events": {
+          "bull": {
+            "count": 15,
+            "rate": 0.0078125,
+            "eligible": 1920,
+            "up": 0.13333333333333333,
+            "down": 0.4666666666666667,
+            "sideways": 0.4,
+            "oscillating": 0.3333333333333333,
+            "stand": 0.26666666666666666,
+            "volume_up": 0.4,
+            "immediate_volume": 1.5249657339359672,
+            "post_volume": 0.9922424884168609
+          },
+          "break": {
+            "count": 110,
+            "rate": 0.057291666666666664,
+            "eligible": 1920,
+            "up": 0.23636363636363636,
+            "down": 0.35454545454545455,
+            "sideways": 0.4090909090909091,
+            "oscillating": 0.32727272727272727,
+            "stand": 0.5181818181818182,
+            "volume_up": 0.4,
+            "immediate_volume": 1.0926510736753585,
+            "post_volume": 0.9579285831623078
+          }
+        },
+        "average_distance": 1.0549054927099721,
+        "volume": 1279.5,
+        "reference_volume": 1453.0,
+        "volume_ratio": 0.8805918788713007,
+        "flows": [
+          1676314,
+          1093028,
+          1301813,
+          1243217,
+          0,
+          0,
+          0
+        ],
+        "spread": 1.4814691840277778,
+        "side_depth": 23.019814453125,
+        "two_sided": 1.0,
+        "background_fill": 0.9742564252608438
+      },
+      "pp": {
+        "passed": false,
+        "event_pass": null,
+        "scores": {
+          "candle": 0.6383057163507505,
+          "path": 0.2485893766205086,
+          "volatility": 1.2279324496621202,
+          "volume": 2.399896250525583,
+          "price": 0.7049425142111264,
+          "all": 1.1286809482897406
+        },
+        "limits": {
+          "candle": 1.0390498835393946,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.575301535475024
+        },
+        "events": {
+          "bull": {
+            "count": 20,
+            "rate": 0.010416666666666666,
+            "eligible": 1920,
+            "up": 0.25,
+            "down": 0.3,
+            "sideways": 0.45,
+            "oscillating": 0.4,
+            "stand": 0.35,
+            "volume_up": 0.3,
+            "immediate_volume": 1.4394955558884956,
+            "post_volume": 0.9766875504838712
+          },
+          "break": {
+            "count": 86,
+            "rate": 0.04479166666666667,
+            "eligible": 1920,
+            "up": 0.22093023255813954,
+            "down": 0.27906976744186046,
+            "sideways": 0.5,
+            "oscillating": 0.46511627906976744,
+            "stand": 0.627906976744186,
+            "volume_up": 0.5116279069767442,
+            "immediate_volume": 1.0609400817398005,
+            "post_volume": 0.9924219360353246
+          }
+        },
+        "average_distance": 1.1286809482897406,
+        "volume": 1089.5,
+        "reference_volume": 1919.0,
+        "volume_ratio": 0.5677436164669099,
+        "flows": [
+          1519139,
+          1151951,
+          1060934,
+          1022100,
+          0,
+          0,
+          0
+        ],
+        "spread": 1.4554448784722223,
+        "side_depth": 24.19867730034722,
+        "two_sided": 1.0,
+        "background_fill": 0.969808609570623
+      },
+      "p": {
+        "passed": false,
+        "event_pass": null,
+        "scores": {
+          "candle": 0.6677075919698673,
+          "path": 0.240539608094543,
+          "volatility": 1.2946027045523891,
+          "volume": 2.1172376029158078,
+          "price": 0.7342833015389331,
+          "all": 1.0800218768831518
+        },
+        "limits": {
+          "candle": 1.4354468810219647,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.567836010051949
+        },
+        "events": {
+          "bull": {
+            "count": 24,
+            "rate": 0.0125,
+            "eligible": 1920,
+            "up": 0.16666666666666666,
+            "down": 0.3333333333333333,
+            "sideways": 0.5,
+            "oscillating": 0.375,
+            "stand": 0.3333333333333333,
+            "volume_up": 0.5,
+            "immediate_volume": 1.705505972233311,
+            "post_volume": 1.070092606148114
+          },
+          "break": {
+            "count": 115,
+            "rate": 0.059895833333333336,
+            "eligible": 1920,
+            "up": 0.2782608695652174,
+            "down": 0.28695652173913044,
+            "sideways": 0.43478260869565216,
+            "oscillating": 0.3565217391304348,
+            "stand": 0.5826086956521739,
+            "volume_up": 0.45217391304347826,
+            "immediate_volume": 1.070037686613507,
+            "post_volume": 1.0217989806787762
+          }
+        },
+        "average_distance": 1.0800218768831518,
+        "volume": 1086.0,
+        "reference_volume": 1215.0,
+        "volume_ratio": 0.8938271604938272,
+        "flows": [
+          1568640,
+          1092360,
+          1034632,
+          1034335,
+          0,
+          0,
+          0
+        ],
+        "spread": 1.40005859375,
+        "side_depth": 25.52474609375,
+        "two_sided": 1.0,
+        "background_fill": 0.967946821080842
+      },
+      "bu": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 0.6402494740635291,
+          "path": 0.34036988508396443,
+          "volatility": 1.3196481542681424,
+          "volume": 1.9243750687189982,
+          "price": 0.7667558378052121,
+          "all": 1.0561606455336585
+        },
+        "limits": {
+          "candle": 2.1207543290395647,
+          "path": 0.6769915237734496,
+          "volatility": 0.5,
+          "volume": 0.8934135791541512
+        },
+        "events": {
+          "bull": {
+            "count": 24,
+            "rate": 0.0125,
+            "eligible": 1920,
+            "up": 0.4583333333333333,
+            "down": 0.25,
+            "sideways": 0.2916666666666667,
+            "oscillating": 0.25,
+            "stand": 0.5416666666666666,
+            "volume_up": 0.4166666666666667,
+            "immediate_volume": 1.0781268715139252,
+            "post_volume": 1.0109146677736793
+          },
+          "break": {
+            "count": 116,
+            "rate": 0.06041666666666667,
+            "eligible": 1920,
+            "up": 0.3275862068965517,
+            "down": 0.3448275862068966,
+            "sideways": 0.3275862068965517,
+            "oscillating": 0.29310344827586204,
+            "stand": 0.5431034482758621,
+            "volume_up": 0.41379310344827586,
+            "immediate_volume": 1.0571908723994294,
+            "post_volume": 1.002756016225272
+          }
+        },
+        "average_distance": 1.0561606455336585,
+        "volume": 342.0,
+        "reference_volume": 838.0,
+        "volume_ratio": 0.4081145584725537,
+        "flows": [
+          738616,
+          299773,
+          267182,
+          272198,
+          0,
+          0,
+          0
+        ],
+        "spread": 1.30369140625,
+        "side_depth": 17.906014539930556,
+        "two_sided": 1.0,
+        "background_fill": 0.9760323610141087
+      }
+    },
+    "passed": 0,
+    "distance": 1.067594276994874,
+    "all": {
+      "filled": 400,
+      "frozen_filled": 400,
+      "first_ok": 77,
+      "breaks": 379,
+      "half": 29,
+      "deep": 26,
+      "all_deep": 35,
+      "five": 77,
+      "five_deep": 23,
+      "late": 13,
+      "same_without": 39,
+      "paired": 80,
+      "paths": 80,
+      "first_impact": 12.38888888888889,
+      "fifth_impact": 14.5,
+      "fifth_smaller": 32,
+      "first_fills": [
+        7400.0,
+        7400.0,
+        7400.0
+      ],
+      "strong_dip": 1.7777777777777777,
+      "first_effect": [
+        0.025,
+        75.1625,
+        80.4375
+      ],
+      "first_effect_difference": [
+        5.275,
+        2.7365625000000002,
+        8.2875
+      ],
+      "stop_effect": [
+        0.0,
+        75.1125,
+        78.35
+      ],
+      "stop_effect_difference": [
+        3.2375,
+        -1.7378125,
+        8.775
+      ],
+      "even": {
+        "flat": 80,
+        "win": 40,
+        "median_net": -28390.0,
+        "avg_entry_ratio": 1.0,
+        "margin": 0,
+        "median_drawdown": 6574617.25
+      },
+      "adaptive": {
+        "flat": 80,
+        "win": 36,
+        "median_net": -124116.0,
+        "avg_entry_ratio": 1.0,
+        "margin": 1,
+        "median_drawdown": 2758267.5
+      },
+      "adaptive_pp": [
+        -0.13181848605098606,
+        -0.9004387228956227,
+        0.7146585990860991
+      ],
+      "adaptive_wins": 37,
+      "exposure": {
+        "direct": [
+          0,
+          0,
+          2960000
+        ],
+        "after_first": [
+          0,
+          0,
+          592000
+        ],
+        "fifth_end": [
+          0,
+          0,
+          2960000
+        ],
+        "after_five": [
+          0,
+          0,
+          2960000
+        ],
+        "scalpers_live": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scalpers_idle": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "scalpers_gross_wins": 0,
+      "scalpers_net_wins": 0,
+      "scalpers_net_diff": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "sides": {
+      "1": {
+        "filled": 200,
+        "frozen_filled": 200,
+        "first_ok": 38,
+        "breaks": 189,
+        "half": 13,
+        "deep": 11,
+        "all_deep": 16,
+        "five": 39,
+        "five_deep": 11,
+        "late": 4,
+        "same_without": 22,
+        "paired": 40,
+        "paths": 40,
+        "first_impact": 11.416666666666668,
+        "fifth_impact": 14.916666666666668,
+        "fifth_smaller": 14,
+        "first_fills": [
+          7400.0,
+          7400.0,
+          7400.0
+        ],
+        "strong_dip": 1.7777777777777777,
+        "first_effect": [
+          0.025,
+          74.9,
+          74.4
+        ],
+        "first_effect_difference": [
+          -0.5,
+          -6.75,
+          5.45
+        ],
+        "stop_effect": [
+          0.0,
+          74.9,
+          76.9
+        ],
+        "stop_effect_difference": [
+          2.0,
+          -2.475,
+          6.7506249999999905
+        ],
+        "even": {
+          "flat": 40,
+          "win": 25,
+          "median_net": 372066.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 6110958.25
+        },
+        "adaptive": {
+          "flat": 40,
+          "win": 21,
+          "median_net": 122948.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 1,
+          "median_drawdown": 2545100.5
+        },
+        "adaptive_pp": [
+          -1.4008470216450215,
+          -2.53181204954305,
+          -0.2770837573593088
+        ],
+        "adaptive_wins": 16,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            1480000
+          ],
+          "after_first": [
+            0,
+            0,
+            296000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            1480000
+          ],
+          "after_five": [
+            0,
+            0,
+            1480000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "-1": {
+        "filled": 200,
+        "frozen_filled": 200,
+        "first_ok": 39,
+        "breaks": 190,
+        "half": 16,
+        "deep": 15,
+        "all_deep": 19,
+        "five": 38,
+        "five_deep": 12,
+        "late": 9,
+        "same_without": 17,
+        "paired": 40,
+        "paths": 40,
+        "first_impact": 13.777777777777779,
+        "fifth_impact": 13.63888888888889,
+        "fifth_smaller": 18,
+        "first_fills": [
+          7400.0,
+          7400.0,
+          7400.0
+        ],
+        "strong_dip": 1.8108747044917257,
+        "first_effect": [
+          0.025,
+          75.425,
+          86.475
+        ],
+        "first_effect_difference": [
+          11.05,
+          4.725,
+          17.45
+        ],
+        "stop_effect": [
+          0.0,
+          75.325,
+          79.8
+        ],
+        "stop_effect_difference": [
+          4.475,
+          -4.400625,
+          14.501249999999981
+        ],
+        "even": {
+          "flat": 40,
+          "win": 15,
+          "median_net": -587704.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 7007979.0
+        },
+        "adaptive": {
+          "flat": 40,
+          "win": 15,
+          "median_net": -285093.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2989224.5
+        },
+        "adaptive_pp": [
+          1.1372100495430495,
+          -0.5999642091991342,
+          2.72635816720779
+        ],
+        "adaptive_wins": 21,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            1480000
+          ],
+          "after_first": [
+            0,
+            0,
+            296000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            1480000
+          ],
+          "after_five": [
+            0,
+            0,
+            1480000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "products": {
+      "v": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 14,
+        "breaks": 61,
+        "half": 15,
+        "deep": 12,
+        "all_deep": 20,
+        "five": 13,
+        "five_deep": 11,
+        "late": 8,
+        "same_without": 6,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 2.954545454545454,
+        "fifth_impact": 3.1818181818181817,
+        "fifth_smaller": 9,
+        "first_fills": [
+          11000.0,
+          11000.0,
+          11000.0
+        ],
+        "strong_dip": 1.6161616161616161,
+        "first_effect": [
+          0.0,
+          17.9375,
+          34.0625
+        ],
+        "first_effect_difference": [
+          16.125,
+          5.1875,
+          28.251562499999977
+        ],
+        "stop_effect": [
+          0.0,
+          17.9375,
+          37.625
+        ],
+        "stop_effect_difference": [
+          19.6875,
+          8.75,
+          33.4375
+        ],
+        "even": {
+          "flat": 16,
+          "win": 8,
+          "median_net": -78588.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 4545343.25
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -143950.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2549397.25
+        },
+        "adaptive_pp": [
+          -0.16774924242424236,
+          -1.4521705384199135,
+          1.0995053003246742
+        ],
+        "adaptive_wins": 7,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            880000
+          ],
+          "after_first": [
+            0,
+            0,
+            176000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            880000
+          ],
+          "after_five": [
+            0,
+            0,
+            880000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "l": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 15,
+        "breaks": 78,
+        "half": 7,
+        "deep": 7,
+        "all_deep": 8,
+        "five": 16,
+        "five_deep": 5,
+        "late": 3,
+        "same_without": 9,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 11.583333333333334,
+        "fifth_impact": 14.416666666666668,
+        "fifth_smaller": 6,
+        "first_fills": [
+          6000.0,
+          6000.0,
+          6000.0
+        ],
+        "strong_dip": 1.7267080745341614,
+        "first_effect": [
+          0.0,
+          77.8125,
+          71.75
+        ],
+        "first_effect_difference": [
+          -6.0625,
+          -15.5,
+          2.8125
+        ],
+        "stop_effect": [
+          0.0,
+          77.75,
+          76.5625
+        ],
+        "stop_effect_difference": [
+          -1.1875,
+          -16.2515625,
+          14.751562499999977
+        ],
+        "even": {
+          "flat": 16,
+          "win": 9,
+          "median_net": 67915.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 6773040.5
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -206964.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 1,
+          "median_drawdown": 2252208.75
+        },
+        "adaptive_pp": [
+          -0.7215605158730158,
+          -3.6552043650793653,
+          1.9087761309523774
+        ],
+        "adaptive_wins": 6,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            480000
+          ],
+          "after_first": [
+            0,
+            0,
+            96000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            480000
+          ],
+          "after_five": [
+            0,
+            0,
+            480000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "pp": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 80,
+        "half": 0,
+        "deep": 0,
+        "all_deep": 0,
+        "five": 16,
+        "five_deep": 0,
+        "late": 0,
+        "same_without": 10,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 14.5,
+        "fifth_impact": 14.722222222222221,
+        "fifth_smaller": 8,
+        "first_fills": [
+          9000.0,
+          9000.0,
+          9000.0
+        ],
+        "strong_dip": 1.9172932330827068,
+        "first_effect": [
+          0.0,
+          121.625,
+          124.3125
+        ],
+        "first_effect_difference": [
+          2.6875,
+          -9.564062499999999,
+          14.875
+        ],
+        "stop_effect": [
+          0.0,
+          121.5625,
+          113.8125
+        ],
+        "stop_effect_difference": [
+          -7.75,
+          -18.6890625,
+          3.5
+        ],
+        "even": {
+          "flat": 16,
+          "win": 8,
+          "median_net": -396656.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 14354375.0
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 6,
+          "median_net": -567996.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 7695462.5
+        },
+        "adaptive_pp": [
+          -1.3494810846560847,
+          -3.226767215608466,
+          0.6791822751322749
+        ],
+        "adaptive_wins": 7,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            720000
+          ],
+          "after_first": [
+            0,
+            0,
+            144000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            720000
+          ],
+          "after_five": [
+            0,
+            0,
+            720000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "p": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 80,
+        "half": 6,
+        "deep": 6,
+        "all_deep": 6,
+        "five": 16,
+        "five_deep": 6,
+        "late": 1,
+        "same_without": 7,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 11.5,
+        "fifth_impact": 14.666666666666668,
+        "fifth_smaller": 4,
+        "first_fills": [
+          6000.0,
+          6000.0,
+          6000.0
+        ],
+        "strong_dip": 2.1512285391179193,
+        "first_effect": [
+          0.0,
+          69.75,
+          72.0
+        ],
+        "first_effect_difference": [
+          2.25,
+          -2.9375,
+          6.9375
+        ],
+        "stop_effect": [
+          0.0,
+          69.75,
+          65.375
+        ],
+        "stop_effect_difference": [
+          -4.375,
+          -12.1875,
+          3.375
+        ],
+        "even": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -418479.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 6119228.5
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 9,
+          "median_net": 305402.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2120428.25
+        },
+        "adaptive_pp": [
+          1.0601400793650795,
+          -0.42455590277777766,
+          2.554745634920635
+        ],
+        "adaptive_wins": 8,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            480000
+          ],
+          "after_first": [
+            0,
+            0,
+            96000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            480000
+          ],
+          "after_five": [
+            0,
+            0,
+            480000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "bu": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 80,
+        "half": 1,
+        "deep": 1,
+        "all_deep": 1,
+        "five": 16,
+        "five_deep": 1,
+        "late": 1,
+        "same_without": 7,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 18.9,
+        "fifth_impact": 21.1,
+        "fifth_smaller": 5,
+        "first_fills": [
+          5000.0,
+          5000.0,
+          5000.0
+        ],
+        "strong_dip": 1.4207207207207206,
+        "first_effect": [
+          0.125,
+          88.6875,
+          100.0625
+        ],
+        "first_effect_difference": [
+          11.375,
+          0.4375,
+          21.376562499999977
+        ],
+        "stop_effect": [
+          0.0,
+          88.5625,
+          98.375
+        ],
+        "stop_effect_difference": [
+          9.8125,
+          -0.7515624999999995,
+          20.689062499999977
+        ],
+        "even": {
+          "flat": 16,
+          "win": 8,
+          "median_net": 20365.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 6961918.0
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -115873.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2852832.25
+        },
+        "adaptive_pp": [
+          0.5195583333333333,
+          -2.4203983392857147,
+          3.855172648809518
+        ],
+        "adaptive_wins": 9,
+        "exposure": {
+          "direct": [
+            0,
+            0,
+            400000
+          ],
+          "after_first": [
+            0,
+            0,
+            80000
+          ],
+          "fifth_end": [
+            0,
+            0,
+            400000
+          ],
+          "after_five": [
+            0,
+            0,
+            400000
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "retail": {
+    "idle": {
+      "v": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 6.5486569809355215,
+          "path": 0.6299581422941315,
+          "volatility": 1.3654770609020794,
+          "volume": 2.8238206078999295,
+          "price": 2.848030728043911,
+          "all": 2.8419781980079155
+        },
+        "limits": {
+          "candle": 1.740555615249577,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.7427125754760467
+        },
+        "events": {
+          "bull": {
+            "count": 4,
+            "rate": 0.0020833333333333333,
+            "eligible": 1920,
+            "up": 0.5,
+            "down": 0.0,
+            "sideways": 0.5,
+            "oscillating": 0.25,
+            "stand": 1.0,
+            "volume_up": 0.75,
+            "immediate_volume": 1.5176840031119336,
+            "post_volume": 1.1744896674917402
+          },
+          "break": {
+            "count": 19,
+            "rate": 0.009895833333333333,
+            "eligible": 1920,
+            "up": 0.21052631578947367,
+            "down": 0.15789473684210525,
+            "sideways": 0.631578947368421,
+            "oscillating": 0.21052631578947367,
+            "stand": 0.631578947368421,
+            "volume_up": 0.6842105263157895,
+            "immediate_volume": 1.2402108552722888,
+            "post_volume": 1.0895906488498166
+          }
+        },
+        "average_distance": 2.8419781980079155,
+        "volume": 2422.0,
+        "reference_volume": 3476.5,
+        "volume_ratio": 0.6966776930821228,
+        "flows": [
+          3446413,
+          1106771,
+          1093943,
+          1325474,
+          2838980,
+          0,
+          0
+        ],
+        "spread": 1.0485308159722222,
+        "side_depth": 78.50979275173611,
+        "two_sided": 1.0,
+        "background_fill": 0.9818469720897584
+      },
+      "l": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 6.8604732959924215,
+          "path": 0.7740973673986772,
+          "volatility": 1.3027876805095673,
+          "volume": 3.177123418749307,
+          "price": 2.9791194479668888,
+          "all": 3.0286204406624933
+        },
+        "limits": {
+          "candle": 1.1020122797437921,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.5
+        },
+        "events": {
+          "bull": {
+            "count": 2,
+            "rate": 0.0010416666666666667,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.0,
+            "sideways": 1.0,
+            "oscillating": 1.0,
+            "stand": 0.5,
+            "volume_up": 1.0,
+            "immediate_volume": 1.097436057911065,
+            "post_volume": 1.0668139849533285
+          },
+          "break": {
+            "count": 9,
+            "rate": 0.0046875,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.1111111111111111,
+            "sideways": 0.8888888888888888,
+            "oscillating": 0.4444444444444444,
+            "stand": 0.6666666666666666,
+            "volume_up": 0.4444444444444444,
+            "immediate_volume": 1.1077690227592534,
+            "post_volume": 0.9671929390802758
+          }
+        },
+        "average_distance": 3.0286204406624933,
+        "volume": 1336.5,
+        "reference_volume": 1453.0,
+        "volume_ratio": 0.9198210598761184,
+        "flows": [
+          1300440,
+          842745,
+          990830,
+          875399,
+          1375233,
+          0,
+          0
+        ],
+        "spread": 1.1909874131944445,
+        "side_depth": 23.51956488715278,
+        "two_sided": 1.0,
+        "background_fill": 0.9771248687329663
+      },
+      "pp": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 7.847894390244494,
+          "path": 0.6558907911032613,
+          "volatility": 1.296579497534733,
+          "volume": 3.4489450989678514,
+          "price": 3.2667882262941625,
+          "all": 3.3123274444625848
+        },
+        "limits": {
+          "candle": 1.0390498835393946,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.575301535475024
+        },
+        "events": {
+          "bull": {
+            "count": 0,
+            "rate": 0.0,
+            "eligible": 1920
+          },
+          "break": {
+            "count": 5,
+            "rate": 0.0026041666666666665,
+            "eligible": 1920,
+            "up": 0.2,
+            "down": 0.0,
+            "sideways": 0.8,
+            "oscillating": 0.0,
+            "stand": 0.6,
+            "volume_up": 0.6,
+            "immediate_volume": 1.046578583969847,
+            "post_volume": 1.0589677933396395
+          }
+        },
+        "average_distance": 3.3123274444625848,
+        "volume": 1577.0,
+        "reference_volume": 1919.0,
+        "volume_ratio": 0.8217821782178217,
+        "flows": [
+          1453621,
+          1072987,
+          1029137,
+          951693,
+          1809428,
+          0,
+          0
+        ],
+        "spread": 1.1691449652777777,
+        "side_depth": 30.186017795138888,
+        "two_sided": 1.0,
+        "background_fill": 0.9737935218237529
+      },
+      "p": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 6.7896402265943365,
+          "path": 0.8298597419054267,
+          "volatility": 1.7786229309747759,
+          "volume": 2.3766656617129636,
+          "price": 3.13270763315818,
+          "all": 2.9436971402968757
+        },
+        "limits": {
+          "candle": 1.4354468810219647,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.567836010051949
+        },
+        "events": {
+          "bull": {
+            "count": 6,
+            "rate": 0.003125,
+            "eligible": 1920,
+            "up": 0.16666666666666666,
+            "down": 0.16666666666666666,
+            "sideways": 0.6666666666666666,
+            "oscillating": 0.3333333333333333,
+            "stand": 0.3333333333333333,
+            "volume_up": 1.0,
+            "immediate_volume": 1.2194246803786304,
+            "post_volume": 1.1748734126849116
+          },
+          "break": {
+            "count": 30,
+            "rate": 0.015625,
+            "eligible": 1920,
+            "up": 0.26666666666666666,
+            "down": 0.13333333333333333,
+            "sideways": 0.6,
+            "oscillating": 0.3333333333333333,
+            "stand": 0.6,
+            "volume_up": 0.6666666666666666,
+            "immediate_volume": 1.1376125342087506,
+            "post_volume": 1.1208117782897111
+          }
+        },
+        "average_distance": 2.9436971402968757,
+        "volume": 1228.0,
+        "reference_volume": 1215.0,
+        "volume_ratio": 1.0106995884773662,
+        "flows": [
+          1100031,
+          765750,
+          715375,
+          807272,
+          1561197,
+          0,
+          0
+        ],
+        "spread": 1.2676063368055555,
+        "side_depth": 19.743375651041667,
+        "two_sided": 1.0,
+        "background_fill": 0.9694218649686952
+      },
+      "bu": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 5.902041308252517,
+          "path": 0.9260517730032028,
+          "volatility": 0.9090842148023427,
+          "volume": 3.1110637126539324,
+          "price": 2.579059098686021,
+          "all": 2.712060252177999
+        },
+        "limits": {
+          "candle": 2.1207543290395647,
+          "path": 0.6769915237734496,
+          "volatility": 0.5,
+          "volume": 0.8934135791541512
+        },
+        "events": {
+          "bull": {
+            "count": 1,
+            "rate": 0.0005208333333333333,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.0,
+            "sideways": 1.0,
+            "oscillating": 0.0,
+            "stand": 0.0,
+            "volume_up": 1.0,
+            "immediate_volume": 1.256693361133488,
+            "post_volume": 1.0235511538643793
+          },
+          "break": {
+            "count": 19,
+            "rate": 0.009895833333333333,
+            "eligible": 1920,
+            "up": 0.10526315789473684,
+            "down": 0.15789473684210525,
+            "sideways": 0.7368421052631579,
+            "oscillating": 0.3157894736842105,
+            "stand": 0.5263157894736842,
+            "volume_up": 0.7894736842105263,
+            "immediate_volume": 1.0832651031318414,
+            "post_volume": 1.0906454570786337
+          }
+        },
+        "average_distance": 2.712060252177999,
+        "volume": 889.0,
+        "reference_volume": 838.0,
+        "volume_ratio": 1.0608591885441527,
+        "flows": [
+          1103003,
+          565210,
+          573490,
+          493289,
+          944425,
+          0,
+          0
+        ],
+        "spread": 1.1901215277777777,
+        "side_depth": 23.0918359375,
+        "two_sided": 1.0,
+        "background_fill": 0.9732686620808438
+      }
+    },
+    "passed": 0,
+    "distance": 2.967736695121574,
+    "all": {
+      "filled": 400,
+      "frozen_filled": 400,
+      "first_ok": 64,
+      "breaks": 321,
+      "half": 34,
+      "deep": 22,
+      "all_deep": 29,
+      "five": 70,
+      "five_deep": 22,
+      "late": 6,
+      "same_without": 42,
+      "paired": 80,
+      "paths": 80,
+      "first_impact": 2.4722222222222223,
+      "fifth_impact": 3.7888888888888888,
+      "fifth_smaller": 31,
+      "first_fills": [
+        7400.0,
+        7400.0,
+        7400.0
+      ],
+      "strong_dip": 0.5063291139240506,
+      "first_effect": [
+        0.0125,
+        20.8125,
+        19.625
+      ],
+      "first_effect_difference": [
+        -1.1875,
+        -3.725,
+        1.05
+      ],
+      "stop_effect": [
+        0.0,
+        20.65,
+        19.7
+      ],
+      "stop_effect_difference": [
+        -0.95,
+        -3.55,
+        1.3375
+      ],
+      "even": {
+        "flat": 80,
+        "win": 57,
+        "median_net": 845671.5,
+        "avg_entry_ratio": 1.0,
+        "margin": 0,
+        "median_drawdown": 1452065.75
+      },
+      "adaptive": {
+        "flat": 80,
+        "win": 47,
+        "median_net": 364610.0,
+        "avg_entry_ratio": 1.0,
+        "margin": 0,
+        "median_drawdown": 1071714.75
+      },
+      "adaptive_pp": [
+        -0.9999278138528138,
+        -1.6279760922138047,
+        -0.4227087370189995
+      ],
+      "adaptive_wins": 28,
+      "exposure": {
+        "direct": [
+          907647,
+          0,
+          2052353
+        ],
+        "after_first": [
+          253481,
+          0,
+          338519
+        ],
+        "fifth_end": [
+          1180455,
+          0,
+          1779545
+        ],
+        "after_five": [
+          1164131,
+          0,
+          1795869
+        ],
+        "scalpers_live": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scalpers_idle": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "scalpers_gross_wins": 0,
+      "scalpers_net_wins": 0,
+      "scalpers_net_diff": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "sides": {
+      "1": {
+        "filled": 200,
+        "frozen_filled": 200,
+        "first_ok": 31,
+        "breaks": 150,
+        "half": 22,
+        "deep": 14,
+        "all_deep": 18,
+        "five": 35,
+        "five_deep": 13,
+        "late": 4,
+        "same_without": 20,
+        "paired": 40,
+        "paths": 40,
+        "first_impact": 2.7222222222222223,
+        "fifth_impact": 3.916666666666667,
+        "fifth_smaller": 14,
+        "first_fills": [
+          7400.0,
+          7400.0,
+          7400.0
+        ],
+        "strong_dip": 0.6742424242424242,
+        "first_effect": [
+          0.025,
+          18.625,
+          19.2
+        ],
+        "first_effect_difference": [
+          0.575,
+          -3.975625,
+          5.175
+        ],
+        "stop_effect": [
+          0.0,
+          18.775,
+          20.075
+        ],
+        "stop_effect_difference": [
+          1.3,
+          -3.825,
+          6.575
+        ],
+        "even": {
+          "flat": 40,
+          "win": 23,
+          "median_net": 336429.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1586861.75
+        },
+        "adaptive": {
+          "flat": 40,
+          "win": 15,
+          "median_net": -403299.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1255673.75
+        },
+        "adaptive_pp": [
+          -1.1825436796536797,
+          -1.808990601154401,
+          -0.6981487590788846
+        ],
+        "adaptive_wins": 13,
+        "exposure": {
+          "direct": [
+            466681,
+            0,
+            1013319
+          ],
+          "after_first": [
+            119426,
+            0,
+            176574
+          ],
+          "fifth_end": [
+            588737,
+            0,
+            891263
+          ],
+          "after_five": [
+            581322,
+            0,
+            898678
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "-1": {
+        "filled": 200,
+        "frozen_filled": 200,
+        "first_ok": 33,
+        "breaks": 171,
+        "half": 12,
+        "deep": 8,
+        "all_deep": 11,
+        "five": 35,
+        "five_deep": 9,
+        "late": 2,
+        "same_without": 22,
+        "paired": 40,
+        "paths": 40,
+        "first_impact": 2.3333333333333335,
+        "fifth_impact": 2.916666666666667,
+        "fifth_smaller": 17,
+        "first_fills": [
+          7400.0,
+          7400.0,
+          7400.0
+        ],
+        "strong_dip": 0.3389830508474576,
+        "first_effect": [
+          0.0,
+          23.0,
+          20.05
+        ],
+        "first_effect_difference": [
+          -2.95,
+          -8.125,
+          2.35
+        ],
+        "stop_effect": [
+          0.0,
+          22.525,
+          19.325
+        ],
+        "stop_effect_difference": [
+          -3.2,
+          -8.45,
+          2.100624999999991
+        ],
+        "even": {
+          "flat": 40,
+          "win": 34,
+          "median_net": 950631.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1370518.5
+        },
+        "adaptive": {
+          "flat": 40,
+          "win": 32,
+          "median_net": 996547.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 797604.75
+        },
+        "adaptive_pp": [
+          -0.817311948051948,
+          -1.9048477063732563,
+          0.19433881529581515
+        ],
+        "adaptive_wins": 15,
+        "exposure": {
+          "direct": [
+            440966,
+            0,
+            1039034
+          ],
+          "after_first": [
+            134055,
+            0,
+            161945
+          ],
+          "fifth_end": [
+            591718,
+            0,
+            888282
+          ],
+          "after_five": [
+            582809,
+            0,
+            897191
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "products": {
+      "v": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 10,
+        "breaks": 44,
+        "half": 7,
+        "deep": 5,
+        "all_deep": 8,
+        "five": 11,
+        "five_deep": 7,
+        "late": 2,
+        "same_without": 7,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 0.5909090909090908,
+        "fifth_impact": 0.7272727272727273,
+        "fifth_smaller": 7,
+        "first_fills": [
+          11000.0,
+          11000.0,
+          11000.0
+        ],
+        "strong_dip": 0.6023550724637681,
+        "first_effect": [
+          0.0,
+          11.1875,
+          8.1875
+        ],
+        "first_effect_difference": [
+          -3.0,
+          -8.689062499999999,
+          2.6875
+        ],
+        "stop_effect": [
+          0.0,
+          11.0625,
+          8.4375
+        ],
+        "stop_effect_difference": [
+          -2.625,
+          -8.5,
+          3.125
+        ],
+        "even": {
+          "flat": 16,
+          "win": 10,
+          "median_net": 318329.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1392969.5
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 11,
+          "median_net": 479574.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 794387.5
+        },
+        "adaptive_pp": [
+          0.2839871212121212,
+          -0.3817670779220778,
+          0.9958517316017317
+        ],
+        "adaptive_wins": 8,
+        "exposure": {
+          "direct": [
+            236412,
+            0,
+            643588
+          ],
+          "after_first": [
+            46575,
+            0,
+            129425
+          ],
+          "fifth_end": [
+            256578,
+            0,
+            623422
+          ],
+          "after_five": [
+            253984,
+            0,
+            626016
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "l": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 14,
+        "breaks": 70,
+        "half": 8,
+        "deep": 6,
+        "all_deep": 6,
+        "five": 15,
+        "five_deep": 5,
+        "late": 1,
+        "same_without": 10,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 2.8333333333333335,
+        "fifth_impact": 4.833333333333334,
+        "fifth_smaller": 4,
+        "first_fills": [
+          6000.0,
+          6000.0,
+          6000.0
+        ],
+        "strong_dip": 0.49706699598641557,
+        "first_effect": [
+          0.0,
+          20.5625,
+          18.25
+        ],
+        "first_effect_difference": [
+          -2.3125,
+          -8.689062499999999,
+          3.4390624999999773
+        ],
+        "stop_effect": [
+          0.0,
+          20.625,
+          18.1875
+        ],
+        "stop_effect_difference": [
+          -2.4375,
+          -8.75,
+          3.875
+        ],
+        "even": {
+          "flat": 16,
+          "win": 15,
+          "median_net": 1161544.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1305462.5
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 9,
+          "median_net": 418932.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 851830.0
+        },
+        "adaptive_pp": [
+          -2.5065136904761904,
+          -3.9136425595238093,
+          -1.2344323412698412
+        ],
+        "adaptive_wins": 1,
+        "exposure": {
+          "direct": [
+            160382,
+            0,
+            319618
+          ],
+          "after_first": [
+            44698,
+            0,
+            51302
+          ],
+          "fifth_end": [
+            187316,
+            0,
+            292684
+          ],
+          "after_five": [
+            180241,
+            0,
+            299759
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "pp": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 12,
+        "breaks": 68,
+        "half": 7,
+        "deep": 3,
+        "all_deep": 4,
+        "five": 15,
+        "five_deep": 3,
+        "late": 1,
+        "same_without": 9,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 2.2222222222222223,
+        "fifth_impact": 3.0,
+        "fifth_smaller": 4,
+        "first_fills": [
+          9000.0,
+          9000.0,
+          9000.0
+        ],
+        "strong_dip": 0.2782608695652174,
+        "first_effect": [
+          0.0625,
+          20.8125,
+          18.5625
+        ],
+        "first_effect_difference": [
+          -2.25,
+          -5.75,
+          1.375
+        ],
+        "stop_effect": [
+          0.0,
+          20.625,
+          19.1875
+        ],
+        "stop_effect_difference": [
+          -1.4375,
+          -5.5,
+          2.75
+        ],
+        "even": {
+          "flat": 16,
+          "win": 13,
+          "median_net": 1350708.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1458139.0
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 12,
+          "median_net": 1394298.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1116350.0
+        },
+        "adaptive_pp": [
+          -0.9548968253968254,
+          -1.615968998015873,
+          -0.28471507936507945
+        ],
+        "adaptive_wins": 6,
+        "exposure": {
+          "direct": [
+            251073,
+            0,
+            468927
+          ],
+          "after_first": [
+            73344,
+            0,
+            70656
+          ],
+          "fifth_end": [
+            342657,
+            0,
+            377343
+          ],
+          "after_five": [
+            338300,
+            0,
+            381700
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "p": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 12,
+        "breaks": 64,
+        "half": 7,
+        "deep": 5,
+        "all_deep": 7,
+        "five": 13,
+        "five_deep": 3,
+        "late": 1,
+        "same_without": 8,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 3.333333333333333,
+        "fifth_impact": 4.083333333333333,
+        "fifth_smaller": 9,
+        "first_fills": [
+          6000.0,
+          6000.0,
+          6000.0
+        ],
+        "strong_dip": 0.46669380002713334,
+        "first_effect": [
+          0.0,
+          18.9375,
+          22.75
+        ],
+        "first_effect_difference": [
+          3.8125,
+          -1.875,
+          9.1875
+        ],
+        "stop_effect": [
+          0.0,
+          17.6875,
+          20.875
+        ],
+        "stop_effect_difference": [
+          3.1875,
+          -0.8125,
+          7.1875
+        ],
+        "even": {
+          "flat": 16,
+          "win": 9,
+          "median_net": 530351.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1484382.75
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 8,
+          "median_net": 405945.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1093988.75
+        },
+        "adaptive_pp": [
+          -0.5778561507936507,
+          -1.694610625,
+          0.5428009920634921
+        ],
+        "adaptive_wins": 7,
+        "exposure": {
+          "direct": [
+            147323,
+            0,
+            332677
+          ],
+          "after_first": [
+            48911,
+            0,
+            47089
+          ],
+          "fifth_end": [
+            227053,
+            0,
+            252947
+          ],
+          "after_five": [
+            225405,
+            0,
+            254595
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "bu": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 75,
+        "half": 5,
+        "deep": 3,
+        "all_deep": 4,
+        "five": 16,
+        "five_deep": 4,
+        "late": 1,
+        "same_without": 8,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 6.1,
+        "fifth_impact": 5.3,
+        "fifth_smaller": 7,
+        "first_fills": [
+          5000.0,
+          5000.0,
+          5000.0
+        ],
+        "strong_dip": 0.6818181818181818,
+        "first_effect": [
+          0.0,
+          32.5625,
+          30.375
+        ],
+        "first_effect_difference": [
+          -2.1875,
+          -9.0,
+          4.0
+        ],
+        "stop_effect": [
+          0.0,
+          33.25,
+          31.8125
+        ],
+        "stop_effect_difference": [
+          -1.4375,
+          -9.0,
+          6.125
+        ],
+        "even": {
+          "flat": 16,
+          "win": 10,
+          "median_net": 446533.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2115276.5
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -268437.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1225564.25
+        },
+        "adaptive_pp": [
+          -1.2443595238095237,
+          -2.7341906547619046,
+          0.14989404761904768
+        ],
+        "adaptive_wins": 6,
+        "exposure": {
+          "direct": [
+            112457,
+            0,
+            287543
+          ],
+          "after_first": [
+            39953,
+            0,
+            40047
+          ],
+          "fifth_end": [
+            166851,
+            0,
+            233149
+          ],
+          "after_five": [
+            166201,
+            0,
+            233799
+          ],
+          "scalpers_live": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scalpers_idle": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "scalpers_gross_wins": 0,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "maker": {
+    "idle": {
+      "v": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 6.146127241642502,
+          "path": 0.7118762953476597,
+          "volatility": 0.9571756084531392,
+          "volume": 2.952330094041001,
+          "price": 2.605059715147767,
+          "all": 2.6918773098710753
+        },
+        "limits": {
+          "candle": 1.740555615249577,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.7427125754760467
+        },
+        "events": {
+          "bull": {
+            "count": 0,
+            "rate": 0.0,
+            "eligible": 1920
+          },
+          "break": {
+            "count": 5,
+            "rate": 0.0026041666666666665,
+            "eligible": 1920,
+            "up": 0.2,
+            "down": 0.4,
+            "sideways": 0.4,
+            "oscillating": 0.0,
+            "stand": 0.6,
+            "volume_up": 0.4,
+            "immediate_volume": 1.083226421896732,
+            "post_volume": 0.9921805969070656
+          }
+        },
+        "average_distance": 2.6918773098710753,
+        "volume": 2203.0,
+        "reference_volume": 3476.5,
+        "volume_ratio": 0.6336833021717244,
+        "flows": [
+          2624595,
+          1107958,
+          1074604,
+          1175859,
+          2830070,
+          10522,
+          0
+        ],
+        "spread": 1.018200954861111,
+        "side_depth": 92.06562065972223,
+        "two_sided": 1.0,
+        "background_fill": 0.986244375636285
+      },
+      "l": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 7.052374688128264,
+          "path": 0.627948393156152,
+          "volatility": 1.2017294663596152,
+          "volume": 2.973262991730977,
+          "price": 2.9606841825480106,
+          "all": 2.963828884843752
+        },
+        "limits": {
+          "candle": 1.1020122797437921,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.5
+        },
+        "events": {
+          "bull": {
+            "count": 1,
+            "rate": 0.0005208333333333333,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 1.0,
+            "sideways": 0.0,
+            "oscillating": 0.0,
+            "stand": 0.0,
+            "volume_up": 0.0,
+            "immediate_volume": 1.243308452084747,
+            "post_volume": 0.9824323305436177
+          },
+          "break": {
+            "count": 9,
+            "rate": 0.0046875,
+            "eligible": 1920,
+            "up": 0.1111111111111111,
+            "down": 0.4444444444444444,
+            "sideways": 0.4444444444444444,
+            "oscillating": 0.1111111111111111,
+            "stand": 0.4444444444444444,
+            "volume_up": 0.5555555555555556,
+            "immediate_volume": 1.1272728516743629,
+            "post_volume": 1.006336325189967
+          }
+        },
+        "average_distance": 2.963828884843752,
+        "volume": 1286.0,
+        "reference_volume": 1453.0,
+        "volume_ratio": 0.8850653819683414,
+        "flows": [
+          1269483,
+          824879,
+          924955,
+          820281,
+          1391543,
+          4125,
+          0
+        ],
+        "spread": 1.1040755208333333,
+        "side_depth": 30.58676540798611,
+        "two_sided": 1.0,
+        "background_fill": 0.9863826409306878
+      },
+      "pp": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 8.066590154705857,
+          "path": 0.7963862901861768,
+          "volatility": 1.127613614170447,
+          "volume": 2.993336458210526,
+          "price": 3.33019668635416,
+          "all": 3.2459816293182517
+        },
+        "limits": {
+          "candle": 1.0390498835393946,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.575301535475024
+        },
+        "events": {
+          "bull": {
+            "count": 1,
+            "rate": 0.0005208333333333333,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.0,
+            "sideways": 1.0,
+            "oscillating": 0.0,
+            "stand": 0.0,
+            "volume_up": 1.0,
+            "immediate_volume": 1.3910621933430578,
+            "post_volume": 1.0075586792202624
+          },
+          "break": {
+            "count": 7,
+            "rate": 0.0036458333333333334,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.42857142857142855,
+            "sideways": 0.5714285714285714,
+            "oscillating": 0.2857142857142857,
+            "stand": 0.2857142857142857,
+            "volume_up": 0.8571428571428571,
+            "immediate_volume": 1.045801372162522,
+            "post_volume": 1.0999183022061418
+          }
+        },
+        "average_distance": 3.2459816293182517,
+        "volume": 1621.5,
+        "reference_volume": 1919.0,
+        "volume_ratio": 0.8449713392391871,
+        "flows": [
+          1523653,
+          1032759,
+          1069071,
+          1010198,
+          1832173,
+          6139,
+          0
+        ],
+        "spread": 1.097033420138889,
+        "side_depth": 36.64900282118055,
+        "two_sided": 1.0,
+        "background_fill": 0.9796687832293508
+      },
+      "p": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 6.654289417714843,
+          "path": 0.739895875053493,
+          "volatility": 1.3103612890381358,
+          "volume": 2.3747964385035556,
+          "price": 2.901515527268824,
+          "all": 2.769835755077507
+        },
+        "limits": {
+          "candle": 1.4354468810219647,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.567836010051949
+        },
+        "events": {
+          "bull": {
+            "count": 1,
+            "rate": 0.0005208333333333333,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.0,
+            "sideways": 1.0,
+            "oscillating": 0.0,
+            "stand": 1.0,
+            "volume_up": 1.0,
+            "immediate_volume": 1.2099956159579133,
+            "post_volume": 1.0944960344346577
+          },
+          "break": {
+            "count": 24,
+            "rate": 0.0125,
+            "eligible": 1920,
+            "up": 0.3333333333333333,
+            "down": 0.16666666666666666,
+            "sideways": 0.5,
+            "oscillating": 0.25,
+            "stand": 0.7083333333333334,
+            "volume_up": 0.6666666666666666,
+            "immediate_volume": 1.1112195825996032,
+            "post_volume": 1.07825276198726
+          }
+        },
+        "average_distance": 2.769835755077507,
+        "volume": 1224.0,
+        "reference_volume": 1215.0,
+        "volume_ratio": 1.0074074074074073,
+        "flows": [
+          1088254,
+          816902,
+          701355,
+          820403,
+          1577029,
+          6013,
+          0
+        ],
+        "spread": 1.1298784722222222,
+        "side_depth": 29.160795355902778,
+        "two_sided": 1.0,
+        "background_fill": 0.977786540446198
+      },
+      "bu": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 5.979188088738443,
+          "path": 0.9719045749894355,
+          "volatility": 1.0157636926315794,
+          "volume": 2.777116355878441,
+          "price": 2.6556187854531528,
+          "all": 2.6859931780594746
+        },
+        "limits": {
+          "candle": 2.1207543290395647,
+          "path": 0.6769915237734496,
+          "volatility": 0.5,
+          "volume": 0.8934135791541512
+        },
+        "events": {
+          "bull": {
+            "count": 1,
+            "rate": 0.0005208333333333333,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.0,
+            "sideways": 1.0,
+            "oscillating": 0.0,
+            "stand": 0.0,
+            "volume_up": 0.0,
+            "immediate_volume": 1.003508434661412,
+            "post_volume": 0.9744797423943865
+          },
+          "break": {
+            "count": 13,
+            "rate": 0.0067708333333333336,
+            "eligible": 1920,
+            "up": 0.07692307692307693,
+            "down": 0.15384615384615385,
+            "sideways": 0.7692307692307693,
+            "oscillating": 0.46153846153846156,
+            "stand": 0.6923076923076923,
+            "volume_up": 0.46153846153846156,
+            "immediate_volume": 1.0603520996017823,
+            "post_volume": 1.0065095251636857
+          }
+        },
+        "average_distance": 2.6859931780594746,
+        "volume": 901.0,
+        "reference_volume": 838.0,
+        "volume_ratio": 1.0751789976133652,
+        "flows": [
+          1187751,
+          522370,
+          580510,
+          523480,
+          951566,
+          6193,
+          0
+        ],
+        "spread": 1.117771267361111,
+        "side_depth": 28.49954535590278,
+        "two_sided": 1.0,
+        "background_fill": 0.977072003616482
+      }
+    },
+    "passed": 0,
+    "distance": 2.8715033514340123,
+    "all": {
+      "filled": 400,
+      "frozen_filled": 400,
+      "first_ok": 78,
+      "breaks": 370,
+      "half": 16,
+      "deep": 11,
+      "all_deep": 12,
+      "five": 75,
+      "five_deep": 9,
+      "late": 2,
+      "same_without": 45,
+      "paired": 80,
+      "paths": 80,
+      "first_impact": 3.5,
+      "fifth_impact": 4.633333333333333,
+      "fifth_smaller": 30,
+      "first_fills": [
+        7400.0,
+        7400.0,
+        7400.0
+      ],
+      "strong_dip": 0.5128205128205129,
+      "first_effect": [
+        0.025,
+        22.7,
+        24.5375
+      ],
+      "first_effect_difference": [
+        1.8375,
+        -0.05,
+        3.75
+      ],
+      "stop_effect": [
+        0.0,
+        22.6125,
+        24.5875
+      ],
+      "stop_effect_difference": [
+        1.975,
+        0.3496875000000001,
+        3.8
+      ],
+      "even": {
+        "flat": 80,
+        "win": 57,
+        "median_net": 1053265.0,
+        "avg_entry_ratio": 1.0,
+        "margin": 0,
+        "median_drawdown": 1658680.25
+      },
+      "adaptive": {
+        "flat": 80,
+        "win": 45,
+        "median_net": 427867.0,
+        "avg_entry_ratio": 1.0,
+        "margin": 0,
+        "median_drawdown": 932464.0
+      },
+      "adaptive_pp": [
+        -2.465791567821068,
+        -2.9934746846801343,
+        -1.9373733828763828
+      ],
+      "adaptive_wins": 13,
+      "exposure": {
+        "direct": [
+          798889,
+          599493,
+          1561618
+        ],
+        "after_first": [
+          302088,
+          23,
+          289889
+        ],
+        "fifth_end": [
+          1382025,
+          14,
+          1577961
+        ],
+        "after_five": [
+          1369477,
+          -72,
+          1590595
+        ],
+        "scalpers_live": [
+          2648491.0,
+          5540542.0,
+          -121780.0
+        ],
+        "scalpers_idle": [
+          2310662.0,
+          5073288.0,
+          -225982.0
+        ]
+      },
+      "scalpers_gross_wins": 80,
+      "scalpers_net_wins": 1,
+      "scalpers_net_diff": [
+        1302.525,
+        1246.2790625,
+        1367.2
+      ]
+    },
+    "sides": {
+      "1": {
+        "filled": 200,
+        "frozen_filled": 200,
+        "first_ok": 38,
+        "breaks": 178,
+        "half": 13,
+        "deep": 10,
+        "all_deep": 11,
+        "five": 36,
+        "five_deep": 8,
+        "late": 2,
+        "same_without": 18,
+        "paired": 40,
+        "paths": 40,
+        "first_impact": 3.916666666666667,
+        "fifth_impact": 4.666666666666666,
+        "fifth_smaller": 18,
+        "first_fills": [
+          7400.0,
+          7400.0,
+          7400.0
+        ],
+        "strong_dip": 0.6060606060606061,
+        "first_effect": [
+          0.025,
+          21.9,
+          26.025
+        ],
+        "first_effect_difference": [
+          4.125,
+          0.175,
+          7.95
+        ],
+        "stop_effect": [
+          0.0,
+          22.175,
+          27.1
+        ],
+        "stop_effect_difference": [
+          4.925,
+          1.475,
+          8.9
+        ],
+        "even": {
+          "flat": 40,
+          "win": 23,
+          "median_net": 473883.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1755413.25
+        },
+        "adaptive": {
+          "flat": 40,
+          "win": 12,
+          "median_net": -643949.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1113857.75
+        },
+        "adaptive_pp": [
+          -2.895131028860029,
+          -3.9729335191197688,
+          -1.980193831649832
+        ],
+        "adaptive_wins": 4,
+        "exposure": {
+          "direct": [
+            412583,
+            298451,
+            768966
+          ],
+          "after_first": [
+            159313,
+            3,
+            136684
+          ],
+          "fifth_end": [
+            696334,
+            -21,
+            783687
+          ],
+          "after_five": [
+            687910,
+            -11,
+            792101
+          ],
+          "scalpers_live": [
+            1320830.0,
+            2768635.0,
+            -63487.5
+          ],
+          "scalpers_idle": [
+            1155331.0,
+            2536644.0,
+            -112991.0
+          ]
+        },
+        "scalpers_gross_wins": 40,
+        "scalpers_net_wins": 1,
+        "scalpers_net_diff": [
+          1237.5875,
+          1172.1053124999999,
+          1305.6
+        ]
+      },
+      "-1": {
+        "filled": 200,
+        "frozen_filled": 200,
+        "first_ok": 40,
+        "breaks": 192,
+        "half": 3,
+        "deep": 1,
+        "all_deep": 1,
+        "five": 39,
+        "five_deep": 1,
+        "late": 0,
+        "same_without": 27,
+        "paired": 40,
+        "paths": 40,
+        "first_impact": 3.3333333333333335,
+        "fifth_impact": 4.633333333333333,
+        "fifth_smaller": 12,
+        "first_fills": [
+          7400.0,
+          7400.0,
+          7400.0
+        ],
+        "strong_dip": 0.3637566137566137,
+        "first_effect": [
+          0.025,
+          23.5,
+          23.05
+        ],
+        "first_effect_difference": [
+          -0.45,
+          -3.225625,
+          1.9
+        ],
+        "stop_effect": [
+          0.0,
+          23.05,
+          22.075
+        ],
+        "stop_effect_difference": [
+          -0.975,
+          -2.8,
+          0.8756249999999909
+        ],
+        "even": {
+          "flat": 40,
+          "win": 34,
+          "median_net": 1501980.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1531706.75
+        },
+        "adaptive": {
+          "flat": 40,
+          "win": 33,
+          "median_net": 926277.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 716617.25
+        },
+        "adaptive_pp": [
+          -2.0364521067821064,
+          -2.6974013461519957,
+          -1.4809948912938913
+        ],
+        "adaptive_wins": 9,
+        "exposure": {
+          "direct": [
+            386306,
+            301042,
+            792652
+          ],
+          "after_first": [
+            142775,
+            20,
+            153205
+          ],
+          "fifth_end": [
+            685691,
+            35,
+            794274
+          ],
+          "after_five": [
+            681567,
+            -61,
+            798494
+          ],
+          "scalpers_live": [
+            1327661.0,
+            2771907.0,
+            -58292.5
+          ],
+          "scalpers_idle": [
+            1155331.0,
+            2536644.0,
+            -112991.0
+          ]
+        },
+        "scalpers_gross_wins": 40,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          1367.4625,
+          1292.9575,
+          1450.0609375
+        ]
+      }
+    },
+    "products": {
+      "v": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 15,
+        "breaks": 67,
+        "half": 5,
+        "deep": 3,
+        "all_deep": 4,
+        "five": 13,
+        "five_deep": 2,
+        "late": 0,
+        "same_without": 8,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 1.0,
+        "fifth_impact": 0.8181818181818181,
+        "fifth_smaller": 10,
+        "first_fills": [
+          11000.0,
+          11000.0,
+          11000.0
+        ],
+        "strong_dip": 0.5,
+        "first_effect": [
+          0.0,
+          9.75,
+          12.9375
+        ],
+        "first_effect_difference": [
+          3.1875,
+          -0.5,
+          6.375
+        ],
+        "stop_effect": [
+          0.0,
+          10.5625,
+          13.4375
+        ],
+        "stop_effect_difference": [
+          2.875,
+          -1.25,
+          7.125
+        ],
+        "even": {
+          "flat": 16,
+          "win": 10,
+          "median_net": 180303.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1423142.0
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 9,
+          "median_net": 316566.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 797276.5
+        },
+        "adaptive_pp": [
+          -0.2826069264069264,
+          -0.6324293587662339,
+          0.06744245129870127
+        ],
+        "adaptive_wins": 4,
+        "exposure": {
+          "direct": [
+            228557,
+            205013,
+            446430
+          ],
+          "after_first": [
+            71580,
+            5,
+            104415
+          ],
+          "fifth_end": [
+            357631,
+            7,
+            522362
+          ],
+          "after_five": [
+            357621,
+            -52,
+            522431
+          ],
+          "scalpers_live": [
+            963956.0,
+            2011992.0,
+            -42040.0
+          ],
+          "scalpers_idle": [
+            864064.0,
+            1834484.0,
+            -53178.0
+          ]
+        },
+        "scalpers_gross_wins": 16,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          696.125,
+          531.5,
+          835.91015625
+        ]
+      },
+      "l": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 79,
+        "half": 0,
+        "deep": 0,
+        "all_deep": 0,
+        "five": 16,
+        "five_deep": 0,
+        "late": 0,
+        "same_without": 11,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 4.5,
+        "fifth_impact": 7.5,
+        "fifth_smaller": 3,
+        "first_fills": [
+          6000.0,
+          6000.0,
+          6000.0
+        ],
+        "strong_dip": 0.2898550724637681,
+        "first_effect": [
+          0.0625,
+          25.3125,
+          27.125
+        ],
+        "first_effect_difference": [
+          1.8125,
+          -1.5625,
+          5.0625
+        ],
+        "stop_effect": [
+          0.0,
+          26.5,
+          28.5625
+        ],
+        "stop_effect_difference": [
+          2.0625,
+          -3.1875,
+          6.6875
+        ],
+        "even": {
+          "flat": 16,
+          "win": 16,
+          "median_net": 1811782.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1187548.5
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 12,
+          "median_net": 606635.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 691472.75
+        },
+        "adaptive_pp": [
+          -4.213770833333333,
+          -5.3881951190476185,
+          -2.9307741269841268
+        ],
+        "adaptive_wins": 0,
+        "exposure": {
+          "direct": [
+            135626,
+            88491,
+            255883
+          ],
+          "after_first": [
+            48271,
+            6,
+            47723
+          ],
+          "fifth_end": [
+            205996,
+            -14,
+            274018
+          ],
+          "after_five": [
+            199191,
+            -9,
+            280818
+          ],
+          "scalpers_live": [
+            374189.0,
+            793957.0,
+            -22789.5
+          ],
+          "scalpers_idle": [
+            319098.0,
+            724324.0,
+            -43064.0
+          ]
+        },
+        "scalpers_gross_wins": 16,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          1267.15625,
+          1080.375,
+          1443.25078125
+        ]
+      },
+      "pp": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 15,
+        "breaks": 71,
+        "half": 1,
+        "deep": 1,
+        "all_deep": 1,
+        "five": 14,
+        "five_deep": 1,
+        "late": 1,
+        "same_without": 9,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 2.7777777777777777,
+        "fifth_impact": 3.5555555555555554,
+        "fifth_smaller": 8,
+        "first_fills": [
+          9000.0,
+          9000.0,
+          9000.0
+        ],
+        "strong_dip": 0.31746031746031744,
+        "first_effect": [
+          0.0,
+          26.5,
+          26.8125
+        ],
+        "first_effect_difference": [
+          0.3125,
+          -8.126562499999999,
+          8.375
+        ],
+        "stop_effect": [
+          0.0,
+          26.4375,
+          27.0625
+        ],
+        "stop_effect_difference": [
+          0.625,
+          -7.5625,
+          8.625
+        ],
+        "even": {
+          "flat": 16,
+          "win": 12,
+          "median_net": 2555359.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1641667.0
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 9,
+          "median_net": 1124083.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1113289.5
+        },
+        "adaptive_pp": [
+          -3.2153059523809526,
+          -4.5442982804232805,
+          -1.942061097883598
+        ],
+        "adaptive_wins": 1,
+        "exposure": {
+          "direct": [
+            214346,
+            118111,
+            387543
+          ],
+          "after_first": [
+            81598,
+            -6,
+            62408
+          ],
+          "fifth_end": [
+            367373,
+            21,
+            352606
+          ],
+          "after_five": [
+            366607,
+            -16,
+            353409
+          ],
+          "scalpers_live": [
+            501764.0,
+            1055508.0,
+            -25990.0
+          ],
+          "scalpers_idle": [
+            428844.0,
+            973734.0,
+            -58023.0
+          ]
+        },
+        "scalpers_gross_wins": 16,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          2002.0625,
+          1811.71875,
+          2179.21875
+        ]
+      },
+      "p": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 74,
+        "half": 6,
+        "deep": 5,
+        "all_deep": 5,
+        "five": 16,
+        "five_deep": 4,
+        "late": 0,
+        "same_without": 9,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 3.916666666666667,
+        "fifth_impact": 4.833333333333334,
+        "fifth_smaller": 4,
+        "first_fills": [
+          6000.0,
+          6000.0,
+          6000.0
+        ],
+        "strong_dip": 0.575807787903894,
+        "first_effect": [
+          0.0625,
+          22.5,
+          25.4375
+        ],
+        "first_effect_difference": [
+          2.9375,
+          -2.5,
+          8.625
+        ],
+        "stop_effect": [
+          0.0,
+          21.625,
+          24.6875
+        ],
+        "stop_effect_difference": [
+          3.0625,
+          -2.625,
+          8.875
+        ],
+        "even": {
+          "flat": 16,
+          "win": 9,
+          "median_net": 769975.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1758258.0
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 8,
+          "median_net": 167953.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1086245.75
+        },
+        "adaptive_pp": [
+          -2.395948412698413,
+          -3.514741284722222,
+          -1.327997023809524
+        ],
+        "adaptive_wins": 4,
+        "exposure": {
+          "direct": [
+            122286,
+            118587,
+            239127
+          ],
+          "after_first": [
+            59138,
+            13,
+            36849
+          ],
+          "fifth_end": [
+            270569,
+            -12,
+            209443
+          ],
+          "after_five": [
+            267606,
+            4,
+            212390
+          ],
+          "scalpers_live": [
+            550191.0,
+            1146488.0,
+            -23053.0
+          ],
+          "scalpers_idle": [
+            495170.0,
+            1075382.0,
+            -42521.0
+          ]
+        },
+        "scalpers_gross_wins": 16,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          1216.75,
+          1106.46953125,
+          1325.7867187499999
+        ]
+      },
+      "bu": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 79,
+        "half": 4,
+        "deep": 2,
+        "all_deep": 2,
+        "five": 16,
+        "five_deep": 2,
+        "late": 1,
+        "same_without": 8,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 6.2,
+        "fifth_impact": 7.2,
+        "fifth_smaller": 5,
+        "first_fills": [
+          5000.0,
+          5000.0,
+          5000.0
+        ],
+        "strong_dip": 0.8108108108108107,
+        "first_effect": [
+          0.0,
+          29.4375,
+          30.375
+        ],
+        "first_effect_difference": [
+          0.9375,
+          -7.9375,
+          8.8125
+        ],
+        "stop_effect": [
+          0.0,
+          27.9375,
+          29.1875
+        ],
+        "stop_effect_difference": [
+          1.25,
+          -8.4375,
+          10.625
+        ],
+        "even": {
+          "flat": 16,
+          "win": 10,
+          "median_net": 664510.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2008965.25
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -436787.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 984102.5
+        },
+        "adaptive_pp": [
+          -2.2213257142857143,
+          -3.556474095238095,
+          -0.955605238095238
+        ],
+        "adaptive_wins": 4,
+        "exposure": {
+          "direct": [
+            98074,
+            69291,
+            232635
+          ],
+          "after_first": [
+            41501,
+            5,
+            38494
+          ],
+          "fifth_end": [
+            180456,
+            12,
+            219532
+          ],
+          "after_five": [
+            178452,
+            1,
+            221547
+          ],
+          "scalpers_live": [
+            258391.0,
+            532597.0,
+            -7907.5
+          ],
+          "scalpers_idle": [
+            203486.0,
+            465364.0,
+            -29196.0
+          ]
+        },
+        "scalpers_gross_wins": 16,
+        "scalpers_net_wins": 1,
+        "scalpers_net_diff": [
+          1330.53125,
+          1155.98515625,
+          1486.06640625
+        ]
+      }
+    }
+  },
+  "private": {
+    "idle": {
+      "v": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 5.971584401700468,
+          "path": 0.7702024209518884,
+          "volatility": 0.9993580785085096,
+          "volume": 2.9424007631221003,
+          "price": 2.5803816337202887,
+          "all": 2.6708864160707417
+        },
+        "limits": {
+          "candle": 1.740555615249577,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.7427125754760467
+        },
+        "events": {
+          "bull": {
+            "count": 0,
+            "rate": 0.0,
+            "eligible": 1920
+          },
+          "break": {
+            "count": 12,
+            "rate": 0.00625,
+            "eligible": 1920,
+            "up": 0.16666666666666666,
+            "down": 0.16666666666666666,
+            "sideways": 0.6666666666666666,
+            "oscillating": 0.25,
+            "stand": 0.5,
+            "volume_up": 0.8333333333333334,
+            "immediate_volume": 1.1652197047105264,
+            "post_volume": 1.0491661242793362
+          }
+        },
+        "average_distance": 2.6708864160707417,
+        "volume": 2073.0,
+        "reference_volume": 3476.5,
+        "volume_ratio": 0.596289371494319,
+        "flows": [
+          2555510,
+          1063560,
+          974654,
+          1152079,
+          2553680,
+          9471,
+          0
+        ],
+        "spread": 1.0172743055555555,
+        "side_depth": 90.30111219618055,
+        "two_sided": 1.0,
+        "background_fill": 0.9865482470569086
+      },
+      "l": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 7.032742200654249,
+          "path": 0.7662520707574684,
+          "volatility": 1.1200288585551539,
+          "volume": 2.85107212191066,
+          "price": 2.973007709988957,
+          "all": 2.9425238129693825
+        },
+        "limits": {
+          "candle": 1.1020122797437921,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.5
+        },
+        "events": {
+          "bull": {
+            "count": 1,
+            "rate": 0.0005208333333333333,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.0,
+            "sideways": 1.0,
+            "oscillating": 0.0,
+            "stand": 0.0,
+            "volume_up": 1.0,
+            "immediate_volume": 1.5274803711634546,
+            "post_volume": 1.1856610357681021
+          },
+          "break": {
+            "count": 8,
+            "rate": 0.004166666666666667,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.25,
+            "sideways": 0.75,
+            "oscillating": 0.25,
+            "stand": 0.375,
+            "volume_up": 0.5,
+            "immediate_volume": 0.9399715246748563,
+            "post_volume": 1.0675987078968088
+          }
+        },
+        "average_distance": 2.9425238129693825,
+        "volume": 1228.0,
+        "reference_volume": 1453.0,
+        "volume_ratio": 0.8451479697178252,
+        "flows": [
+          1221799,
+          808940,
+          890026,
+          815911,
+          1265616,
+          4132,
+          0
+        ],
+        "spread": 1.10904296875,
+        "side_depth": 28.820526258680555,
+        "two_sided": 1.0,
+        "background_fill": 0.9855205328865886
+      },
+      "pp": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 7.916813240416258,
+          "path": 0.9294135229135705,
+          "volatility": 1.081318911735791,
+          "volume": 3.1441529159383705,
+          "price": 3.309181891688539,
+          "all": 3.267924647750997
+        },
+        "limits": {
+          "candle": 1.0390498835393946,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.575301535475024
+        },
+        "events": {
+          "bull": {
+            "count": 0,
+            "rate": 0.0,
+            "eligible": 1920
+          },
+          "break": {
+            "count": 14,
+            "rate": 0.007291666666666667,
+            "eligible": 1920,
+            "up": 0.14285714285714285,
+            "down": 0.21428571428571427,
+            "sideways": 0.6428571428571429,
+            "oscillating": 0.07142857142857142,
+            "stand": 0.5714285714285714,
+            "volume_up": 0.7857142857142857,
+            "immediate_volume": 1.1613202477857982,
+            "post_volume": 1.0372063262506397
+          }
+        },
+        "average_distance": 3.267924647750997,
+        "volume": 1542.5,
+        "reference_volume": 1919.0,
+        "volume_ratio": 0.8038040646169881,
+        "flows": [
+          1454164,
+          1006739,
+          1053071,
+          979819,
+          1658481,
+          6031,
+          0
+        ],
+        "spread": 1.096759982638889,
+        "side_depth": 35.33382269965278,
+        "two_sided": 1.0,
+        "background_fill": 0.9801385212836611
+      },
+      "p": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 6.725793756343076,
+          "path": 0.873655691677946,
+          "volatility": 1.356767259534373,
+          "volume": 2.572401686980529,
+          "price": 2.9854055691851316,
+          "all": 2.882154598633981
+        },
+        "limits": {
+          "candle": 1.4354468810219647,
+          "path": 0.5,
+          "volatility": 0.5,
+          "volume": 0.567836010051949
+        },
+        "events": {
+          "bull": {
+            "count": 1,
+            "rate": 0.0005208333333333333,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.0,
+            "sideways": 1.0,
+            "oscillating": 1.0,
+            "stand": 1.0,
+            "volume_up": 1.0,
+            "immediate_volume": 0.9945170814002531,
+            "post_volume": 1.3944327288064107
+          },
+          "break": {
+            "count": 14,
+            "rate": 0.007291666666666667,
+            "eligible": 1920,
+            "up": 0.2857142857142857,
+            "down": 0.07142857142857142,
+            "sideways": 0.6428571428571429,
+            "oscillating": 0.35714285714285715,
+            "stand": 0.7142857142857143,
+            "volume_up": 0.7142857142857143,
+            "immediate_volume": 1.5769161457126564,
+            "post_volume": 1.1218499053177167
+          }
+        },
+        "average_distance": 2.882154598633981,
+        "volume": 1170.0,
+        "reference_volume": 1215.0,
+        "volume_ratio": 0.9629629629629629,
+        "flows": [
+          1043882,
+          783853,
+          697440,
+          791695,
+          1460989,
+          6219,
+          0
+        ],
+        "spread": 1.1254947916666667,
+        "side_depth": 28.621295572916665,
+        "two_sided": 1.0,
+        "background_fill": 0.9786687871496371
+      },
+      "bu": {
+        "passed": false,
+        "event_pass": false,
+        "scores": {
+          "candle": 5.727108420145741,
+          "path": 1.0462015282868988,
+          "volatility": 0.9089087354832336,
+          "volume": 2.7151281359667845,
+          "price": 2.560739561305291,
+          "all": 2.599336704970664
+        },
+        "limits": {
+          "candle": 2.1207543290395647,
+          "path": 0.6769915237734496,
+          "volatility": 0.5,
+          "volume": 0.8934135791541512
+        },
+        "events": {
+          "bull": {
+            "count": 4,
+            "rate": 0.0020833333333333333,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.0,
+            "sideways": 1.0,
+            "oscillating": 0.5,
+            "stand": 0.5,
+            "volume_up": 0.25,
+            "immediate_volume": 1.4373136465450203,
+            "post_volume": 1.014583537108367
+          },
+          "break": {
+            "count": 21,
+            "rate": 0.0109375,
+            "eligible": 1920,
+            "up": 0.0,
+            "down": 0.2857142857142857,
+            "sideways": 0.7142857142857143,
+            "oscillating": 0.14285714285714285,
+            "stand": 0.2857142857142857,
+            "volume_up": 0.5714285714285714,
+            "immediate_volume": 1.2100302529886324,
+            "post_volume": 1.088361265769127
+          }
+        },
+        "average_distance": 2.599336704970664,
+        "volume": 845.0,
+        "reference_volume": 838.0,
+        "volume_ratio": 1.0083532219570406,
+        "flows": [
+          1098568,
+          509506,
+          540411,
+          498178,
+          857480,
+          6122,
+          0
+        ],
+        "spread": 1.1206380208333333,
+        "side_depth": 27.14927300347222,
+        "two_sided": 1.0,
+        "background_fill": 0.9768288253973878
+      }
+    },
+    "passed": 0,
+    "distance": 2.8725652360791534,
+    "all": {
+      "filled": 400,
+      "frozen_filled": 400,
+      "first_ok": 79,
+      "breaks": 380,
+      "half": 21,
+      "deep": 14,
+      "all_deep": 14,
+      "five": 79,
+      "five_deep": 12,
+      "late": 5,
+      "same_without": 38,
+      "paired": 80,
+      "paths": 80,
+      "first_impact": 4.333333333333333,
+      "fifth_impact": 4.75,
+      "fifth_smaller": 30,
+      "first_fills": [
+        7400.0,
+        7400.0,
+        7400.0
+      ],
+      "strong_dip": 0.7228915662650601,
+      "first_effect": [
+        0.0375,
+        28.35,
+        28.825
+      ],
+      "first_effect_difference": [
+        0.475,
+        -1.5375,
+        2.5625
+      ],
+      "stop_effect": [
+        0.0125,
+        26.7625,
+        26.75
+      ],
+      "stop_effect_difference": [
+        -0.0125,
+        -2.1378125,
+        2.375
+      ],
+      "even": {
+        "flat": 80,
+        "win": 46,
+        "median_net": 359147.0,
+        "avg_entry_ratio": 1.0,
+        "margin": 0,
+        "median_drawdown": 2227610.5
+      },
+      "adaptive": {
+        "flat": 80,
+        "win": 39,
+        "median_net": -16040.5,
+        "avg_entry_ratio": 1.0,
+        "margin": 0,
+        "median_drawdown": 1187765.0
+      },
+      "adaptive_pp": [
+        -1.3587064451659452,
+        -1.685987984848485,
+        -1.0279900456228956
+      ],
+      "adaptive_wins": 26,
+      "exposure": {
+        "direct": [
+          717836,
+          628088,
+          1614076
+        ],
+        "after_first": [
+          291922,
+          52,
+          300026
+        ],
+        "fifth_end": [
+          1425629,
+          100,
+          1534271
+        ],
+        "after_five": [
+          1421260,
+          65,
+          1538675
+        ],
+        "scalpers_live": [
+          2682129.0,
+          5565513.0,
+          -100627.5
+        ],
+        "scalpers_idle": [
+          2315760.0,
+          5064008.0,
+          -216244.0
+        ]
+      },
+      "scalpers_gross_wins": 80,
+      "scalpers_net_wins": 2,
+      "scalpers_net_diff": [
+        1445.20625,
+        1391.99671875,
+        1488.75625
+      ]
+    },
+    "sides": {
+      "1": {
+        "filled": 200,
+        "frozen_filled": 200,
+        "first_ok": 40,
+        "breaks": 185,
+        "half": 13,
+        "deep": 7,
+        "all_deep": 7,
+        "five": 39,
+        "five_deep": 6,
+        "late": 3,
+        "same_without": 15,
+        "paired": 40,
+        "paths": 40,
+        "first_impact": 3.4444444444444446,
+        "fifth_impact": 3.916666666666667,
+        "fifth_smaller": 17,
+        "first_fills": [
+          7400.0,
+          7400.0,
+          7400.0
+        ],
+        "strong_dip": 0.9302325581395349,
+        "first_effect": [
+          0.0,
+          27.45,
+          26.7
+        ],
+        "first_effect_difference": [
+          -0.75,
+          -1.775,
+          0.45
+        ],
+        "stop_effect": [
+          0.0,
+          26.225,
+          24.525
+        ],
+        "stop_effect_difference": [
+          -1.7,
+          -3.675,
+          0.325
+        ],
+        "even": {
+          "flat": 40,
+          "win": 19,
+          "median_net": -5877.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2315561.25
+        },
+        "adaptive": {
+          "flat": 40,
+          "win": 14,
+          "median_net": -138426.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1201443.0
+        },
+        "adaptive_pp": [
+          -1.3916719033189033,
+          -1.8043416703823958,
+          -0.9162015382275145
+        ],
+        "adaptive_wins": 11,
+        "exposure": {
+          "direct": [
+            368049,
+            314068,
+            797883
+          ],
+          "after_first": [
+            146894,
+            -23,
+            149129
+          ],
+          "fifth_end": [
+            731777,
+            60,
+            748163
+          ],
+          "after_five": [
+            729598,
+            1,
+            750401
+          ],
+          "scalpers_live": [
+            1339677.0,
+            2782091.0,
+            -51368.5
+          ],
+          "scalpers_idle": [
+            1157880.0,
+            2532004.0,
+            -108122.0
+          ]
+        },
+        "scalpers_gross_wins": 40,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          1418.8375,
+          1335.5118750000001,
+          1506.1165624999999
+        ]
+      },
+      "-1": {
+        "filled": 200,
+        "frozen_filled": 200,
+        "first_ok": 39,
+        "breaks": 195,
+        "half": 8,
+        "deep": 7,
+        "all_deep": 7,
+        "five": 40,
+        "five_deep": 6,
+        "late": 2,
+        "same_without": 23,
+        "paired": 40,
+        "paths": 40,
+        "first_impact": 4.777777777777779,
+        "fifth_impact": 4.916666666666666,
+        "fifth_smaller": 13,
+        "first_fills": [
+          7400.0,
+          7400.0,
+          7400.0
+        ],
+        "strong_dip": 0.5555555555555556,
+        "first_effect": [
+          0.075,
+          29.25,
+          30.95
+        ],
+        "first_effect_difference": [
+          1.7,
+          -2.1,
+          5.775
+        ],
+        "stop_effect": [
+          0.025,
+          27.3,
+          28.975
+        ],
+        "stop_effect_difference": [
+          1.675,
+          -2.475625,
+          5.675
+        ],
+        "even": {
+          "flat": 40,
+          "win": 27,
+          "median_net": 634694.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2212832.75
+        },
+        "adaptive": {
+          "flat": 40,
+          "win": 25,
+          "median_net": 115089.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1088368.5
+        },
+        "adaptive_pp": [
+          -1.325740987012987,
+          -1.69105644011544,
+          -0.9646906713323724
+        ],
+        "adaptive_wins": 15,
+        "exposure": {
+          "direct": [
+            349787,
+            314020,
+            816193
+          ],
+          "after_first": [
+            145028,
+            75,
+            150897
+          ],
+          "fifth_end": [
+            693852,
+            40,
+            786108
+          ],
+          "after_five": [
+            691662,
+            64,
+            788274
+          ],
+          "scalpers_live": [
+            1342452.0,
+            2783422.0,
+            -49259.0
+          ],
+          "scalpers_idle": [
+            1157880.0,
+            2532004.0,
+            -108122.0
+          ]
+        },
+        "scalpers_gross_wins": 40,
+        "scalpers_net_wins": 2,
+        "scalpers_net_diff": [
+          1471.575,
+          1403.81,
+          1543.1165624999999
+        ]
+      }
+    },
+    "products": {
+      "v": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 15,
+        "breaks": 69,
+        "half": 10,
+        "deep": 6,
+        "all_deep": 6,
+        "five": 15,
+        "five_deep": 6,
+        "late": 3,
+        "same_without": 8,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 1.0454545454545454,
+        "fifth_impact": 1.0,
+        "fifth_smaller": 7,
+        "first_fills": [
+          11000.0,
+          11000.0,
+          11000.0
+        ],
+        "strong_dip": 0.851063829787234,
+        "first_effect": [
+          0.0,
+          11.625,
+          11.125
+        ],
+        "first_effect_difference": [
+          -0.5,
+          -2.6265624999999995,
+          1.875
+        ],
+        "stop_effect": [
+          0.0,
+          10.875,
+          11.375
+        ],
+        "stop_effect_difference": [
+          0.5,
+          -1.875,
+          3.375
+        ],
+        "even": {
+          "flat": 16,
+          "win": 5,
+          "median_net": -247503.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1727703.0
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 6,
+          "median_net": -42181.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 876313.5
+        },
+        "adaptive_pp": [
+          0.2585230519480519,
+          -0.09270963203463203,
+          0.5845777218614715
+        ],
+        "adaptive_wins": 12,
+        "exposure": {
+          "direct": [
+            207735,
+            216212,
+            456053
+          ],
+          "after_first": [
+            64756,
+            48,
+            111196
+          ],
+          "fifth_end": [
+            341981,
+            72,
+            537947
+          ],
+          "after_five": [
+            338875,
+            24,
+            541101
+          ],
+          "scalpers_live": [
+            973625.0,
+            2024356.0,
+            -38553.0
+          ],
+          "scalpers_idle": [
+            869614.0,
+            1836922.0,
+            -48847.0
+          ]
+        },
+        "scalpers_gross_wins": 16,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          643.375,
+          506.46875,
+          761.8460937499999
+        ]
+      },
+      "l": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 77,
+        "half": 2,
+        "deep": 0,
+        "all_deep": 0,
+        "five": 16,
+        "five_deep": 0,
+        "late": 0,
+        "same_without": 9,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 5.583333333333334,
+        "fifth_impact": 6.666666666666667,
+        "fifth_smaller": 6,
+        "first_fills": [
+          6000.0,
+          6000.0,
+          6000.0
+        ],
+        "strong_dip": 0.48192771084337344,
+        "first_effect": [
+          0.0,
+          31.1875,
+          34.3125
+        ],
+        "first_effect_difference": [
+          3.125,
+          -7.375,
+          14.0625
+        ],
+        "stop_effect": [
+          0.0,
+          31.0625,
+          32.375
+        ],
+        "stop_effect_difference": [
+          1.3125,
+          -10.439062499999999,
+          13.814062499999977
+        ],
+        "even": {
+          "flat": 16,
+          "win": 14,
+          "median_net": 1327606.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1935491.0
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 12,
+          "median_net": 364774.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 966539.5
+        },
+        "adaptive_pp": [
+          -2.344472420634921,
+          -3.2656624801587304,
+          -1.415902380952381
+        ],
+        "adaptive_wins": 2,
+        "exposure": {
+          "direct": [
+            120920,
+            92352,
+            266728
+          ],
+          "after_first": [
+            48686,
+            -32,
+            47346
+          ],
+          "fifth_end": [
+            235061,
+            11,
+            244928
+          ],
+          "after_five": [
+            231139,
+            12,
+            248849
+          ],
+          "scalpers_live": [
+            381092.0,
+            798310.0,
+            -18063.0
+          ],
+          "scalpers_idle": [
+            318414.0,
+            722438.0,
+            -42805.0
+          ]
+        },
+        "scalpers_gross_wins": 16,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          1546.375,
+          1397.625,
+          1710.4546874999996
+        ]
+      },
+      "pp": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 78,
+        "half": 2,
+        "deep": 2,
+        "all_deep": 2,
+        "five": 16,
+        "five_deep": 2,
+        "late": 0,
+        "same_without": 9,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 3.4444444444444446,
+        "fifth_impact": 4.0,
+        "fifth_smaller": 5,
+        "first_fills": [
+          9000.0,
+          9000.0,
+          9000.0
+        ],
+        "strong_dip": 0.5883625351503352,
+        "first_effect": [
+          0.0,
+          29.75,
+          29.4375
+        ],
+        "first_effect_difference": [
+          -0.3125,
+          -6.0625,
+          5.6875
+        ],
+        "stop_effect": [
+          0.0625,
+          27.9375,
+          27.75
+        ],
+        "stop_effect_difference": [
+          -0.1875,
+          -6.25,
+          6.1875
+        ],
+        "even": {
+          "flat": 16,
+          "win": 15,
+          "median_net": 1474002.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2667077.5
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 10,
+          "median_net": 682244.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1463119.5
+        },
+        "adaptive_pp": [
+          -2.892746428571429,
+          -3.7045968551587305,
+          -1.8195812169312169
+        ],
+        "adaptive_wins": 1,
+        "exposure": {
+          "direct": [
+            190831,
+            122766,
+            406403
+          ],
+          "after_first": [
+            79832,
+            17,
+            64151
+          ],
+          "fifth_end": [
+            375724,
+            19,
+            344257
+          ],
+          "after_five": [
+            374775,
+            12,
+            345213
+          ],
+          "scalpers_live": [
+            509179.0,
+            1060388.0,
+            -21015.0
+          ],
+          "scalpers_idle": [
+            431810.0,
+            973220.0,
+            -54800.0
+          ]
+        },
+        "scalpers_gross_wins": 16,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          2111.5625,
+          1950.728125,
+          2269.8765625
+        ]
+      },
+      "p": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 78,
+        "half": 4,
+        "deep": 3,
+        "all_deep": 3,
+        "five": 16,
+        "five_deep": 2,
+        "late": 1,
+        "same_without": 8,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 5.5,
+        "fifth_impact": 5.166666666666666,
+        "fifth_smaller": 8,
+        "first_fills": [
+          6000.0,
+          6000.0,
+          6000.0
+        ],
+        "strong_dip": 0.8163643095149944,
+        "first_effect": [
+          0.0,
+          29.25,
+          32.1875
+        ],
+        "first_effect_difference": [
+          2.9375,
+          0.4375,
+          4.875
+        ],
+        "stop_effect": [
+          0.0,
+          27.1875,
+          29.1875
+        ],
+        "stop_effect_difference": [
+          2.0,
+          -0.75,
+          4.8125
+        ],
+        "even": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -319992.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2076146.5
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 7,
+          "median_net": -86469.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1200748.75
+        },
+        "adaptive_pp": [
+          -1.0152630952380952,
+          -2.0490965773809524,
+          -0.11255121527777831
+        ],
+        "adaptive_wins": 5,
+        "exposure": {
+          "direct": [
+            113719,
+            123506,
+            242775
+          ],
+          "after_first": [
+            58223,
+            5,
+            37772
+          ],
+          "fifth_end": [
+            290140,
+            8,
+            189852
+          ],
+          "after_five": [
+            293772,
+            8,
+            186220
+          ],
+          "scalpers_live": [
+            552524.0,
+            1144546.0,
+            -19749.0
+          ],
+          "scalpers_idle": [
+            490684.0,
+            1066796.0,
+            -42714.0
+          ]
+        },
+        "scalpers_gross_wins": 16,
+        "scalpers_net_wins": 0,
+        "scalpers_net_diff": [
+          1435.3125,
+          1235.375,
+          1643.0249999999996
+        ]
+      },
+      "bu": {
+        "filled": 80,
+        "frozen_filled": 80,
+        "first_ok": 16,
+        "breaks": 78,
+        "half": 3,
+        "deep": 3,
+        "all_deep": 3,
+        "five": 16,
+        "five_deep": 2,
+        "late": 1,
+        "same_without": 4,
+        "paired": 16,
+        "paths": 16,
+        "first_impact": 7.699999999999999,
+        "fifth_impact": 9.6,
+        "fifth_smaller": 4,
+        "first_fills": [
+          5000.0,
+          5000.0,
+          5000.0
+        ],
+        "strong_dip": 1.0541666666666667,
+        "first_effect": [
+          0.1875,
+          39.9375,
+          37.0625
+        ],
+        "first_effect_difference": [
+          -2.875,
+          -10.375,
+          5.564062499999977
+        ],
+        "stop_effect": [
+          0.0,
+          36.75,
+          33.0625
+        ],
+        "stop_effect_difference": [
+          -3.6875,
+          -10.125,
+          3.5625
+        ],
+        "even": {
+          "flat": 16,
+          "win": 5,
+          "median_net": -333518.5,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 2841044.5
+        },
+        "adaptive": {
+          "flat": 16,
+          "win": 4,
+          "median_net": -483179.0,
+          "avg_entry_ratio": 1.0,
+          "margin": 0,
+          "median_drawdown": 1304630.75
+        },
+        "adaptive_pp": [
+          -0.7995733333333332,
+          -1.6799426190476188,
+          0.10804864880952347
+        ],
+        "adaptive_wins": 6,
+        "exposure": {
+          "direct": [
+            84631,
+            73252,
+            242117
+          ],
+          "after_first": [
+            40425,
+            14,
+            39561
+          ],
+          "fifth_end": [
+            182723,
+            -10,
+            217287
+          ],
+          "after_five": [
+            182699,
+            9,
+            217292
+          ],
+          "scalpers_live": [
+            265709.0,
+            537913.0,
+            -3247.5
+          ],
+          "scalpers_idle": [
+            205238.0,
+            464632.0,
+            -27078.0
+          ]
+        },
+        "scalpers_gross_wins": 16,
+        "scalpers_net_wins": 2,
+        "scalpers_net_diff": [
+          1489.40625,
+          1402.80859375,
+          1587.4156249999999
+        ]
+      }
+    }
+  }
+}

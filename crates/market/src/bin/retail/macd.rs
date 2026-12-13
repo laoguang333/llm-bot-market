@@ -12,6 +12,8 @@ mod acceptance;
 mod distribution;
 #[path = "flow.rs"]
 mod flow;
+#[path = "horizons.rs"]
+pub(super) mod horizons;
 #[path = "intent.rs"]
 mod intent;
 #[path = "lines.rs"]
