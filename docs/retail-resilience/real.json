@@ -1,0 +1,5095 @@
+{
+  "snapshot": "causal-main-20261108-v1",
+  "20220101-20251231": {
+    "v": {
+      "uninterrupted": {
+        "all": 2880,
+        "eligible": 2880,
+        "positive": 1349,
+        "breakouts": {
+          "n": 442,
+          "half_touch": 173,
+          "half_end": 94,
+          "down": 155,
+          "up": 136,
+          "failed": 105,
+          "two_unit_dip": 157,
+          "rise_units": 3.8356164383561646,
+          "dip_units": 1.3686921906099987,
+          "rest_units": -0.055190658638934506,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 375,
+          "half_touch": 161,
+          "half_end": 89,
+          "down": 125,
+          "up": 110,
+          "failed": 102,
+          "two_unit_dip": 125,
+          "rise_units": 3.4567901234567904,
+          "dip_units": 1.3513513513513513,
+          "rest_units": 0.0,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 67,
+          "half_touch": 12,
+          "half_end": 5,
+          "down": 30,
+          "up": 26,
+          "failed": 3,
+          "two_unit_dip": 32,
+          "rise_units": 7.317073170731708,
+          "dip_units": 1.694915254237288,
+          "rest_units": -0.4411764705882353,
+          "negative_minutes": 10.0
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 943,
+          "successive": [
+            451,
+            209,
+            99,
+            54,
+            26
+          ],
+          "no_half_touch": [
+            200,
+            39,
+            6,
+            2,
+            2
+          ],
+          "deep_at_least_once": [
+            70,
+            80,
+            62,
+            40,
+            17
+          ],
+          "deep_late_given_five": 11,
+          "two_unit_late_given_five": 12,
+          "half_late_given_five": 19,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 99,
+                "hit": 54,
+                "deep_on_hits": 20
+              },
+              "other": {
+                "paths": 844,
+                "hit": 405,
+                "deep_on_hits": 126
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 54,
+                "hit": 26,
+                "deep_on_hits": 3
+              },
+              "other": {
+                "paths": 889,
+                "hit": 415,
+                "deep_on_hits": 178
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 943,
+          "successive": [
+            306,
+            100,
+            36,
+            14,
+            5
+          ],
+          "no_half_touch": [
+            173,
+            31,
+            5,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            49,
+            37,
+            25,
+            13,
+            5
+          ],
+          "deep_late_given_five": 3,
+          "two_unit_late_given_five": 3,
+          "half_late_given_five": 4,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 36,
+                "hit": 14,
+                "deep_on_hits": 5
+              },
+              "other": {
+                "paths": 907,
+                "hit": 356,
+                "deep_on_hits": 108
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 14,
+                "hit": 5,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 929,
+                "hit": 329,
+                "deep_on_hits": 136
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 943,
+          "successive": [
+            126,
+            20,
+            4,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            84,
+            14,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            27,
+            4,
+            2,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 4,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 939,
+                "hit": 200,
+                "deep_on_hits": 58
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 943,
+                "hit": 178,
+                "deep_on_hits": 70
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 4715,
+        "eligible": 4715,
+        "positive": 2268,
+        "breakouts": {
+          "n": 975,
+          "half_touch": 378,
+          "half_end": 227,
+          "down": 386,
+          "up": 321,
+          "failed": 212,
+          "two_unit_dip": 425,
+          "rise_units": 4.3478260869565215,
+          "dip_units": 1.6993464052287581,
+          "rest_units": -0.24096385542168672,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 700,
+          "half_touch": 325,
+          "half_end": 196,
+          "down": 272,
+          "up": 220,
+          "failed": 191,
+          "two_unit_dip": 280,
+          "rise_units": 3.6788399570354455,
+          "dip_units": 1.5384615384615385,
+          "rest_units": -0.18693221523410203,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 275,
+          "half_touch": 53,
+          "half_end": 31,
+          "down": 114,
+          "up": 101,
+          "failed": 21,
+          "two_unit_dip": 145,
+          "rise_units": 7.82608695652174,
+          "dip_units": 2.1333333333333333,
+          "rest_units": -0.35714285714285715,
+          "negative_minutes": 10.0
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 943,
+          "successive": [
+            446,
+            202,
+            90,
+            39,
+            16
+          ],
+          "no_half_touch": [
+            230,
+            55,
+            12,
+            2,
+            0
+          ],
+          "deep_at_least_once": [
+            10,
+            13,
+            14,
+            10,
+            10
+          ],
+          "deep_late_given_five": 6,
+          "two_unit_late_given_five": 6,
+          "half_late_given_five": 14,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 90,
+                "hit": 39,
+                "deep_on_hits": 4
+              },
+              "other": {
+                "paths": 853,
+                "hit": 384,
+                "deep_on_hits": 33
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 39,
+                "hit": 16,
+                "deep_on_hits": 4
+              },
+              "other": {
+                "paths": 904,
+                "hit": 419,
+                "deep_on_hits": 48
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 943,
+          "successive": [
+            227,
+            55,
+            11,
+            6,
+            1
+          ],
+          "no_half_touch": [
+            162,
+            29,
+            3,
+            1,
+            0
+          ],
+          "deep_at_least_once": [
+            6,
+            5,
+            3,
+            2,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 1,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 11,
+                "hit": 6,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 932,
+                "hit": 248,
+                "deep_on_hits": 22
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 6,
+                "hit": 1,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 937,
+                "hit": 260,
+                "deep_on_hits": 29
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 943,
+          "successive": [
+            51,
+            7,
+            0,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            43,
+            7,
+            0,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 943,
+                "hit": 70,
+                "deep_on_hits": 8
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 943,
+                "hit": 95,
+                "deep_on_hits": 10
+              }
+            }
+          ]
+        }
+      }
+    },
+    "l": {
+      "uninterrupted": {
+        "all": 2880,
+        "eligible": 2880,
+        "positive": 1363,
+        "breakouts": {
+          "n": 435,
+          "half_touch": 154,
+          "half_end": 82,
+          "down": 135,
+          "up": 142,
+          "failed": 86,
+          "two_unit_dip": 144,
+          "rise_units": 3.7209302325581395,
+          "dip_units": 1.3157894736842106,
+          "rest_units": 0.10810810810810811,
+          "negative_minutes": 10.0
+        },
+        "twice_to_six": {
+          "n": 364,
+          "half_touch": 144,
+          "half_end": 77,
+          "down": 110,
+          "up": 113,
+          "failed": 83,
+          "two_unit_dip": 117,
+          "rise_units": 3.424812030075188,
+          "dip_units": 1.3136324417601382,
+          "rest_units": 0.05405405405405406,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 71,
+          "half_touch": 10,
+          "half_end": 5,
+          "down": 25,
+          "up": 29,
+          "failed": 3,
+          "two_unit_dip": 27,
+          "rise_units": 7.142857142857142,
+          "dip_units": 1.322314049586777,
+          "rest_units": 0.21978021978021978,
+          "negative_minutes": 9.0
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 943,
+          "successive": [
+            464,
+            224,
+            101,
+            59,
+            31
+          ],
+          "no_half_touch": [
+            222,
+            43,
+            6,
+            1,
+            1
+          ],
+          "deep_at_least_once": [
+            82,
+            106,
+            66,
+            44,
+            26
+          ],
+          "deep_late_given_five": 19,
+          "two_unit_late_given_five": 19,
+          "half_late_given_five": 26,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 101,
+                "hit": 59,
+                "deep_on_hits": 16
+              },
+              "other": {
+                "paths": 842,
+                "hit": 396,
+                "deep_on_hits": 133
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 59,
+                "hit": 31,
+                "deep_on_hits": 15
+              },
+              "other": {
+                "paths": 884,
+                "hit": 405,
+                "deep_on_hits": 181
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 943,
+          "successive": [
+            326,
+            110,
+            44,
+            17,
+            7
+          ],
+          "no_half_touch": [
+            191,
+            31,
+            4,
+            1,
+            1
+          ],
+          "deep_at_least_once": [
+            61,
+            58,
+            33,
+            15,
+            5
+          ],
+          "deep_late_given_five": 2,
+          "two_unit_late_given_five": 2,
+          "half_late_given_five": 4,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 44,
+                "hit": 17,
+                "deep_on_hits": 5
+              },
+              "other": {
+                "paths": 899,
+                "hit": 341,
+                "deep_on_hits": 104
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 17,
+                "hit": 7,
+                "deep_on_hits": 2
+              },
+              "other": {
+                "paths": 926,
+                "hit": 333,
+                "deep_on_hits": 152
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 943,
+          "successive": [
+            127,
+            25,
+            6,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            85,
+            12,
+            0,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            25,
+            11,
+            6,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 6,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 937,
+                "hit": 210,
+                "deep_on_hits": 63
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 943,
+                "hit": 172,
+                "deep_on_hits": 74
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 4715,
+        "eligible": 4715,
+        "positive": 2285,
+        "breakouts": {
+          "n": 996,
+          "half_touch": 386,
+          "half_end": 209,
+          "down": 378,
+          "up": 337,
+          "failed": 209,
+          "two_unit_dip": 437,
+          "rise_units": 4.4081142399572935,
+          "dip_units": 1.684801892371378,
+          "rest_units": 0.0,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 706,
+          "half_touch": 336,
+          "half_end": 178,
+          "down": 263,
+          "up": 230,
+          "failed": 189,
+          "two_unit_dip": 283,
+          "rise_units": 3.6127844712182062,
+          "dip_units": 1.5655637254901962,
+          "rest_units": -0.19327731092436976,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 290,
+          "half_touch": 50,
+          "half_end": 31,
+          "down": 115,
+          "up": 107,
+          "failed": 20,
+          "two_unit_dip": 154,
+          "rise_units": 8.245073891625616,
+          "dip_units": 2.2535211267605635,
+          "rest_units": 0.0,
+          "negative_minutes": 10.0
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 943,
+          "successive": [
+            476,
+            201,
+            99,
+            37,
+            16
+          ],
+          "no_half_touch": [
+            250,
+            55,
+            13,
+            2,
+            0
+          ],
+          "deep_at_least_once": [
+            15,
+            18,
+            16,
+            9,
+            7
+          ],
+          "deep_late_given_five": 5,
+          "two_unit_late_given_five": 5,
+          "half_late_given_five": 13,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 99,
+                "hit": 37,
+                "deep_on_hits": 3
+              },
+              "other": {
+                "paths": 844,
+                "hit": 418,
+                "deep_on_hits": 22
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 37,
+                "hit": 16,
+                "deep_on_hits": 4
+              },
+              "other": {
+                "paths": 906,
+                "hit": 417,
+                "deep_on_hits": 61
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 943,
+          "successive": [
+            218,
+            50,
+            22,
+            11,
+            2
+          ],
+          "no_half_touch": [
+            160,
+            26,
+            6,
+            2,
+            0
+          ],
+          "deep_at_least_once": [
+            6,
+            2,
+            2,
+            1,
+            1
+          ],
+          "deep_late_given_five": 1,
+          "two_unit_late_given_five": 1,
+          "half_late_given_five": 1,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 22,
+                "hit": 11,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 921,
+                "hit": 262,
+                "deep_on_hits": 16
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 11,
+                "hit": 2,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 932,
+                "hit": 250,
+                "deep_on_hits": 42
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 943,
+          "successive": [
+            43,
+            7,
+            1,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            37,
+            5,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 1,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 942,
+                "hit": 65,
+                "deep_on_hits": 4
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 943,
+                "hit": 82,
+                "deep_on_hits": 12
+              }
+            }
+          ]
+        }
+      }
+    },
+    "pp": {
+      "uninterrupted": {
+        "all": 2880,
+        "eligible": 2880,
+        "positive": 1349,
+        "breakouts": {
+          "n": 426,
+          "half_touch": 160,
+          "half_end": 88,
+          "down": 147,
+          "up": 137,
+          "failed": 90,
+          "two_unit_dip": 142,
+          "rise_units": 3.685234305923961,
+          "dip_units": 1.327823691460055,
+          "rest_units": 0.0,
+          "negative_minutes": 10.0
+        },
+        "twice_to_six": {
+          "n": 356,
+          "half_touch": 148,
+          "half_end": 82,
+          "down": 120,
+          "up": 114,
+          "failed": 85,
+          "two_unit_dip": 111,
+          "rise_units": 3.3333333333333335,
+          "dip_units": 1.2933094384707289,
+          "rest_units": 0.0,
+          "negative_minutes": 10.0
+        },
+        "above_six": {
+          "n": 70,
+          "half_touch": 12,
+          "half_end": 6,
+          "down": 27,
+          "up": 23,
+          "failed": 5,
+          "two_unit_dip": 31,
+          "rise_units": 7.283422459893048,
+          "dip_units": 1.7035885477393444,
+          "rest_units": -0.17282302329031302,
+          "negative_minutes": 9.0
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 943,
+          "successive": [
+            440,
+            203,
+            95,
+            50,
+            20
+          ],
+          "no_half_touch": [
+            198,
+            30,
+            2,
+            1,
+            1
+          ],
+          "deep_at_least_once": [
+            78,
+            100,
+            69,
+            41,
+            18
+          ],
+          "deep_late_given_five": 10,
+          "two_unit_late_given_five": 11,
+          "half_late_given_five": 16,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 95,
+                "hit": 50,
+                "deep_on_hits": 11
+              },
+              "other": {
+                "paths": 848,
+                "hit": 405,
+                "deep_on_hits": 144
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 50,
+                "hit": 20,
+                "deep_on_hits": 7
+              },
+              "other": {
+                "paths": 893,
+                "hit": 417,
+                "deep_on_hits": 188
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 943,
+          "successive": [
+            294,
+            99,
+            39,
+            18,
+            5
+          ],
+          "no_half_touch": [
+            167,
+            21,
+            1,
+            1,
+            1
+          ],
+          "deep_at_least_once": [
+            55,
+            51,
+            30,
+            15,
+            4
+          ],
+          "deep_late_given_five": 1,
+          "two_unit_late_given_five": 1,
+          "half_late_given_five": 4,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 39,
+                "hit": 18,
+                "deep_on_hits": 2
+              },
+              "other": {
+                "paths": 904,
+                "hit": 345,
+                "deep_on_hits": 117
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 18,
+                "hit": 5,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 925,
+                "hit": 338,
+                "deep_on_hits": 150
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 943,
+          "successive": [
+            117,
+            21,
+            6,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            77,
+            7,
+            0,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            30,
+            14,
+            5,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 6,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 937,
+                "hit": 211,
+                "deep_on_hits": 69
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 943,
+                "hit": 161,
+                "deep_on_hits": 74
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 4715,
+        "eligible": 4715,
+        "positive": 2260,
+        "breakouts": {
+          "n": 980,
+          "half_touch": 403,
+          "half_end": 234,
+          "down": 393,
+          "up": 331,
+          "failed": 210,
+          "two_unit_dip": 430,
+          "rise_units": 4.380952380952381,
+          "dip_units": 1.6666666666666665,
+          "rest_units": -0.27156402467090124,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 715,
+          "half_touch": 350,
+          "half_end": 205,
+          "down": 289,
+          "up": 238,
+          "failed": 195,
+          "two_unit_dip": 311,
+          "rise_units": 3.7288135593220337,
+          "dip_units": 1.639344262295082,
+          "rest_units": -0.3067484662576687,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 265,
+          "half_touch": 53,
+          "half_end": 29,
+          "down": 104,
+          "up": 93,
+          "failed": 15,
+          "two_unit_dip": 119,
+          "rise_units": 8.059701492537313,
+          "dip_units": 1.7543859649122806,
+          "rest_units": -0.14814814814814814,
+          "negative_minutes": 10.0
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 943,
+          "successive": [
+            440,
+            191,
+            95,
+            44,
+            17
+          ],
+          "no_half_touch": [
+            233,
+            60,
+            8,
+            2,
+            0
+          ],
+          "deep_at_least_once": [
+            12,
+            17,
+            21,
+            12,
+            7
+          ],
+          "deep_late_given_five": 3,
+          "two_unit_late_given_five": 3,
+          "half_late_given_five": 14,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 95,
+                "hit": 44,
+                "deep_on_hits": 2
+              },
+              "other": {
+                "paths": 848,
+                "hit": 402,
+                "deep_on_hits": 34
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 44,
+                "hit": 17,
+                "deep_on_hits": 3
+              },
+              "other": {
+                "paths": 899,
+                "hit": 407,
+                "deep_on_hits": 60
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 943,
+          "successive": [
+            216,
+            57,
+            12,
+            5,
+            1
+          ],
+          "no_half_touch": [
+            151,
+            28,
+            5,
+            1,
+            0
+          ],
+          "deep_at_least_once": [
+            5,
+            5,
+            2,
+            1,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 12,
+                "hit": 5,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 931,
+                "hit": 257,
+                "deep_on_hits": 23
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 5,
+                "hit": 1,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 938,
+                "hit": 255,
+                "deep_on_hits": 38
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 943,
+          "successive": [
+            38,
+            6,
+            0,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            32,
+            6,
+            0,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 943,
+                "hit": 67,
+                "deep_on_hits": 4
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 943,
+                "hit": 70,
+                "deep_on_hits": 10
+              }
+            }
+          ]
+        }
+      }
+    },
+    "p": {
+      "uninterrupted": {
+        "all": 2880,
+        "eligible": 2880,
+        "positive": 1409,
+        "breakouts": {
+          "n": 478,
+          "half_touch": 177,
+          "half_end": 108,
+          "down": 170,
+          "up": 145,
+          "failed": 99,
+          "two_unit_dip": 174,
+          "rise_units": 3.75,
+          "dip_units": 1.4035087719298245,
+          "rest_units": -0.16968651136036814,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 412,
+          "half_touch": 167,
+          "half_end": 100,
+          "down": 142,
+          "up": 128,
+          "failed": 95,
+          "two_unit_dip": 144,
+          "rise_units": 3.508771929824561,
+          "dip_units": 1.3885799035965887,
+          "rest_units": 0.0,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 66,
+          "half_touch": 10,
+          "half_end": 8,
+          "down": 28,
+          "up": 17,
+          "failed": 4,
+          "two_unit_dip": 30,
+          "rise_units": 7.519493177387915,
+          "dip_units": 1.6835345491908553,
+          "rest_units": -0.5755693581780539,
+          "negative_minutes": 9.0
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 943,
+          "successive": [
+            444,
+            196,
+            82,
+            42,
+            20
+          ],
+          "no_half_touch": [
+            188,
+            36,
+            8,
+            1,
+            0
+          ],
+          "deep_at_least_once": [
+            114,
+            88,
+            55,
+            36,
+            16
+          ],
+          "deep_late_given_five": 7,
+          "two_unit_late_given_five": 7,
+          "half_late_given_five": 15,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 82,
+                "hit": 42,
+                "deep_on_hits": 17
+              },
+              "other": {
+                "paths": 861,
+                "hit": 419,
+                "deep_on_hits": 173
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 42,
+                "hit": 20,
+                "deep_on_hits": 5
+              },
+              "other": {
+                "paths": 901,
+                "hit": 413,
+                "deep_on_hits": 143
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 943,
+          "successive": [
+            313,
+            104,
+            40,
+            14,
+            8
+          ],
+          "no_half_touch": [
+            160,
+            28,
+            7,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            75,
+            42,
+            21,
+            11,
+            5
+          ],
+          "deep_late_given_five": 3,
+          "two_unit_late_given_five": 3,
+          "half_late_given_five": 6,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 40,
+                "hit": 14,
+                "deep_on_hits": 5
+              },
+              "other": {
+                "paths": 903,
+                "hit": 349,
+                "deep_on_hits": 136
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 14,
+                "hit": 8,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 929,
+                "hit": 319,
+                "deep_on_hits": 111
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 943,
+          "successive": [
+            136,
+            28,
+            8,
+            1,
+            0
+          ],
+          "no_half_touch": [
+            91,
+            15,
+            4,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            32,
+            7,
+            3,
+            1,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 8,
+                "hit": 1,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 935,
+                "hit": 199,
+                "deep_on_hits": 74
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 1,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 942,
+                "hit": 166,
+                "deep_on_hits": 67
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 4715,
+        "eligible": 4715,
+        "positive": 2242,
+        "breakouts": {
+          "n": 1054,
+          "half_touch": 390,
+          "half_end": 217,
+          "down": 377,
+          "up": 378,
+          "failed": 204,
+          "two_unit_dip": 433,
+          "rise_units": 4.524678484532499,
+          "dip_units": 1.5669224211423702,
+          "rest_units": 0.0,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 731,
+          "half_touch": 330,
+          "half_end": 181,
+          "down": 254,
+          "up": 258,
+          "failed": 178,
+          "two_unit_dip": 289,
+          "rise_units": 3.611111111111111,
+          "dip_units": 1.5189873417721518,
+          "rest_units": 0.0,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 323,
+          "half_touch": 60,
+          "half_end": 36,
+          "down": 123,
+          "up": 120,
+          "failed": 26,
+          "two_unit_dip": 144,
+          "rise_units": 8.148148148148149,
+          "dip_units": 1.6470588235294117,
+          "rest_units": -0.15267175572519084,
+          "negative_minutes": 10.0
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 943,
+          "successive": [
+            451,
+            211,
+            87,
+            40,
+            17
+          ],
+          "no_half_touch": [
+            207,
+            50,
+            7,
+            1,
+            0
+          ],
+          "deep_at_least_once": [
+            43,
+            29,
+            18,
+            14,
+            8
+          ],
+          "deep_late_given_five": 4,
+          "two_unit_late_given_five": 4,
+          "half_late_given_five": 13,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 87,
+                "hit": 40,
+                "deep_on_hits": 2
+              },
+              "other": {
+                "paths": 856,
+                "hit": 411,
+                "deep_on_hits": 41
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 40,
+                "hit": 17,
+                "deep_on_hits": 3
+              },
+              "other": {
+                "paths": 903,
+                "hit": 395,
+                "deep_on_hits": 59
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 943,
+          "successive": [
+            231,
+            50,
+            10,
+            6,
+            3
+          ],
+          "no_half_touch": [
+            133,
+            18,
+            0,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            20,
+            3,
+            2,
+            2,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 1,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 10,
+                "hit": 6,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 933,
+                "hit": 280,
+                "deep_on_hits": 22
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 6,
+                "hit": 3,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 937,
+                "hit": 226,
+                "deep_on_hits": 30
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 943,
+          "successive": [
+            53,
+            5,
+            0,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            39,
+            3,
+            0,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            5,
+            0,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 943,
+                "hit": 92,
+                "deep_on_hits": 7
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 943,
+                "hit": 66,
+                "deep_on_hits": 7
+              }
+            }
+          ]
+        }
+      }
+    },
+    "bu": {
+      "uninterrupted": {
+        "all": 2876,
+        "eligible": 2874,
+        "positive": 1358,
+        "breakouts": {
+          "n": 352,
+          "half_touch": 117,
+          "half_end": 64,
+          "down": 103,
+          "up": 106,
+          "failed": 72,
+          "two_unit_dip": 96,
+          "rise_units": 3.5067567567567566,
+          "dip_units": 1.1940298507462686,
+          "rest_units": -0.1020408163265306,
+          "negative_minutes": 10.0
+        },
+        "twice_to_six": {
+          "n": 308,
+          "half_touch": 110,
+          "half_end": 60,
+          "down": 88,
+          "up": 94,
+          "failed": 69,
+          "two_unit_dip": 81,
+          "rise_units": 3.278154681139756,
+          "dip_units": 1.1263138818412468,
+          "rest_units": -0.1020408163265306,
+          "negative_minutes": 10.0
+        },
+        "above_six": {
+          "n": 44,
+          "half_touch": 7,
+          "half_end": 4,
+          "down": 15,
+          "up": 12,
+          "failed": 3,
+          "two_unit_dip": 15,
+          "rise_units": 7.128895297604743,
+          "dip_units": 1.5285787283743337,
+          "rest_units": -0.12048192771084336,
+          "negative_minutes": 9.0
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 943,
+          "successive": [
+            445,
+            203,
+            98,
+            42,
+            20
+          ],
+          "no_half_touch": [
+            188,
+            34,
+            8,
+            1,
+            0
+          ],
+          "deep_at_least_once": [
+            64,
+            79,
+            63,
+            31,
+            18
+          ],
+          "deep_late_given_five": 11,
+          "two_unit_late_given_five": 11,
+          "half_late_given_five": 16,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 98,
+                "hit": 42,
+                "deep_on_hits": 12
+              },
+              "other": {
+                "paths": 845,
+                "hit": 397,
+                "deep_on_hits": 119
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 42,
+                "hit": 20,
+                "deep_on_hits": 9
+              },
+              "other": {
+                "paths": 901,
+                "hit": 407,
+                "deep_on_hits": 170
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 943,
+          "successive": [
+            266,
+            93,
+            42,
+            12,
+            4
+          ],
+          "no_half_touch": [
+            148,
+            21,
+            7,
+            1,
+            0
+          ],
+          "deep_at_least_once": [
+            41,
+            40,
+            29,
+            7,
+            2
+          ],
+          "deep_late_given_five": 1,
+          "two_unit_late_given_five": 1,
+          "half_late_given_five": 1,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 42,
+                "hit": 12,
+                "deep_on_hits": 2
+              },
+              "other": {
+                "paths": 901,
+                "hit": 335,
+                "deep_on_hits": 97
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 12,
+                "hit": 4,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 931,
+                "hit": 310,
+                "deep_on_hits": 129
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 943,
+          "successive": [
+            87,
+            15,
+            3,
+            1,
+            0
+          ],
+          "no_half_touch": [
+            60,
+            7,
+            1,
+            1,
+            0
+          ],
+          "deep_at_least_once": [
+            15,
+            6,
+            2,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 3,
+                "hit": 1,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 940,
+                "hit": 217,
+                "deep_on_hits": 62
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 1,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 942,
+                "hit": 149,
+                "deep_on_hits": 60
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 4715,
+        "eligible": 4715,
+        "positive": 2254,
+        "breakouts": {
+          "n": 965,
+          "half_touch": 333,
+          "half_end": 192,
+          "down": 349,
+          "up": 332,
+          "failed": 180,
+          "two_unit_dip": 402,
+          "rise_units": 4.526315789473684,
+          "dip_units": 1.6071428571428572,
+          "rest_units": 0.0,
+          "negative_minutes": 10.0
+        },
+        "twice_to_six": {
+          "n": 673,
+          "half_touch": 292,
+          "half_end": 165,
+          "down": 239,
+          "up": 227,
+          "failed": 168,
+          "two_unit_dip": 262,
+          "rise_units": 3.7142857142857144,
+          "dip_units": 1.5,
+          "rest_units": 0.0,
+          "negative_minutes": 10.0
+        },
+        "above_six": {
+          "n": 292,
+          "half_touch": 41,
+          "half_end": 27,
+          "down": 110,
+          "up": 105,
+          "failed": 12,
+          "two_unit_dip": 140,
+          "rise_units": 8.571428571428571,
+          "dip_units": 1.9047619047619047,
+          "rest_units": 0.0,
+          "negative_minutes": 10.0
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 941,
+          "successive": [
+            430,
+            188,
+            80,
+            37,
+            13
+          ],
+          "no_half_touch": [
+            209,
+            42,
+            6,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            16,
+            19,
+            17,
+            11,
+            5
+          ],
+          "deep_late_given_five": 2,
+          "two_unit_late_given_five": 2,
+          "half_late_given_five": 8,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 80,
+                "hit": 37,
+                "deep_on_hits": 5
+              },
+              "other": {
+                "paths": 861,
+                "hit": 407,
+                "deep_on_hits": 23
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 37,
+                "hit": 13,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 904,
+                "hit": 408,
+                "deep_on_hits": 59
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 941,
+          "successive": [
+            181,
+            32,
+            5,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            117,
+            15,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            6,
+            1,
+            1,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 5,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 936,
+                "hit": 273,
+                "deep_on_hits": 16
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 941,
+                "hit": 246,
+                "deep_on_hits": 36
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 941,
+          "successive": [
+            31,
+            2,
+            2,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            26,
+            2,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 2,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 939,
+                "hit": 78,
+                "deep_on_hits": 6
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 941,
+                "hit": 66,
+                "deep_on_hits": 15
+              }
+            }
+          ]
+        }
+      }
+    },
+    "pooled": {
+      "uninterrupted": {
+        "all": 14396,
+        "eligible": 14394,
+        "positive": 6828,
+        "breakouts": {
+          "n": 2133,
+          "half_touch": 781,
+          "half_end": 436,
+          "down": 710,
+          "up": 666,
+          "failed": 452,
+          "two_unit_dip": 713,
+          "rise_units": 3.7096774193548385,
+          "dip_units": 1.322314049586777,
+          "rest_units": 0.0,
+          "negative_minutes": 10.0
+        },
+        "twice_to_six": {
+          "n": 1815,
+          "half_touch": 730,
+          "half_end": 408,
+          "down": 585,
+          "up": 559,
+          "failed": 434,
+          "two_unit_dip": 578,
+          "rise_units": 3.389830508474576,
+          "dip_units": 1.2903225806451613,
+          "rest_units": 0.0,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 318,
+          "half_touch": 51,
+          "half_end": 28,
+          "down": 125,
+          "up": 107,
+          "failed": 18,
+          "two_unit_dip": 135,
+          "rise_units": 7.272727272727273,
+          "dip_units": 1.5094554568238778,
+          "rest_units": -0.23284147827264112,
+          "negative_minutes": 9.0
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 4715,
+          "successive": [
+            2244,
+            1035,
+            475,
+            247,
+            117
+          ],
+          "no_half_touch": [
+            996,
+            182,
+            30,
+            6,
+            4
+          ],
+          "deep_at_least_once": [
+            408,
+            453,
+            315,
+            192,
+            95
+          ],
+          "deep_late_given_five": 58,
+          "two_unit_late_given_five": 60,
+          "half_late_given_five": 92,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 475,
+                "hit": 247,
+                "deep_on_hits": 76
+              },
+              "other": {
+                "paths": 4240,
+                "hit": 2022,
+                "deep_on_hits": 695
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 247,
+                "hit": 117,
+                "deep_on_hits": 39
+              },
+              "other": {
+                "paths": 4468,
+                "hit": 2057,
+                "deep_on_hits": 860
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 4715,
+          "successive": [
+            1505,
+            506,
+            201,
+            75,
+            29
+          ],
+          "no_half_touch": [
+            839,
+            132,
+            24,
+            3,
+            2
+          ],
+          "deep_at_least_once": [
+            281,
+            228,
+            138,
+            61,
+            21
+          ],
+          "deep_late_given_five": 10,
+          "two_unit_late_given_five": 10,
+          "half_late_given_five": 19,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 201,
+                "hit": 75,
+                "deep_on_hits": 19
+              },
+              "other": {
+                "paths": 4514,
+                "hit": 1726,
+                "deep_on_hits": 562
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 75,
+                "hit": 29,
+                "deep_on_hits": 5
+              },
+              "other": {
+                "paths": 4640,
+                "hit": 1629,
+                "deep_on_hits": 678
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 4715,
+          "successive": [
+            593,
+            109,
+            27,
+            2,
+            0
+          ],
+          "no_half_touch": [
+            397,
+            55,
+            6,
+            1,
+            0
+          ],
+          "deep_at_least_once": [
+            129,
+            42,
+            18,
+            1,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 27,
+                "hit": 2,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 4688,
+                "hit": 1037,
+                "deep_on_hits": 326
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 2,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 4713,
+                "hit": 826,
+                "deep_on_hits": 345
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 23575,
+        "eligible": 23575,
+        "positive": 11309,
+        "breakouts": {
+          "n": 4970,
+          "half_touch": 1890,
+          "half_end": 1079,
+          "down": 1883,
+          "up": 1699,
+          "failed": 1015,
+          "two_unit_dip": 2127,
+          "rise_units": 4.444444444444445,
+          "dip_units": 1.639344262295082,
+          "rest_units": -0.135632183908046,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 3525,
+          "half_touch": 1633,
+          "half_end": 925,
+          "down": 1317,
+          "up": 1173,
+          "failed": 921,
+          "two_unit_dip": 1425,
+          "rise_units": 3.6619718309859155,
+          "dip_units": 1.5384615384615385,
+          "rest_units": -0.14598540145985403,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 1445,
+          "half_touch": 257,
+          "half_end": 154,
+          "down": 566,
+          "up": 526,
+          "failed": 94,
+          "two_unit_dip": 702,
+          "rise_units": 8.16326530612245,
+          "dip_units": 1.9047619047619047,
+          "rest_units": 0.0,
+          "negative_minutes": 10.0
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 4713,
+          "successive": [
+            2243,
+            993,
+            451,
+            197,
+            79
+          ],
+          "no_half_touch": [
+            1129,
+            262,
+            46,
+            7,
+            0
+          ],
+          "deep_at_least_once": [
+            96,
+            96,
+            86,
+            56,
+            37
+          ],
+          "deep_late_given_five": 20,
+          "two_unit_late_given_five": 20,
+          "half_late_given_five": 62,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 451,
+                "hit": 197,
+                "deep_on_hits": 16
+              },
+              "other": {
+                "paths": 4262,
+                "hit": 2022,
+                "deep_on_hits": 153
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 197,
+                "hit": 79,
+                "deep_on_hits": 15
+              },
+              "other": {
+                "paths": 4516,
+                "hit": 2046,
+                "deep_on_hits": 287
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 4713,
+          "successive": [
+            1073,
+            244,
+            60,
+            28,
+            7
+          ],
+          "no_half_touch": [
+            723,
+            116,
+            15,
+            4,
+            0
+          ],
+          "deep_at_least_once": [
+            43,
+            16,
+            10,
+            6,
+            1
+          ],
+          "deep_late_given_five": 1,
+          "two_unit_late_given_five": 1,
+          "half_late_given_five": 3,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 60,
+                "hit": 28,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 4653,
+                "hit": 1320,
+                "deep_on_hits": 99
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 28,
+                "hit": 7,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 4685,
+                "hit": 1237,
+                "deep_on_hits": 175
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 4713,
+          "successive": [
+            216,
+            27,
+            3,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            177,
+            23,
+            2,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            8,
+            0,
+            1,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 3,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 4710,
+                "hit": 372,
+                "deep_on_hits": 29
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 4713,
+                "hit": 379,
+                "deep_on_hits": 54
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "20260101-20261030": {
+    "v": {
+      "uninterrupted": {
+        "all": 586,
+        "eligible": 584,
+        "positive": 269,
+        "breakouts": {
+          "n": 84,
+          "half_touch": 29,
+          "half_end": 11,
+          "down": 29,
+          "up": 27,
+          "failed": 15,
+          "two_unit_dip": 31,
+          "rise_units": 4.127971372582432,
+          "dip_units": 1.4990345796033,
+          "rest_units": -0.23159303882195448,
+          "negative_minutes": 10.0
+        },
+        "twice_to_six": {
+          "n": 65,
+          "half_touch": 23,
+          "half_end": 9,
+          "down": 19,
+          "up": 21,
+          "failed": 15,
+          "two_unit_dip": 19,
+          "rise_units": 3.865546218487395,
+          "dip_units": 1.1320754716981132,
+          "rest_units": 0.16260162601626016,
+          "negative_minutes": 10.0
+        },
+        "above_six": {
+          "n": 19,
+          "half_touch": 6,
+          "half_end": 2,
+          "down": 10,
+          "up": 6,
+          "failed": 0,
+          "two_unit_dip": 12,
+          "rise_units": 6.666666666666667,
+          "dip_units": 2.488038277511962,
+          "rest_units": -1.1483253588516746,
+          "negative_minutes": 10.0
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 190,
+          "successive": [
+            82,
+            52,
+            23,
+            10,
+            7
+          ],
+          "no_half_touch": [
+            40,
+            12,
+            4,
+            1,
+            1
+          ],
+          "deep_at_least_once": [
+            10,
+            13,
+            8,
+            5,
+            6
+          ],
+          "deep_late_given_five": 5,
+          "two_unit_late_given_five": 6,
+          "half_late_given_five": 6,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 23,
+                "hit": 10,
+                "deep_on_hits": 2
+              },
+              "other": {
+                "paths": 167,
+                "hit": 85,
+                "deep_on_hits": 26
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 10,
+                "hit": 7,
+                "deep_on_hits": 3
+              },
+              "other": {
+                "paths": 180,
+                "hit": 84,
+                "deep_on_hits": 33
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 190,
+          "successive": [
+            51,
+            23,
+            9,
+            5,
+            3
+          ],
+          "no_half_touch": [
+            34,
+            9,
+            3,
+            1,
+            1
+          ],
+          "deep_at_least_once": [
+            8,
+            6,
+            1,
+            2,
+            2
+          ],
+          "deep_late_given_five": 1,
+          "two_unit_late_given_five": 2,
+          "half_late_given_five": 2,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 9,
+                "hit": 5,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 181,
+                "hit": 73,
+                "deep_on_hits": 20
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 5,
+                "hit": 3,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 185,
+                "hit": 68,
+                "deep_on_hits": 26
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 190,
+          "successive": [
+            16,
+            4,
+            3,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            13,
+            2,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            2,
+            0,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 3,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 187,
+                "hit": 41,
+                "deep_on_hits": 10
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 41,
+                "deep_on_hits": 14
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 950,
+        "eligible": 948,
+        "positive": 474,
+        "breakouts": {
+          "n": 205,
+          "half_touch": 59,
+          "half_end": 33,
+          "down": 60,
+          "up": 91,
+          "failed": 35,
+          "two_unit_dip": 70,
+          "rise_units": 4.693877551020408,
+          "dip_units": 1.3043478260869565,
+          "rest_units": 0.5309734513274336,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 141,
+          "half_touch": 51,
+          "half_end": 30,
+          "down": 45,
+          "up": 58,
+          "failed": 33,
+          "two_unit_dip": 45,
+          "rise_units": 3.7704918032786887,
+          "dip_units": 1.2307692307692308,
+          "rest_units": 0.3861003861003861,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 64,
+          "half_touch": 8,
+          "half_end": 3,
+          "down": 15,
+          "up": 33,
+          "failed": 2,
+          "two_unit_dip": 25,
+          "rise_units": 8.611727026361173,
+          "dip_units": 1.333570412517781,
+          "rest_units": 1.3522727272727273,
+          "negative_minutes": 10.5
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 190,
+          "successive": [
+            96,
+            46,
+            27,
+            12,
+            9
+          ],
+          "no_half_touch": [
+            45,
+            6,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            6,
+            12,
+            10,
+            6,
+            4
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 5,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 27,
+                "hit": 12,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 163,
+                "hit": 90,
+                "deep_on_hits": 9
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 12,
+                "hit": 9,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 178,
+                "hit": 96,
+                "deep_on_hits": 11
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 190,
+          "successive": [
+            47,
+            12,
+            5,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            27,
+            3,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            4,
+            3,
+            1,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 5,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 185,
+                "hit": 71,
+                "deep_on_hits": 8
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 61,
+                "deep_on_hits": 11
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 190,
+          "successive": [
+            4,
+            0,
+            0,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            3,
+            0,
+            0,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 23,
+                "deep_on_hits": 4
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 15,
+                "deep_on_hits": 5
+              }
+            }
+          ]
+        }
+      }
+    },
+    "l": {
+      "uninterrupted": {
+        "all": 584,
+        "eligible": 584,
+        "positive": 295,
+        "breakouts": {
+          "n": 96,
+          "half_touch": 26,
+          "half_end": 16,
+          "down": 31,
+          "up": 32,
+          "failed": 16,
+          "two_unit_dip": 27,
+          "rise_units": 3.9109499801733416,
+          "dip_units": 0.9169732002101945,
+          "rest_units": 0.37095412327610466,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 80,
+          "half_touch": 26,
+          "half_end": 16,
+          "down": 27,
+          "up": 24,
+          "failed": 16,
+          "two_unit_dip": 23,
+          "rise_units": 3.443230207699661,
+          "dip_units": 0.9348686905466297,
+          "rest_units": 0.2204984290069646,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 16,
+          "half_touch": 0,
+          "half_end": 0,
+          "down": 4,
+          "up": 8,
+          "failed": 0,
+          "two_unit_dip": 4,
+          "rise_units": 7.028506085109859,
+          "dip_units": 0.868813825608798,
+          "rest_units": 0.9529173237215589,
+          "negative_minutes": 9.0
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 190,
+          "successive": [
+            102,
+            59,
+            24,
+            12,
+            7
+          ],
+          "no_half_touch": [
+            53,
+            17,
+            4,
+            1,
+            0
+          ],
+          "deep_at_least_once": [
+            17,
+            20,
+            13,
+            9,
+            7
+          ],
+          "deep_late_given_five": 6,
+          "two_unit_late_given_five": 6,
+          "half_late_given_five": 7,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 24,
+                "hit": 12,
+                "deep_on_hits": 4
+              },
+              "other": {
+                "paths": 166,
+                "hit": 75,
+                "deep_on_hits": 32
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 12,
+                "hit": 7,
+                "deep_on_hits": 3
+              },
+              "other": {
+                "paths": 178,
+                "hit": 86,
+                "deep_on_hits": 43
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 190,
+          "successive": [
+            68,
+            31,
+            14,
+            4,
+            2
+          ],
+          "no_half_touch": [
+            41,
+            13,
+            2,
+            1,
+            0
+          ],
+          "deep_at_least_once": [
+            13,
+            12,
+            11,
+            3,
+            2
+          ],
+          "deep_late_given_five": 2,
+          "two_unit_late_given_five": 2,
+          "half_late_given_five": 2,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 14,
+                "hit": 4,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 176,
+                "hit": 70,
+                "deep_on_hits": 32
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 4,
+                "hit": 2,
+                "deep_on_hits": 2
+              },
+              "other": {
+                "paths": 186,
+                "hit": 71,
+                "deep_on_hits": 35
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 190,
+          "successive": [
+            27,
+            6,
+            3,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            19,
+            2,
+            0,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            5,
+            3,
+            3,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 3,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 187,
+                "hit": 47,
+                "deep_on_hits": 19
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 32,
+                "deep_on_hits": 17
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 950,
+        "eligible": 948,
+        "positive": 489,
+        "breakouts": {
+          "n": 235,
+          "half_touch": 82,
+          "half_end": 48,
+          "down": 87,
+          "up": 96,
+          "failed": 42,
+          "two_unit_dip": 103,
+          "rise_units": 5.116279069767442,
+          "dip_units": 1.6438356164383563,
+          "rest_units": 0.2,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 140,
+          "half_touch": 61,
+          "half_end": 34,
+          "down": 51,
+          "up": 50,
+          "failed": 37,
+          "two_unit_dip": 54,
+          "rise_units": 3.5931619570070805,
+          "dip_units": 1.3921188630490957,
+          "rest_units": -0.04962779156327544,
+          "negative_minutes": 12.0
+        },
+        "above_six": {
+          "n": 95,
+          "half_touch": 21,
+          "half_end": 14,
+          "down": 36,
+          "up": 46,
+          "failed": 5,
+          "two_unit_dip": 49,
+          "rise_units": 9.591836734693876,
+          "dip_units": 2.0408163265306123,
+          "rest_units": 0.847457627118644,
+          "negative_minutes": 11.0
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 190,
+          "successive": [
+            112,
+            55,
+            26,
+            15,
+            12
+          ],
+          "no_half_touch": [
+            57,
+            15,
+            5,
+            2,
+            2
+          ],
+          "deep_at_least_once": [
+            7,
+            9,
+            5,
+            3,
+            3
+          ],
+          "deep_late_given_five": 2,
+          "two_unit_late_given_five": 2,
+          "half_late_given_five": 7,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 26,
+                "hit": 15,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 164,
+                "hit": 89,
+                "deep_on_hits": 7
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 15,
+                "hit": 12,
+                "deep_on_hits": 2
+              },
+              "other": {
+                "paths": 175,
+                "hit": 87,
+                "deep_on_hits": 9
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 190,
+          "successive": [
+            57,
+            16,
+            6,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            36,
+            6,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            4,
+            3,
+            2,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 6,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 184,
+                "hit": 63,
+                "deep_on_hits": 5
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 66,
+                "deep_on_hits": 8
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 190,
+          "successive": [
+            13,
+            1,
+            0,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            9,
+            1,
+            0,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            2,
+            0,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 24,
+                "deep_on_hits": 3
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 27,
+                "deep_on_hits": 6
+              }
+            }
+          ]
+        }
+      }
+    },
+    "pp": {
+      "uninterrupted": {
+        "all": 586,
+        "eligible": 584,
+        "positive": 297,
+        "breakouts": {
+          "n": 98,
+          "half_touch": 24,
+          "half_end": 13,
+          "down": 31,
+          "up": 35,
+          "failed": 13,
+          "two_unit_dip": 28,
+          "rise_units": 3.963636363636364,
+          "dip_units": 0.8847659190124944,
+          "rest_units": 0.135122838944495,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 84,
+          "half_touch": 24,
+          "half_end": 13,
+          "down": 25,
+          "up": 33,
+          "failed": 13,
+          "two_unit_dip": 20,
+          "rise_units": 3.7037037037037037,
+          "dip_units": 0.8445421923833777,
+          "rest_units": 0.29166666666666663,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 14,
+          "half_touch": 0,
+          "half_end": 0,
+          "down": 6,
+          "up": 2,
+          "failed": 0,
+          "two_unit_dip": 8,
+          "rise_units": 7.306116476441323,
+          "dip_units": 2.1940298507462686,
+          "rest_units": -0.3479292280320253,
+          "negative_minutes": 9.5
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 190,
+          "successive": [
+            100,
+            59,
+            28,
+            12,
+            4
+          ],
+          "no_half_touch": [
+            50,
+            16,
+            3,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            19,
+            20,
+            15,
+            10,
+            4
+          ],
+          "deep_late_given_five": 3,
+          "two_unit_late_given_five": 3,
+          "half_late_given_five": 4,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 28,
+                "hit": 12,
+                "deep_on_hits": 6
+              },
+              "other": {
+                "paths": 162,
+                "hit": 75,
+                "deep_on_hits": 31
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 12,
+                "hit": 4,
+                "deep_on_hits": 2
+              },
+              "other": {
+                "paths": 178,
+                "hit": 88,
+                "deep_on_hits": 35
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 190,
+          "successive": [
+            64,
+            34,
+            13,
+            4,
+            1
+          ],
+          "no_half_touch": [
+            39,
+            11,
+            2,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            13,
+            14,
+            7,
+            3,
+            1
+          ],
+          "deep_late_given_five": 1,
+          "two_unit_late_given_five": 1,
+          "half_late_given_five": 1,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 13,
+                "hit": 4,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 177,
+                "hit": 64,
+                "deep_on_hits": 29
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 4,
+                "hit": 1,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 186,
+                "hit": 63,
+                "deep_on_hits": 21
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 190,
+          "successive": [
+            25,
+            9,
+            4,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            20,
+            6,
+            2,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            4,
+            3,
+            1,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 4,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 186,
+                "hit": 47,
+                "deep_on_hits": 23
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 34,
+                "deep_on_hits": 12
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 950,
+        "eligible": 948,
+        "positive": 497,
+        "breakouts": {
+          "n": 248,
+          "half_touch": 84,
+          "half_end": 56,
+          "down": 102,
+          "up": 89,
+          "failed": 52,
+          "two_unit_dip": 114,
+          "rise_units": 5.109995217599235,
+          "dip_units": 1.7755883962780512,
+          "rest_units": -0.1551226551226551,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 153,
+          "half_touch": 70,
+          "half_end": 46,
+          "down": 67,
+          "up": 49,
+          "failed": 45,
+          "two_unit_dip": 65,
+          "rise_units": 3.916083916083916,
+          "dip_units": 1.596244131455399,
+          "rest_units": -0.3678929765886288,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 95,
+          "half_touch": 14,
+          "half_end": 10,
+          "down": 35,
+          "up": 40,
+          "failed": 7,
+          "two_unit_dip": 49,
+          "rise_units": 10.915032679738562,
+          "dip_units": 2.061855670103093,
+          "rest_units": 0.4566210045662101,
+          "negative_minutes": 11.0
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 190,
+          "successive": [
+            99,
+            52,
+            28,
+            16,
+            10
+          ],
+          "no_half_touch": [
+            51,
+            17,
+            2,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            4,
+            5,
+            5,
+            5,
+            5
+          ],
+          "deep_late_given_five": 4,
+          "two_unit_late_given_five": 4,
+          "half_late_given_five": 7,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 28,
+                "hit": 16,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 162,
+                "hit": 79,
+                "deep_on_hits": 6
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 16,
+                "hit": 10,
+                "deep_on_hits": 4
+              },
+              "other": {
+                "paths": 174,
+                "hit": 93,
+                "deep_on_hits": 7
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 190,
+          "successive": [
+            48,
+            18,
+            6,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            31,
+            11,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            1,
+            2,
+            2,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 6,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 184,
+                "hit": 69,
+                "deep_on_hits": 6
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 69,
+                "deep_on_hits": 10
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 190,
+          "successive": [
+            13,
+            4,
+            0,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            9,
+            4,
+            0,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 25,
+                "deep_on_hits": 1
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 27,
+                "deep_on_hits": 7
+              }
+            }
+          ]
+        }
+      }
+    },
+    "p": {
+      "uninterrupted": {
+        "all": 586,
+        "eligible": 586,
+        "positive": 283,
+        "breakouts": {
+          "n": 94,
+          "half_touch": 30,
+          "half_end": 14,
+          "down": 28,
+          "up": 23,
+          "failed": 10,
+          "two_unit_dip": 27,
+          "rise_units": 3.74987498749875,
+          "dip_units": 1.2908875739644972,
+          "rest_units": -0.3945578231292517,
+          "negative_minutes": 10.5
+        },
+        "twice_to_six": {
+          "n": 73,
+          "half_touch": 25,
+          "half_end": 10,
+          "down": 18,
+          "up": 18,
+          "failed": 9,
+          "two_unit_dip": 17,
+          "rise_units": 3.505154639175258,
+          "dip_units": 1.25,
+          "rest_units": -0.2684563758389262,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 21,
+          "half_touch": 5,
+          "half_end": 4,
+          "down": 10,
+          "up": 5,
+          "failed": 1,
+          "two_unit_dip": 10,
+          "rise_units": 7.914438502673797,
+          "dip_units": 1.411764705882353,
+          "rest_units": -0.96,
+          "negative_minutes": 9.0
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 190,
+          "successive": [
+            93,
+            54,
+            29,
+            6,
+            2
+          ],
+          "no_half_touch": [
+            44,
+            17,
+            6,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            23,
+            24,
+            19,
+            6,
+            2
+          ],
+          "deep_late_given_five": 2,
+          "two_unit_late_given_five": 2,
+          "half_late_given_five": 2,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 29,
+                "hit": 6,
+                "deep_on_hits": 5
+              },
+              "other": {
+                "paths": 161,
+                "hit": 76,
+                "deep_on_hits": 38
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 6,
+                "hit": 2,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 184,
+                "hit": 89,
+                "deep_on_hits": 36
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 190,
+          "successive": [
+            68,
+            35,
+            20,
+            2,
+            1
+          ],
+          "no_half_touch": [
+            38,
+            14,
+            5,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            16,
+            16,
+            13,
+            2,
+            1
+          ],
+          "deep_late_given_five": 1,
+          "two_unit_late_given_five": 1,
+          "half_late_given_five": 1,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 20,
+                "hit": 2,
+                "deep_on_hits": 2
+              },
+              "other": {
+                "paths": 170,
+                "hit": 57,
+                "deep_on_hits": 32
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 2,
+                "hit": 1,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 188,
+                "hit": 62,
+                "deep_on_hits": 28
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 190,
+          "successive": [
+            28,
+            10,
+            4,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            18,
+            4,
+            0,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            6,
+            5,
+            3,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 4,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 186,
+                "hit": 26,
+                "deep_on_hits": 10
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 32,
+                "deep_on_hits": 17
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 950,
+        "eligible": 948,
+        "positive": 472,
+        "breakouts": {
+          "n": 215,
+          "half_touch": 69,
+          "half_end": 40,
+          "down": 80,
+          "up": 60,
+          "failed": 37,
+          "two_unit_dip": 85,
+          "rise_units": 4.761904761904762,
+          "dip_units": 1.4705882352941178,
+          "rest_units": -0.27586206896551724,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 145,
+          "half_touch": 61,
+          "half_end": 32,
+          "down": 50,
+          "up": 38,
+          "failed": 32,
+          "two_unit_dip": 53,
+          "rise_units": 3.7623762376237626,
+          "dip_units": 1.3861386138613863,
+          "rest_units": -0.27586206896551724,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 70,
+          "half_touch": 8,
+          "half_end": 8,
+          "down": 30,
+          "up": 22,
+          "failed": 5,
+          "two_unit_dip": 32,
+          "rise_units": 10.013189935064936,
+          "dip_units": 1.6530054644808745,
+          "rest_units": -0.15384615384615385,
+          "negative_minutes": 10.0
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 190,
+          "successive": [
+            103,
+            58,
+            30,
+            14,
+            6
+          ],
+          "no_half_touch": [
+            44,
+            16,
+            6,
+            1,
+            0
+          ],
+          "deep_at_least_once": [
+            13,
+            11,
+            9,
+            4,
+            1
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 2,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 30,
+                "hit": 14,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 160,
+                "hit": 80,
+                "deep_on_hits": 7
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 14,
+                "hit": 6,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 176,
+                "hit": 83,
+                "deep_on_hits": 11
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 190,
+          "successive": [
+            42,
+            18,
+            7,
+            2,
+            0
+          ],
+          "no_half_touch": [
+            29,
+            10,
+            4,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            5,
+            2,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 7,
+                "hit": 2,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 183,
+                "hit": 66,
+                "deep_on_hits": 6
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 2,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 188,
+                "hit": 61,
+                "deep_on_hits": 6
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 190,
+          "successive": [
+            9,
+            2,
+            1,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            7,
+            2,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 1,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 189,
+                "hit": 22,
+                "deep_on_hits": 1
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 26,
+                "deep_on_hits": 3
+              }
+            }
+          ]
+        }
+      }
+    },
+    "bu": {
+      "uninterrupted": {
+        "all": 585,
+        "eligible": 584,
+        "positive": 302,
+        "breakouts": {
+          "n": 82,
+          "half_touch": 24,
+          "half_end": 14,
+          "down": 30,
+          "up": 24,
+          "failed": 12,
+          "two_unit_dip": 24,
+          "rise_units": 3.9333333333333336,
+          "dip_units": 1.090831918505942,
+          "rest_units": 0.05263157894736842,
+          "negative_minutes": 10.0
+        },
+        "twice_to_six": {
+          "n": 66,
+          "half_touch": 22,
+          "half_end": 14,
+          "down": 24,
+          "up": 18,
+          "failed": 12,
+          "two_unit_dip": 17,
+          "rise_units": 3.4870646766169155,
+          "dip_units": 1.0235917188252288,
+          "rest_units": 0.05263157894736842,
+          "negative_minutes": 10.0
+        },
+        "above_six": {
+          "n": 16,
+          "half_touch": 2,
+          "half_end": 0,
+          "down": 6,
+          "up": 6,
+          "failed": 0,
+          "two_unit_dip": 7,
+          "rise_units": 7.972409043027308,
+          "dip_units": 1.3815719877287633,
+          "rest_units": 0.3010431047706704,
+          "negative_minutes": 10.0
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 190,
+          "successive": [
+            98,
+            61,
+            31,
+            16,
+            10
+          ],
+          "no_half_touch": [
+            47,
+            17,
+            6,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            19,
+            19,
+            14,
+            11,
+            10
+          ],
+          "deep_late_given_five": 9,
+          "two_unit_late_given_five": 9,
+          "half_late_given_five": 10,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 31,
+                "hit": 16,
+                "deep_on_hits": 5
+              },
+              "other": {
+                "paths": 159,
+                "hit": 80,
+                "deep_on_hits": 30
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 16,
+                "hit": 10,
+                "deep_on_hits": 5
+              },
+              "other": {
+                "paths": 174,
+                "hit": 82,
+                "deep_on_hits": 32
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 190,
+          "successive": [
+            58,
+            22,
+            12,
+            5,
+            2
+          ],
+          "no_half_touch": [
+            33,
+            10,
+            4,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            11,
+            5,
+            5,
+            5,
+            2
+          ],
+          "deep_late_given_five": 2,
+          "two_unit_late_given_five": 2,
+          "half_late_given_five": 2,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 12,
+                "hit": 5,
+                "deep_on_hits": 3
+              },
+              "other": {
+                "paths": 178,
+                "hit": 71,
+                "deep_on_hits": 27
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 5,
+                "hit": 2,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 185,
+                "hit": 72,
+                "deep_on_hits": 30
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 190,
+          "successive": [
+            23,
+            8,
+            3,
+            1,
+            0
+          ],
+          "no_half_touch": [
+            17,
+            7,
+            2,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            3,
+            0,
+            1,
+            1,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 3,
+                "hit": 1,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 187,
+                "hit": 44,
+                "deep_on_hits": 17
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 1,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 189,
+                "hit": 40,
+                "deep_on_hits": 16
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 950,
+        "eligible": 948,
+        "positive": 503,
+        "breakouts": {
+          "n": 243,
+          "half_touch": 67,
+          "half_end": 41,
+          "down": 79,
+          "up": 91,
+          "failed": 40,
+          "two_unit_dip": 89,
+          "rise_units": 4.778761061946902,
+          "dip_units": 1.3636363636363635,
+          "rest_units": 0.24,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 151,
+          "half_touch": 54,
+          "half_end": 33,
+          "down": 46,
+          "up": 58,
+          "failed": 37,
+          "two_unit_dip": 45,
+          "rise_units": 3.6363636363636362,
+          "dip_units": 1.129032258064516,
+          "rest_units": 0.35714285714285715,
+          "negative_minutes": 10.0
+        },
+        "above_six": {
+          "n": 92,
+          "half_touch": 13,
+          "half_end": 8,
+          "down": 33,
+          "up": 33,
+          "failed": 3,
+          "two_unit_dip": 44,
+          "rise_units": 10.0,
+          "dip_units": 1.9258322798145806,
+          "rest_units": -0.07407407407407407,
+          "negative_minutes": 11.0
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 190,
+          "successive": [
+            105,
+            48,
+            23,
+            9,
+            7
+          ],
+          "no_half_touch": [
+            53,
+            13,
+            3,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            3,
+            6,
+            3,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 5,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 23,
+                "hit": 9,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 167,
+                "hit": 90,
+                "deep_on_hits": 8
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 9,
+                "hit": 7,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 181,
+                "hit": 91,
+                "deep_on_hits": 10
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 190,
+          "successive": [
+            47,
+            12,
+            5,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            32,
+            5,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            2,
+            2,
+            1,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 5,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 185,
+                "hit": 62,
+                "deep_on_hits": 5
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 64,
+                "deep_on_hits": 7
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 190,
+          "successive": [
+            10,
+            2,
+            1,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            8,
+            1,
+            1,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            2,
+            1,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 1,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 189,
+                "hit": 18,
+                "deep_on_hits": 2
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 190,
+                "hit": 20,
+                "deep_on_hits": 5
+              }
+            }
+          ]
+        }
+      }
+    },
+    "pooled": {
+      "uninterrupted": {
+        "all": 2927,
+        "eligible": 2922,
+        "positive": 1446,
+        "breakouts": {
+          "n": 454,
+          "half_touch": 133,
+          "half_end": 68,
+          "down": 149,
+          "up": 141,
+          "failed": 66,
+          "two_unit_dip": 137,
+          "rise_units": 3.9646031498518637,
+          "dip_units": 1.115257048092869,
+          "rest_units": 0.10129337943398642,
+          "negative_minutes": 10.0
+        },
+        "twice_to_six": {
+          "n": 368,
+          "half_touch": 120,
+          "half_end": 62,
+          "down": 113,
+          "up": 114,
+          "failed": 65,
+          "two_unit_dip": 96,
+          "rise_units": 3.6182525377098944,
+          "dip_units": 1.0540202749618108,
+          "rest_units": 0.1471861471861472,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 86,
+          "half_touch": 13,
+          "half_end": 6,
+          "down": 36,
+          "up": 27,
+          "failed": 1,
+          "two_unit_dip": 41,
+          "rise_units": 7.319878227534107,
+          "dip_units": 1.670382757339279,
+          "rest_units": -0.4312336362236254,
+          "negative_minutes": 9.0
+        }
+      },
+      "five": {
+        "positive": {
+          "n": 950,
+          "successive": [
+            475,
+            285,
+            135,
+            56,
+            30
+          ],
+          "no_half_touch": [
+            234,
+            79,
+            23,
+            2,
+            1
+          ],
+          "deep_at_least_once": [
+            88,
+            96,
+            69,
+            41,
+            29
+          ],
+          "deep_late_given_five": 25,
+          "two_unit_late_given_five": 26,
+          "half_late_given_five": 29,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 135,
+                "hit": 56,
+                "deep_on_hits": 22
+              },
+              "other": {
+                "paths": 815,
+                "hit": 391,
+                "deep_on_hits": 157
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 56,
+                "hit": 30,
+                "deep_on_hits": 14
+              },
+              "other": {
+                "paths": 894,
+                "hit": 429,
+                "deep_on_hits": 179
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 950,
+          "successive": [
+            309,
+            145,
+            68,
+            20,
+            9
+          ],
+          "no_half_touch": [
+            185,
+            57,
+            16,
+            2,
+            1
+          ],
+          "deep_at_least_once": [
+            61,
+            53,
+            37,
+            15,
+            8
+          ],
+          "deep_late_given_five": 7,
+          "two_unit_late_given_five": 8,
+          "half_late_given_five": 8,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 68,
+                "hit": 20,
+                "deep_on_hits": 6
+              },
+              "other": {
+                "paths": 882,
+                "hit": 335,
+                "deep_on_hits": 140
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 20,
+                "hit": 9,
+                "deep_on_hits": 5
+              },
+              "other": {
+                "paths": 930,
+                "hit": 336,
+                "deep_on_hits": 140
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 950,
+          "successive": [
+            119,
+            37,
+            17,
+            1,
+            0
+          ],
+          "no_half_touch": [
+            87,
+            21,
+            5,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            20,
+            11,
+            8,
+            1,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 17,
+                "hit": 1,
+                "deep_on_hits": 1
+              },
+              "other": {
+                "paths": 933,
+                "hit": 205,
+                "deep_on_hits": 79
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 1,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 949,
+                "hit": 179,
+                "deep_on_hits": 76
+              }
+            }
+          ]
+        }
+      },
+      "scheduled": {
+        "all": 4750,
+        "eligible": 4740,
+        "positive": 2435,
+        "breakouts": {
+          "n": 1146,
+          "half_touch": 361,
+          "half_end": 218,
+          "down": 408,
+          "up": 427,
+          "failed": 206,
+          "two_unit_dip": 461,
+          "rise_units": 4.882805347006043,
+          "dip_units": 1.4670014347202298,
+          "rest_units": 0.0,
+          "negative_minutes": 11.0
+        },
+        "twice_to_six": {
+          "n": 730,
+          "half_touch": 297,
+          "half_end": 175,
+          "down": 259,
+          "up": 253,
+          "failed": 184,
+          "two_unit_dip": 262,
+          "rise_units": 3.7209302325581395,
+          "dip_units": 1.3528127274617865,
+          "rest_units": 0.0,
+          "negative_minutes": 11.0
+        },
+        "above_six": {
+          "n": 416,
+          "half_touch": 64,
+          "half_end": 43,
+          "down": 149,
+          "up": 174,
+          "failed": 22,
+          "two_unit_dip": 199,
+          "rise_units": 9.906013540422144,
+          "dip_units": 1.8129288551823763,
+          "rest_units": 0.331143951833607,
+          "negative_minutes": 11.0
+        }
+      },
+      "five_short_uninterrupted": {
+        "positive": {
+          "n": 950,
+          "successive": [
+            515,
+            259,
+            134,
+            66,
+            44
+          ],
+          "no_half_touch": [
+            250,
+            67,
+            17,
+            3,
+            2
+          ],
+          "deep_at_least_once": [
+            33,
+            43,
+            32,
+            18,
+            13
+          ],
+          "deep_late_given_five": 6,
+          "two_unit_late_given_five": 6,
+          "half_late_given_five": 26,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 134,
+                "hit": 66,
+                "deep_on_hits": 3
+              },
+              "other": {
+                "paths": 816,
+                "hit": 428,
+                "deep_on_hits": 37
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 66,
+                "hit": 44,
+                "deep_on_hits": 6
+              },
+              "other": {
+                "paths": 884,
+                "hit": 450,
+                "deep_on_hits": 48
+              }
+            }
+          ]
+        },
+        "one_unit": {
+          "n": 950,
+          "successive": [
+            241,
+            76,
+            29,
+            2,
+            0
+          ],
+          "no_half_touch": [
+            155,
+            35,
+            8,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            16,
+            12,
+            6,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 29,
+                "hit": 2,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 921,
+                "hit": 331,
+                "deep_on_hits": 30
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 2,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 948,
+                "hit": 321,
+                "deep_on_hits": 42
+              }
+            }
+          ]
+        },
+        "strong": {
+          "n": 950,
+          "successive": [
+            49,
+            9,
+            2,
+            0,
+            0
+          ],
+          "no_half_touch": [
+            36,
+            8,
+            2,
+            0,
+            0
+          ],
+          "deep_at_least_once": [
+            7,
+            1,
+            0,
+            0,
+            0
+          ],
+          "deep_late_given_five": 0,
+          "two_unit_late_given_five": 0,
+          "half_late_given_five": 0,
+          "by_prior_success": [
+            {
+              "wave": 4,
+              "all": {
+                "paths": 2,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 948,
+                "hit": 112,
+                "deep_on_hits": 11
+              }
+            },
+            {
+              "wave": 5,
+              "all": {
+                "paths": 0,
+                "hit": 0,
+                "deep_on_hits": 0
+              },
+              "other": {
+                "paths": 950,
+                "hit": 115,
+                "deep_on_hits": 26
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

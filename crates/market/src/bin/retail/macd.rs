@@ -16,6 +16,8 @@ mod intent;
 mod lines;
 #[path = "quotes.rs"]
 mod quotes;
+#[path = "resilience.rs"]
+mod resilience;
 
 const PERIODS: [usize; 5] = [1, 5, 15, 30, 60];
 const PREFIX: usize = 104 * 30 * 60;
@@ -127,6 +129,7 @@ struct Signals {
     opinions: [Opinions; 5],
     lines: Vec<lines::State>,
     quote_states: [bool; 8],
+    gaps: [f32; lines::GROUPS],
 }
 impl Signals {
     fn new() -> Self {
@@ -136,6 +139,7 @@ impl Signals {
             opinions: [[[0.; 2]; panel::COUNT]; 5],
             lines: vec![],
             quote_states: [false; 8],
+            gaps: [0.; lines::GROUPS],
         }
     }
     fn push(&mut self, g: usize, t: usize, close: i64) -> [[f32; 3]; 3] {
@@ -154,6 +158,10 @@ impl Signals {
         let t = h.len() - 1;
         if let Some(network) = &m.lines {
             self.line_close(0, h[t].c, network, config);
+            if matches!(config.acceptance, Some(PulseStudy::Resilience { resilience }) if resilience.uses_gap())
+            {
+                self.gaps = self.lines[0].gaps(m.unit);
+            }
             return;
         }
         for (g, &s) in PERIODS
@@ -212,6 +220,9 @@ enum PulseStudy {
     },
     Extended {
         five_waves: [i64; 2],
+    },
+    Resilience {
+        resilience: resilience::Settings,
     },
     CoverDelay {
         delay_short_cover: i64,
@@ -298,6 +309,16 @@ impl Job5 {
         );
         if let Some(plan) = self.acceptance {
             let [low, high] = match plan {
+                PulseStudy::Resilience { resilience } => {
+                    resilience.validate()?;
+                    ensure!(
+                        !resilience.uses_gap()
+                            || (self.line_phases == 1
+                                && self.line_quotes == Some(quotes::Style::ChartProtected)),
+                        "responsive pricing requires synchronous protected quotes"
+                    );
+                    resilience.doses
+                }
                 PulseStudy::LineWaves { line_waves } => [line_waves; 2],
                 PulseStudy::Three(doses) | PulseStudy::Extended { five_waves: doses } => doses,
                 PulseStudy::CoverDelay {
@@ -452,10 +473,16 @@ impl<'a> Simulation<'a> {
             {
                 return;
             }
-            self.stats.forced += pos.abs();
+            let liquidation = match self.config.acceptance {
+                Some(PulseStudy::Resilience { resilience }) if resilience.trim => {
+                    resilience::margin_order(pos, cap)
+                }
+                _ => -pos,
+            };
+            self.stats.forced += liquidation.abs();
             w.submit(
                 i,
-                -pos,
+                liquidation,
                 if pos < 0 { i64::MAX } else { 1 },
                 false,
                 Reason::Margin,
@@ -464,6 +491,19 @@ impl<'a> Simulation<'a> {
         }
         let g = if self.config.mixed { (i - 1) % 5 } else { 0 };
         let s = PERIODS[g] as f32;
+        if let Some(PulseStudy::Resilience { resilience }) = self.config.acceptance {
+            if resilience.harvest(i, a, &w.history, m.unit) {
+                let lots = ((pos.abs() + 2) / 3).min(3);
+                w.submit(
+                    i,
+                    -pos.signum() * lots,
+                    if pos > 0 { 1 } else { i64::MAX },
+                    false,
+                    Reason::Profit,
+                );
+                return;
+            }
+        }
         if let Some(PulseStudy::Distribution {
             distribution: settings,
         }) = self.config.acceptance
@@ -586,12 +626,18 @@ impl<'a> Simulation<'a> {
         }
         // The quote uses the strategy's price reference and never peeks at the opposite book.
         let (market_pct, distance) = if let Some(style) = self.config.line_quotes {
-            if let Some(fast) = style.liquidity(
-                i,
-                r[1],
-                &self.signals.quote_states,
-                self.signals.lines[phase].quote_chance(i),
-            ) {
+            let mut chance = self.signals.lines[phase].quote_chance(i);
+            if let Some(PulseStudy::Resilience { resilience }) = self.config.acceptance {
+                if resilience.responsive_pct > 0 {
+                    chance = resilience.urgency(
+                        i,
+                        sign,
+                        self.signals.gaps[(i - 1) % lines::GROUPS],
+                        chance,
+                    );
+                }
+            }
+            if let Some(fast) = style.liquidity(i, r[1], &self.signals.quote_states, chance) {
                 quotes::liquidity_terms(
                     style,
                     fast,
@@ -625,10 +671,24 @@ impl<'a> Simulation<'a> {
                 1
             }
         } else {
-            let anchor = if m.lines.is_some() && !self.config.quote_at_live_trade {
+            let live = self.config.quote_at_live_trade
+                || matches!(self.config.acceptance, Some(PulseStudy::Resilience { resilience }) if resilience.live(i));
+            let anchor = if m.lines.is_some() && !live {
                 self.signals.lines[phase].last_close()
             } else {
                 last
+            };
+            let distance = match self.config.acceptance {
+                Some(PulseStudy::Resilience { resilience }) if resilience.value_pct > 0 => {
+                    resilience.distance(
+                        i,
+                        sign,
+                        self.signals.gaps[(i - 1) % lines::GROUPS],
+                        m.unit,
+                        distance,
+                    )
+                }
+                _ => distance,
             };
             (anchor - sign * distance).max(1)
         };
@@ -819,7 +879,10 @@ fn simulate(m: &Model, activity: &Activity, job: Job5, prefix: &[Bar]) -> serde_
     sim.w.audit();
     if let Some(plan) = job.acceptance {
         let mut result = acceptance::suite(&sim, plan);
-        if matches!(plan, PulseStudy::LineWaves { .. }) {
+        if matches!(
+            plan,
+            PulseStudy::LineWaves { .. } | PulseStudy::Resilience { .. }
+        ) {
             let warm = &sim.w.history[sim.w.history.len() - WARM..];
             result["warm"] = json!({
                 "close": ([1,60,480,1440,WARM].map(|t| warm[t-1].c)),
@@ -907,12 +970,13 @@ pub fn run(
                         intent::Mode::Original | intent::Mode::LineBudget
                     )
                     && !j.capture
-                    && matches!(j.acceptance, None | Some(PulseStudy::LineWaves { .. })),
+                    && matches!(j.acceptance, None | Some(PulseStudy::LineWaves { .. } | PulseStudy::Resilience { .. })),
                 "two-lines requires fixed opportunities, mixed=false, a valid training prefix and compatible execution"
             );
         } else {
             ensure!(
                 j.line_prefix == 0
+                    && !matches!(j.acceptance, Some(PulseStudy::Resilience { resilience }) if resilience.live_pct > 0)
                     && j.line_phases == 1
                     && j.line_quotes.is_none()
                     && !j.mirror_line_prefix

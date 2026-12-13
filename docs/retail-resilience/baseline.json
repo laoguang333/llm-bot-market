@@ -1,0 +1,714 @@
+{
+  "seeds": [
+    95301,
+    95302,
+    95303,
+    95304,
+    95305,
+    95306,
+    95307,
+    95308,
+    95401,
+    95402,
+    95403,
+    95404,
+    95405,
+    95406,
+    95407,
+    95408
+  ],
+  "low": {
+    "all": 400,
+    "eligible": 400,
+    "positive": 201,
+    "breakouts": {
+      "n": 62,
+      "half_touch": 8,
+      "half_end": 8,
+      "down": 10,
+      "up": 21,
+      "failed": 9,
+      "two_unit_dip": 2,
+      "rise_units": 3.509794776119403,
+      "dip_units": 0.37749287749287747,
+      "rest_units": 0.4083333333333333,
+      "negative_minutes": 6.0
+    },
+    "twice_to_six": {
+      "n": 42,
+      "half_touch": 8,
+      "half_end": 8,
+      "down": 10,
+      "up": 8,
+      "failed": 9,
+      "two_unit_dip": 2,
+      "rise_units": 2.8571428571428568,
+      "dip_units": 0.4168475900998697,
+      "rest_units": 0.30389290660101553,
+      "negative_minutes": 5.5
+    },
+    "above_six": {
+      "n": 20,
+      "half_touch": 0,
+      "half_end": 0,
+      "down": 0,
+      "up": 13,
+      "failed": 0,
+      "two_unit_dip": 0,
+      "rise_units": 7.048964837331582,
+      "dip_units": 0.25078616352201255,
+      "rest_units": 1.3167220376522701,
+      "negative_minutes": 7.5
+    },
+    "five": {
+      "positive": {
+        "n": 80,
+        "successive": [
+          38,
+          24,
+          18,
+          13,
+          10
+        ],
+        "no_half_touch": [
+          19,
+          12,
+          9,
+          7,
+          6
+        ],
+        "deep_at_least_once": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "deep_late_given_five": 0,
+        "two_unit_late_given_five": 0,
+        "half_late_given_five": 2,
+        "by_prior_success": [
+          {
+            "wave": 4,
+            "all": {
+              "paths": 18,
+              "hit": 13,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 62,
+              "hit": 25,
+              "deep_on_hits": 3
+            }
+          },
+          {
+            "wave": 5,
+            "all": {
+              "paths": 13,
+              "hit": 10,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 67,
+              "hit": 33,
+              "deep_on_hits": 4
+            }
+          }
+        ]
+      },
+      "one_unit": {
+        "n": 80,
+        "successive": [
+          20,
+          13,
+          9,
+          4,
+          3
+        ],
+        "no_half_touch": [
+          15,
+          9,
+          6,
+          3,
+          3
+        ],
+        "deep_at_least_once": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "deep_late_given_five": 0,
+        "two_unit_late_given_five": 0,
+        "half_late_given_five": 0,
+        "by_prior_success": [
+          {
+            "wave": 4,
+            "all": {
+              "paths": 9,
+              "hit": 4,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 71,
+              "hit": 16,
+              "deep_on_hits": 2
+            }
+          },
+          {
+            "wave": 5,
+            "all": {
+              "paths": 4,
+              "hit": 3,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 76,
+              "hit": 23,
+              "deep_on_hits": 1
+            }
+          }
+        ]
+      },
+      "strong": {
+        "n": 80,
+        "successive": [
+          11,
+          4,
+          1,
+          0,
+          0
+        ],
+        "no_half_touch": [
+          9,
+          3,
+          1,
+          0,
+          0
+        ],
+        "deep_at_least_once": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "deep_late_given_five": 0,
+        "two_unit_late_given_five": 0,
+        "half_late_given_five": 0,
+        "by_prior_success": [
+          {
+            "wave": 4,
+            "all": {
+              "paths": 1,
+              "hit": 0,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 79,
+              "hit": 11,
+              "deep_on_hits": 0
+            }
+          },
+          {
+            "wave": 5,
+            "all": {
+              "paths": 0,
+              "hit": 0,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 80,
+              "hit": 14,
+              "deep_on_hits": 0
+            }
+          }
+        ]
+      }
+    },
+    "filled": [
+      80,
+      80,
+      80,
+      80,
+      80
+    ],
+    "positive_extra": [
+      48,
+      57,
+      43,
+      46,
+      51
+    ],
+    "first_positive_and_filled": [
+      48,
+      48,
+      48,
+      48,
+      48
+    ],
+    "weaker_by_quarter": [
+      0,
+      31,
+      32,
+      37,
+      31
+    ],
+    "breaks": [
+      11,
+      9,
+      17,
+      11,
+      14
+    ],
+    "rise_two_units": [
+      13,
+      10,
+      19,
+      12,
+      14
+    ],
+    "half_on_break": [
+      2,
+      1,
+      3,
+      0,
+      2
+    ],
+    "medians": {
+      "extra": [
+        1.0,
+        2.0,
+        1.0,
+        1.0,
+        1.5
+      ],
+      "impact": [
+        0.17424242424242425,
+        0.2727272727272727,
+        0.16666666666666666,
+        0.16666666666666666,
+        0.18181818181818182
+      ],
+      "unit": [
+        4.025,
+        3.425,
+        3.65,
+        4.1,
+        3.65
+      ],
+      "rise": [
+        0.0,
+        0.5,
+        1.0,
+        0.0,
+        1.0
+      ],
+      "rest": [
+        -0.5,
+        -1.0,
+        -1.0,
+        -1.0,
+        -2.0
+      ],
+      "dip": [
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        3.0
+      ],
+      "neg_bars": [
+        7.5,
+        8.0,
+        7.5,
+        8.0,
+        7.0
+      ],
+      "participation": [
+        0.13197448723154753,
+        0.13064986430690773,
+        0.13273014895312074,
+        0.1320092950639425,
+        0.13234109750785228
+      ]
+    },
+    "mid_known_on_half": 8,
+    "mid_confirmed_half": 6,
+    "fifth_up_without_fifth_given_five": 8,
+    "bootstrap_half_on_break": [
+      0.03125,
+      0.2653061224489796
+    ],
+    "late": [
+      {
+        "wave": 4,
+        "both_filled": 80,
+        "weaker": 45,
+        "stronger": 31,
+        "bootstrap_weaker": [
+          0.4625,
+          0.6625
+        ]
+      },
+      {
+        "wave": 5,
+        "both_filled": 80,
+        "weaker": 38,
+        "stronger": 35,
+        "bootstrap_weaker": [
+          0.3875,
+          0.5625
+        ]
+      }
+    ]
+  },
+  "high": {
+    "all": 400,
+    "eligible": 400,
+    "positive": 246,
+    "breakouts": {
+      "n": 85,
+      "half_touch": 15,
+      "half_end": 10,
+      "down": 18,
+      "up": 30,
+      "failed": 14,
+      "two_unit_dip": 13,
+      "rise_units": 4.126984126984127,
+      "dip_units": 0.37735849056603776,
+      "rest_units": 0.2777777777777778,
+      "negative_minutes": 6.0
+    },
+    "twice_to_six": {
+      "n": 62,
+      "half_touch": 15,
+      "half_end": 10,
+      "down": 16,
+      "up": 17,
+      "failed": 14,
+      "two_unit_dip": 11,
+      "rise_units": 3.1180555555555554,
+      "dip_units": 0.4050736497545008,
+      "rest_units": 0.0,
+      "negative_minutes": 6.0
+    },
+    "above_six": {
+      "n": 23,
+      "half_touch": 0,
+      "half_end": 0,
+      "down": 2,
+      "up": 13,
+      "failed": 0,
+      "two_unit_dip": 2,
+      "rise_units": 9.047619047619047,
+      "dip_units": 0.31746031746031744,
+      "rest_units": 1.4285714285714286,
+      "negative_minutes": 8.0
+    },
+    "five": {
+      "positive": {
+        "n": 80,
+        "successive": [
+          44,
+          31,
+          26,
+          21,
+          17
+        ],
+        "no_half_touch": [
+          28,
+          15,
+          9,
+          9,
+          9
+        ],
+        "deep_at_least_once": [
+          1,
+          2,
+          3,
+          1,
+          1
+        ],
+        "deep_late_given_five": 0,
+        "two_unit_late_given_five": 0,
+        "half_late_given_five": 5,
+        "by_prior_success": [
+          {
+            "wave": 4,
+            "all": {
+              "paths": 26,
+              "hit": 21,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 54,
+              "hit": 26,
+              "deep_on_hits": 3
+            }
+          },
+          {
+            "wave": 5,
+            "all": {
+              "paths": 21,
+              "hit": 17,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 59,
+              "hit": 35,
+              "deep_on_hits": 4
+            }
+          }
+        ]
+      },
+      "one_unit": {
+        "n": 80,
+        "successive": [
+          23,
+          13,
+          10,
+          5,
+          4
+        ],
+        "no_half_touch": [
+          20,
+          11,
+          7,
+          5,
+          4
+        ],
+        "deep_at_least_once": [
+          1,
+          0,
+          1,
+          0,
+          0
+        ],
+        "deep_late_given_five": 0,
+        "two_unit_late_given_five": 0,
+        "half_late_given_five": 0,
+        "by_prior_success": [
+          {
+            "wave": 4,
+            "all": {
+              "paths": 10,
+              "hit": 5,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 70,
+              "hit": 27,
+              "deep_on_hits": 2
+            }
+          },
+          {
+            "wave": 5,
+            "all": {
+              "paths": 5,
+              "hit": 4,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 75,
+              "hit": 30,
+              "deep_on_hits": 3
+            }
+          }
+        ]
+      },
+      "strong": {
+        "n": 80,
+        "successive": [
+          15,
+          3,
+          1,
+          0,
+          0
+        ],
+        "no_half_touch": [
+          15,
+          3,
+          0,
+          0,
+          0
+        ],
+        "deep_at_least_once": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "deep_late_given_five": 0,
+        "two_unit_late_given_five": 0,
+        "half_late_given_five": 0,
+        "by_prior_success": [
+          {
+            "wave": 4,
+            "all": {
+              "paths": 1,
+              "hit": 0,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 79,
+              "hit": 15,
+              "deep_on_hits": 1
+            }
+          },
+          {
+            "wave": 5,
+            "all": {
+              "paths": 0,
+              "hit": 0,
+              "deep_on_hits": 0
+            },
+            "other": {
+              "paths": 80,
+              "hit": 21,
+              "deep_on_hits": 3
+            }
+          }
+        ]
+      }
+    },
+    "filled": [
+      80,
+      80,
+      79,
+      79,
+      78
+    ],
+    "positive_extra": [
+      59,
+      57,
+      63,
+      59,
+      57
+    ],
+    "first_positive_and_filled": [
+      59,
+      59,
+      58,
+      58,
+      57
+    ],
+    "weaker_by_quarter": [
+      0,
+      35,
+      35,
+      37,
+      36
+    ],
+    "breaks": [
+      15,
+      14,
+      20,
+      15,
+      21
+    ],
+    "rise_two_units": [
+      16,
+      15,
+      24,
+      17,
+      23
+    ],
+    "half_on_break": [
+      0,
+      4,
+      5,
+      3,
+      3
+    ],
+    "medians": {
+      "extra": [
+        3.0,
+        2.0,
+        3.0,
+        2.0,
+        3.0
+      ],
+      "impact": [
+        0.23863636363636365,
+        0.2,
+        0.18271537963986897,
+        0.16666666666666666,
+        0.225
+      ],
+      "unit": [
+        4.025,
+        3.625,
+        3.675,
+        3.7,
+        3.675
+      ],
+      "rise": [
+        1.0,
+        2.0,
+        2.5,
+        1.5,
+        3.0
+      ],
+      "rest": [
+        0.0,
+        -0.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "dip": [
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0
+      ],
+      "neg_bars": [
+        8.0,
+        7.5,
+        7.0,
+        7.0,
+        7.0
+      ],
+      "participation": [
+        0.2359707143120663,
+        0.23564070943533616,
+        0.2363740247877837,
+        0.2359545115355725,
+        0.23472510894801696
+      ]
+    },
+    "mid_known_on_half": 15,
+    "mid_confirmed_half": 12,
+    "fifth_up_without_fifth_given_five": 14,
+    "bootstrap_half_on_break": [
+      0.07407407407407407,
+      0.29
+    ],
+    "late": [
+      {
+        "wave": 4,
+        "both_filled": 79,
+        "weaker": 38,
+        "stronger": 38,
+        "bootstrap_weaker": [
+          0.3543196202531646,
+          0.6025641025641025
+        ]
+      },
+      {
+        "wave": 5,
+        "both_filled": 78,
+        "weaker": 40,
+        "stronger": 32,
+        "bootstrap_weaker": [
+          0.42857142857142855,
+          0.6
+        ]
+      }
+    ]
+  }
+}

@@ -58,6 +58,15 @@ fn cohort_snapshot(w: &World, t: usize) -> Value {
 
 fn market(base: &Simulation, dose: i64, rounds: usize, extended: bool) -> Value {
     let mut sim = base.fork();
+    let diagnostic = matches!(base.config.acceptance, Some(PulseStudy::Resilience { .. }));
+    let mut exits = vec![];
+    let mut mid = vec![];
+    let mut no_response = vec![];
+    let mut trimmed = vec![];
+    if diagnostic {
+        // Count only filled profit orders. No sales are deferred.
+        sim.w.measured.as_mut().unwrap().release = Some(ReleaseFlow::default());
+    }
     let mut bars = vec![];
     let mut flows = vec![];
     let mut order_start = 0;
@@ -69,13 +78,45 @@ fn market(base: &Simulation, dose: i64, rounds: usize, extended: bool) -> Value 
         let cycle = t.saturating_sub(START_AT);
         let offset = cycle % PERIOD;
         let in_waves = (START_AT..START_AT + rounds * PERIOD).contains(&t);
+        // Fork once at this path's final stop, before any more orders.
+        if diagnostic && rounds > 0 && t == START_AT + (rounds - 1) * PERIOD + PUSH {
+            if let Some(PulseStudy::Resilience { resilience }) = sim.config.acceptance {
+                if resilience.compare_trim {
+                    let mut control = sim.fork();
+                    let mut settings = resilience;
+                    settings.trim = true;
+                    settings.compare_trim = false;
+                    control.config.acceptance = Some(PulseStudy::Resilience {
+                        resilience: settings,
+                    });
+                    for _ in PUSH..PERIOD {
+                        let row = control.step(0);
+                        let bar = control.w.history.last().unwrap();
+                        trimmed.push([row[3], bar.forced[0], bar.forced[1]]);
+                    }
+                    control.w.audit();
+                }
+                if resilience.harvest_pct > 0 || resilience.uses_gap() {
+                    let mut control = sim.fork();
+                    let mut resilience = resilience;
+                    resilience.harvest_pct = 0;
+                    resilience.responsive_pct = 0;
+                    resilience.value_pct = 0;
+                    control.config.acceptance = Some(PulseStudy::Resilience { resilience });
+                    for _ in PUSH..PERIOD {
+                        no_response.push(control.step(0)[3]);
+                    }
+                    control.w.audit();
+                }
+            }
+        }
         if extended && t == START_AT {
             sim.w.measured.as_mut().unwrap().episode = Some(PulseEpisode {
                 never_long: sim.w.a.iter().map(|a| a.pos == 0).collect(),
                 ..Default::default()
             });
         }
-        if extended && t >= START_AT && (offset == 0 || offset == PUSH) {
+        if extended && !diagnostic && t >= START_AT && (offset == 0 || offset == PUSH) {
             cohort.push(cohort_snapshot(&sim.w, t));
         }
         if in_waves && (offset == 0 || offset == PUSH) {
@@ -98,6 +139,19 @@ fn market(base: &Simulation, dose: i64, rounds: usize, extended: bool) -> Value 
         let profit_before = sim.w.measured.as_ref().unwrap().profitable_longs;
         let row = sim.step(due);
         let f = sim.w.measured.as_mut().unwrap();
+        if diagnostic {
+            let bar = sim.w.history.last().unwrap();
+            mid.push(sim.stats.last_mid_twice);
+            let [buy, sell] = std::mem::take(&mut f.release.as_mut().unwrap().profit_orders);
+            exits.push([
+                bar.close[0],
+                bar.close[1],
+                bar.forced[0],
+                bar.forced[1],
+                buy,
+                sell,
+            ]);
+        }
         if let Some(e) = &mut f.episode {
             let bar = sim.w.history.last().unwrap();
             episode_rows.push([
@@ -136,7 +190,11 @@ fn market(base: &Simulation, dose: i64, rounds: usize, extended: bool) -> Value 
     });
     sim.w.audit();
     assert_eq!(bars.iter().map(|b| b[9]).sum::<i64>(), sim.w.a[0].pos);
-    if extended {
+    if diagnostic {
+        json!({"dose":dose,"rounds":rounds,"bars":bars,"episode":episode_rows,
+            "exits":exits,"mid_close_twice":mid,"no_response":no_response,
+            "trimmed":trimmed,"held":sim.w.a[0].pos})
+    } else if extended {
         json!({"dose":dose,"rounds":rounds,"bars":bars,"episode":episode_rows,"cohort":cohort,"held":sim.w.a[0].pos})
     } else {
         json!({"dose":dose,"bars":bars,"retail_closes":flows,"phase_flow":phase_flow,"quote_medians":quotes,"quote_samples":samples.len(),"residual":sim.w.a[0].pos})
@@ -191,6 +249,20 @@ pub(super) fn evaluate_rule(base: &Simulation, rule: strategies::Rule, coins: &[
 
 pub(super) fn suite(base: &Simulation, plan: PulseStudy) -> Value {
     match plan {
+        PulseStudy::Resilience { resilience } => {
+            let mut cases = vec![market(base, 0, 0, true)];
+            for (i, dose) in resilience.doses.into_iter().enumerate() {
+                if i == 1 && dose == resilience.doses[0] {
+                    break;
+                }
+                for rounds in 1..=5 {
+                    cases.push(market(base, dose, rounds, true));
+                }
+            }
+            use strategies::Rule::{Cross, Grid, Martingale};
+            let rules = strategies(base, &[Cross, Grid, Martingale]);
+            json!({"job":base.config,"cases":cases,"rules":rules})
+        }
         PulseStudy::LineWaves { line_waves } => {
             let paths = [0, 1, 2, 3].map(|rounds| intent::path(base, line_waves, rounds));
             use strategies::Rule::{Cross, Grid, Martingale};

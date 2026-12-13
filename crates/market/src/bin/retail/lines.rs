@@ -1,7 +1,7 @@
 //! Two completed close-derived lines. No order-book or private features enter inference.
 use super::*;
 
-const GROUPS: usize = 10;
+pub(super) const GROUPS: usize = 10;
 const HEADS: usize = N / GROUPS;
 const INPUT: usize = 288;
 const HIDDEN: usize = 12;
@@ -141,6 +141,14 @@ impl State {
     pub(super) fn last_close(&self) -> i64 {
         let n = self.closes.len();
         self.closes[n - 1] - self.closes[n - 2]
+    }
+    pub(super) fn gaps(&self, unit: f32) -> [f32; GROUPS] {
+        let n = self.closes.len() - 1;
+        std::array::from_fn(|g| {
+            let p = PERIODS[g];
+            let gap = self.last_close() * p as i64 - (self.closes[n] - self.closes[n - p]);
+            gap as f32 / (p as f32 * unit * (p as f32).sqrt())
+        })
     }
     pub(super) fn quote_chance(&self, account: usize) -> f32 {
         self.fast_quote_chance[(account - 1) % GROUPS]
