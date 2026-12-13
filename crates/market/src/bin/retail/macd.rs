@@ -1,5 +1,5 @@
 //! v5: closed OHLCV, last trade and private state only. The policy never sees
-//! depth or quotes. A market order consumes the book, a limit can rest.
+//! depth or quotes. Only a separate, opt-in maker cohort observes the inside market.
 use super::*;
 use panel::{Allocation, Opinions, Panel};
 use serde_json::json;
@@ -10,6 +10,8 @@ use study::{Activity, Mode};
 mod acceptance;
 #[path = "distribution.rs"]
 mod distribution;
+#[path = "flow.rs"]
+mod flow;
 #[path = "intent.rs"]
 mod intent;
 #[path = "lines.rs"]
@@ -38,6 +40,8 @@ struct Model {
     panel: Option<Panel>,
     #[serde(skip)]
     lines: Option<lines::Network>,
+    #[serde(skip)]
+    flow: Option<flow::Weights>,
 }
 impl Model {
     fn load(dir: &Path, code: &str) -> Result<Self> {
@@ -294,7 +298,20 @@ fn single_phase(n: &usize) -> bool {
     *n == 1
 }
 impl Job5 {
+    fn flow(self) -> Option<flow::Plan> {
+        match self.acceptance {
+            Some(PulseStudy::Resilience { resilience }) => resilience.flow,
+            _ => None,
+        }
+    }
     fn validate(self) -> Result<()> {
+        ensure!(
+            self.flow().is_none()
+                || (self.line_quotes == Some(quotes::Style::ChartProtected)
+                    && self.line_phases == 1
+                    && self.execution == intent::Mode::Original),
+            "flow study requires original two-line protected orders"
+        );
         ensure!(
             (N..=100000).contains(&self.population)
                 && self.population.is_multiple_of(10)
@@ -392,6 +409,7 @@ struct Simulation<'a> {
     activity: &'a Activity,
     config: Job5,
     prices: Vec<intent::PriceMemo>,
+    flow: Option<Box<flow::State>>,
     signals: Signals,
     noise: ChaCha8Rng,
     queue: VecDeque<(usize, u64)>,
@@ -402,8 +420,11 @@ struct Simulation<'a> {
 impl<'a> Simulation<'a> {
     fn new(model: &'a Model, activity: &'a Activity, config: Job5, prefix: &[Bar]) -> Self {
         let mut w = World::new(config.seed);
-        w.population = config.population;
-        w.a.resize(config.population + 1, Account::default());
+        let flow = config
+            .flow()
+            .map(|plan| Box::new(flow::State::new(plan, config)));
+        w.population = config.population + flow.as_ref().map_or(0, |s| s.makers());
+        w.a.resize(w.population + 1, Account::default());
         let mut signals = Signals::new();
         if let Some(m) = &model.lines {
             let state = lines::State::new(m, config.line_prefix, config.mirror_line_prefix);
@@ -441,6 +462,7 @@ impl<'a> Simulation<'a> {
             activity,
             config,
             prices: config.execution.price_memory(config.population),
+            flow,
             signals,
             noise: ChaCha8Rng::seed_from_u64(config.seed ^ 0xa9f4_b8e1_3940_122c),
             queue: VecDeque::new(),
@@ -456,7 +478,7 @@ impl<'a> Simulation<'a> {
         w.clock += 1;
         let r: [u32; 6] = w.rng.gen();
         let u = |i: usize| (r[i] >> 8) as f32 / 16777216.;
-        let n = w.population;
+        let n = self.config.population;
         let i = 1 + r[0] as usize % if r[1].is_multiple_of(2) { n / 10 } else { n };
         let a = &mut w.a[i];
         if a.order != 0 {
@@ -464,6 +486,9 @@ impl<'a> Simulation<'a> {
         }
         let last = w.book.last;
         let pos = a.pos;
+        if let Some(state) = &mut self.flow {
+            state.settle(i, pos);
+        }
         let cap = ((40000 + last * pos - a.ledger) / (last / 10).max(1)).clamp(0, 36);
         if pos.abs() > cap {
             // Diagnostic branch only. Over-limit shorts remain barred from taking risk.
@@ -571,6 +596,19 @@ impl<'a> Simulation<'a> {
             }
         };
         let sampled = draw(prob);
+        if let Some(state) = &mut self.flow {
+            if let Some(lots) = state.response(i, a, &w.history, m, prob, u(2), sampled) {
+                if lots != 0 {
+                    let reason = if a.pnl(w.history.last().unwrap().c) > 0. {
+                        Reason::Profit
+                    } else {
+                        Reason::Guard
+                    };
+                    w.submit(i, lots, if lots > 0 { i64::MAX } else { 1 }, false, reason);
+                }
+                return;
+            }
+        }
         let execution = self.config.execution.account(i);
         let goal_gap = |score| intent::target(i, cap, score) - pos;
         if diverse && !self.config.benchmark && self.elapsed >= WARM {
@@ -621,6 +659,11 @@ impl<'a> Simulation<'a> {
             clip
         }
         .min(gap.abs());
+        let qty = if let Some(state) = &mut self.flow {
+            state.limit(i, self.elapsed, pos, sign, qty)
+        } else {
+            qty
+        };
         if qty <= 0 {
             return;
         }
@@ -743,7 +786,7 @@ impl<'a> Simulation<'a> {
     fn step_with(&mut self, whale: i64, instruction: Option<strategies::Instruction>) -> [i64; 13] {
         let trader_before = self.w.trader_volume - self.w.trader_passive;
         let t = self.elapsed;
-        let n = self.w.population;
+        let n = self.config.population;
         let rate = self.activity.adjusted_rate(
             &self.w.history,
             if self.config.fixed {
@@ -769,7 +812,16 @@ impl<'a> Simulation<'a> {
             quotes::refresh(&mut self.signals.quote_states, self.config.seed, t);
         }
         self.stats.last_mid_twice = None;
+        let groups = self.flow.as_ref().map_or(0, |s| s.groups());
         for slice in 0..30 {
+            let begin = slice * rate / 30;
+            let span = (slice + 1) * rate / 30 - begin;
+            let mut group = 0;
+            let mut next = if groups > 1 {
+                begin + span / (2 * groups)
+            } else {
+                usize::MAX
+            };
             for j in slice * rate / 30..(slice + 1) * rate / 30 {
                 if next_phase < self.config.line_phases
                     && j * self.config.line_phases >= next_phase * rate
@@ -813,6 +865,20 @@ impl<'a> Simulation<'a> {
                     }
                 }
                 self.decide(now);
+                if j == next {
+                    self.flow
+                        .as_mut()
+                        .unwrap()
+                        .quote(&mut self.w, self.model, group);
+                    group += 1;
+                    next = begin + (2 * group + 1) * span / (2 * groups);
+                }
+            }
+            if groups == 1 {
+                self.flow
+                    .as_mut()
+                    .unwrap()
+                    .quote(&mut self.w, self.model, 0);
             }
             // Read-only telemetry after decisions. This data never enters a model.
             let best_ask = self.w.book.price_levels(Sell).next();
@@ -956,6 +1022,14 @@ pub fn run(
     for line in io::stdin().lock().lines() {
         let j: Job5 = serde_json::from_str(&line?)?;
         j.validate()?;
+        if j.flow().is_some() && m.flow.is_none() {
+            let path = two_lines.ok_or_else(|| anyhow::anyhow!("missing two-line directory"))?;
+            m.flow = Some(flow::Weights::load(
+                &path.with_file_name("retail-flow"),
+                code,
+                m.unit,
+            )?);
+        }
         if m.lines.is_some() {
             ensure!(
                 j.fixed
@@ -1069,6 +1143,54 @@ mod tests {
             Activity::load(&dir.join("retail-v3"), "v").unwrap(),
             job,
         )
+    }
+
+    #[test]
+    fn two_line_flow_forks_replay_and_keep_retail_lotteries() {
+        let (mut m, activity, mut job) = models();
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../models"));
+        m.lines = Some(lines::Network::load(&dir.join("retail-lines"), "v").unwrap());
+        m.flow = Some(flow::Weights::load(&dir.join("retail-flow"), "v", m.unit).unwrap());
+        job.capture = false;
+        job.minutes = 480;
+        job.fixed = true;
+        job.line_quotes = Some(quotes::Style::ChartProtected);
+        let plan = |opts| {
+            Some(
+                serde_json::from_value(json!({"resilience":{
+                    "doses":[5000,10000],"flow":opts
+                }}))
+                .unwrap(),
+            )
+        };
+        job.acceptance =
+            Some(serde_json::from_value(json!({"resilience":{"doses":[5000,10000]}})).unwrap());
+        let mut old = Simulation::new(&m, &activity, job, &[]);
+        job.acceptance = plan(json!({}));
+        let mut neutral = Simulation::new(&m, &activity, job, &[]);
+        job.acceptance =
+            plan(json!({"makers_per_4000":6,"stagger":true,"budget_pct":100,"exit":"fitted"}));
+        job.validate().unwrap();
+        let mut study = Simulation::new(&m, &activity, job, &[]);
+        assert_eq!(study.w.population, job.population + 6);
+        for _ in 0..12 {
+            assert_eq!(old.step(0), neutral.step(0));
+            study.step(0);
+            assert_eq!(old.w.clock, study.w.clock);
+            assert_eq!(old.w.rng.get_word_pos(), study.w.rng.get_word_pos());
+        }
+        let mut child = study.fork();
+        for _ in 0..10 {
+            assert_eq!(study.step(50), child.step(50));
+        }
+        assert!(study.w.a[job.population + 1..]
+            .iter()
+            .all(|a| a.pos.abs() <= 3));
+        assert!(study.w.a[job.population + 1..]
+            .iter()
+            .any(|a| a.ledger != 0));
+        child.w.audit();
+        study.w.audit();
     }
 
     #[test]

@@ -177,6 +177,8 @@ impl PulseEpisode {
 
 #[derive(Default)]
 struct AcceptanceFlow {
+    makers: Option<MakerFills>,
+    spillover: Option<Spillover>,
     support: Option<PullbackBids>,
     release: Option<ReleaseFlow>,
     profitable_longs: i64,
@@ -184,6 +186,24 @@ struct AcceptanceFlow {
     entrants: std::collections::HashSet<usize>,
     quotes: Vec<[i64; 3]>,
     episode: Option<PulseEpisode>,
+}
+
+#[derive(Default)]
+struct Spillover {
+    covered_loss: i64,
+    // Voluntary long exits at a loss, all voluntary sales and guard sales,
+    // separately for directly treated and untouched accounts.
+    lost: [i64; 2],
+    sold: [i64; 2],
+    guarded: [i64; 2],
+}
+
+#[derive(Default)]
+struct MakerFills {
+    retail: usize,
+    // Passive buys and sells, active buys and sells, passive sales to whale.
+    lots: [i64; 5],
+    retail_loss: [i64; 2],
 }
 
 #[derive(Default)]
@@ -344,6 +364,45 @@ impl World {
             let maker = f.account as usize;
             assert_ne!(maker, i);
             if let Some(flow) = &mut self.measured {
+                if let Some(test) = &mut flow.spillover {
+                    if i > 0
+                        && n > 0
+                        && why != Reason::Margin
+                        && self.a[i].pos < 0
+                        && self.a[i].pnl(f.price) < 0.
+                    {
+                        test.covered_loss += (-self.a[i].pos).min(f.qty);
+                    }
+                    if i > 0 && n < 0 && why != Reason::Margin {
+                        let k = usize::from(!Spillover::treated(i));
+                        test.sold[k] += f.qty;
+                        if why == Reason::Guard {
+                            test.guarded[k] += f.qty;
+                        }
+                        if self.a[i].pos > 0 && self.a[i].pnl(f.price) < 0. {
+                            test.lost[k] += self.a[i].pos.min(f.qty);
+                        }
+                    }
+                }
+                if let Some(desk) = &mut flow.makers {
+                    if maker > desk.retail && maker <= self.population {
+                        desk.lots[1 - j] += f.qty;
+                        if i == 0 && j == 0 {
+                            desk.lots[4] += f.qty;
+                        }
+                    }
+                    if i > desk.retail && i <= self.population {
+                        desk.lots[2 + j] += f.qty;
+                    }
+                    if i > 0
+                        && i <= desk.retail
+                        && why != Reason::Margin
+                        && self.a[i].pos * n < 0
+                        && self.a[i].pnl(f.price) < 0.
+                    {
+                        desk.retail_loss[j] += self.a[i].pos.abs().min(f.qty);
+                    }
+                }
                 if let Some(s) = &mut flow.support {
                     if n < 0 && (1..=self.population).contains(&maker) && f.price < s.stop {
                         let covered = (-self.a[maker].pos).clamp(0, f.qty);

@@ -13,6 +13,7 @@ impl<'a> Simulation<'a> {
             activity: self.activity,
             config: self.config,
             prices: self.prices.clone(),
+            flow: self.flow.clone(),
             signals: self.signals.clone(),
             noise: self.noise.clone(),
             queue: self.queue.clone(),
@@ -62,7 +63,20 @@ fn market(base: &Simulation, dose: i64, rounds: usize, extended: bool) -> Value 
     let mut exits = vec![];
     let mut mid = vec![];
     let mut no_response = vec![];
+    let mut no_loss = vec![];
+    let mut fixed_risk = vec![];
+    let mut no_entries = vec![];
+    let mut split = None;
+    let mut desk = vec![];
     let mut trimmed = vec![];
+    if let Some(state) = &mut sim.flow {
+        state.clipped = 0;
+        state.paused = 0;
+        sim.w.measured.as_mut().unwrap().makers = Some(MakerFills {
+            retail: sim.config.population,
+            ..Default::default()
+        });
+    }
     if diagnostic {
         // Count only filled profit orders. No sales are deferred.
         sim.w.measured.as_mut().unwrap().release = Some(ReleaseFlow::default());
@@ -81,6 +95,59 @@ fn market(base: &Simulation, dose: i64, rounds: usize, extended: bool) -> Value 
         // Fork once at this path's final stop, before any more orders.
         if diagnostic && rounds > 0 && t == START_AT + (rounds - 1) * PERIOD + PUSH {
             if let Some(PulseStudy::Resilience { resilience }) = sim.config.acceptance {
+                if let Some(plan) = resilience.flow {
+                    if plan.split_check {
+                        split = Some(flow::split_probe(&sim));
+                    }
+                    // Remove only new flat-maker entries for five minutes. Existing
+                    // orders expire normally, all inventory can still be unwound.
+                    // For the final 15 minutes the exact same policy runs in both.
+                    if plan.probe_entries() {
+                        let mut control = sim.fork();
+                        control.w.measured.as_mut().unwrap().makers = Some(MakerFills {
+                            retail: control.config.population,
+                            ..Default::default()
+                        });
+                        for minute in 0..(PERIOD - PUSH) {
+                            control.flow.as_mut().unwrap().pause_entries = minute < 5;
+                            let row = control.step(0);
+                            let tape = control
+                                .w
+                                .measured
+                                .as_mut()
+                                .unwrap()
+                                .makers
+                                .as_mut()
+                                .unwrap();
+                            let [buy, sell] = std::mem::take(&mut tape.retail_loss);
+                            no_entries.push([
+                                row[3],
+                                buy,
+                                sell,
+                                control.stats.last_mid_twice.unwrap_or(0),
+                            ]);
+                        }
+                        control.w.audit();
+                    }
+                    if plan.has_response() {
+                        let mut control = sim.fork();
+                        control.flow.as_mut().unwrap().suppress = flow::Suppress::Both;
+                        for _ in PUSH..PERIOD {
+                            let row = control.step(0);
+                            let b = control.w.history.last().unwrap();
+                            no_loss.push([row[3], b.loss[0], b.loss[1], b.forced[0], b.forced[1]]);
+                        }
+                        control.w.audit();
+                    }
+                    if plan.makers_per_4000 > 0 && !plan.constant_risk {
+                        let mut control = sim.fork();
+                        control.flow.as_mut().unwrap().plan.constant_risk = true;
+                        for _ in PUSH..PERIOD {
+                            fixed_risk.push(control.step(0)[3]);
+                        }
+                        control.w.audit();
+                    }
+                }
                 if resilience.compare_trim {
                     let mut control = sim.fork();
                     let mut settings = resilience;
@@ -141,6 +208,33 @@ fn market(base: &Simulation, dose: i64, rounds: usize, extended: bool) -> Value 
         let f = sim.w.measured.as_mut().unwrap();
         if diagnostic {
             let bar = sim.w.history.last().unwrap();
+            if let Some(state) = &mut sim.flow {
+                let [pb, ps, ab, ac, to_whale] =
+                    std::mem::take(&mut f.makers.as_mut().unwrap().lots);
+                let [buy, sell] = std::mem::take(&mut f.makers.as_mut().unwrap().retail_loss);
+                let positions = &sim.w.a[sim.config.population + 1..];
+                let net = positions.iter().map(|a| a.pos).sum::<i64>();
+                let gross = positions.iter().map(|a| a.pos.abs()).sum::<i64>();
+                let pnl = net * bar.c - positions.iter().map(|a| a.ledger).sum::<i64>();
+                desk.push([
+                    pb,
+                    ps,
+                    ab,
+                    ac,
+                    to_whale,
+                    net,
+                    gross,
+                    pnl,
+                    std::mem::take(&mut state.clipped),
+                    std::mem::take(&mut state.paused),
+                    bar.stop[0],
+                    bar.stop[1],
+                    bar.loss[0],
+                    bar.loss[1],
+                    buy,
+                    sell,
+                ]);
+            }
             mid.push(sim.stats.last_mid_twice);
             let [buy, sell] = std::mem::take(&mut f.release.as_mut().unwrap().profit_orders);
             exits.push([
@@ -191,9 +285,19 @@ fn market(base: &Simulation, dose: i64, rounds: usize, extended: bool) -> Value 
     sim.w.audit();
     assert_eq!(bars.iter().map(|b| b[9]).sum::<i64>(), sim.w.a[0].pos);
     if diagnostic {
-        json!({"dose":dose,"rounds":rounds,"bars":bars,"episode":episode_rows,
+        let mut data = json!({"dose":dose,"rounds":rounds,"bars":bars,"episode":episode_rows,
             "exits":exits,"mid_close_twice":mid,"no_response":no_response,
-            "trimmed":trimmed,"held":sim.w.a[0].pos})
+            "trimmed":trimmed,"held":sim.w.a[0].pos});
+        if sim.flow.is_some() {
+            data["desk"] = json!(desk);
+            data["no_loss"] = json!(no_loss);
+            data["fixed_risk"] = json!(fixed_risk);
+            data["no_entries"] = json!(no_entries);
+            if let Some(probe) = split {
+                data["split"] = json!(probe);
+            }
+        }
+        data
     } else if extended {
         json!({"dose":dose,"rounds":rounds,"bars":bars,"episode":episode_rows,"cohort":cohort,"held":sim.w.a[0].pos})
     } else {

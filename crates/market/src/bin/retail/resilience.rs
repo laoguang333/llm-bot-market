@@ -5,6 +5,8 @@ use super::*;
 #[serde(deny_unknown_fields)]
 pub(super) struct Settings {
     pub(super) doses: [i64; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) flow: Option<flow::Plan>,
     #[serde(default)]
     pub(super) trim: bool,
     #[serde(default)]
@@ -20,7 +22,7 @@ pub(super) struct Settings {
 }
 
 // Fixed cohorts. Do not consume the simulation's order lottery.
-fn bucket(account: usize, salt: u32) -> u32 {
+pub(super) fn bucket(account: usize, salt: u32) -> u32 {
     let mut x = (account as u32).wrapping_add(salt);
     x = (x ^ (x >> 16)).wrapping_mul(0x7feb352d);
     x = (x ^ (x >> 15)).wrapping_mul(0x846ca68b);
@@ -29,6 +31,13 @@ fn bucket(account: usize, salt: u32) -> u32 {
 
 impl Settings {
     pub(super) fn validate(self) -> Result<()> {
+        if let Some(plan) = self.flow {
+            plan.validate()?;
+            ensure!(
+                !self.uses_gap() && !self.trim && !self.compare_trim && self.harvest_pct == 0,
+                "flow study needs isolated execution controls"
+            );
+        }
         ensure!(
             !(self.trim && self.compare_trim),
             "trim comparison requires full liquidation as its reference"
@@ -109,6 +118,7 @@ mod tests {
     fn stretched_quotes_are_bounded_and_symmetric() {
         let s = Settings {
             doses: [5000; 2],
+            flow: None,
             trim: false,
             compare_trim: false,
             live_pct: 65,
@@ -145,6 +155,7 @@ mod tests {
     fn profit_exit_requires_a_stall_and_personal_profit_in_both_directions() {
         let settings = Settings {
             doses: [5000, 10000],
+            flow: None,
             trim: false,
             compare_trim: false,
             live_pct: 0,
