@@ -4,6 +4,10 @@ use rand::seq::SliceRandom;
 #[path = "plan_model.rs"]
 mod plan_model;
 use plan_model::Candle;
+#[path = "memory.rs"]
+mod memory;
+use memory::Context;
+pub(super) use memory::{Learned, Policy};
 #[cfg(test)]
 #[path = "plan_tests.rs"]
 mod tests;
@@ -19,15 +23,24 @@ fn quote_id(first: usize, i: usize, side: usize) -> usize {
 }
 
 #[derive(Clone, Copy, Default)]
+struct Choice {
+    raw: [i64; 24],
+    // Reference-path signals travel with the plan on frozen branches.
+    signal: [f32; 4],
+}
+#[derive(Clone, Copy, Default)]
 pub(super) struct Selection {
     anchor: i64,
-    picks: [[usize; 2]; 4],
+    choices: [Choice; 4],
 }
 #[derive(Serialize, Default)]
 pub(super) struct Progress {
     // Clock index, ten-second slot within this minute, anchor, four budgets,
     // four absolute prices. Roles are aggressive buy/sell then passive buy/sell.
     starts: Vec<[i64; 11]>,
+    // In the same order as starts: DIF, DEA, signed divergence run, class.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    signals: Vec<[f32; 4]>,
     fills: [[i64; 4]; 4],
     expired: [[i64; 4]; 4],
     // Half seconds spent fully filled before the next close, by clock.
@@ -189,9 +202,15 @@ impl Plan {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Predictor<'a> {
+    Legacy(&'a Models),
+    Memory(&'a Learned, Policy),
+}
 #[derive(Clone)]
 pub(super) struct Agents<'a> {
-    models: &'a Models,
+    predictor: Predictor<'a>,
+    context: [Context; 4],
     history: [VecDeque<[f32; 4]>; 4],
     candles: [Candle; 4],
     plan: [Plan; 4],
@@ -202,6 +221,23 @@ pub(super) struct Agents<'a> {
 }
 impl<'a> Agents<'a> {
     pub(super) fn new(models: &'a Models, job: Job) -> Result<Self> {
+        ensure!(
+            job.policy.is_none(),
+            "legacy models cannot use a history policy"
+        );
+        Self::init(Predictor::Legacy(models), job)
+    }
+    pub(super) fn learned(models: &'a Learned, job: Job) -> Result<Self> {
+        ensure!(
+            job.warm >= 4680,
+            "history models require 156 completed half hours"
+        );
+        let Some(policy) = job.policy else {
+            anyhow::bail!("missing history policy")
+        };
+        Self::init(Predictor::Memory(models, policy), job)
+    }
+    fn init(predictor: Predictor<'a>, job: Job) -> Result<Self> {
         ensure!(
             !job.short && job.warm.is_multiple_of(30),
             "plans requires four clocks and a whole number of warmup half hours"
@@ -218,7 +254,8 @@ impl<'a> Agents<'a> {
         });
         ensure!(bps.iter().all(|&n| n > 0), "too small a background share");
         Ok(Self {
-            models,
+            predictor,
+            context: Default::default(),
             history: Default::default(),
             candles: std::array::from_fn(|_| Candle::new(START)),
             plan: Default::default(),
@@ -254,13 +291,29 @@ impl<'a> Agents<'a> {
                     selected = tape[at / 20];
                 }
                 Stream::Relative(tape) => {
-                    selected.picks[i] = tape[at / 20].picks[i];
+                    selected.choices[i] = tape[at / 20].choices[i];
                 }
-                _ => selected.picks[i] = self.models.sample(i, &self.history[i], u),
+                _ => {
+                    selected.choices[i] = match self.predictor {
+                        Predictor::Legacy(models) => {
+                            let pick = models.sample(i, &self.history[i], u);
+                            Choice {
+                                raw: *models.get(i, pick),
+                                ..Default::default()
+                            }
+                        }
+                        Predictor::Memory(models, policy) => {
+                            models.sample(i, &self.history[i], &self.context[i], policy, u)
+                        }
+                    }
+                }
+            }
+            if matches!(self.predictor, Predictor::Memory(..)) {
+                progress.signals.push(selected.choices[i].signal);
             }
             let start = std::array::from_fn(|j| w.a[quote_id(w.population + 1, i, j)].pos);
             let mut p = Plan::make(
-                self.models.get(i, selected.picks[i]),
+                &selected.choices[i].raw,
                 selected.anchor,
                 length,
                 self.bps[i],
@@ -394,6 +447,9 @@ impl Background for Agents<'_> {
                     bars.pop_front();
                 }
                 bars.push_back(self.candles[i].close(w.book.last));
+                if matches!(self.predictor, Predictor::Memory(..)) {
+                    self.context[i].push(w.book.last);
+                }
             } else if p.total == p.filled {
                 progress.waiting[i] += 1;
             }

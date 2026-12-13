@@ -21,6 +21,10 @@ def quotes(db, code):
     path = TICK / f"{code}.parquet"
     sha = digest(path)
     assert sha == json.loads((OUT / "scale.json").read_text("utf8"))[code]["tick_hash"]
+    return read_quotes(db, path), sha
+
+
+def read_quotes(db, path):
     t = db.execute(
         """select day, contract, sequence,
           ((epoch(cast(time as time))::bigint+21600)%86400)*1000+millisecond ms,
@@ -51,7 +55,7 @@ def quotes(db, code):
     )
     t["seg"] = np.r_[0, (~same).cumsum()]
     t["exact"] = np.r_[0, (~(same & (dt == 500))).cumsum()]
-    return t, sha
+    return t
 
 
 def book_x(b, a, bq, aq, px, side):

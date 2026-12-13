@@ -35,6 +35,8 @@ struct Job {
     idle_only: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     frontload: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    policy: Option<plans::Policy>,
 }
 impl Job {
     fn config(self) -> Result<Job5> {
@@ -216,7 +218,10 @@ impl Background for Joint<'_> {
 }
 impl<'a> Market<'a, Joint<'a>> {
     fn new(m: &'a Model, act: &'a Activity, law: &'a Law, j: Job) -> Result<Self> {
-        ensure!(!j.frontload, "frontload requires independent plans");
+        ensure!(
+            !j.frontload && j.policy.is_none(),
+            "plan options require independent plans"
+        );
         let depth = (law.depth * j.background_bps as i64 / 10000).max(1);
         Self::build(
             m,
@@ -413,11 +418,34 @@ fn study<B: Background>(base: &Market<B>) -> Result<Value> {
     let mut stream = Vec::with_capacity(310 * B::PER_MIN);
     let mut idle = base.fork();
     let mut quiet = Pilot::new(Strategy::Idle, j);
-    let mut natural = idle.play(0, 310, &mut quiet, Stream::Save(&mut stream))?;
+    // Compare a later pulse with a first-ever pulse at the same clock phase.
+    // Both get their own untreated path, including unfinished native plans.
+    let mut isolated = Vec::new();
+    let mut natural = if j.policy.is_some() && !j.idle_only {
+        let mut rows = idle.play(0, 110, &mut quiet, Stream::Save(&mut stream))?;
+        for start in [110, 160, 210, 260] {
+            let single =
+                idle.fork()
+                    .play(start, 50, &mut Pilot::new(Strategy::Pulse, j), Stream::Live)?;
+            isolated.push(
+                single
+                    .into_iter()
+                    .map(|r| (r.bar, r.whale))
+                    .collect::<Vec<_>>(),
+            );
+            rows.extend(idle.play(start, 50, &mut quiet, Stream::Save(&mut stream))?);
+        }
+        rows
+    } else {
+        idle.play(0, 310, &mut quiet, Stream::Save(&mut stream))?
+    };
     natural.extend(idle.play(310, 170, &mut quiet, Stream::Live)?);
     let mut out = json!({"job":j,"idle":natural});
     if j.idle_only {
         return Ok(out);
+    }
+    if !isolated.is_empty() {
+        out["isolated"] = json!(isolated);
     }
     let mut fixed = Pilot::new(Strategy::Pulse, j);
     let frozen = base
@@ -474,10 +502,22 @@ pub(crate) fn run(root: &Path, code: &str, independent: bool) -> Result<()> {
     )?);
     let activity = Activity::load(&root.join("retail-v3"), code)?;
     if independent {
-        let nets = plans::Models::load(&root.join("retail-plans"), code)?;
+        let mut legacy = None;
+        let mut learned = None;
         for line in io::stdin().lock().lines() {
             let job: Job = serde_json::from_str(&line?)?;
-            let base = Market::build(&m, &activity, job, plans::Agents::new(&nets, job)?)?;
+            let bg = if job.policy.is_some() {
+                if learned.is_none() {
+                    learned = Some(plans::Learned::load(&root.join("retail-memory"), code)?);
+                }
+                plans::Agents::learned(learned.as_ref().unwrap(), job)?
+            } else {
+                if legacy.is_none() {
+                    legacy = Some(plans::Models::load(&root.join("retail-plans"), code)?);
+                }
+                plans::Agents::new(legacy.as_ref().unwrap(), job)?
+            };
+            let base = Market::build(&m, &activity, job, bg)?;
             println!("{}", study(&base)?);
         }
         return Ok(());

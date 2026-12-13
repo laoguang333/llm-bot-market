@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>四周期订单流 · 盘口回放</title>
 <style>
+[hidden]{display:none!important}
 *{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#182b41;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:1660px;margin:auto;padding:20px 3vw}header,.filters,.modes,.bar,.tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header,.bar{justify-content:space-between}h1{font-weight:650;font-size:23px;letter-spacing:.03em;margin:0}
@@ -20,6 +21,8 @@ aside{line-height:1.9}summary{cursor:pointer}#error{color:#a22} .tabs{gap:4px}
 #clocks{margin-top:12px;overflow-x:auto}#clocks td{white-space:nowrap}
 #wavePanel{margin-bottom:12px}#wavePanel button{margin:0 3px;padding:4px 10px}
 #clocks small{display:block}#clocks b{font-weight:600}
+#signals{color:#36536d;font-size:13px;min-height:28px}#jump{padding:2px 8px;font-size:12px;margin-left:10px}
+#clockRows .peak{background:#fff1da;color:#834209}
 #clockMinute{font:inherit;border:1px solid #cbd5df;border-radius:4px;width:68px;padding:3px 6px}
 #clocks button{padding:3px 8px}#clocks .done{color:#16776e;background:#ecf8f4}
 table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0 8px}
@@ -30,6 +33,7 @@ td:first-child,th:first-child{text-align:left}
 <main>
 <header><div><div class="tag" id="experiment">期货模拟研究  /  盘口回放</div><h1>四周期订单流</h1></div>
 <div class="filters">
+<label id="policyLabel" hidden>背景模型<select id="policy"></select></label>
 <label>品种<select id="code"></select></label>
 <label>市场组成<select id="arm"></select></label>
 <label>种子<select id="seed"></select></label>
@@ -48,6 +52,7 @@ td:first-child,th:first-child{text-align:left}
 <small id="waveHint"></small></div>
 <p id="note"></p><div id="error" role="alert"></div>
 <div id="read">移动光标查看每根 K 线</div>
+<div id="signals" hidden><span id="values"></span><button id="jump">下一次连续背离</button></div>
 <div id="plot" role="img" aria-label="模拟价格、对照收盘和实际成交量"></div>
 <small>滚轮缩放，拖动平移。点击图例可隐藏或恢复各条路径。红涨绿跌，纵轴为模拟报价点。</small>
 <div id="clocks" hidden>
@@ -55,7 +60,7 @@ td:first-child,th:first-child{text-align:left}
 <button id="earlier">上一分钟</button>
 <input type="number" min="1" max="310" id="clockMinute" aria-label="查看第几分钟的计划">
 <button id="later">下一分钟</button></div></div>
-<table><thead><tr><th>决策周期</th><th>计划起始分钟</th><th>锚定价</th><th>急买</th><th>急卖</th><th>慢买</th><th>慢卖</th></tr></thead>
+<table><thead><tr><th>决策周期</th><th>计划起始分钟</th><th>锚定价</th><th id="signalTitle" hidden>决策时 DIF / DEA</th><th id="recordTitle" hidden>连续背离</th><th>急买</th><th>急卖</th><th>慢买</th><th>慢卖</th></tr></thead>
 <tbody id="clockRows"></tbody></table>
 <small>每格为剩余手数与买价上限或卖价下限。移动光标看所选 K 线起始分钟的计划，10 秒账户只展示该分钟第一份计划。剩余量包括还未轮到执行的部分。</small>
 </div>
@@ -68,6 +73,8 @@ td:first-child,th:first-child{text-align:left}
 </div>
 </section>
 <aside><details><summary>实验口径与读图方法</summary>
+<div id="memoryNote" hidden>四个账户各自预热至少 156 根。MACD（24、52、9）副图显示每根 K 线开头已知的上一根收线值。表格按各自周期最近一次决策记录。DIF 同侧时，收盘峰值高过前一纪录而对应 DIF 减弱计一次顶背离，底背离对称。峰谷等两根收线确认，DIF 过零重置。短历史和长历史对照只记录这些指标，其他模型把指标用于判断。<br>
+同刻首次操作取此前一直未交易的大户在该时点操作一波，与无大户路径比较。它和连续操作分支的起始价可能不同。前波影响等于本波新增影响减去同刻首次操作的新增影响，负值表示前几波让这一次更难推动。</div>
 每条 K 线来自独立账户在同一订单簿的实际撮合。横轴为预热后的第几分钟，从 1 开始。5 分钟线由连续五根 1 分钟线合成，标在末分钟。<br>
 五段浅色区域各为 30 分钟主动交易，间歇 20 分钟。每波增量取该波交易结束时两条分支的价格差，按大户方向折算。回吐取随后 20 个分钟收盘中最不利的价格。<br>
 <span id="controlText">固定意图组使用无大户路径中同一组背景委托模板，仍按自己的盘口重新报价。固定原价组连委托价也固定。</span>散户和刮头皮始终独立决策。<br>
@@ -84,10 +91,19 @@ const signed=n=>(n>0?"+":"")+fmt(n);
 const chart=echarts.init($("plot"),null,{renderer:"canvas"});
 const up="#c04743",down="#128274",navy="#235b96",gold="#c58124",pink="#893cab";
 let key,world,mode="live",period=1,wave=4;
+if(cfg.policies){
+ Object.assign(names,{local:"短历史",history:"长历史",macd:"长历史 + MACD",timing:"再学执行节奏",limits:"再学限价",execution:"节奏与限价都学习"});
+ $("policyLabel").hidden=$("signalTitle").hidden=$("recordTitle").hidden=$("memoryNote").hidden=false;
+}
 if(cfg.plans){
  document.title="独立周期交易计划 · 盘口回放";
  $("experiment").textContent="期货模拟研究  /  "+(cfg.dose===2?"双倍手数":"常规手数")+"  /  "+(cfg.frontload?"长周期提前释放额度":"分段执行");
  document.querySelector("h1").textContent="四个周期，各自收线下单";
+ if(cfg.policies){
+   document.title="长历史与逐波阻力 · 盘口回放";
+   document.querySelector("h1").textContent="五波操作与 MACD 背离";
+   $("experiment").textContent="期货模拟研究  /  四个独立周期  /  预热 "+fmt(cfg.warm)+" 分钟";
+ }
  names.multi="四个独立周期";
  $("controlText").textContent="固定计划沿用无大户路径抽出的手数、相对限价和时间安排，每个周期到期后以实际收盘价重新定价。固定锚定价组连计划的参考价格也沿用无大户路径。";
  Array.from($("wavePanel").querySelectorAll("button")).forEach((b,i)=>b.onclick=()=>{wave=i;paint();});
@@ -97,11 +113,19 @@ function opts(id,items,pref){
   if(items.includes(pref)) $(id).value=String(pref);
   $(id).onchange=load;
 }
-opts("code",cfg.codes,"p");opts("arm",cfg.arms,cfg.frontload?"private":"multi");
+const initialPolicy=cfg.policies?.macd?"macd":cfg.policies?.execution?"execution":Object.keys(cfg.policies||{})[0];
+opts("code",cfg.codes,"p");opts("arm",cfg.policies?.[initialPolicy]||cfg.arms,cfg.frontload||cfg.policies?"private":"multi");
+if(cfg.policies){
+  opts("policy",Object.keys(cfg.policies),initialPolicy);
+  $("policy").onchange=()=>{
+     const arms=cfg.policies[$("policy").value],before=$("arm").value;
+     $("arm").replaceChildren();opts("arm",arms,arms.includes(before)?before:"private");load();
+  };
+}
 opts("seed",Array.from({length:cfg.count},(_,k)=>k+cfg.seed),cfg.seed);
 opts("side",cfg.side,1);
 function load(){
-  key=["code","arm","seed","side"].map(k=>$(k).value).join("-");
+  key=(cfg.policies?["policy"]:[]).concat(["code","arm","seed","side"]).map(k=>$(k).value).join("-");
   const js=document.createElement("script");js.src="./data/"+key+".js";
   js.onload=()=>js.remove();js.onerror=()=>{$("error").textContent="没有找到这组回放文件";chart.clear();};
   document.head.appendChild(js);
@@ -125,6 +149,8 @@ function paint(){
  if(!world)return;
  const w=world,side=Number($("side").value),src=w[mode],rows=aggregate(src,period),last=src.length;
  const t=rows.map((_,i)=>(i+1)*period);
+ const context=!w.signals?null:mode==="live"?t.map(n=>w.signals[n-period][period===1?1:2]):w[mode+"Signal"][period];
+ $("signals").hidden=!context;
  const sum=(f)=>src.reduce((s,r)=>s+f(r),0);
  const addCards=cards=>$("cards").innerHTML=cards.map(([k,v])=>'<div class="card"><small>'+k+'</small><b>'+v+'</b></div>').join("");
  const line=(name,z,color,type="solid",width=1.5)=>({type:"line",name,data:z,showSymbol:false,silent:true,itemStyle:{color},lineStyle:{color,type,width},emphasis:{disabled:true}});
@@ -146,6 +172,10 @@ function paint(){
     addCards([["五波实际成交 · 手",fmt(sum(r=>Math.abs(r[5])))],[which+"顺向变动 · 点",signed(delta)],[which+"新增影响 · 点",signed(extra)],[which+"停手后最大回吐",delta>0?fmt(100*pull/delta)+"%":"无顺向涨跌"]]);
     lines.push(line("无大户",close(w.idle),navy),line(cfg.plans?"固定计划":"固定意图，随盘报价",close(w.relative),gold,"dashed"),line(cfg.plans?"固定锚定价":"固定原价",close(w.frozen),"#657484","dotted"),line("取消"+which,t.map(n=>n<begin||n>begin+50?null:n===begin?src[begin-1][3]:ref[n-begin-1]),pink,"dashed",2.2));
     $("note").textContent="每波目标 "+fmt(w.dose)+" 手。紫线保留此前的仓位和挂单，只取消"+which+"的大户订单。";
+    if(w.single){
+       const solo=(w.single[wave][29]-w.idle[begin+29][3])*side;
+       $("note").textContent+=" 同刻首次操作会额外推动 "+signed(solo)+" 点，前波影响 "+signed(extra-solo)+" 点。";
+    }
     if(cfg.plans){
        $("wavePanel").querySelectorAll("button").forEach((b,i)=>b.classList.toggle("on",i===wave));
        const count=w.before[begin].filter(v=>(v[6]-v[7])*side>0).length;
@@ -169,6 +199,13 @@ function paint(){
  const data=rows.map(([o,h,l,c])=>[o,c,l,h]);
  const series=[{type:"candlestick",name:title,data,itemStyle:{color:up,color0:down,borderColor:up,borderColor0:down},barMaxWidth:13,markArea:{silent:true,itemStyle:{color:"#fdf4e5"},data:marks}},...lines,
  {type:"bar",xAxisIndex:1,yAxisIndex:1,name:"成交量",data:rows.map(r=>({value:r[4],itemStyle:{color:r[3]>=r[0]?"#dd9995":"#73b7ac"}}))}];
+ if(context){
+   series.push({type:"bar",xAxisIndex:2,yAxisIndex:2,name:"MACD",data:context.map(([d,a])=>({value:2*(d-a),itemStyle:{color:d>a?"#df9c93":"#79b7b0"}}))});
+   for(const [i,name,color] of [[0,"DIF","#294963"],[1,"DEA","#cc8a1f"]]){
+     series.push({...line(name,context.map(s=>s[i]),color),xAxisIndex:2,yAxisIndex:2});
+   }
+ }
+ const divergence=run=>run?(run>0?"顶":"底")+"背离 × "+Math.abs(run):"—";
  const read=i=>{const [o,h,l,c,v,q]=rows[i];$("read").textContent="第 "+(t[i]-period+1)+(period>1?"–"+t[i]:"")+" 分钟　开 "+fmt(o)+"　高 "+fmt(h)+"　低 "+fmt(l)+"　收 "+fmt(c)+"　"+signed(c-o)+" ("+signed(100*(c-o)/o)+"%)　成交 "+fmt(v)+" 手"+(mode!=="idle"?"　大户净买 "+signed(q)+" 手":"");};
  function inspectMinute(m){
    m=Math.min(309,Math.max(0,Math.trunc(m)||0));
@@ -176,21 +213,46 @@ function paint(){
    $("clockTitle").textContent="第 "+(m+1)+" 分钟开头的四份计划";
    $("clockRows").innerHTML=w.before[m].map(([start,px,...v],j)=>{
        const done=v.slice(4).every(q=>!q);
-       return (done?'<tr class="done">':"<tr>")+"<td>"+["10 秒","1 分钟","5 分钟","30 分钟"][j]+(done?" · 等待收线":"")+"</td><td>"+start+"</td><td>"+fmt(px)+"</td>"+
+       let observation="";
+       if(w.signals){
+         const [dif,dea,run]=w.signals[m][j];
+         observation="<td>"+fmt(dif)+" / "+fmt(dea)+"</td><td"+(Math.abs(run)>=2?' class="peak"':"")+">"+divergence(run)+"</td>";
+       }
+       return (done?'<tr class="done">':"<tr>")+"<td>"+["10 秒","1 分钟","5 分钟","30 分钟"][j]+(done?" · 等待收线":"")+"</td><td>"+start+"</td><td>"+fmt(px)+"</td>"+observation+
        v.slice(4).map((q,k)=>"<td><b>"+fmt(q)+"</b> 手 · "+fmt(v[k])+"</td>").join("")+"</tr>";
    }).join("");
  }
  $("earlier").onclick=()=>inspectMinute(Number($("clockMinute").value)-2);
  $("later").onclick=()=>inspectMinute(Number($("clockMinute").value));
  $("clockMinute").onchange=()=>inspectMinute(Number($("clockMinute").value)-1);
+ let cursor=0;
  function inspect(i){
+   cursor=i;
    read(i);
+   if(context){
+     const [d,a,n]=context[i];
+     $("values").textContent=period+" 分钟账户 · 开始前　MACD (24, 52, 9)　DIF "+fmt(d)+"　DEA "+fmt(a)+"　柱 "+signed(2*(d-a))+"　"+divergence(n)+(["local","history"].includes($("policy").value)?"　仅记录，未输入网络":"");
+   }
    if(cfg.plans&&mode==="live")inspectMinute(t[i]-period);
  }
  inspect(mode==="live"&&cfg.plans?(60+wave*50)/period:rows.length-1);
+ if(context){
+   const repeated=t.map((_,i)=>i).filter(i=>Math.abs(context[i][2])>=2&&context[i][2]!==context[i-1]?.[2]);
+   $("jump").disabled=!repeated.length;
+   $("jump").textContent=repeated.length?"下一次连续背离 · 共 "+repeated.length+" 处":"本段无连续背离";
+   $("jump").onclick=()=>{
+     if(!repeated.length)return;
+     const index=repeated.find(i=>i>cursor)??repeated[0];
+     chart.dispatchAction({type:"dataZoom",start:0,end:100});
+     chart.dispatchAction({type:"showTip",seriesIndex:0,dataIndex:index});
+     inspect(index);
+   };
+ }
  chart.off("updateAxisPointer");
  chart.on("updateAxisPointer",e=>{const k=e.axesInfo?.[0]?.value;if(rows[k])inspect(k);});
  const mobile=$("plot").clientWidth<700;
+ const axes=context?[0,1,2]:[0,1];
+ const grids=context?[{top:46,bottom:"49%"},{top:"54%",bottom:"35%"},{top:"68%",bottom:60}]:[{top:46,bottom:"34%"},{top:"69%",bottom:60}];
  const common={axisLine:{show:false},axisTick:{show:false},axisLabel:{color:"#68798c",fontSize:11},splitLine:{lineStyle:{color:"#e6ecf1",type:"dashed"}}};
  chart.setOption({animation:false,textStyle:{fontFamily:"Segoe UI, Microsoft YaHei, sans-serif"},
   legend:{type:"scroll",left:0,right:0,top:0,selected:{"固定原价":false,"固定锚定价":false},textStyle:{color:"#405872"},itemHeight:10,itemWidth:19},
@@ -198,10 +260,10 @@ function paint(){
   tooltip:{trigger:"axis",confine:true,axisPointer:{type:"cross"},formatter:items=>{
    const k=items[0]?.dataIndex;if(k==null)return "";
    return "第 "+t[k]+" 分钟<br>"+items.map(p=>p.marker+p.seriesName+"　"+fmt(p.seriesType==="candlestick"?rows[k][3]:p.value)).join("<br>");}},
-  grid:[{top:46,left:mobile?48:63,right:17,bottom:"34%"},{top:"69%",left:mobile?48:63,right:17,bottom:60}],
-  xAxis:[0,1].map(i=>({...common,type:"category",data:labels,gridIndex:i,boundaryGap:true,axisLabel:{show:!!i,color:"#68798c"},splitLine:{show:false}})),
-  yAxis:[0,1].map(i=>({...common,type:"value",scale:!i,gridIndex:i,splitNumber:i?2:6})),
-  dataZoom:[{type:"inside",xAxisIndex:[0,1],minValueSpan:5},{type:"slider",xAxisIndex:[0,1],bottom:3,height:21,borderColor:"#dce5ec",fillerColor:"#107a7c18"}],
+  grid:grids.map(g=>({...g,left:mobile?48:63,right:17})),
+  xAxis:axes.map(i=>({...common,type:"category",data:labels,gridIndex:i,boundaryGap:true,axisLabel:{show:i===axes.length-1,color:"#68798c"},splitLine:{show:false}})),
+  yAxis:axes.map(i=>({...common,type:"value",scale:!i,gridIndex:i,splitNumber:i?2:5})),
+  dataZoom:[{type:"inside",xAxisIndex:axes,minValueSpan:5},{type:"slider",xAxisIndex:axes,bottom:3,height:21,borderColor:"#dce5ec",fillerColor:"#107a7c18"}],
   series},true);
 }
 new ResizeObserver(()=>chart.resize()).observe($("plot"));

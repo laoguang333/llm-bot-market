@@ -82,6 +82,20 @@ def waves(w):
                 "effect_20": sign * (live[t + 49]["bar"][3] - other[-1][3]),
             }
         )
+        if "isolated" in w:
+            # Same time and seed, with the preceding pulses removed as well.
+            idx = len(results) - 1
+            single = (
+                w["isolated"][idx - 1]
+                if idx
+                else [(r["bar"], r["whale"]) for r in live[t : t + 50]]
+            )
+            solo = sign * (single[29][0][3] - w["idle"][t + 29]["bar"][3])
+            results[-1].update(
+                solo=solo,
+                previous_effect=effect - solo,
+                solo_qty=sign * sum(r[1] for r in single),
+            )
     return {
         "waves": results,
         "opened": opened.sum(0).tolist(),
@@ -108,7 +122,7 @@ def summarize(rows, interval):
         if not items:
             return {"n": 0}
         qualified = [x for x in items if x["filled"]]
-        return {
+        result = {
             "n": len(items),
             "sufficient": len(qualified),
             "execution": sum(x["executed"] for x in items)
@@ -123,6 +137,14 @@ def summarize(rows, interval):
             if qualified
             else None,
         }
+        if "solo" in items[0]:
+            result.update(
+                solo=interval(items, lambda x: x["solo"]),
+                previous_effect=interval(items, lambda x: x["previous_effect"]),
+                solo_execution=sum(x["solo_qty"] for x in items)
+                / sum(x["dose"] for x in items),
+            )
+        return result
 
     return {
         "budget": flow,

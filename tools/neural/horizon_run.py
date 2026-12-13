@@ -40,6 +40,7 @@ def spec(code, arm, seed, side, args):
         "audit": args.audit,
         "idle_only": args.idle_only,
         **({"frontload": True} if args.frontload else {}),
+        **({"policy": args.policy} if getattr(args, "policy", None) else {}),
     }
 
 
@@ -101,6 +102,18 @@ def verify(w):
                 )
     if j["idle_only"]:
         return
+    if "policy" in j:
+        for t, rows in zip((110, 160, 210, 260), w["isolated"], strict=True):
+            assert len(rows) == 50 and rows[0][0][0] == idle[t]["bar"][0]
+            assert 0 <= j["direction"] * sum(q for _, q in rows) <= j["dose"]
+            for u, (bar, q) in enumerate(rows):
+                assert not u or rows[u - 1][0][3] == bar[0]
+                assert 0 <= j["direction"] * q <= bar[4] and (u < 30 or q == 0)
+        for key in ("live", "idle", "frozen", "relative"):
+            for row in w[key]:
+                trace = row["plans"]
+                assert len(trace["starts"]) == len(trace["signals"])
+                assert all(0 <= item[3] < 15 for item in trace["signals"])
     assert len(w["without_fifth"]) == 50 and all(
         x["whale"] == 0 for x in w["without_fifth"]
     )
@@ -141,6 +154,11 @@ def main():
     )
     p.add_argument("--side", nargs="+", type=int, choices=[1, -1], default=[1])
     p.add_argument(
+        "--policy",
+        choices=["local", "history", "macd", "timing", "limits", "execution"],
+        help="Matched long-history experiment. Requires --plans and 156 warmup half hours.",
+    )
+    p.add_argument(
         "--frontload",
         action="store_true",
         help="Double cumulative eligibility up to the original 5m and 30m budgets",
@@ -158,6 +176,8 @@ def main():
     a = p.parse_args()
     if a.frontload and not a.plans:
         p.error("--frontload requires --plans")
+    if a.policy and (not a.plans or a.warm < 4680):
+        p.error("--policy requires --plans and --warm of at least 4680 minutes")
     a.arms = a.arms or (ARMS[1:] if a.plans else ARMS)
     if a.plans and ("short" in a.arms or a.warm % 30):
         p.error("plans requires four clocks and whole 30-minute warmup periods")

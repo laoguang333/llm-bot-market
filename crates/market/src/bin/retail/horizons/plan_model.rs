@@ -56,23 +56,7 @@ impl Models {
                     && h.scale.iter().all(|&x| x > 0. && x.is_finite()),
                 "invalid plan head {i}"
             );
-            for pool in &h.plans {
-                ensure!(
-                    (1..=64).contains(&pool.len())
-                        && pool
-                            .iter()
-                            .all(|q| q.iter().all(|x| x.unsigned_abs() < 10_000_000)
-                                && q[..16].iter().all(|&x| x >= 0)
-                                && q[16] > 0
-                                && q[17] > 0
-                                && q[20] > 0
-                                && q[21] > 0
-                                && q[22] >= 0
-                                && q[23] >= 0
-                                && q[22] + q[23] <= LENGTH[i] as i64),
-                    "invalid plan library"
-                );
-            }
+            validate_library(&h.plans, LENGTH[i])?;
             for check in &h.checks {
                 let got = h.scores(check.x);
                 ensure!(
@@ -115,6 +99,27 @@ impl Models {
     pub(super) fn get(&self, i: usize, [k, j]: [usize; 2]) -> &[i64; 24] {
         &self.heads[i].plans[k][j]
     }
+}
+
+pub(super) fn validate_library(pools: &[Vec<[i64; 24]>; K], length: usize) -> Result<()> {
+    for pool in pools {
+        ensure!(
+            (1..=64).contains(&pool.len())
+                && pool
+                    .iter()
+                    .all(|q| q.iter().all(|x| x.unsigned_abs() < 10_000_000)
+                        && q[..16].iter().all(|&x| x >= 0)
+                        && q[16] > 0
+                        && q[17] > 0
+                        && q[20] > 0
+                        && q[21] > 0
+                        && q[22] >= 0
+                        && q[23] >= 0
+                        && q[22] + q[23] <= length as i64),
+            "invalid plan library"
+        );
+    }
+    Ok(())
 }
 
 #[derive(Clone)]

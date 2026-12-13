@@ -15,6 +15,7 @@ fn job() -> Job {
         audit: true,
         idle_only: false,
         frontload: false,
+        policy: None,
     }
 }
 
