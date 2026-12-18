@@ -8,6 +8,7 @@ from pathlib import Path
 
 from horizon_report import exposure
 from horizon_run import ROOT
+from ladder_replay import reconstruct
 from plan_stats import controls, inventory
 
 
@@ -39,6 +40,11 @@ def decisions(w):
             ]
         )
     out = {"before": result, "skip": [[b[3] for b in group] for group in controls(w)]}
+    if w["job"].get("plan_detail"):
+        out["ladder"] = {
+            key: reconstruct(w[key] if key != "adaptive" else w[key]["bars"])
+            for key in ("live", "idle", "adaptive")
+        }
     if signals:
         assert len(signals) == len(live)
         out["signals"] = signals

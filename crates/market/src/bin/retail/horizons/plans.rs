@@ -1,6 +1,8 @@
 //! Four independent finite plans. All policy sampling ends at each native close.
 use super::*;
 use rand::seq::SliceRandom;
+#[path = "ladder.rs"]
+pub(super) mod ladder;
 #[path = "plan_model.rs"]
 mod plan_model;
 use plan_model::Candle;
@@ -16,6 +18,24 @@ pub(super) use plan_model::Models;
 const LENGTH: [usize; 4] = [20, 120, 600, 3600];
 const WEIGHTS: [i64; 4] = [20, 25, 20, 15];
 const SIGNS: [i64; 2] = [1, -1];
+fn shares(job: Job) -> Result<[i64; 4]> {
+    ensure!(
+        !job.short && job.warm.is_multiple_of(30),
+        "plans requires four clocks and a whole number of warmup half hours"
+    );
+    let mut used = 0;
+    let bps = std::array::from_fn(|i| {
+        let n = if i < 3 {
+            (i64::from(job.background_bps) * WEIGHTS[i] + 40) / 80
+        } else {
+            i64::from(job.background_bps) - used
+        };
+        used += n;
+        n
+    });
+    ensure!(bps.iter().all(|&n| n > 0), "too small a background share");
+    Ok(bps)
+}
 // Four IOC seats, followed by one passive bid and ask seat per clock.
 // All three seats are one logical actor with explicit self-cross prevention.
 fn quote_id(first: usize, i: usize, side: usize) -> usize {
@@ -45,6 +65,8 @@ pub(super) struct Progress {
     // Predicted probabilities (basis points) from the plan's original decision.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     trend: Vec<[u16; 12]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ladder: Option<Box<ladder::Detail>>,
     fills: [[i64; 4]; 4],
     expired: [[i64; 4]; 4],
     // Half seconds spent fully filled before the next close, by clock.
@@ -243,21 +265,7 @@ impl<'a> Agents<'a> {
         Self::init(Predictor::Memory(models, policy), job)
     }
     fn init(predictor: Predictor<'a>, job: Job) -> Result<Self> {
-        ensure!(
-            !job.short && job.warm.is_multiple_of(30),
-            "plans requires four clocks and a whole number of warmup half hours"
-        );
-        let mut used = 0;
-        let bps = std::array::from_fn(|i| {
-            let n = if i < 3 {
-                (i64::from(job.background_bps) * WEIGHTS[i] + 40) / 80
-            } else {
-                i64::from(job.background_bps) - used
-            };
-            used += n;
-            n
-        });
-        ensure!(bps.iter().all(|&n| n > 0), "too small a background share");
+        let bps = shares(job)?;
         Ok(Self {
             predictor,
             context: Default::default(),

@@ -26,11 +26,22 @@ aside{line-height:1.9}summary{cursor:pointer}#error{color:#a22} .tabs{gap:4px}
 #outlook{margin:4px 0 12px;padding:10px 14px;background:#f0f6fa;border-left:3px solid #317696;display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:#294963}
 #outlook label{font-size:13px;display:flex;align-items:center;gap:8px}
 #outlook select{padding:4px 8px}#outlook b{font-weight:600}#futureRead{font-size:13px}#laterRead{margin-left:auto}
-#clockMinute{font:inherit;border:1px solid #cbd5df;border-radius:4px;width:68px;padding:3px 6px}
+#clockMinute,#planMinute{font:inherit;border:1px solid #cbd5df;border-radius:4px;width:68px;padding:3px 6px}
+#openPlan{color:#16695f;margin-left:8px;font-size:13px;text-underline-offset:3px}
 #clocks button{padding:3px 8px}#clocks .done{color:#16776e;background:#ecf8f4}
 table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0 8px}
 td,th{text-align:right;padding:6px 12px;border-bottom:1px solid #edf1f5}th{font-weight:600;background:#f6f8fa}
 td:first-child,th:first-child{text-align:left}
+#ladder{border-top:1px solid #d7e0e9;margin-top:18px;padding-top:16px}
+#ladder .scroll{overflow:auto}#ladder td,#ladder th{white-space:nowrap}
+#ladder th{color:#405670}#ladder td,#ladder th{padding:6px 10px}
+#ladder .after{background:#eff6f6;color:#23615d}#ladder .side0{color:#aa413e}#ladder .side1{color:#126951}
+#ladder h2{font-size:17px;margin:0}#ladder select,#ladder button{padding:5px 9px}
+#ladderMeta{padding:9px 0;color:#39536b}#ladder .tabs label{display:flex;align-items:center;margin-left:6px}
+#ladder .phase{position:relative;isolation:isolate}#ladder .phase i{position:absolute;z-index:-1;bottom:3px;top:3px;left:2px;border-radius:3px}
+#ladder .phase small{display:block;font-size:11px}
+#ladder details{margin-top:10px;color:#344f64;font-size:13px}#attempts{max-height:190px;overflow:auto}#attempts thead{position:sticky;top:0}
+#ladderSummary{font-weight:600;color:#143d5a}#ladderNote{display:block;margin-top:7px}
 @media(max-width:770px){main{padding:12px}.data{padding:10px}.cards{grid-template-columns:repeat(2,1fr);gap:10px}.card:nth-child(2){border:none}.card b{font-size:17px}select,button{font-size:12px;padding:6px}#plot{height:530px}#read{min-height:44px}}
 </style>
 <main>
@@ -46,7 +57,7 @@ td:first-child,th:first-child{text-align:left}
 <div class="bar">
 <div class="modes" id="modes">
 <button data-v="live" class="on">五波干预</button><button data-v="idle">自然行情</button>
-<button data-v="adaptive">建仓与退出</button></div>
+<button data-v="adaptive">建仓与退出</button><a id="openPlan" href="#ladder" hidden>查看执行计划 ↓</a></div>
 <div class="tabs" id="interval"><button data-v="1" class="on">1 分钟</button><button data-v="5">5 分钟</button><button id="reset">全程</button></div>
 </div>
 <div class="cards" id="cards"></div>
@@ -59,14 +70,37 @@ td:first-child,th:first-child{text-align:left}
 <div id="outlook" hidden><label>预测跨度<select id="ahead"><option value="0">3 根</option><option value="1" selected>6 根</option><option value="2">12 根</option></select></label><b id="forecastTime"></b><span id="futureRead"></span><small id="laterRead"></small></div>
 <div id="plot" role="img" aria-label="模拟价格、对照收盘和实际成交量"></div>
 <small>滚轮缩放，拖动平移。点击图例可隐藏或恢复各条路径。红涨绿跌，纵轴为模拟报价点。</small>
+<section id="ladder" hidden aria-label="单根 K 线的执行计划">
+<div class="bar">
+ <h2>开头定计划，收线看成交</h2>
+ <div class="tabs">
+  <select id="planClock" aria-label="计划周期"><option value="0">10 秒</option><option value="1" selected>1 分钟</option><option value="2">5 分钟</option><option value="3">30 分钟</option></select>
+  <select id="planSlot" hidden aria-label="分钟内的起始秒"><option value="0">第 0 秒</option><option value="1">第 10 秒</option><option value="2">第 20 秒</option><option value="3">第 30 秒</option><option value="4">第 40 秒</option><option value="5">第 50 秒</option></select>
+  <label>第<input type="number" id="planMinute" min="1" aria-label="定位计划所在分钟">分钟</label>
+  <button id="planBack">上一份</button><button id="planNext">下一份</button>
+  <label><input id="planFollow" type="checkbox" checked>跟随图表</label>
+ </div>
+</div>
+<div id="ladderMeta"></div>
+<div id="ladderSummary"></div>
+<div class="scroll">
+<table aria-label="四段计划和事后成交"><thead><tr>
+ <th>方向和档位</th><th>预定价界</th><th>计划手数</th>
+ <th>第一段</th><th>第二段</th><th>第三段</th><th>第四段</th>
+ <th class="after">实际成交</th><th class="after" id="unfilled"></th>
+</tr></thead><tbody id="ladderRows"></tbody></table>
+</div>
+<small id="ladderNote"></small>
+<details id="attemptDetails"><summary>查看预先排好的急单时点和累计额度</summary><div id="attempts"></div></details>
+</section>
 <div id="clocks" hidden>
 <div class="bar"><b id="clockTitle"></b><div>
 <button id="earlier">上一分钟</button>
 <input type="number" min="1" max="310" id="clockMinute" aria-label="查看第几分钟的计划">
 <button id="later">下一分钟</button></div></div>
-<table><thead><tr><th>决策周期</th><th>计划起始分钟</th><th>锚定价</th><th id="signalTitle" hidden>决策时 DIF / DEA</th><th id="recordTitle" hidden>连续背离</th><th id="trendTitle" hidden></th><th>急买</th><th>急卖</th><th>慢买</th><th>慢卖</th></tr></thead>
+<table><thead><tr><th>决策周期</th><th>计划起始分钟</th><th>锚定价</th><th id="signalTitle" hidden>决策时 DIF / DEA</th><th id="recordTitle" hidden>连续背离</th><th id="trendTitle" hidden></th><th>急买</th><th>急卖</th><th>缓买</th><th>缓卖</th></tr></thead>
 <tbody id="clockRows"></tbody></table>
-<small>每格为剩余手数与买价上限或卖价下限。移动光标看所选 K 线起始分钟的计划，10 秒账户只展示该分钟第一份计划。剩余量包括还未轮到执行的部分。</small>
+<small>每格为剩余手数与买价上限或卖价下限。分档模型的缓单手数合并各档，价格只列近档。移动光标看所选 K 线起始分钟的计划，10 秒账户在此表只列该分钟第一份计划。剩余量包括还未轮到执行的部分。</small>
 </div>
 <div id="inventory" hidden>
 <b>谁接走了大户的仓位</b>
@@ -97,6 +131,7 @@ const chart=echarts.init($("plot"),null,{renderer:"canvas"});
 const up="#c04743",down="#128274",navy="#235b96",gold="#c58124",pink="#893cab";
 let key,world,mode="live",period=1,wave=4;
 if(cfg.policies){
+ Object.assign(names,{ladder:"四类计划 · ATR 分档",ladder_near:"分档对照 · 仅近端"});
  Object.assign(names,{local:"短历史",history:"长历史",macd:"长历史 + MACD",timing:"再学执行节奏",limits:"再学限价",execution:"节奏与限价都学习",pressure:"远期订单流与回撤",indicator:"远期指标",joint:"联合学习",cascade:"预测再下单"});
  $("policyLabel").hidden=$("signalTitle").hidden=$("recordTitle").hidden=$("memoryNote").hidden=false;
 }
@@ -107,7 +142,11 @@ if(cfg.plans){
  if(cfg.policies){
    document.title="长历史与逐波阻力 · 盘口回放";
    document.querySelector("h1").textContent="五波操作与 MACD 背离";
-   if(cfg.policies.cascade){
+   if(cfg.policies.ladder||cfg.policies.ladder_near){
+     document.title="四类订单计划 · 盘口回放";
+     document.querySelector("h1").textContent="四个周期的买卖计划";
+     names.macd="基准 · 旧版 MACD";
+   }else if(cfg.policies.cascade){
      document.title="指标预测与逐波阻力 · 盘口回放";
      document.querySelector("h1").textContent="指标预测与五波操作";
      $("outlookNote").hidden=false;
@@ -124,7 +163,7 @@ function opts(id,items,pref){
   if(items.includes(pref)) $(id).value=String(pref);
   $(id).onchange=load;
 }
-const initialPolicy=cfg.policies?.cascade?"cascade":cfg.policies?.macd?"macd":cfg.policies?.execution?"execution":Object.keys(cfg.policies||{})[0];
+const initialPolicy=cfg.policies?.ladder?"ladder":cfg.policies?.ladder_near?"ladder_near":cfg.policies?.cascade?"cascade":cfg.policies?.macd?"macd":cfg.policies?.execution?"execution":Object.keys(cfg.policies||{})[0];
 opts("code",cfg.codes,"p");opts("arm",cfg.policies?.[initialPolicy]||cfg.arms,cfg.frontload||cfg.policies?"private":"multi");
 if(cfg.policies){
   opts("policy",Object.keys(cfg.policies),initialPolicy);
@@ -156,8 +195,84 @@ function aggregate(src,width){
  }
  return dst;
 }
+// Index the four separate histories in ten-second units. The table only
+// reads immutable decision data and the outcome of this same native plan.
+let planTime=0,hoverMinute=0,selectedPlan=null;
+const clockWidths=[1,6,30,180];
+function renderAttempts(){
+ if(!$("attemptDetails").open||!selectedPlan)return;
+ const events=[];
+ selectedPlan.attempts.forEach((v,s)=>{
+   for(let j=0;j<v.length;j+=2)events.push([v[j],s,v[j+1],v[j+1]-(j?v[j-1]:0)]);
+ });
+ events.sort((a,b)=>a[0]-b[0]);
+ $("attempts").innerHTML='<table><thead><tr><th>开始后 · 秒</th><th>方向</th><th>新增额度</th><th>累计最多成交</th></tr></thead><tbody>'+
+ events.map(([at,s,n,inc])=>'<tr><td>'+fmt(at/2)+'</td><td class="side'+s+'">'+(s?"急卖":"急买")+'</td><td>'+(inc?fmt(inc):"只补余量")+'</td><td>'+fmt(n)+'</td></tr>').join("")+"</tbody></table>";
+}
+function renderPlan(){
+ const data=world?.ladder?.[mode];
+ $("openPlan").hidden=$("ladder").hidden=!data;
+ if(!data){selectedPlan=null;return;}
+ const i=Number($("planClock").value),width=clockWidths[i],paths=data[i];
+ planTime=Math.max(0,Math.min(world[mode].length*6-1,planTime));
+ const index=Math.floor(planTime/width),start=index*width,p=paths[index];
+ $("planMinute").max=String(world[mode].length);
+ $("planMinute").value=String(Math.floor(planTime/6)+1);
+ $("planSlot").hidden=i!==0;
+ $("planSlot").value=String(planTime%6);
+ $("planBack").disabled=index===0;
+ $("planNext").disabled=index===paths.length-1;
+ if(p===selectedPlan)return;
+ selectedPlan=p;
+ const done=p.slots===width,qty=p.amounts;
+ const when="第 "+(Math.floor(start/6)+1)+" 分钟"+(i===0?"第 "+start%6*10+" 秒":"开头");
+ const pair=s=>qty[2+s]+qty[4+s]+qty[6+s];
+ const near=$("policy").value==="ladder_near";
+ $("ladderMeta").textContent=when+"　锚定价 "+fmt(p.anchor)+"　ATR(20) "+fmt(p.atr)+" 跳　分档基准 "+fmt(p.radius)+" 跳　DIF / DEA "+fmt(p.signal[0])+" / "+fmt(p.signal[1])+"　每段 "+fmt(width*2.5)+" 秒";
+ $("ladderSummary").textContent="急买 "+fmt(qty[0])+"　急卖 "+fmt(qty[1])+"　缓买 "+fmt(pair(0))+"　缓卖 "+fmt(pair(1))+" 手";
+ $("unfilled").textContent=done?"到期未成交":"截点剩余";
+ const names=["急买","急卖",...(near?["近端 A","近端 B","近端 C"]:["近档","中档","远档"]).flatMap(k=>["缓买 · "+k,"缓卖 · "+k])];
+ const counts=p.attempts.map(v=>{const c=[0,0,0,0];for(let j=0;j<v.length;j+=2)c[Math.floor(v[j]/(5*width))]++;return c;});
+ $("ladderRows").innerHTML=qty.map((n,j)=>{
+   const color=j%2?"#dcf2eb":"#fbe3dd";
+   const cells=p.calendar.map((row,k)=>{
+     const sub=j<2?(counts[j][k]?counts[j][k]+" 次机会":""):row[j]?"+"+fmt(p.release[k][j-2]/2)+" 秒":"";
+     const fraction=n?94*row[j]/n:0;
+     return '<td class="phase"><i style="background:'+color+';width:'+fraction+'%"></i>'+fmt(row[j])+'<small>'+sub+'</small></td>';
+   }).join("");
+   const px=(j>=4&&!near?"固定 ":j%2?"≥ ":"≤ ")+fmt(p.prices[j]);
+   return '<tr><td class="side'+j%2+'">'+names[j]+'</td><td>'+px+'</td><td><b>'+fmt(n)+'</b></td>'+cells+
+      '<td class="after">'+fmt(p.fills[j])+'</td><td class="after">'+fmt(n-p.fills[j])+'</td></tr>';
+ }).join("");
+ $("ladderNote").textContent=(done?"最后两列是本计划到期结果。":"记录在计划到期前结束，最后两列只统计已记录的 "+fmt(p.slots*10)+" 秒。")+
+   "四段列出新增额度，色块表示占本行总量的比例。急单平时尝试最优对手价，最后一秒可在原定价界内扫多档。缓单时间从计划开始计算，单档同时最多展示买 "+fmt(p.display[0])+" 手、卖 "+fmt(p.display[1])+" 手。"+
+   (near?"此组各档都使用近端价界。":"中远档若会立即成交就等待。");
+ renderAttempts();
+}
+function trackPlan(m){
+ if(!world?.ladder)return;
+ hoverMinute=m;
+ if($("planFollow").checked){planTime=m*6+Number($("planSlot").value);renderPlan();}
+}
+$("planClock").onchange=renderPlan;
+$("planMinute").onchange=()=>{
+ $("planFollow").checked=false;
+ const m=Math.min(world[mode].length,Math.max(1,Math.trunc(Number($("planMinute").value))||1));
+ planTime=(m-1)*6+Number($("planSlot").value);
+ renderPlan();
+};
+$("planSlot").onchange=()=>{planTime=planTime-planTime%6+Number($("planSlot").value);renderPlan();};
+$("planFollow").onchange=()=>trackPlan(hoverMinute);
+$("attemptDetails").ontoggle=renderAttempts;
+for(const [key,dir] of [["planBack",-1],["planNext",1]])$(key).onclick=()=>{
+ $("planFollow").checked=false;
+ const width=clockWidths[Number($("planClock").value)];
+ planTime=(Math.floor(planTime/width)+dir)*width;
+ renderPlan();
+};
 function paint(){
  if(!world)return;
+ renderPlan();
  const w=world,side=Number($("side").value),src=w[mode],rows=aggregate(src,period),last=src.length;
  const t=rows.map((_,i)=>(i+1)*period);
  const context=!w.signals?null:mode==="live"?t.map(n=>w.signals[n-period][period===1?1:2]):w[mode+"Signal"][period];
@@ -238,6 +353,7 @@ function paint(){
  const read=i=>{const [o,h,l,c,v,q]=rows[i];$("read").textContent="第 "+(t[i]-period+1)+(period>1?"–"+t[i]:"")+" 分钟　开 "+fmt(o)+"　高 "+fmt(h)+"　低 "+fmt(l)+"　收 "+fmt(c)+"　"+signed(c-o)+" ("+signed(100*(c-o)/o)+"%)　成交 "+fmt(v)+" 手"+(mode!=="idle"?"　大户净买 "+signed(q)+" 手":"");};
  function inspectMinute(m){
    m=Math.min(309,Math.max(0,Math.trunc(m)||0));
+   trackPlan(m);
    $("clockMinute").value=String(m+1);
    $("clockTitle").textContent="第 "+(m+1)+" 分钟开头的四份计划";
    $("clockRows").innerHTML=w.before[m].map(([start,px,...v],j)=>{
@@ -265,6 +381,7 @@ function paint(){
      $("values").textContent=period+" 分钟账户 · 开始前　MACD (24, 52, 9)　DIF "+fmt(d)+"　DEA "+fmt(a)+"　柱 "+signed(2*(d-a))+"　"+divergence(n)+(["local","history"].includes($("policy").value)?"　仅记录，未输入网络":"");
    }
    if(cfg.plans&&mode==="live")inspectMinute(t[i]-period);
+   else trackPlan(t[i]-period);
  }
  $("ahead").onchange=()=>{forecast(cursor);if(mode==="live")inspectMinute(Number($("clockMinute").value)-1);};
  inspect(mode==="live"&&cfg.plans?(60+wave*50)/period:rows.length-1);

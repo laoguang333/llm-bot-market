@@ -1,0 +1,201 @@
+//! Mutable accounting is separate from the frozen schedule. No model or RNG.
+use super::*;
+
+pub(super) fn seat(w: &World, i: usize, leg: usize) -> usize {
+    w.population + 1 + 4 + i * 6 + leg
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Execution {
+    pub(super) schedule: Schedule,
+    pub(super) filled: [i64; 4],
+    pub(super) quote: [Quote; 6],
+    open_pos: [i64; 6],
+    eligible: [i64; 6],
+    next: usize,
+}
+
+impl Execution {
+    pub(super) fn start(w: &World, i: usize, schedule: Schedule) -> Self {
+        Self {
+            schedule,
+            open_pos: std::array::from_fn(|j| w.a[seat(w, i, j)].pos),
+            ..Default::default()
+        }
+    }
+    fn used(&self, w: &World, i: usize, leg: usize) -> i64 {
+        (w.a[seat(w, i, leg)].pos - self.open_pos[leg]) * SIGNS[leg % 2]
+    }
+    pub(super) fn cancel(&mut self, w: &mut World, i: usize, leg: usize) {
+        let id = seat(w, i, leg);
+        let key = std::mem::take(&mut w.a[id].order);
+        if key != 0 {
+            w.book.cancel(key);
+        }
+        self.quote[leg] = Quote::default();
+    }
+
+    fn take(&mut self, w: &mut World, i: usize, s: usize, want: i64, time: usize) {
+        let sign = SIGNS[s];
+        let hard = self.schedule.limit[s];
+        let other = 1 - s;
+        let side = if s == 0 { Sell } else { Buy };
+        let Some(best) = w.book.best(side) else {
+            return;
+        };
+        if sign * (hard - best) < 0 {
+            return;
+        }
+        // Reserve the last two half-seconds for the final catch-up attempts.
+        // Before then each IOC can hit just the best available external price.
+        // Never turn the group's opposite resting quantity into a trade.
+        let bound = |px| if time >= LENGTH[i] - 2 { hard } else { px };
+        let legs = [other, other + 2, other + 4];
+        let limit = if legs
+            .iter()
+            .any(|&j| self.quote[j].until > 0 && sign * (hard - self.quote[j].price) >= 0)
+        {
+            let own = legs.map(|j| {
+                (
+                    self.quote[j].price,
+                    (self.quote[j].until - self.used(w, i, j)).max(0),
+                )
+            });
+            let through = {
+                let mut through = None;
+                let mut limit = hard;
+                let mut left = want;
+                let mut levels = w.book.price_levels(side);
+                while let Some((px, qty, _)) = if s == 0 {
+                    levels.next()
+                } else {
+                    levels.next_back()
+                } {
+                    if sign * (limit - px) < 0 {
+                        break;
+                    }
+                    let others = qty - own.iter().filter(|x| x.0 == px).map(|x| x.1).sum::<i64>();
+                    if others == 0 {
+                        continue;
+                    }
+                    if through.is_none() {
+                        limit = bound(px);
+                    }
+                    through = Some(px);
+                    left -= others;
+                    if left <= 0 {
+                        break;
+                    }
+                }
+                through
+            };
+            let Some(through) = through else { return };
+            for (j, (px, qty)) in legs.into_iter().zip(own) {
+                if qty > 0 && sign * (through - px) >= 0 {
+                    self.cancel(w, i, j);
+                }
+            }
+            through
+        } else {
+            bound(best)
+        };
+        w.submit(
+            w.population + 1 + i,
+            sign * want,
+            limit,
+            false,
+            Reason::Normal,
+        );
+    }
+
+    pub(super) fn act(&mut self, w: &mut World, i: usize, time: usize, near: bool) {
+        if self.filled == self.schedule.total {
+            return;
+        }
+        if let Some(&[at, side, due]) = self.schedule.ioc.get(self.next) {
+            if time == at as usize {
+                self.next += 1;
+                let s = side as usize;
+                let want = due - self.filled[s];
+                if want > 0 {
+                    self.take(w, i, s, want, time);
+                }
+            }
+        }
+        let q = time / (LENGTH[i] / 4);
+        for j in 0..6 {
+            let leg = j ^ self.schedule.first_side;
+            if time == self.schedule.release[q][leg] {
+                self.eligible[leg] += self.schedule.slow[q][leg];
+            }
+            if self.eligible[leg] == 0 {
+                continue;
+            }
+            let used = self.used(w, i, leg);
+            if used < self.quote[leg].until || used >= self.eligible[leg] {
+                continue;
+            }
+            let side = leg % 2;
+            let sign = SIGNS[side];
+            let lots = (self.eligible[leg] - used).min(self.schedule.display[side]);
+            let cap = self.schedule.prices[leg];
+            let other = if side == 0 { Sell } else { Buy };
+            let best = w.book.best(other);
+            let px = if leg < 2 || near {
+                // A post-only near order may improve the quote, but never
+                // exceed the original cap. Once posted, do not chase the book.
+                let bound = best.map_or(w.book.last, |p| p - sign);
+                if side == 0 {
+                    cap.min(bound).min(w.book.last + 1)
+                } else {
+                    cap.max(bound).max(w.book.last - 1)
+                }
+            } else {
+                // If the market has already moved through this level, wait.
+                if best.is_some_and(|p| sign * (p - cap) <= 0) {
+                    continue;
+                }
+                cap
+            };
+            if px > 0 {
+                w.submit(seat(w, i, leg), sign * lots, px, true, Reason::Normal);
+                self.quote[leg] = Quote {
+                    price: px,
+                    until: used + lots,
+                };
+            }
+        }
+    }
+    pub(super) fn audit(&self, w: &World, i: usize, time: usize) -> Result<()> {
+        let p = &self.schedule;
+        let mut passive = [0; 2];
+        for j in 0..6 {
+            let used = self.used(w, i, j);
+            let due = (0..4)
+                .filter(|&k| p.release[k][j] <= time)
+                .map(|k| p.slow[k][j])
+                .sum::<i64>();
+            let posted = (self.quote[j].until - used).max(0);
+            ensure!(
+                used >= 0 && used + posted <= due && posted <= p.display[j % 2],
+                "passive release {i}/{j}"
+            );
+            passive[j % 2] += used;
+        }
+        for (s, &qty) in passive.iter().enumerate() {
+            let due = p.ioc[..self.next]
+                .iter()
+                .rev()
+                .find(|r| r[1] == s as i64)
+                .map_or(0, |r| r[2]);
+            ensure!(
+                (0..=due).contains(&self.filled[s])
+                    && due <= p.total[s]
+                    && qty == self.filled[s + 2]
+                    && qty <= p.total[s + 2],
+                "bad plan balance {i}/{s}"
+            );
+        }
+        Ok(())
+    }
+}

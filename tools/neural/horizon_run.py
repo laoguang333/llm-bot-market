@@ -41,11 +41,16 @@ def spec(code, arm, seed, side, args):
         "idle_only": args.idle_only,
         **({"frontload": True} if args.frontload else {}),
         **({"policy": args.policy} if getattr(args, "policy", None) else {}),
+        **({"plan_detail": True} if getattr(args, "plan_detail", False) else {}),
     }
 
 
 def verify(w):
     j = w["job"]
+    if j.get("plan_detail") and j["audit"]:
+        from ladder_replay import audit_branches
+
+        audit_branches(w)
     idle = w["idle"]
     assert len(idle) == 480 and all(r["whale"] == 0 for r in idle)
     branches = (
@@ -172,6 +177,8 @@ def main():
             "indicator",
             "joint",
             "cascade",
+            "ladder",
+            "ladder_near",
         ],
         help="Matched long-history experiment. Requires --plans and 156 warmup half hours.",
     )
@@ -179,6 +186,11 @@ def main():
         "--frontload",
         action="store_true",
         help="Double cumulative eligibility up to the original 5m and 30m budgets",
+    )
+    p.add_argument(
+        "--plan-detail",
+        action="store_true",
+        help="Record the frozen release schedules and tier fills for ladder replay",
     )
     p.add_argument("--dose", type=int, choices=[1, 2], default=1)
     p.add_argument("--warm", type=int, default=180)
@@ -191,6 +203,11 @@ def main():
     p.add_argument("--audit", action="store_true")
     p.add_argument("--idle-only", action="store_true")
     a = p.parse_args()
+    ladder = a.policy in ("ladder", "ladder_near")
+    if a.plan_detail and not ladder:
+        p.error("--plan-detail requires a ladder policy")
+    if ladder and a.frontload:
+        p.error("--frontload is for the older execution calendar")
     if a.frontload and not a.plans:
         p.error("--frontload requires --plans")
     if a.policy and (not a.plans or a.warm < 4680):

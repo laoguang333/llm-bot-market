@@ -16,6 +16,7 @@ fn job() -> Job {
         idle_only: false,
         frontload: false,
         policy: None,
+        plan_detail: false,
     }
 }
 

@@ -37,9 +37,15 @@ struct Job {
     frontload: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     policy: Option<plans::Policy>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    plan_detail: bool,
 }
 impl Job {
     fn config(self) -> Result<Job5> {
+        ensure!(
+            !self.plan_detail || self.policy.is_some_and(plans::Policy::ladder),
+            "plan_detail requires a ladder policy"
+        );
         ensure!(
             (self.retail == 0 && self.makers == 0 && !self.private
                 || (N..=100000).contains(&self.retail) && self.retail.is_multiple_of(10))
@@ -504,8 +510,21 @@ pub(crate) fn run(root: &Path, code: &str, independent: bool) -> Result<()> {
     if independent {
         let mut legacy = None;
         let mut learned = None;
+        let mut ladder = None;
         for line in io::stdin().lock().lines() {
             let job: Job = serde_json::from_str(&line?)?;
+            if job.policy.is_some_and(plans::Policy::ladder) {
+                if ladder.is_none() {
+                    ladder = Some(plans::ladder::Models::load(
+                        &root.join("retail-ladder"),
+                        code,
+                    )?);
+                }
+                let bg = plans::ladder::Agents::new(ladder.as_ref().unwrap(), job)?;
+                let base = Market::build(&m, &activity, job, bg)?;
+                println!("{}", study(&base)?);
+                continue;
+            }
             let bg = if let Some(policy) = job.policy {
                 if learned.is_none() {
                     learned = Some(plans::Learned::load(&root.join("retail-memory"), code)?);

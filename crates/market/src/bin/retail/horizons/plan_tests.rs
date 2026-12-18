@@ -12,7 +12,7 @@ fn world() -> World {
     w.bar = Bar::new(START);
     w
 }
-fn job() -> Job {
+pub(super) fn job() -> Job {
     Job {
         seed: 88,
         retail: 0,
@@ -28,6 +28,7 @@ fn job() -> Job {
         idle_only: false,
         frontload: false,
         policy: None,
+        plan_detail: false,
     }
 }
 #[test]

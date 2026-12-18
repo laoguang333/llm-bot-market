@@ -1,0 +1,395 @@
+use super::*;
+
+fn job() -> Job {
+    Job {
+        warm: 4680,
+        policy: Some(Policy::Ladder),
+        plan_detail: true,
+        ..super::super::tests::job()
+    }
+}
+
+fn models() -> Result<Models> {
+    Models::load(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/retail-ladder"),
+        "p",
+    )
+}
+
+fn world(agents: &Agents) -> World {
+    let mut w = World::new(87);
+    w.bar = Bar::new(START);
+    agents.setup(&mut w);
+    w
+}
+
+#[test]
+fn python_long_history_at_warmup_and_after_rotation() {
+    // Same deterministic sequence and weighted checksums as test_ladder.py.
+    let mut window = Window::default();
+    let mut open = 10000;
+    for n in 0..202 {
+        let close = 10000 + n * 13 % 37 + n / 5 - i64::from(n % 13 > 9) * 8;
+        window.push(
+            &Candle {
+                open,
+                high: open.max(close) + n % 5,
+                low: open.min(close) - n % 4,
+                vol: (n * 7 % 19).pow(2),
+            },
+            close,
+        );
+        open = close;
+        let (atr, sum, norm) = match n {
+            155 => (401, 44970.529893524945, 8000.00864563866),
+            201 => (415, 48028.39042206481, 6087.665731269299),
+            _ => continue,
+        };
+        let (x, r) = window.snapshot();
+        assert_eq!(r, atr);
+        assert!(
+            (x.iter()
+                .enumerate()
+                .map(|(j, &x)| (j + 1) as f64 * x as f64)
+                .sum::<f64>()
+                - sum)
+                .abs()
+                < 0.001
+        );
+        assert!((x.iter().map(|&x| (x as f64).powi(2)).sum::<f64>() - norm).abs() < 0.001);
+    }
+}
+
+#[test]
+fn frozen_calendar_conserves_even_small_and_one_sided_budgets() -> Result<()> {
+    let models = models()?;
+    let mut rng = ChaCha8Rng::seed_from_u64(77);
+    for (i, length) in LENGTH.into_iter().enumerate() {
+        for cap in [1, 2, 9, 500, 40000] {
+            let mut draw = models.sample(i, &Window::default(), &mut rng);
+            draw.atr20 = 200;
+            draw.amount = [cap, cap - 1, 3 * cap, 2 * cap];
+            let e = models.example(i, &draw);
+            let p = Schedule::new(&draw, e, START, length, 10000, false);
+            let near = Schedule::new(&draw, e, START, length, 10000, true);
+            assert_eq!(p.total, draw.amount);
+            assert_eq!(p.slow, near.slow);
+            assert_eq!(p.release, near.release);
+            assert_eq!(p.ioc, near.ioc);
+            assert_eq!(p.limit, near.limit);
+            assert_eq!(p.atr20, 200);
+            assert_eq!(p.radius20, 200.min(e.atr20 * 2));
+            let m = ((p.radius20 * 7 + 200) / 400).max(1);
+            let f = ((p.radius20 + 10) / 20).max(m + 1);
+            assert_eq!(p.prices[2..], [START - m, START + m, START - f, START + f]);
+            for (k, row) in p.release.iter().enumerate() {
+                for s in 0..2 {
+                    assert_eq!(row[s], k * length / 4);
+                    assert!(
+                        row[s] < row[s + 2]
+                            && row[s + 2] < row[s + 4]
+                            && row[s + 4] < (k + 1) * length / 4
+                    );
+                }
+            }
+            assert!(p.ioc.windows(2).all(|r| r[0][0] < r[1][0]));
+            for s in 0..2 {
+                assert_eq!(p.fast.iter().map(|a| a[s]).sum::<i64>(), p.total[s]);
+                assert_eq!(
+                    p.slow
+                        .iter()
+                        .map(|a| a[s] + a[s + 2] + a[s + 4])
+                        .sum::<i64>(),
+                    p.total[s + 2]
+                );
+                let mut last = 0;
+                for &[at, side, due] in &p.ioc {
+                    if side as usize == s {
+                        assert!(last <= due && due <= p.total[s] && (at as usize) < length);
+                        last = due;
+                    }
+                }
+                assert_eq!(last, p.total[s]);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn partial_sweep_protects_own_levels_and_retries_below_cap() -> Result<()> {
+    let models = models()?;
+    let mut a = Agents::new(&models, job())?;
+    let mut w = world(&a);
+    let top = a.setup(&mut w);
+    let mut row = Row {
+        plans: Some(Box::default()),
+        ..Default::default()
+    };
+    let mut p = Schedule {
+        total: [7, 0, 0, 18],
+        limit: [START + 4, START - 4],
+        display: [3, 3],
+        prices: [START, START + 1, START - 2, START + 2, START - 4, START + 4],
+        ioc: vec![[2, 0, 2], [4, 0, 7], [19, 0, 7]],
+        ..Default::default()
+    };
+    p.slow[0] = [0, 6, 0, 6, 0, 6];
+    p.release[0] = [0, 0, 1, 1, 2, 2];
+    a.plan[0] = Execution::start(&w, 0, p.clone());
+    let mut middle = 0;
+    let mut far = 0;
+    for step in 0..20 {
+        match step {
+            1 => {
+                // A partial passive fill spends one lot, not the whole clip.
+                w.submit(1, 1, START + 1, false, Reason::Normal);
+                w.submit(2, -2, START + 1, true, Reason::Normal);
+            }
+            3 => {
+                w.submit(3, -2, START + 2, true, Reason::Normal);
+                w.submit(4, -100, START + 5, true, Reason::Normal);
+            }
+            18 => w.submit(5, -10, START + 4, true, Reason::Normal),
+            _ => {}
+        }
+        a.plan[0].act(&mut w, 0, step, false);
+        a.observe(&mut w, &mut row, step, top, (0, 0))?;
+        w.book.tape.clear();
+        let id = |j| w.a[execution::seat(&w, 0, j)].order;
+        if step == 1 {
+            middle = id(3);
+            assert!(middle > 0);
+        }
+        if step == 2 {
+            assert_eq!(a.plan[0].filled, [2, 0, 0, 1]);
+            assert_eq!(id(3), middle);
+            far = id(5);
+            assert!(far > 0);
+        }
+        if step == 4 {
+            assert_eq!(a.plan[0].filled, [4, 0, 0, 1]);
+            assert_ne!(id(3), middle);
+            assert_eq!(id(5), far);
+        }
+        assert_eq!(a.plan[0].schedule, p);
+    }
+    let progress = row.plans.unwrap();
+    assert_eq!(progress.fills[0], [7, 0, 0, 1]);
+    assert_eq!(progress.expired[0], [0, 0, 0, 17]);
+    assert_eq!(w.a[4].pos, 0);
+    assert!(w
+        .book
+        .resting_orders()
+        .all(|o| o.account as usize <= w.population));
+    w.audit();
+    Ok(())
+}
+
+#[test]
+fn neither_intrabar_shock_nor_detail_changes_the_plan_or_rng() -> Result<()> {
+    let models = models()?;
+    assert!(Agents::new(
+        &models,
+        Job {
+            warm: 4650,
+            ..job()
+        }
+    )
+    .is_err());
+    assert!(Agents::new(
+        &models,
+        Job {
+            frontload: true,
+            ..job()
+        }
+    )
+    .is_err());
+    let mut a = Agents::new(&models, job())?;
+    let mut b = Agents::new(
+        &models,
+        Job {
+            plan_detail: false,
+            audit: false,
+            ..job()
+        },
+    )?;
+    let mut w = world(&a);
+    let top = a.setup(&mut w);
+    let start = job().warm * 120;
+    let mut tape = Vec::new();
+    let mut r = Row::default();
+    let mut other = Row::default();
+    let mut w2 = w.branch();
+    w2.bar = Bar::new(START);
+    for step in 0..120 {
+        a.submit(
+            &mut w,
+            &mut r,
+            start + step,
+            step,
+            &mut Stream::Save(&mut tape),
+        );
+        b.submit(&mut w2, &mut other, start + step, step, &mut Stream::Live);
+        if step == 5 {
+            w.submit(1, 100000, START + 100, false, Reason::Normal);
+        }
+        a.observe(&mut w, &mut r, start + step, top, (0, 0))?;
+        b.observe(&mut w2, &mut other, start + step, top, (0, 0))?;
+        w.book.tape.clear();
+        w2.book.tape.clear();
+        for i in 0..4 {
+            assert_eq!(a.rng[i].get_word_pos(), b.rng[i].get_word_pos());
+            if i > 0 || step < 20 {
+                assert_eq!(a.plan[i].schedule, b.plan[i].schedule);
+            }
+        }
+    }
+    assert_eq!(tape.len(), 6);
+    let t = r.plans.unwrap();
+    assert_eq!(t.starts.len(), 9);
+    assert!(other.plans.unwrap().ladder.is_none());
+    let detail = t.ladder.unwrap();
+    assert_eq!(detail.schedules.len(), 9);
+    for i in 0..4 {
+        let v = &detail.by_slot;
+        assert_eq!(
+            v.iter().map(|x| x[i].iter().sum::<i64>()).sum::<i64>(),
+            t.fills[i].iter().sum::<i64>()
+        );
+    }
+    let mut fixed = Agents::new(&models, job())?;
+    let mut relative = fixed.clone();
+    w.book.last = START + 50;
+    let mut f = Progress::default();
+    let mut g = Progress::default();
+    fixed.decide(&w, start, 0, &mut Stream::Frozen(&tape), &mut f);
+    relative.decide(&w, start, 0, &mut Stream::Relative(&tape), &mut g);
+    for i in 0..4 {
+        assert_eq!(fixed.plan[i].schedule, detail.schedules[i]);
+        assert_eq!(relative.plan[i].schedule.total, detail.schedules[i].total);
+        assert_eq!(
+            relative.plan[i].schedule.prices,
+            detail.schedules[i].prices.map(|p| p + 50)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn delayed_liquidity_and_final_attempt_still_respect_both_limits() -> Result<()> {
+    let models = models()?;
+    for (s, sign) in SIGNS.into_iter().enumerate() {
+        let mut a = Agents::new(&models, job())?;
+        let mut w = world(&a);
+        let top = a.setup(&mut w);
+        let mut row = Row {
+            plans: Some(Box::default()),
+            ..Default::default()
+        };
+        let mut p = Schedule {
+            limit: [START + 3, START - 3],
+            ioc: vec![
+                [0, s as i64, 4],
+                [5, s as i64, 4],
+                [15, s as i64, 4],
+                [19, s as i64, 4],
+            ],
+            ..Default::default()
+        };
+        p.total[s] = 4;
+        a.plan[0] = Execution::start(&w, 0, p);
+        w.submit(2, -20 * sign, START + 4 * sign, true, Reason::Normal);
+        for step in 0..20 {
+            if step == 18 {
+                w.submit(1, -2 * sign, START + 3 * sign, true, Reason::Normal);
+            }
+            a.plan[0].act(&mut w, 0, step, false);
+            a.observe(&mut w, &mut row, step, top, (0, 0))?;
+            w.book.tape.clear();
+            assert_eq!(a.plan[0].filled[s], if step == 19 { 2 } else { 0 });
+        }
+        assert_eq!(w.a[2].pos, 0);
+        assert_eq!(row.plans.unwrap().expired[0][s], 2);
+        w.audit();
+    }
+    Ok(())
+}
+
+#[test]
+fn a_crossed_far_price_waits_without_chasing_or_taking() -> Result<()> {
+    let models = models()?;
+    let a = Agents::new(&models, job())?;
+    let mut w = world(&a);
+    let mut p = Schedule {
+        total: [0, 0, 7, 0],
+        display: [3, 3],
+        ..Default::default()
+    };
+    p.prices[4] = START - 6;
+    p.slow[0][4] = 7;
+    p.release[0][4] = 3;
+    let mut ex = Execution::start(&w, 0, p);
+    w.submit(1, -50, START - 7, true, Reason::Normal);
+    for step in 0..5 {
+        ex.act(&mut w, 0, step, false);
+        assert!(w.book.best(Buy).is_none() && w.book.tape.is_empty());
+    }
+    assert_eq!(w.book.cancel(w.a[1].order), 50);
+    ex.act(&mut w, 0, 5, false);
+    assert_eq!(
+        w.book.price_levels(Buy).next_back(),
+        Some((START - 6, 3, 1))
+    );
+    w.submit(1, -5, START - 2, true, Reason::Normal);
+    let original = w.a[execution::seat(&w, 0, 4)].order;
+    ex.act(&mut w, 0, 6, false);
+    assert_eq!(w.a[execution::seat(&w, 0, 4)].order, original);
+    assert_eq!(w.book.best(Buy), Some(START - 6));
+    w.audit();
+    Ok(())
+}
+
+#[test]
+fn ignore_own_queue_when_finding_the_real_best_price() -> Result<()> {
+    let models = models()?;
+    let mut a = Agents::new(&models, job())?;
+    let mut w = world(&a);
+    let top = a.setup(&mut w);
+    let mut row = Row {
+        plans: Some(Box::default()),
+        ..Default::default()
+    };
+    let mut p = Schedule {
+        total: [4, 0, 0, 7],
+        limit: [START + 4, START - 4],
+        display: [7, 7],
+        ioc: vec![[1, 0, 4], [3, 0, 4]],
+        ..Default::default()
+    };
+    p.prices[1] = START + 1;
+    p.slow[0][1] = 7;
+    a.plan[0] = Execution::start(&w, 0, p);
+    let seat = execution::seat(&w, 0, 1);
+    let mut original = 0;
+    for step in 0..4 {
+        if step == 2 {
+            w.submit(1, -4, START + 3, true, Reason::Normal);
+        }
+        a.plan[0].act(&mut w, 0, step, false);
+        a.observe(&mut w, &mut row, step, top, (0, 0))?;
+        w.book.tape.clear();
+        if step == 0 {
+            original = w.a[seat].order;
+            assert!(original > 0);
+        }
+        if step == 1 {
+            assert_eq!(w.a[seat].order, original);
+        }
+    }
+    assert_eq!(a.plan[0].filled, [4, 0, 0, 0]);
+    assert_eq!(w.a[seat].pos, 0);
+    assert_eq!(w.book.last, START + 3);
+    w.audit();
+    Ok(())
+}

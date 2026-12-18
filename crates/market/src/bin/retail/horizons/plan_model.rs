@@ -124,10 +124,10 @@ pub(super) fn validate_library(pools: &[Vec<[i64; 24]>; K], length: usize) -> Re
 
 #[derive(Clone)]
 pub(super) struct Candle {
-    open: i64,
-    high: i64,
-    low: i64,
-    vol: i64,
+    pub(super) open: i64,
+    pub(super) high: i64,
+    pub(super) low: i64,
+    pub(super) vol: i64,
 }
 impl Candle {
     pub(super) fn new(px: i64) -> Self {

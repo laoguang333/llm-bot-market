@@ -23,8 +23,14 @@ pub(in super::super) enum Policy {
     Indicator,
     Joint,
     Cascade,
+    Ladder,
+    #[serde(rename = "ladder_near")]
+    LadderNear,
 }
 impl Policy {
+    pub(in super::super) fn ladder(self) -> bool {
+        matches!(self, Self::Ladder | Self::LadderNear)
+    }
     fn index(self) -> usize {
         match self {
             Self::Local => 0,
@@ -55,6 +61,10 @@ pub(super) struct Context {
 }
 
 impl Context {
+    pub(super) fn block_lines(&self) -> [f32; 3] {
+        let dif = self.fast - self.slow;
+        [dif as f32, self.dea as f32, (2. * (dif - self.dea)) as f32]
+    }
     pub(super) fn push(&mut self, px: i64) {
         let price = px as f64;
         if self.count == 0 {
@@ -106,7 +116,7 @@ impl Context {
             self.peak = Some((high, strength));
         }
     }
-    fn block(&self) -> [f32; 16] {
+    pub(super) fn block(&self) -> [f32; 16] {
         let mut out = [0.; 16];
         let (price, dif, path) = *self.points.back().unwrap();
         for (i, lag) in [6, 24, 52, 120].into_iter().enumerate() {
