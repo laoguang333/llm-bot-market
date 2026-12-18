@@ -1,5 +1,7 @@
 # llm-bot-market
 
+[历史相似 K 线检索](docs/retail-retrieval/index.html)按已收线的量价和 MACD 找 8 个历史案例，整段接入其中一天的真实后续，可逐根核对来源。[试验报告](docs/retail-retrieval/results.md)分开比较直接接续、转成四周期订单后的撮合，以及早年留出的复核结果。
+
 [四周期的买卖需求与分档执行](docs/retail-ladder/results.md)让每个周期代表一群交易者。四组网络分别读入 120 根量价和 MACD 历史，在下一根开始前确定急买、急卖、缓买、缓卖的数量与日程。报告分开检验计划和撮合后的行情。[离线量价对照](docs/retail-ladder/shapes.html)可同尺度比较真实期货、旧版、仅近端挂单和 ATR 分档。回放可逐份核对四段额度、三档挂单和实际成交。
 
 [远期指标、订单流与逐波阻力](docs/retail-outlook/results.md)比较五组背景网络。四个账户分别预测自己周期的第 3、6、12 根结果，检验 MACD 转向、下一根订单倾向和第五波买入的推动幅度。离线回放可对照当时的预测和后来收线的结果。

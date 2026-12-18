@@ -26,10 +26,16 @@ pub(in super::super) enum Policy {
     Ladder,
     #[serde(rename = "ladder_near")]
     LadderNear,
+    Retrieval,
+    #[serde(rename = "retrieval_random")]
+    RetrievalRandom,
 }
 impl Policy {
+    pub(in super::super) fn retrieval(self) -> bool {
+        matches!(self, Self::Retrieval | Self::RetrievalRandom)
+    }
     pub(in super::super) fn ladder(self) -> bool {
-        matches!(self, Self::Ladder | Self::LadderNear)
+        self.retrieval() || matches!(self, Self::Ladder | Self::LadderNear)
     }
     fn index(self) -> usize {
         match self {

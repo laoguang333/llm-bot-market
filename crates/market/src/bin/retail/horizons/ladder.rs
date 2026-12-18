@@ -5,11 +5,14 @@ use super::*;
 mod execution;
 #[path = "ladder_model.rs"]
 mod ladder_model;
+#[path = "retrieval.rs"]
+mod retrieval;
 #[path = "ladder_schedule.rs"]
 mod schedule;
 use execution::Execution;
 pub(in super::super) use ladder_model::Models;
 use ladder_model::Window;
+pub(in super::super) use retrieval::Cases;
 use schedule::Schedule;
 #[cfg(test)]
 #[path = "ladder_tests.rs"]
@@ -21,6 +24,7 @@ struct Draw {
     index: usize,
     flip: usize,
     group: usize,
+    distance2: i32,
     atr20: i64,
     amount: [i64; 4],
     signal: [f32; 4],
@@ -37,13 +41,21 @@ pub(super) struct Detail {
     // Same order as Progress::starts. All fields on a schedule are fixed
     // before the first order. Only by_slot is populated after decisions.
     schedules: Vec<Schedule>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    cases: Vec<retrieval::Origin>,
     // Ten-second slot x clock x [IOC buy, IOC sell, six passive legs].
     by_slot: [[[i64; 8]; 4]; 6],
 }
 
+#[derive(Clone, Copy)]
+enum Library<'a> {
+    Neural(&'a Models),
+    Historical(&'a Cases, bool),
+}
+
 #[derive(Clone)]
 pub(in super::super) struct Agents<'a> {
-    models: &'a Models,
+    models: Library<'a>,
     windows: [Window; 4],
     candles: [Candle; 4],
     plan: [Execution; 4],
@@ -56,6 +68,23 @@ pub(in super::super) struct Agents<'a> {
 
 impl<'a> Agents<'a> {
     pub(in super::super) fn new(models: &'a Models, job: Job) -> Result<Self> {
+        ensure!(
+            !job.policy.is_some_and(Policy::retrieval),
+            "use the case library"
+        );
+        Self::create(Library::Neural(models), job)
+    }
+    pub(in super::super) fn historical(cases: &'a Cases, job: Job) -> Result<Self> {
+        ensure!(
+            job.policy.is_some_and(Policy::retrieval),
+            "expected retrieval policy"
+        );
+        Self::create(
+            Library::Historical(cases, job.policy == Some(Policy::RetrievalRandom)),
+            job,
+        )
+    }
+    fn create(models: Library<'a>, job: Job) -> Result<Self> {
         let bps = shares(job)?;
         ensure!(
             job.warm >= 30 * ladder_model::WARM
@@ -106,12 +135,22 @@ impl<'a> Agents<'a> {
                     let _: (u32, u64) = self.rng[i].gen();
                     batch.draws[i] = tape[at / 20].draws[i];
                 }
-                _ => batch.draws[i] = self.models.sample(i, &self.windows[i], &mut self.rng[i]),
+                _ => {
+                    batch.draws[i] = match self.models {
+                        Library::Neural(m) => m.sample(i, &self.windows[i], &mut self.rng[i]),
+                        Library::Historical(m, random) => {
+                            m.sample(i, &self.windows[i], &mut self.rng[i], random)
+                        }
+                    }
+                }
             }
             let draw = &batch.draws[i];
             let p = Schedule::new(
                 draw,
-                self.models.example(i, draw),
+                match self.models {
+                    Library::Neural(m) => m.example(i, draw),
+                    Library::Historical(m, _) => m.example(i, draw),
+                },
                 batch.anchor,
                 length,
                 self.bps[i],
@@ -125,11 +164,11 @@ impl<'a> Agents<'a> {
             trace.starts.push(start);
             trace.signals.push(draw.signal);
             if step >= self.detail_from {
-                trace
-                    .ladder
-                    .get_or_insert_with(Default::default)
-                    .schedules
-                    .push(p.clone());
+                let detail = trace.ladder.get_or_insert_with(Default::default);
+                detail.schedules.push(p.clone());
+                if let Library::Historical(cases, _) = self.models {
+                    detail.cases.push(cases.origin(i, draw));
+                }
             }
             requested += p.total[0] + p.total[1];
             self.plan[i] = Execution::start(w, i, p);

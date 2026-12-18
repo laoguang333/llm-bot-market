@@ -494,7 +494,12 @@ fn study<B: Background>(base: &Market<B>) -> Result<Value> {
     Ok(out)
 }
 
-pub(crate) fn run(root: &Path, code: &str, independent: bool) -> Result<()> {
+pub(crate) fn run(
+    root: &Path,
+    code: &str,
+    independent: bool,
+    case_dir: Option<&Path>,
+) -> Result<()> {
     ensure!(
         matches!(code, "v" | "l" | "pp" | "p" | "bu"),
         "unsupported product"
@@ -511,16 +516,27 @@ pub(crate) fn run(root: &Path, code: &str, independent: bool) -> Result<()> {
         let mut legacy = None;
         let mut learned = None;
         let mut ladder = None;
+        let mut cases = None;
         for line in io::stdin().lock().lines() {
             let job: Job = serde_json::from_str(&line?)?;
             if job.policy.is_some_and(plans::Policy::ladder) {
-                if ladder.is_none() {
-                    ladder = Some(plans::ladder::Models::load(
-                        &root.join("retail-ladder"),
-                        code,
-                    )?);
-                }
-                let bg = plans::ladder::Agents::new(ladder.as_ref().unwrap(), job)?;
+                let bg = if job.policy.is_some_and(plans::Policy::retrieval) {
+                    if cases.is_none() {
+                        let path = case_dir.ok_or_else(|| {
+                            anyhow::anyhow!("plans retrieval requires a case directory")
+                        })?;
+                        cases = Some(plans::ladder::Cases::load(path, code)?);
+                    }
+                    plans::ladder::Agents::historical(cases.as_ref().unwrap(), job)?
+                } else {
+                    if ladder.is_none() {
+                        ladder = Some(plans::ladder::Models::load(
+                            &root.join("retail-ladder"),
+                            code,
+                        )?);
+                    }
+                    plans::ladder::Agents::new(ladder.as_ref().unwrap(), job)?
+                };
                 let base = Market::build(&m, &activity, job, bg)?;
                 println!("{}", study(&base)?);
                 continue;

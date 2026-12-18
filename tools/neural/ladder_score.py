@@ -180,9 +180,9 @@ def summarize(rows):
     return out
 
 
-def paired_days(rows):
+def paired_days(rows, baseline="macd", policy="ladder"):
     """Draw one common block of trading days across products and clocks."""
-    days = sorted({d for row in rows for d in row["daily"]["macd"]})
+    days = sorted({d for row in rows for d in row["daily"][baseline]})
     draws = np.random.default_rng(96101).integers(len(days), size=(4000, len(days)))
     changes = []
     valid = np.ones(len(draws), dtype=bool)
@@ -191,7 +191,7 @@ def paired_days(rows):
             np.array(
                 [row["daily"][key].get(d, [0.0] * (len(METRICS) + 1)) for d in days]
             )[draws].sum(1)
-            for key in ("macd", "ladder")
+            for key in (baseline, policy)
         ]
         valid &= old[:, 0] > 0
         changes.append((new[:, 1:] - old[:, 1:]) / np.maximum(1, old[:, :1]))

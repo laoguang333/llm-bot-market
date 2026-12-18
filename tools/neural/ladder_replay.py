@@ -7,7 +7,7 @@ def roles(lots):
     return [lots[0], lots[1], sum(lots[2::2]), sum(lots[3::2])]
 
 
-def instruction(start, signal, spec):
+def instruction(start, signal, spec, source=None):
     clock, _, anchor = start[:3]
     length = 20 * BARS[clock]
     q = length // 4
@@ -33,6 +33,7 @@ def instruction(start, signal, spec):
         due[s] = qty
     assert due == amounts[:2]
     return {
+        **({"source": source} if source is not None else {}),
         "anchor": anchor,
         "atr": spec["atr20"] / 20,
         "radius": spec["radius20"] / 20,
@@ -53,8 +54,9 @@ def reconstruct(rows):
     for minute, row in enumerate(rows):
         tr = row["plans"]
         detail = tr["ladder"]
+        cases = detail.get("cases", [None] * len(tr["starts"]))
         orders = iter(
-            zip(tr["starts"], tr["signals"], detail["schedules"], strict=True)
+            zip(tr["starts"], tr["signals"], detail["schedules"], cases, strict=True)
         )
         assert len(detail["by_slot"]) == 6
         actual = [[0] * 4 for _ in BARS]
@@ -62,9 +64,9 @@ def reconstruct(rows):
         for slot, matrix in enumerate(detail["by_slot"]):
             for i, h in enumerate(BARS):
                 if (minute * 6 + slot) % h == 0:
-                    start, signal, spec = next(orders)
+                    start, signal, spec, source = next(orders)
                     assert start[:2] == [i, slot]
-                    histories[i].append(instruction(start, signal, spec))
+                    histories[i].append(instruction(start, signal, spec, source))
                 plan = histories[i][-1]
                 plan["slots"] += 1
                 assert len(matrix[i]) == 8 and min(matrix[i]) >= 0
@@ -87,18 +89,43 @@ def reconstruct(rows):
 
 def audit_branches(w):
     """Expensive cross-branch checks for explicit audit jobs only."""
-    reconstruct(w["idle"])
+
+    def check(rows):
+        plans = reconstruct(rows)
+        job = w["job"]
+        if job.get("policy") not in ("retrieval", "retrieval_random"):
+            return
+        share = job["background_bps"]
+        weights = [(share * n + 40) // 80 for n in (20, 25, 20)]
+        weights.append(share - sum(weights))
+        for history, bps in zip(plans, weights, strict=True):
+            for p in history:
+                case = p["source"]
+                assert 20260101 <= case["day"] < 20261001
+                assert 0 <= case["ms"] < 86400000
+                assert case["ohlcv"][4] == sum(case["proxy"][:2])
+                assert case["rank"] == p["signal"][3]
+                if job["policy"] == "retrieval":
+                    assert 1 <= case["rank"] <= 8 and case["distance2"] >= 0
+                else:
+                    assert case["rank"] == 0 and case["distance2"] is None
+                assert [(a * bps + 5000) // 10000 for a in case["proxy"]] == roles(
+                    p["amounts"]
+                )
+
+    check(w["idle"])
     if w["job"]["idle_only"]:
         return
     for key in ("live", "frozen", "relative", "even", "adaptive"):
         rows = w[key]["bars"] if key in ("even", "adaptive") else w[key]
-        reconstruct(rows)
+        check(rows)
         if key not in ("frozen", "relative"):
             continue
         for t, row in enumerate(rows):
             ref = w["idle"][t]["plans"]
             path = row["plans"]
             assert path["signals"] == ref["signals"]
+            assert path["ladder"].get("cases") == ref["ladder"].get("cases")
             for j, (a, b) in enumerate(zip(path["starts"], ref["starts"], strict=True)):
                 assert a[:2] == b[:2] and a[3:7] == b[3:7]
                 new = path["ladder"]["schedules"][j]

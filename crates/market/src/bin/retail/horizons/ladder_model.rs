@@ -20,9 +20,9 @@ struct Block {
 #[derive(Clone, Default)]
 pub(super) struct Window {
     context: Context,
-    count: usize,
+    pub(super) count: usize,
     bars: VecDeque<Block>,
-    atr20: i64,
+    pub(super) atr20: i64,
 }
 
 impl Window {
@@ -52,7 +52,7 @@ impl Window {
         });
     }
 
-    fn features(&self) -> [f32; D] {
+    pub(super) fn features(&self) -> [f32; D] {
         let mut x = [0.; D];
         let mut right = self.bars.len();
         for (j, n) in SPANS.into_iter().enumerate() {
@@ -96,7 +96,7 @@ pub(super) struct Example {
 }
 
 impl Example {
-    fn valid(&self, length: usize) -> bool {
+    pub(super) fn valid(&self, length: usize) -> bool {
         let p = &self.raw;
         let slices = match length {
             20 => 1,

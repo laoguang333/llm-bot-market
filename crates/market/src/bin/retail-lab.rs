@@ -787,8 +787,15 @@ fn simulate(m: &Brain, job: Job) -> Run {
 }
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
-    if args.len() == 4 && matches!(args[1].as_str(),"horizons" | "plans") {
-        return macd::horizons::run(Path::new(&args[2]), &args[3],args[1]=="plans");
+    if (args.len() == 4 && args[1] == "horizons")
+        || (matches!(args.len(), 4 | 5) && args[1] == "plans")
+    {
+        return macd::horizons::run(
+            Path::new(&args[2]),
+            &args[3],
+            args[1] == "plans",
+            args.get(4).map(Path::new),
+        );
     }
     if args.len() == 6 && args[1] == "panel-bench" {
         return panel::benchmark(

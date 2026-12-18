@@ -82,6 +82,7 @@ td:first-child,th:first-child{text-align:left}
  </div>
 </div>
 <div id="ladderMeta"></div>
+<p id="sourceCase" hidden style="font-size:13px;color:#195f5e;line-height:1.8"></p>
 <div id="ladderSummary"></div>
 <div class="scroll">
 <table aria-label="四段计划和事后成交"><thead><tr>
@@ -117,7 +118,7 @@ td:first-child,th:first-child{text-align:left}
 每条 K 线来自独立账户在同一订单簿的实际撮合。横轴为预热后的第几分钟，从 1 开始。5 分钟线由连续五根 1 分钟线合成，标在末分钟。<br>
 五段浅色区域各为 30 分钟主动交易，间歇 20 分钟。每波增量取该波交易结束时两条分支的价格差，按大户方向折算。回吐取随后 20 个分钟收盘中最不利的价格。<br>
 <span id="controlText">固定意图组使用无大户路径中同一组背景委托模板，仍按自己的盘口重新报价。固定原价组连委托价也固定。</span>散户和刮头皮始终独立决策。<br>
-资金组在第 311 分钟开始退出，最后 20 分钟尝试清仓。每手单边 0.5 模拟点。剩余持仓不会按最后价虚构成交。真实行情只用于训练和检验，本页不含真实交易日回放。
+资金组在第 311 分钟开始退出，最后 20 分钟尝试清仓。每手单边 0.5 模拟点。剩余持仓不会按最后价虚构成交。案例组会从历史一档行情取出一份计划。图中的价格和成交均由模拟订单簿撮合产生。
 </details></aside>
 </main>
 <script src="./echarts-5.6.0.min.js"></script>
@@ -131,7 +132,7 @@ const chart=echarts.init($("plot"),null,{renderer:"canvas"});
 const up="#c04743",down="#128274",navy="#235b96",gold="#c58124",pink="#893cab";
 let key,world,mode="live",period=1,wave=4;
 if(cfg.policies){
- Object.assign(names,{ladder:"四类计划 · ATR 分档",ladder_near:"分档对照 · 仅近端"});
+ Object.assign(names,{ladder:"四类计划 · ATR 分档",ladder_near:"分档对照 · 仅近端",retrieval:"历史相似案例",retrieval_random:"随机历史案例"});
  Object.assign(names,{local:"短历史",history:"长历史",macd:"长历史 + MACD",timing:"再学执行节奏",limits:"再学限价",execution:"节奏与限价都学习",pressure:"远期订单流与回撤",indicator:"远期指标",joint:"联合学习",cascade:"预测再下单"});
  $("policyLabel").hidden=$("signalTitle").hidden=$("recordTitle").hidden=$("memoryNote").hidden=false;
 }
@@ -142,7 +143,7 @@ if(cfg.plans){
  if(cfg.policies){
    document.title="长历史与逐波阻力 · 盘口回放";
    document.querySelector("h1").textContent="五波操作与 MACD 背离";
-   if(cfg.policies.ladder||cfg.policies.ladder_near){
+   if(cfg.policies.ladder||cfg.policies.ladder_near||cfg.policies.retrieval||cfg.policies.retrieval_random){
      document.title="四类订单计划 · 盘口回放";
      document.querySelector("h1").textContent="四个周期的买卖计划";
      names.macd="基准 · 旧版 MACD";
@@ -228,6 +229,13 @@ function renderPlan(){
  const when="第 "+(Math.floor(start/6)+1)+" 分钟"+(i===0?"第 "+start%6*10+" 秒":"开头");
  const pair=s=>qty[2+s]+qty[4+s]+qty[6+s];
  const near=$("policy").value==="ladder_near";
+ $("sourceCase").hidden=!p.source;
+ if(p.source){
+   const s=p.source,t=new Date(s.ms).toISOString().slice(11,23);
+   const match=s.rank?"近邻第 "+s.rank+" 名，平方距离 "+fmt(s.distance2):"随机案例";
+   $("sourceCase").textContent="来源交易日 "+s.day+" · "+s.contract+" · "+t+" 起 · "+match+" · 样本 "+s.row+
+     "。历史开高低收量 "+s.ohlcv.join(" / ")+"。按一档行情估算，分配群体份额前的急买、急卖、缓买、缓卖为 "+s.proxy.join(" / ")+" 手。下表为本次模拟的计划与成交。";
+ }
  $("ladderMeta").textContent=when+"　锚定价 "+fmt(p.anchor)+"　ATR(20) "+fmt(p.atr)+" 跳　分档基准 "+fmt(p.radius)+" 跳　DIF / DEA "+fmt(p.signal[0])+" / "+fmt(p.signal[1])+"　每段 "+fmt(width*2.5)+" 秒";
  $("ladderSummary").textContent="急买 "+fmt(qty[0])+"　急卖 "+fmt(qty[1])+"　缓买 "+fmt(pair(0))+"　缓卖 "+fmt(pair(1))+" 手";
  $("unfilled").textContent=done?"到期未成交":"截点剩余";

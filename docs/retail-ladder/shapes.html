@@ -7,6 +7,7 @@
 <style>
 :root{color-scheme:light;--ink:#152d3d;--muted:#526779;--line:#d9e2e9;--accent:#066a62}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:#f1f4f6;color:var(--ink);font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:1800px;margin:auto;padding:18px clamp(12px,2.2vw,36px)}
 header,.line,.controls,.steps,nav,.bands,.title{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -35,6 +36,7 @@ h2::before{content:"";background:var(--color);height:16px;width:4px;border-radiu
 .stats b{color:var(--ink);font-weight:600}
 .read{font-size:12px;min-height:24px;margin-top:4px;color:#445e70;display:flex;gap:3px 13px;flex-wrap:wrap}
 .read span{white-space:nowrap}.read b{font-weight:600}
+.origin{color:#12665e;font-size:12px;min-height:20px}
 .plot{height:clamp(224px,calc(50vh - 174px),410px)}
 details{color:#466073;font-size:13px;margin:12px 0}
 summary{cursor:pointer}details p{margin:5px 0}
@@ -49,7 +51,8 @@ summary{cursor:pointer}details p{margin:5px 0}
  <div><div class="kicker">四周期市场　/　自然行情</div><h1>一小时的量价对照</h1></div>
  <div class="controls">
   <label>品种<select id="code"></select></label>
-  <label>模拟市场<select id="arm"></select></label>
+  <label><span id="armName">模拟市场</span><select id="arm"></select></label>
+  <label id="baseline" hidden><input id="random" type="checkbox">改看随机对照</label>
   <nav aria-label="K 线周期"><button data-period="1" aria-pressed="true">1 分钟</button><button data-period="5" aria-pressed="false">5 分钟</button></nav>
   <label><input type="checkbox" id="scale" checked>共用价格轴</label>
   <label><input type="checkbox" id="vol" checked>共用量轴</label>
@@ -74,20 +77,21 @@ summary{cursor:pointer}details p{margin:5px 0}
 <summary>数据来源、对照条件与读数口径</summary>
 <p id="source"></p>
 <p>初次打开或切换品种时，将真实样本按该小时的分钟平均振幅排序，选取中位数位置的一段，偶数时取较低的一段。模拟样本保持所选的种子和时段。两个样本选择过程互相独立。</p>
-<p>模拟用无大户的自然行情。三组沿用同一组种子和市场组成，预热 <span id="warm"></span> 分钟后连续观察 480 分钟。分档组与仅近端组共用网络和日程算法。一次报价差异就可能改变后面的成交和输入，三组后续的计划也会不同。</p>
+<p id="design">模拟用无大户的自然行情。三组沿用同一组种子和市场组成，预热 <span id="warm"></span> 分钟后连续观察 480 分钟。<span id="policies">分档组与仅近端组共用网络和日程算法。</span>一次报价差异就可能改变后面的成交和输入，三组后续的计划也会不同。</p>
 <p>横轴从每段起点算起。上一根收盘作为本根开盘，高低范围包含开盘。五分钟按连续五根合成，价格取首开、最高、最低、末收，成交量相加。价格轴和开高低收为相对本段起点的跳数。百分比涨跌按各自原始开盘价计算，模拟起始报价由程序设定。</p>
 <p>上方数字覆盖整段 60 分钟，不随缩放改变。实体占比为实体绝对长度之和除以高低差之和，平收比例按开收相等计，量变异系数为成交量标准差除以均值。成交量柱始终从零起算。共用坐标轴方便查看差距，取消勾选可以辨认较小的波动。</p>
 </details>
 </main>
 <script src="../../tools/debugger/vendor/echarts-5.6.0.min.js"></script>
-<script src="markets.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const names = {
   v:"PVC", l:"聚乙烯", pp:"聚丙烯", p:"棕榈油", bu:"沥青",
   private:"四周期 + 散户 + 刮头皮", multi:"仅四周期",
-  real:"真实期货", ladder:"四类计划 · ATR 分档", macd:"旧版 MACD", ladder_near:"四类计划 · 仅近端"
+  real:"真实期货", ladder:"四类计划 · ATR 分档", macd:"旧版 MACD", ladder_near:"四类计划 · 仅近端",
+  retrieval:"相似案例 · 撮合", retrieval_random:"随机案例 · 撮合",
+  shape:"完整形态 · 直接接续",activity:"量能与振幅 · 直接接续",anchor:"参考开局量能与振幅",recent:"只看当前 24 根"
 };
 const colors = ["#166d65","#3164a1","#827488","#8d7041"];
 const digits = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:2});
@@ -98,7 +102,8 @@ const ratio = (a,b) => b ? (100*a/b).toFixed(1)+"%" : "—";
 const tone = x => x>0 ? "#ba4343" : x<0 ? "#0b8066" : "#748592";
 const clamp = (n,hi) => Math.min(hi,Math.max(0,n));
 const dates = v => String(v).replace(/^(\d{4})(\d{2})(\d{2})$/,"$1-$2-$3");
-let width=1, minute=59;
+const clock = minute => [Math.floor((minute+1080)/60)%24,minute%60].map(x=>String(x).padStart(2,"0")).join(":");
+let width=1, minute=59, hours=8;
 const panels=[];
 function options(id,items,preferred){
   const el=$(id);
@@ -133,6 +138,11 @@ function inspect(index){
     p.read.innerHTML="<span>第 <b>"+label+"</b> 分钟</span><span>开 "+signed(o)+"　高 "+signed(h)+
       "　低 "+signed(l)+"　收 "+signed(c)+"</span><span style='color:"+tone(c-o)+"'><b>"+
       signed(c-o)+" 跳</b> ("+signed((c-o)*100/(p.open+o))+"%)</span><span>"+number(v)+" 手</span>";
+    if(p.sources){
+      const [day,contract,first,offset]=p.sources[Math.floor(minute/5)];
+      const time=width===1?clock(first+minute%5):clock(first)+"–"+clock(first+4);
+      p.origin.textContent="历史来源　"+dates(day)+"　"+contract+"　"+time+"　原收 "+number(p.open+c-offset)+"　平移 "+signed(offset)+" 跳";
+    }
   }
 }
 function bounds(rows){
@@ -176,9 +186,21 @@ function settings(p,all){
 }
 function paint(){
   const code=$("code").value, arm=$("arm").value, real=marketHours.real[code];
-  const sample=Number($("sample").value), index=$("seed").selectedIndex*8+$("hour").selectedIndex;
+  const sample=Number($("sample").value), index=$("seed").selectedIndex*hours+$("hour").selectedIndex;
   for(const p of panels){
-    const packed=p.key==="real"?real.hours[sample]:marketHours.simulation[p.key][arm][code][index];
+    const base=p.key==="ladder"&&marketHours.simulation.shape;
+    const which=base?($("random").checked?"random":"network"):arm;
+    if(base){
+      const title=$("random").checked?"随机历史 · 直接接续":"旧版混合市场 · 撮合";
+      p.chart.getDom().closest("article").querySelector("h2").textContent=title;
+      p.chart.getDom().setAttribute("aria-label",title+"的 K 线与成交量");
+    }
+    const packed=p.key==="real"?real.hours[sample]:marketHours.simulation[p.key][which][code][index];
+    if(marketHours.sources){
+      p.sources=marketHours.sources[base?which:p.key+"_"+which]?.[code][index];
+      p.origin.textContent=p.key==="real"?"真实样本　"+dates(real.dates[sample]):"原网络按订单撮合，无接续片段";
+      p.origin.hidden=false;
+    }
     p.open=packed[0];
     p.rows=groupBars(packed,width);
     p.stats.innerHTML=metrics(p.rows);
@@ -189,7 +211,7 @@ function paint(){
   $("prevReal").disabled=!sample;
   $("nextReal").disabled=sample+1===real.hours.length;
   $("prevSim").disabled=!index;
-  $("nextSim").disabled=index+1===marketHours.count*8;
+  $("nextSim").disabled=index+1===marketHours.count*hours;
   $("source").textContent="真实样本来自 2026 年 10 月冻结主力合约快照 causal-main-20261108-v1。"+
     names[code]+"每跳 "+number(real.tick)+"，共 "+real.hours.length+" 个连续交易的完整小时，按交易日和时段顺序编号，跳过每段首分钟。";
 }
@@ -204,15 +226,35 @@ function sampleList(){
 function initialize(){
   const sims=marketHours.simulation;
   $("warm").textContent=number(marketHours.warm);
-  const keys=["real",...["ladder","macd","ladder_near"].filter(k=>sims[k])];
+  hours=marketHours.hours||8;
+  const keys=["real",...["shape","retrieval","ladder","activity","retrieval_random","macd","ladder_near"].filter(k=>sims[k])];
+  if(sims.shape){
+    document.title=document.querySelector("h1").textContent="从同一段旧模拟行情接出七小时";
+    $("armName").textContent="检索条件";
+    $("baseline").hidden=false;
+    $("random").onchange=paint;
+    names.ladder="旧版混合市场 · 撮合";
+    $("design").textContent="使用旧版混合市场预热后第 37–60 分钟作为共同起点。这里选取第 61–480 分钟，旧版继续撮合，另两组每 5 分钟接入一个真实案例。候选均来自 2026 年 1–9 月，观察到的价格间隔与开局相同。随机对照取自同一库。三个模拟面板同步切换时段，真实样本单独选择。";
+    document.querySelector(".note").textContent="每小时从 0 跳起算，图上以前收为开盘。移动光标可查历史交易日、合约、时刻、原收盘价和价格平移量。成交量保留原值。红涨绿跌。勾选随机对照可替换左下角的旧版模拟。";
+  }
+  if(sims.retrieval){
+    document.title=document.querySelector("h1").textContent="历史案例进入订单簿以后";
+    names.ladder="神经网络 · ATR 分档";
+    $("policies").textContent="案例组按已完成的量价找历史计划，随机组从同一案例库随机抽取。三个模拟组的 K 线都由撮合形成。";
+  }
+  if(sims.shape||sims.retrieval){
+    const link=document.createElement("a");
+    link.href="../retail-retrieval/index.html";link.textContent="回到历史片段检索";
+    document.querySelector(".controls").prepend(link);
+  }
   for(const [i,key] of keys.entries()){
     const el=document.createElement("article");
     el.style.setProperty("--color",colors[i]);
     el.innerHTML='<div class="title"><h2>'+names[key]+'</h2><div class="stats"></div></div>'+
-      '<div class="read"></div><div class="plot" role="img" aria-label="'+names[key]+'的 K 线与成交量"></div>';
+      '<div class="read"></div><div class="origin" hidden></div><div class="plot" role="img" aria-label="'+names[key]+'的 K 线与成交量"></div>';
     $("panels").appendChild(el);
     const plot=el.querySelector(".plot"),chart=echarts.init(plot);
-    panels.push({key,chart,stats:el.querySelector(".stats"),read:el.querySelector(".read")});
+    panels.push({key,chart,stats:el.querySelector(".stats"),read:el.querySelector(".read"),origin:el.querySelector(".origin")});
     new ResizeObserver(()=>chart.resize()).observe(plot);
     chart.on("updateAxisPointer",event=>{
       const index=event.axesInfo?.find(a=>a.axisDim==="x")?.value;
@@ -221,9 +263,9 @@ function initialize(){
   }
   echarts.connect(panels.map(p=>p.chart));
   options("code",Object.keys(marketHours.real).map(k=>[k,names[k]]),"p");
-  options("arm",Object.keys(sims.ladder).map(k=>[k,names[k]||k]),"private");
+  options("arm",Object.keys(sims.shape||sims.ladder).map(k=>[k,names[k]||k]),sims.shape?"anchor":"private");
   options("seed",Array.from({length:marketHours.count},(_,i)=>[i+marketHours.firstSeed,String(i+marketHours.firstSeed)]));
-  options("hour",Array.from({length:8},(_,i)=>[i,(60*i+1)+"–"+(60*i+60)+" 分钟"]));
+  options("hour",Array.from({length:hours},(_,i)=>[i,sims.shape?"接续第 "+(i+1)+" 小时":(60*i+1)+"–"+(60*i+60)+" 分钟"]));
   $("code").onchange=sampleList;
   $("typical").onclick=sampleList;
   for(const id of ["arm","sample","seed","hour","scale","vol"])$(id).onchange=paint;
@@ -240,17 +282,22 @@ function initialize(){
       paint();
     };
     $(id+"Sim").onclick=()=>{
-      const pos=clamp($("seed").selectedIndex*8+$("hour").selectedIndex+delta,marketHours.count*8-1);
-      $("seed").selectedIndex=Math.floor(pos/8);
-      $("hour").selectedIndex=pos%8;
+      const pos=clamp($("seed").selectedIndex*hours+$("hour").selectedIndex+delta,marketHours.count*hours-1);
+      $("seed").selectedIndex=Math.floor(pos/hours);
+      $("hour").selectedIndex=pos%hours;
       paint();
     };
   }
   sampleList();
 }
-if(typeof marketHours==="undefined"||typeof echarts==="undefined"){
+function failed(){
   $("error").textContent="找不到内置图表库或样本文件。请将本页与仓库中的 markets.js 和 tools/debugger/vendor 一起打开。";
-}else initialize();
+}
+const data=document.createElement("script");
+data.src=location.search==="?retrieval"?"../retail-retrieval/markets.js":location.search==="?paths"?"../retail-retrieval/paths.js":"markets.js";
+data.onload=()=>{if(typeof marketHours==="undefined"||typeof echarts==="undefined")failed();else initialize();};
+data.onerror=failed;
+document.body.append(data);
 </script>
 </body>
 </html>

@@ -330,7 +330,7 @@ def report(args):
                 "run": {
                     k: v
                     for k, v in cfg.items()
-                    if k not in ("binary", "dest", "models")
+                    if k not in ("binary", "dest", "models", "cases")
                 }
             }
             boot[name] = {}
