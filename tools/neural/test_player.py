@@ -8,6 +8,8 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.trading_world import player
@@ -15,9 +17,15 @@ from tools.trading_world import player
 
 class BridgeTests(unittest.TestCase):
     def test_live_presets_match_batch_jobs(self):
-        import horizon_run
-
+        from tools.neural import horizon_run
         from tools.trading_world import scenario
+
+        # The CLI checks file presence. This test never opens the archive.
+        book = Path(self.enterContext(TemporaryDirectory()))
+        for code in scenario.CODES:
+            for suffix in ("json", "sessions.json"):
+                (book / f"{code}.{suffix}").touch()
+        presets = []
 
         for mode in scenario.MODES:
             args = horizon_run.parse(
@@ -25,7 +33,7 @@ class BridgeTests(unittest.TestCase):
                     "unused",
                     "--plans",
                     "--cases",
-                    str(player.BOOK),
+                    str(book),
                     "--warm",
                     "4680",
                     "--arms",
@@ -36,12 +44,70 @@ class BridgeTests(unittest.TestCase):
                     *map(str, scenario.flags(scenario.preset(mode))),
                 ]
             )
+            presets.append(args)
             for code in scenario.CODES:
                 scene = player.Scenario(code, 111001, mode)
                 self.assertEqual(
                     scene.job(), horizon_run.spec(code, "private", scene.seed, 1, args)
                 )
                 self.assertEqual(scene.job(audit=True), {**scene.job(), "audit": True})
+
+        trials = horizon_run.requested_trials("p", "private", 111001, (1, -1), presets)
+        self.assertEqual(
+            [(o.volume_clock, j["direction"], j["volume_clock"]) for o, j in trials],
+            [(mode, side, mode) for side in (1, -1) for mode in scenario.MODES],
+        )
+
+    def test_opening_changes_are_versioned_and_product_scoped(self):
+        with patch.object(player, "Worker") as spawn:
+            original = player.Scenario()
+            initial = spawn.return_value
+            initial.send.return_value = {"warm": []}
+            desk = player.Desk("lab", original)
+            _, start = desk.handle()
+
+            update = {"op": "new", "code": "p", "seed": 2, "mode": "quantile"}
+            change = {"version": start["version"], "cmd": update}
+            status, result = desk.handle(change)
+            self.assertEqual(status, 200)
+            self.assertNotEqual(start["version"], result["version"])
+            initial.send.assert_called_with(
+                {"op": "restart", "seed": 2, "mode": "quantile"}
+            )
+            self.assertEqual(desk.handle(change)[0], 409)
+            self.assertEqual(desk.scenario, player.Scenario("p", 2, "quantile"))
+            spawn.assert_called_once_with("lab", original)
+
+            def switch(**values):
+                return desk.handle(
+                    {"version": result["version"], "cmd": dict(update, **values)}
+                )
+
+            with self.assertRaises(ValueError):
+                switch(mode="sampled")
+            with self.assertRaises(ValueError):
+                switch(op="restart")
+            initial.send.return_value = {"error": "rejected"}
+            with self.assertRaises(RuntimeError):
+                switch(seed=3)
+            replacement = spawn.return_value = unittest.mock.Mock()
+            replacement.send.side_effect = RuntimeError("missing data")
+            with self.assertRaises(RuntimeError):
+                switch(code="v")
+            replacement.close.assert_called_once()
+            initial.close.assert_not_called()
+            self.assertIs(desk.worker, initial)
+            self.assertEqual(desk.version, result["version"])
+            self.assertEqual(desk.scenario, player.Scenario("p", 2, "quantile"))
+
+            fresh = spawn.return_value = unittest.mock.Mock()
+            fresh.send.return_value = {"warm": []}
+            self.assertEqual(switch(code="v")[0], 200)
+            initial.close.assert_called_once()
+            self.assertIs(desk.worker, fresh)
+            self.assertEqual(desk.scenario, player.Scenario("v", 2, "quantile"))
+            desk.close()
+            fresh.close.assert_called_once()
 
     def test_zero_percent_is_not_an_omitted_default(self):
         from tools.trading_world import scenario
@@ -157,21 +223,28 @@ class SimulationTests(unittest.TestCase):
         ]:
             with self.subTest(code=code, mode=mode):
                 scene = player.Scenario(code, 111001, mode)
-                folder = {
-                    "parent": "link-parent",
-                    "rolling": "study-rolling",
-                    "quantile": "rank-quantile",
-                }[mode]
-                path = player.BOOK.parent / folder / f"{code}-private-111001-+1.json.gz"
-                with gzip.open(path) as f:
-                    archive = json.load(f)
-                self.assertEqual(scene.job(), archive["job"])
-                expected = [row["bar"] for row in archive["idle"]]
+                expected = self.archive(scene)
                 worker = player.Worker(player.BIN, scene)
                 try:
                     self.simulate(worker.send, scene, expected)
                 finally:
                     worker.close()
+
+    def archive(self, scene):
+        folder = {
+            "parent": "link-parent",
+            "rolling": "study-rolling",
+            "quantile": "rank-quantile",
+        }[scene.mode]
+        path = (
+            player.BOOK.parent
+            / folder
+            / f"{scene.code}-private-{scene.seed}-+1.json.gz"
+        )
+        with gzip.open(path) as f:
+            archive = json.load(f)
+        self.assertEqual(scene.job(), archive["job"])
+        return [row["bar"] for row in archive["idle"]]
 
     def simulate(self, send, scene, expected):
         start = send(scene.job(audit=True))
@@ -259,6 +332,44 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(end["account"]["position"], partial["account"]["position"])
             self.assertEqual(end["account"]["reserved"], 0)
 
+            self.check_switches(send, start)
+
+    def check_switches(self, send, start):
+        def restart(seed, mode):
+            return send({"op": "restart", "seed": seed, "mode": mode})
+
+        # Invalid restarts cannot consume a tick or erase a live position.
+        before = send({"op": "state"})
+        for seed, mode in [(0, "parent"), (2**31, "parent"), (1, "sampled"), (1, "x")]:
+            self.assertIn("error", restart(seed, mode))
+        self.assertTrue(before == send({"op": "state"}))
+        del before
+
+        for mode in ("parent", "quantile", "rolling", "parent"):
+            with self.subTest(restart=mode):
+                scene = player.Scenario(mode=mode)
+                self.assertTrue(start == restart(scene.seed, scene.mode))
+                bars = []
+                for _ in range(48):
+                    state = send({"op": "advance", "steps": 1200})
+                    self.assertEqual(state["idle"], state["live"])
+                    bars[state["bar_from"] :] = state["live"]
+                self.assertEqual(list(minutes(bars)), self.archive(scene))
+
+        # A new seed must regenerate all history, even on the same worker.
+        changed = player.Scenario(seed=111002, mode="rolling")
+        different = restart(changed.seed, changed.mode)
+        self.assertTrue(different["warm"] != start["warm"])
+        other = player.Worker(player.BIN, changed)
+        try:
+            self.assertTrue(different == other.send(changed.job(audit=True)))
+            for steps in (73, 119, 1200):
+                cmd = {"op": "advance", "steps": steps}
+                self.assertEqual(send(cmd), other.send(cmd))
+            self.assertTrue(different == send({"op": "reset"}))
+        finally:
+            other.close()
+
     def check_late_fork(self, send):
         # Force a first order on either side of ten-second, minute and
         # 30-minute boundaries. Compare every visible control candle with
@@ -266,7 +377,7 @@ class SimulationTests(unittest.TestCase):
         for split in [1, 19, 20, 73, 119, 120, 121, 3599, 3600, 3601]:
             with self.subTest(split=split):
 
-                def seek():
+                def seek(split=split):
                     state = send({"op": "reset"})
                     while state["step"] < split:
                         state = send(

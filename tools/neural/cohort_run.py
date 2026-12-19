@@ -91,7 +91,7 @@ def simulate(args, variants, n, seed, *extra, codes=None, live=False):
         )
     for options in groups.values():
         print("Running", *(x.dest.name for x in options), flush=True)
-        horizon_run.launch(options)
+        horizon_run.launch(options, share_directions=not args.separate)
 
 
 def compare(args, variants, label, repeats):

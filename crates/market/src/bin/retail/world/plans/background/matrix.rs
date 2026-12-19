@@ -16,6 +16,9 @@ fn prefix(job: Job) -> Result<Job> {
         "matrix requires the same complete retrieval prefix"
     );
     Ok(Job {
+        // Direction belongs to the experimental pilot. During warm-up
+        // that seat is always idle. No other participant reads its sign.
+        direction: 1,
         coupling: None,
         volume_clock: None,
         rephase: false,
@@ -32,6 +35,43 @@ fn prefix(job: Job) -> Result<Job> {
     })
 }
 
+impl<'a> Market<'a, Agents<'a>> {
+    /// Only the pristine opening may be reconfigured, never either live
+    /// branch. Every native plan has expired at this exact boundary.
+    pub(in super::super::super) fn try_configure_opening(
+        &mut self,
+        cases: &'a Cases,
+        job: Job,
+    ) -> Result<bool> {
+        ensure!(
+            self.s.elapsed == self.job.warm,
+            "cannot replace a live background"
+        );
+        // Non-standard player jobs can still start a fresh warm-up. A
+        // matrix, in contrast, requires a common prefix for every branch.
+        let (Ok(old), Ok(new)) = (prefix(self.job), prefix(job)) else {
+            return Ok(false);
+        };
+        if old != new {
+            return Ok(false);
+        }
+        let mut bg = Agents::historical(cases, job)?;
+        let config = job.config()?;
+        // Preserve the four independent search histories, calendar positions
+        // of the closed candles, and random streams. Discard expired orders.
+        bg.windows = std::mem::take(&mut self.bg.windows);
+        bg.candles = self.bg.candles.clone();
+        bg.cursors = self.bg.cursors;
+        std::mem::swap(&mut bg.rng, &mut self.bg.rng);
+        self.bg = bg;
+        self.job = job;
+        self.s.config = config;
+        // Only adjusts the unused extra seats for deadline makers.
+        self.bg.setup(&mut self.s.w);
+        Ok(true)
+    }
+}
+
 pub(in super::super::super) fn matrix(
     m: &Model,
     activity: &Activity,
@@ -42,29 +82,17 @@ pub(in super::super::super) fn matrix(
         .first()
         .ok_or_else(|| anyhow::anyhow!("empty matrix"))?;
     let warm = prefix(first)?;
-    let key = serde_json::to_value(warm)?;
     for &job in jobs {
-        ensure!(
-            serde_json::to_value(prefix(job)?)? == key,
-            "incompatible warm-up jobs"
-        );
+        ensure!(prefix(job)? == warm, "incompatible warm-up jobs");
     }
     let idle = Agents::historical(cases, warm)?;
     let base = Market::build(m, activity, warm, idle)?;
-    // At this boundary every native plan and every outstanding order of
-    // a cohort has expired. Preserve the accounts and the regular order book.
     for &job in jobs {
         let mut branch = base.fork();
-        let mut bg = Agents::historical(cases, job)?;
-        bg.windows = branch.bg.windows;
-        bg.candles = branch.bg.candles;
-        bg.cursors = branch.bg.cursors;
-        bg.rng = branch.bg.rng;
-        branch.bg = bg;
-        branch.job = job;
-        branch.s.config = job.config()?;
-        // Only adds unused seats when deadline makers are enabled.
-        branch.bg.setup(&mut branch.s.w);
+        ensure!(
+            branch.try_configure_opening(cases, job)?,
+            "incompatible warm-up jobs"
+        );
         let out = if job.paired {
             compare(&branch)?
         } else {
@@ -101,6 +129,25 @@ mod tests {
             serde_json::to_value(prefix(base)?)?,
             serde_json::to_value(prefix(Job { retail: N, ..tasks })?)?
         );
+        assert!(
+            prefix(base)?
+                == prefix(Job {
+                    direction: -1,
+                    ..base
+                })?
+        );
+        assert!(
+            prefix(base)?
+                != prefix(Job {
+                    seed: base.seed + 1,
+                    ..base
+                })?
+        );
+        assert!(prefix(Job {
+            direction: 0,
+            ..base
+        })
+        .is_err());
         assert!(prefix(Job { warm: 4710, ..base }).is_err());
         assert!(prefix(Job {
             execution: Some(Rule::Original),

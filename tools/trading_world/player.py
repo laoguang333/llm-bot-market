@@ -95,6 +95,17 @@ class Desk:
         self.version = None
 
     def start(self, scenario):
+        if self.worker and self.scenario.code == scenario.code:
+            # The worker owns an immutable product archive and a pristine
+            # opening. Never reuse the branches in which the user traded.
+            state = self.worker.send(
+                {"op": "restart", "seed": scenario.seed, "mode": scenario.mode}
+            )
+            if "warm" not in state:
+                raise RuntimeError("切换场景失败，请重新构建 retail-lab")
+            self.scenario = scenario
+            self.version = secrets.token_hex(12)
+            return state
         candidate = Worker(self.binary, scenario)
         try:
             state = candidate.send(scenario.job(self.audit))

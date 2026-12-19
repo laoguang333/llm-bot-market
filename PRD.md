@@ -1,6 +1,6 @@
 # LLM Bot Market 产品需求文档（v2）
 
-> 本版描述早期股票对抗场景。第 1 节中“我们不按真实行情去设计 bot”的约定适用于该场景。当前期货模拟的背景 bot、韭菜 bot 与玩家分工见[交易世界设计](docs/trading-world.md)。
+> 本版描述早期股票对抗场景。第 1 节中“我们不按真实行情去设计 bot”的约定适用于该场景。当前 Tier 0 期货交易世界的目标和角色分工见[交易世界设计](docs/trading-world.md)，开发入口见[运行与架构](docs/trading-world-engine.md)。
 
 2026-10-17 · 依据：项目线程里与 nillouise 确认的设计。本版取代仓库里的 Python 原型（只作为规则草图保留参考）。
 

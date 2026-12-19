@@ -9,7 +9,7 @@ const D: usize = 40;
 type Input = [f32; D];
 type Scores = [f32; K];
 
-#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub(in super::super) enum Policy {
     Local,

@@ -1,7 +1,7 @@
 //! Demand-driven, local player session. No wall clock and no lookahead.
 //! Account zero is the external seat already used by the pressure tests.
 use super::*;
-use plans::background::{Agents, Cases};
+use plans::background::{Agents, Cases, VolumeClock};
 
 const END: usize = 480 * 120;
 const BAR: usize = 20; // half-second slots per ten-second candle
@@ -12,6 +12,7 @@ const MAX_ADVANCE: usize = 10 * 120;
 enum Command {
     State,
     Reset,
+    Restart { seed: u64, mode: VolumeClock },
     Advance { steps: usize },
     Order { signed: i64, limit: i64, rest: bool },
     Close { limit: i64 },
@@ -402,7 +403,7 @@ impl<'a> Game<'a> {
                 self.player.cancel(w, self.step, Status::Canceled)?;
                 Ok(0)
             }
-            Command::State | Command::Reset => unreachable!(),
+            Command::State | Command::Reset | Command::Restart { .. } => unreachable!(),
         }
     }
 
@@ -502,9 +503,13 @@ pub(crate) fn run(root: &Path, code: &str, dir: &Path) -> Result<()> {
     );
     let (m, activity) = load_models(root, code)?;
     let cases = Cases::load(dir, code)?;
-    let bg = Agents::historical(&cases, j)?;
-    let mut warm = Chart::default();
-    let base = Market::warm(&m, &activity, j, bg, &mut warm)?;
+    let prepare = |job| -> Result<_> {
+        let bg = Agents::historical(&cases, job)?;
+        let mut warm = Chart::default();
+        let base = Market::warm(&m, &activity, job, bg, &mut warm)?;
+        Ok((base, warm))
+    };
+    let (mut base, mut warm) = prepare(j)?;
     let mut game = Game::new(&base);
     println!("{}", game.snapshot(Cursor::default(), Some(&warm))?);
     for line in lines {
@@ -514,6 +519,32 @@ pub(crate) fn run(root: &Path, code: &str, dir: &Path) -> Result<()> {
             Ok(Command::Reset) => {
                 game = Game::new(&base);
                 game.snapshot(Cursor::default(), Some(&warm))?
+            }
+            Ok(Command::Restart { seed, mode }) => {
+                // A worker owns exactly one product. Only this product's
+                // immutable library can survive a seed change.
+                if !(1..=i32::MAX as u64).contains(&seed)
+                    || !matches!(
+                        mode,
+                        VolumeClock::Parent | VolumeClock::Rolling | VolumeClock::Quantile
+                    )
+                    || base.job.volume_clock.is_none()
+                {
+                    json!({"error":"无效的新局参数"}).to_string()
+                } else {
+                    let job = Job {
+                        seed,
+                        volume_clock: Some(mode),
+                        ..base.job
+                    };
+                    if job != base.job
+                        && (seed != base.job.seed || !base.try_configure_opening(&cases, job)?)
+                    {
+                        (base, warm) = prepare(job)?;
+                    }
+                    game = Game::new(&base);
+                    game.snapshot(Cursor::default(), Some(&warm))?
+                }
             }
             Ok(cmd) => {
                 let cursor = game.cursor();

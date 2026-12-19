@@ -33,6 +33,8 @@ python -B -m tools.trading_world play --open
 | 新开一局 | 可改品种、种子和成交量方案。支持棕榈油、PVC、塑料、聚丙烯、沥青。单局 8 小时模拟时间。 |
 | 导出本局 | 保存 JSON，含参数、账户、委托、逐笔成交及两条从开局开始的 10 秒行情。只供复盘分析，当前没有存档导入功能。 |
 
+**重来和换局。** 同一品种、同一种子切换量能方案时，复用开局前 4,680 分钟，不带入上一局的委托、成交或持仓。换种子会重新生成预热行情。换品种会装入另一套历史库。如需保留实验，先导出本局。
+
 **两条路径。** 第一次下单前，两条路径共用已经发生的行情。第一笔有效委托进入市场前，程序复制当时的盘口、账户、半根 K 线、计划进度和随机数状态。之后两盘推进相同的模拟时间。无玩家盘不接收你的订单，独立产生新计划和成交。页面只展示已经发生的部分。价差包含干预后各方的后续反应，单次价差无法单独证明某种行为动机。成交中的「背景组、普通交易者、做市组」来自实际对手账户类别。完整的逼空、FOMO 等行为体系仍在建设，见[交易世界设计](trading-world.md)。
 
 **图表。** 按成交带记录原始手数。每根 K 线从前一收盘价起算，图上时间标注区间起点。形成中的 K 线仅含已发生的成交。页面用本地 ECharts 绘制 K 线、量柱、十字线和缩放，自行聚合周期、计算 MACD 并对齐两条行情。MACD 用所选周期的收盘价，DIF 为 EMA12 减 EMA26，DEA 为 DIF 的 EMA9，柱高为两者差值的两倍。计算使用完整预热历史，图中最多回看局前 600 根及本局全部行情。三角按同根同向的实际成交加权均价显示，蓝线标当前持仓均价。金色虚线表示无玩家盘各根收盘价，顶部价差按两盘最新成交价计算。
@@ -53,12 +55,9 @@ python -B -m tools.trading_world play --code p --seed 111001 --mode parent --ope
 
 `parent` 继承父案例的成交量节奏，`quantile` 保留时点并做量级分位校正，`rolling` 使用连续时段。三个方案均走同一套四周期检索和分组执行逻辑，使用相同的玩家操作方式。
 
-开发验证时可用 `--audit` 启用额外的账本、队列和成交校验。默认不执行审计。下列最后一项还要求已构建 release 版本并保留 `link-parent`、`rank-quantile` 和 `study-rolling` 的种子 111001 对照文件。
+手动盘加上 `--audit` 可启用额外的账本、队列和成交校验。基础测试无需案例库。第二条命令会构建 release 并对照五个品种，需保留 `link-parent`、`rank-quantile` 和 `study-rolling` 的种子 111001 实验存档。
 
 ```powershell
-node --test tools/player/chart.test.js
-python -B tools/neural/test_player.py
-$env:RETAIL_PLAYER_AUDIT='1'
-python -B tools/neural/test_player.py
-Remove-Item Env:RETAIL_PLAYER_AUDIT
+python -B -m tools.trading_world check
+python -B -m tools.trading_world check --audit
 ```

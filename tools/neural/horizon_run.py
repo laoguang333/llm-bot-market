@@ -167,6 +167,10 @@ def verify(w):
     assert w["without_fifth"][0]["bar"][0] == w["live"][259]["bar"][3]
 
 
+def requested_trials(code, arm, seed, sides, options):
+    return [(o, spec(code, arm, seed, side, o)) for side in sides for o in options]
+
+
 def run_batch(batch):
     # One process per batch so a large, read-only case index can be reused.
     # Each line creates one world. An optional group shares only the warm-up.
@@ -186,13 +190,15 @@ def run_batch(batch):
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err
         ) as proc,
     ):
-        for c, arm, seed, side, _ in batch:
+        for c, arm, seed, sides, _ in batch:
             assert c == code
-            requests = [spec(code, arm, seed, side, option) for option in options]
+            trials = requested_trials(code, arm, seed, sides, options)
+            requests = [job for _, job in trials]
             request = requests[0] if len(requests) == 1 else requests
             proc.stdin.write((json.dumps(request) + "\n").encode())
             proc.stdin.flush()
-            for option, job in zip(options, requests, strict=True):
+            for option, job in trials:
+                side = job["direction"]
                 line = proc.stdout.readline()
                 if not line:
                     err.seek(0)
@@ -483,7 +489,7 @@ def parse(argv=None):
     return a
 
 
-def launch(options):
+def launch(options, *, share_directions=False):
     a = options[0]
     n = a.workers
     if len({x.dest.resolve() for x in options}) != len(options):
@@ -507,12 +513,15 @@ def launch(options):
         ):
             raise ValueError("incompatible comparison settings")
         option.dest.mkdir(exist_ok=True, parents=True)
+    # Keep opposite interventions on the same worker when they share
+    # a validated idle prefix. Their output files remain independent.
+    sides = [tuple(a.side)] if share_directions else [(s,) for s in a.side]
     jobs = [
-        (c, arm, k, s, options)
+        (c, arm, k, group, options)
         for k in range(a.seed, a.seed + a.count)
         for c in a.codes
         for arm in a.arms
-        for s in a.side
+        for group in sides
     ]
     start = time.monotonic()
     batches = []
@@ -524,8 +533,11 @@ def launch(options):
         for f in [pool.submit(run_batch, b) for b in batches]:
             f.result()
     seconds = time.monotonic() - start
+    count = sum(len(s) for _, _, _, s, _ in jobs)
     for option in options:
-        manifest = {**vars(option), "seconds": seconds, "jobs": len(jobs)}
+        manifest = {**vars(option), "seconds": seconds, "jobs": count}
+        if share_directions and len(a.side) > 1:
+            manifest["shared_directions"] = list(a.side)
         if len(options) > 1:
             manifest["shared_trial_seconds"] = True
             manifest["shared_prefix_with"] = [
@@ -535,7 +547,7 @@ def launch(options):
             json.dumps(manifest, default=str, indent=2), "utf8"
         )
     print(
-        len(jobs),
+        count,
         "markets x",
         len(options),
         "variants",
