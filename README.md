@@ -1,5 +1,19 @@
 # llm-bot-market
 
+## 交易世界要研究什么
+
+**让玩家在模拟市场里发掘和验证操盘手法。** 当前期货交易世界（`retail-lab`）围绕三种角色设计。
+
+| 角色 | 要回答的问题 |
+|---|---|
+| 背景 bot · 拟合市场表象 | 没有玩家介入时，行情能否自然呈现接近真实市场的 K 线、成交量和流动性？ |
+| 韭菜 bot · 拟合市场里象 | 同样一根大阳线，谁因害怕踏空而追涨，谁因空头亏损扩大而被迫回补，谁仍选择观望？ |
+| 玩家 · 研究操盘技巧 | 如何利用这两类 bot 的流动性和行为反应？算上交易成本和退出风险，手法还能否奏效？ |
+
+[交易世界设计与分层验证](docs/trading-world.md) · [市场回放](docs/retail-cohorts/index.html) · [玩家介入前后对照](docs/retail-cohorts/index.html#view-impact)
+
+## 实验与场景
+
 [四周期交易实验](docs/retail-cohorts/index.html)比较独立检索、逐层筛选、同一段历史和偏离后重搜。[案例检索](docs/retail-cohorts/index.html#view-search)能并排查看 120 根量价与 MACD。[玩家冲击](docs/retail-cohorts/index.html#view-impact)和[执行与评分](docs/retail-cohorts/index.html#view-tasks)从同一盘口回放，能查到每一笔限时任务的成交价。[连续放量](docs/retail-cohorts/index.html#view-stability)可追到每半小时选中的历史合约，比较父案例原量、分位校正和实际成交。共同放量时段只影响需求，价格由订单簿撮合。[实验报告与复现命令](docs/retail-cohorts/results.md)
 
 [四周期检索与盘口回放](docs/retail-trajectory/index.html)可比较旧版、新版与真实市场，也可以在[同一盘口切换买卖冲击](docs/retail-trajectory/index.html#case)。每组按自己的 120 根已收盘 K 线和 MACD 重搜案例，提前决定四项买卖预算。玩家订单直接参与撮合。[大单反馈](docs/retail-trajectory/index.html#feedback)可以分开看更新起价、重新检索和跳过一轮带来的差异。[实验报告](docs/retail-trajectory/results.md)分别检验计划、成交与最终走势。

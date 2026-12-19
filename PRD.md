@@ -1,5 +1,7 @@
 # LLM Bot Market 产品需求文档（v2）
 
+> 本版描述早期股票对抗场景。第 1 节中“我们不按真实行情去设计 bot”的约定适用于该场景。当前期货模拟的背景 bot、韭菜 bot 与玩家分工见[交易世界设计](docs/trading-world.md)。
+
 2026-10-17 · 依据：项目线程里与 nillouise 确认的设计。本版取代仓库里的 Python 原型（只作为规则草图保留参考）。
 
 > **参考说明**：很多设计可以直接参考 [stock-trade-simulation](https://github.com/laoguang333/stock-trade-simulation)（下称 STS）的实现和文档，包括 Rust workspace 结构、TOML 场景、整数结算与核账、个人 tick 调度与落后跳过、信息分批披露、组合股息、离线 HTML 报告和典型事实检查。各节末尾的"参考 STS"列出对应位置，第 13 节有汇总表。参考的是做法和经验，不是依赖：本项目是独立 workspace，不引用 STS 的 crate，也不继承它的做市商、阶梯额度和集合竞价规则。
