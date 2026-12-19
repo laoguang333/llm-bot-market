@@ -124,11 +124,67 @@ class BridgeTests(unittest.TestCase):
             fresh = spawn.return_value = unittest.mock.Mock()
             fresh.snapshot.return_value = b'{"warm":[]}\n'
             self.assertEqual(switch(code="v")[0], 200)
+            # Reset failed on the original child. Never cache a live game.
+            initial.snapshot.assert_called_with({"op": "reset"})
             initial.close.assert_called_once()
+            self.assertIsNone(desk.previous)
             self.assertIs(desk.worker, fresh)
             self.assertEqual(desk.scenario, player.Scenario("v", 2, "quantile"))
             desk.close()
             fresh.close.assert_called_once()
+
+    def test_only_previous_product_is_kept_and_always_restarted(self):
+        def worker():
+            item = unittest.mock.Mock()
+            item.snapshot.return_value = b'{"warm":[]}\n'
+            return item
+
+        p, v, l, replacement = (worker() for _ in range(4))
+        with patch.object(
+            player, "Worker", side_effect=[p, v, l, replacement]
+        ) as spawn:
+            desk = player.Desk("lab", player.Scenario(), audit=True)
+            self.addCleanup(desk.close)
+            _, start = desk.handle()
+
+            def change(code, seed=111001, mode="parent"):
+                cmd = {"op": "new", "code": code, "seed": seed, "mode": mode}
+                self.assertEqual(
+                    desk.handle({"version": desk.version, "cmd": cmd})[0], 200
+                )
+
+            change("v")
+            p.snapshot.assert_called_with({"op": "reset"})
+            self.assertEqual(desk.previous, ("p", p))
+            change("p", 99, "rolling")
+            self.assertIs(desk.worker, p)
+            p.snapshot.assert_called_with(
+                {"op": "restart", "seed": 99, "mode": "rolling"}
+            )
+            v.snapshot.assert_called_with({"op": "reset"})
+            self.assertEqual(spawn.call_count, 2)
+            self.assertEqual(
+                desk.handle({"version": start["version"], "cmd": {"op": "reset"}})[0],
+                409,
+            )
+            change("l")
+            v.close.assert_called_once()
+            p.close.assert_not_called()
+            self.assertEqual(desk.previous, ("p", p))
+
+            # A dead idle worker falls back to a fresh copy of its product.
+            p.snapshot.side_effect = RuntimeError("process exited")
+            change("p")
+            p.close.assert_called_once()
+            self.assertIs(desk.worker, replacement)
+            replacement.snapshot.assert_called_once_with(
+                player.Scenario().job(audit=True)
+            )
+            self.assertEqual(desk.previous, ("l", l))
+            desk.close()
+            desk.close()
+            l.close.assert_called_once()
+            replacement.close.assert_called_once()
 
     def test_zero_percent_is_not_an_omitted_default(self):
         from tools.trading_world import scenario
@@ -236,6 +292,36 @@ class SimulationTests(unittest.TestCase):
     def setUpClass(cls):
         if os.name == "nt":
             player.windows_build_budget()
+
+    def test_product_round_trip_cannot_resume_a_traded_market(self):
+        desk = player.Desk(player.BIN, player.Scenario(), audit=True)
+        self.addCleanup(desk.close)
+
+        def send(cmd):
+            status, body = desk.handle({"version": desk.version, "cmd": cmd}, raw=True)
+            self.assertEqual(status, 200)
+            return body["state"]
+
+        _, first = desk.handle(raw=True)
+        initial = first["state"]
+        worker = desk.worker
+        last = json.loads(initial)["last"]
+        clean = send({"op": "advance", "steps": 1199})
+        send({"op": "reset"})
+        traded = send({"op": "order", "signed": 500, "limit": last + 50, "rest": False})
+        self.assertGreater(traded["account"]["position"], 0)
+        bid = send({"op": "order", "signed": 50, "limit": last - 60, "rest": True})
+        self.assertEqual(bid["orders"][-1]["status"], "open")
+
+        change = {"op": "new", "seed": 111001, "mode": "parent"}
+        other = send(dict(change, code="bu"))
+        self.assertNotEqual(initial, other)
+        self.assertNotEqual(desk.worker, worker)
+        self.assertEqual(worker.snapshot({"op": "state"}), initial)
+        self.assertEqual(send(dict(change, code="p")), initial)
+        self.assertIs(desk.worker, worker)
+        self.assertNotEqual(first["version"], desk.version)
+        self.assertEqual(send({"op": "advance", "steps": 1199}), clean)
 
     def test_shared_openings_match_four_independent_impulse_experiments(self):
         from tools.neural import horizon_run

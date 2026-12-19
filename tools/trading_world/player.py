@@ -106,25 +106,46 @@ class Desk:
         self.scenario = scenario
         self.audit = audit
         self.worker = None
+        self.previous = None
         self.lock = threading.Lock()
         self.version = None
 
+    def _other_product(self, scenario, restart):
+        # Hold at most two archives, including while opening a third product.
+        # Leave the active game untouched until its replacement is ready.
+        if self.previous:
+            code, cached = self.previous
+            self.previous = None
+            if code == scenario.code:
+                try:
+                    return cached, cached.snapshot(restart)
+                except (RuntimeError, OSError):
+                    # An idle child may have exited. Retry on a fresh worker.
+                    pass
+            cached.close()
+
+        worker = Worker(self.binary, scenario)
+        try:
+            return worker, worker.snapshot(scenario.job(self.audit))
+        except Exception:
+            worker.close()
+            raise
+
     def _start(self, scenario):
+        restart = {"op": "restart", "seed": scenario.seed, "mode": scenario.mode}
         if self.worker and self.scenario.code == scenario.code:
-            # The worker owns an immutable product archive and a pristine
-            # opening. Never reuse the branches in which the user traded.
-            state = self.worker.snapshot(
-                {"op": "restart", "seed": scenario.seed, "mode": scenario.mode}
-            )
+            state = self.worker.snapshot(restart)
         else:
-            candidate = Worker(self.binary, scenario)
-            try:
-                state = candidate.snapshot(scenario.job(self.audit))
-            except Exception:
-                candidate.close()
-                raise
+            candidate, state = self._other_product(scenario, restart)
             if self.worker:
-                self.worker.close()
+                # Keep the last product ready for A/B comparisons. Discard
+                # both live branches, including all orders and positions.
+                try:
+                    self.worker.snapshot({"op": "reset"})
+                except (RuntimeError, OSError):
+                    self.worker.close()
+                else:
+                    self.previous = (self.scenario.code, self.worker)
             self.worker = candidate
         self.scenario = scenario
         self.version = secrets.token_hex(12)
@@ -172,6 +193,9 @@ class Desk:
 
     def close(self):
         with self.lock:
+            if self.previous:
+                self.previous[1].close()
+                self.previous = None
             if self.worker:
                 self.worker.close()
                 self.worker = None
