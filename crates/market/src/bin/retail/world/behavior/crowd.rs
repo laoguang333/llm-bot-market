@@ -2,6 +2,8 @@
 //! order or volume injection. Each selected seat keeps its opening account.
 use super::*;
 mod audit;
+#[cfg(test)]
+pub(in crate::retail::world) mod probe;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Motive {
@@ -200,6 +202,8 @@ pub(in crate::retail::world) struct Crowd {
     totals: Totals,
     opening: usize,
     check: Option<Box<audit::Check>>,
+    #[cfg(test)]
+    pub(in crate::retail::world) probe: Option<Box<probe::Probe>>,
 }
 
 impl Crowd {
@@ -216,6 +220,8 @@ impl Crowd {
         Self {
             tape,
             opening: 0,
+            #[cfg(test)]
+            probe: None,
             check: audit.then(|| Box::new(audit::Check::new(w, &seats))),
             seats,
             totals: Totals::default(),
@@ -251,6 +257,10 @@ impl Crowd {
         seat.settle(a.pos);
         let own = seat.wallet(a, w.book.last);
         let signal = self.tape.read(seat.lag);
+        #[cfg(test)]
+        if let Some(probe) = &mut self.probe {
+            probe.opportunity(id, seat, signal, own);
+        }
         let Some(mut order) = seat.choose(signal, own, [r[2], r[3], r[4], r[5]]) else {
             return Some(false);
         };
@@ -264,6 +274,12 @@ impl Crowd {
             let room = equity2.max(0) / (2 * (margin + adverse) + 1);
             order.signed = order.signed.signum() * order.signed.abs().min(room);
             if order.signed == 0 {
+                return Some(false);
+            }
+        }
+        #[cfg(test)]
+        if let Some(probe) = &mut self.probe {
+            if probe.withhold(id, &order) {
                 return Some(false);
             }
         }
@@ -287,6 +303,10 @@ impl Crowd {
         let seq = w.seq;
         w.submit(id, order.signed, order.limit, rest, why);
         seat.settle(w.a[id].pos);
+        #[cfg(test)]
+        if let Some(probe) = &mut self.probe {
+            probe.settle(id, order.why, own.position, w.a[id].pos);
+        }
         if let (Some(check), Some(input)) = (&mut self.check, receipt) {
             check.record(&order, input, &w.a[id], &w.book.tape[first..]);
         }

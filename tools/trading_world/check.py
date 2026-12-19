@@ -49,6 +49,7 @@ def main(argv=None):
     if args.research:
         run("node", "--test", "tools/trading_world/liquidity/curves.test.js")
         run("node", "--test", "docs/retail-behavior/report.test.js")
+        run("node", "--test", "docs/retail-divergence/study.test.js")
         for key in ["OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"]:
             env[key] = "1"
         env["PYTHONPATH"] = os.pathsep.join(
@@ -60,6 +61,7 @@ def main(argv=None):
             "-m",
             "unittest",
             "tools.trading_world.liquidity.test_liquidity",
+            "tools.trading_world.divergence.test_divergence",
             *(
                 f"tools/neural/test_{suite}.py"
                 for suite in ("horizons", "ladder", "retrieval", "trajectory", "cohort")

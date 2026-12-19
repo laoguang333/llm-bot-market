@@ -4,6 +4,8 @@ use super::*;
 use market::book::TapeEntry;
 
 mod crowd;
+#[cfg(test)]
+pub(super) use crowd::probe::{Block, Probe, Review};
 pub(super) use crowd::Crowd;
 
 // Non-aligned 7 / 23 / 71 second lookbacks, plus up to 3.5 s of private lag.

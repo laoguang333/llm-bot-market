@@ -3,6 +3,8 @@
 use super::*;
 use plans::background::{Agents, Cases, Rule, VolumeClock};
 
+#[cfg(test)]
+mod divergence;
 pub(crate) mod experiment;
 #[cfg(test)]
 mod liquidity;

@@ -1,6 +1,6 @@
 # 韭菜 bot、操盘 bot 与集中收线
 
-[观察一局](../player.md#观察韭菜-bot-和操盘-bot) · [交互对照](index.html) · [收线实验](index.html#timing) · [逐笔复盘](index.html#replay) · [交易世界设计](../trading-world.md)
+[观察一局](../player.md#观察韭菜-bot-和操盘-bot) · [交互对照](index.html) · [收线实验](index.html#timing) · [逐笔复盘](index.html#replay) · [追涨消失后会跌吗](../retail-divergence/results.md) · [交易世界设计](../trading-world.md)
 
 **在本机模拟盘里，远价承接赚到了钱。额外主动推价平均亏钱。** 五品种各 32 局，开启韭菜 bot 后，远价承接每局平均净赚 927 点，128 局盈利，最差一局亏 4,406 点。在同一笔顺势底仓上追加试推，10 秒账面相对等待多了 73 点，平仓后平均少了 515 点。随后确实出现了额外追单和止损，数量不足以抵消建仓与退出的代价。
 
