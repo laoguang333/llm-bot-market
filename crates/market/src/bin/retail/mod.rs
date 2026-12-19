@@ -3,6 +3,7 @@
 mod clearing;
 mod lab;
 pub(crate) mod legacy;
+mod measurement;
 mod net;
 mod panel;
 mod roundtrip;

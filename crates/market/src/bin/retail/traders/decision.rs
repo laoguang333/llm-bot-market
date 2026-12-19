@@ -2,7 +2,10 @@
 use super::*;
 
 impl Simulation<'_> {
-    pub(in crate::retail) fn decide(&mut self, now: usize) {
+    // Only the early single-clock experiments consume the per-order
+    // diagnostics. The four-clock simulation has its own per-minute report
+    // and audits. Both paths keep the same orders, expiry queue, and RNG.
+    pub(in crate::retail) fn decide<const DIAGNOSTICS: bool>(&mut self, now: usize) {
         let w = &mut self.w;
         let m = self.model;
         w.clock += 1;
@@ -12,7 +15,10 @@ impl Simulation<'_> {
         let i = 1 + r[0] as usize % if r[1].is_multiple_of(2) { n / 10 } else { n };
         let a = &mut w.a[i];
         if a.order != 0 {
-            self.stats.replaced += w.book.cancel(std::mem::take(&mut a.order));
+            let canceled = w.book.cancel(std::mem::take(&mut a.order));
+            if DIAGNOSTICS {
+                self.stats.replaced += canceled;
+            }
         }
         let last = w.book.last;
         let pos = a.pos;
@@ -34,7 +40,9 @@ impl Simulation<'_> {
                 }
                 _ => -pos,
             };
-            self.stats.forced += liquidation.abs();
+            if DIAGNOSTICS {
+                self.stats.forced += liquidation.abs();
+            }
             w.submit(
                 i,
                 liquidation,
@@ -112,10 +120,12 @@ impl Simulation<'_> {
             x[8] = x[1] * opinion[1].clamp(0.1, 2.);
             (m.policy(head, x), opinion)
         };
-        if self.config.capture && self.elapsed >= WARM && self.samples.len() < 32768 {
-            self.samples.push(Example { head, x, prob });
+        if DIAGNOSTICS {
+            if self.config.capture && self.elapsed >= WARM && self.samples.len() < 32768 {
+                self.samples.push(Example { head, x, prob });
+            }
+            self.stats.decisions += 1;
         }
-        self.stats.decisions += 1;
         let draw = |p: [f32; 3]| {
             if u(2) < p[0] {
                 -1i64
@@ -141,7 +151,7 @@ impl Simulation<'_> {
         }
         let execution = self.config.execution.account(i);
         let goal_gap = |score| intent::target(i, cap, score) - pos;
-        if diverse && !self.config.benchmark && self.elapsed >= WARM {
+        if DIAGNOSTICS && diverse && !self.config.benchmark && self.elapsed >= WARM {
             // Shadow computation only. Same state, same uniform draw, no extra order.
             let mut common = x;
             common[7] = (self.config.gain * f[0]).clamp(-1., 1.);
@@ -167,9 +177,11 @@ impl Simulation<'_> {
             return;
         }
         let gap = if execution.has_target() {
-            self.stats.target_active += 1;
             let gap = goal_gap(opinion[0]);
-            self.stats.target_satisfied += i64::from(gap == 0);
+            if DIAGNOSTICS {
+                self.stats.target_active += 1;
+                self.stats.target_satisfied += i64::from(gap == 0);
+            }
             gap
         } else {
             sampled * (cap - sampled * pos)
@@ -265,7 +277,7 @@ impl Simulation<'_> {
             };
             (anchor - sign * distance).max(1)
         };
-        if self.config.line_quotes.is_some() && !market && w.measured.is_some() {
+        if DIAGNOSTICS && self.config.line_quotes.is_some() && !market && w.measured.is_some() {
             let offset = sign * (limit - self.signals.lines[phase].last_close());
             self.stats.quote_through += i64::from(offset > 0) * qty;
             let ticks = offset.abs();
@@ -277,37 +289,43 @@ impl Simulation<'_> {
                 _ => 4,
             }] += qty;
         }
-        if diverse && (WARM + 10..WARM + 60).contains(&self.elapsed) {
+        if DIAGNOSTICS && diverse && (WARM + 10..WARM + 60).contains(&self.elapsed) {
             self.stats.goal_flow[usize::from(self.elapsed >= WARM + 20)][panel::member(i) / 20] +=
                 sign * qty;
         }
         let volume = w.bar.v;
         w.submit(i, sign * qty, limit, !market, Reason::Normal);
         let filled = w.bar.v - volume;
-        if execution.has_target() {
-            if opinion[0] > 0. && sign < 0 && pos > 0 {
-                self.stats.bull_long_sold += filled.min(pos);
-            } else if opinion[0] < 0. && sign > 0 && pos < 0 {
-                self.stats.bear_short_bought += filled.min(-pos);
+        if DIAGNOSTICS {
+            if execution.has_target() {
+                if opinion[0] > 0. && sign < 0 && pos > 0 {
+                    self.stats.bull_long_sold += filled.min(pos);
+                } else if opinion[0] < 0. && sign > 0 && pos < 0 {
+                    self.stats.bear_short_bought += filled.min(-pos);
+                }
+            }
+            if market {
+                self.stats.market += qty;
+                self.stats.market_filled += filled;
+            } else {
+                self.stats.limit += qty;
+                self.stats.limit_crossed += filled;
+                self.stats.posted += qty - filled;
             }
         }
-        if market {
-            self.stats.market += qty;
-            self.stats.market_filled += filled;
-        } else {
-            self.stats.limit += qty;
-            self.stats.limit_crossed += filled;
-            if filled < qty {
-                self.stats.posted += qty - filled;
-                self.queue
-                    .push_back((now + self.config.life_seconds * 1000, w.seq));
-            }
+        if !market && filled < qty {
+            self.queue
+                .push_back((now + self.config.life_seconds * 1000, w.seq));
         }
     }
-    pub(in crate::retail) fn expire(&mut self, now: usize) {
+
+    pub(in crate::retail) fn expire<const DIAGNOSTICS: bool>(&mut self, now: usize) {
         while self.queue.front().is_some_and(|&(at, _)| at <= now) {
             let (_, id) = self.queue.pop_front().unwrap();
-            self.stats.expired += self.w.book.cancel(id);
+            let canceled = self.w.book.cancel(id);
+            if DIAGNOSTICS {
+                self.stats.expired += canceled;
+            }
         }
     }
 }

@@ -148,8 +148,8 @@ fn identical_decision_with_different_books() {
     b.elapsed = WARM;
     b.w.submit(4000, -5, START + 1, true, Reason::Normal);
     b.w.submit(3999, 3, START - 20, true, Reason::Normal);
-    a.decide(0);
-    b.decide(0);
+    a.decide::<true>(0);
+    b.decide::<true>(0);
     assert_eq!(a.samples.len(), 1);
     assert_eq!(a.samples[0].x, b.samples[0].x);
     assert_eq!(a.samples[0].prob, b.samples[0].prob);
@@ -178,8 +178,8 @@ fn two_lines_quote_from_closed_history_even_when_last_trade_differs() {
     b.signals.update(&model, &b.w.history, job);
     b.w.book.last = START + 100;
     for t in 0..15 {
-        a.decide(t);
-        b.decide(t);
+        a.decide::<true>(t);
+        b.decide::<true>(t);
     }
     let orders = |s: &Simulation| {
         let mut rows: Vec<_> =
@@ -233,10 +233,10 @@ fn expiry_at_time_boundary_and_market_remainder() {
     s.queue.push_back((16000, s.w.seq));
     s.w.submit(2, -3, START + 1, true, Reason::Normal);
     s.queue.push_back((17000, s.w.seq));
-    s.expire(15999);
+    s.expire::<true>(15999);
     s.w.submit(3, 1, i64::MAX, false, Reason::Normal);
     assert_eq!(s.w.a[1].pos, -1);
-    s.expire(16000);
+    s.expire::<true>(16000);
     assert_eq!(s.stats.expired, 1);
     s.w.submit(4, -2, START + 3, true, Reason::Normal);
     s.w.submit(5, 7, i64::MAX, false, Reason::Normal);
@@ -245,7 +245,48 @@ fn expiry_at_time_boundary_and_market_remainder() {
         (5, 0, START + 3)
     );
     assert_eq!(s.w.book.resting_orders().count(), 0);
-    s.expire(17000);
+    s.expire::<true>(17000);
     assert_eq!(s.stats.expired, 1);
     s.w.audit();
+}
+
+#[test]
+fn old_report_counters_do_not_affect_decisions_or_expiry() {
+    let (m, activity, job) = models();
+    let mut study = Simulation::new(&m, &activity, job, &[]);
+    study.elapsed = WARM + 1;
+    study.w.bar = Bar::new(START);
+    let mut live = study.branch();
+    live.w.bar = Bar::new(START);
+    for now in (0..60_000).step_by(20) {
+        study.expire::<true>(now);
+        study.decide::<true>(now);
+        live.expire::<false>(now);
+        live.decide::<false>(now);
+    }
+    assert!(study.stats.decisions > 0 && !study.samples.is_empty());
+    assert!(live.stats.decisions == 0 && live.samples.is_empty());
+    assert!(study.stats.expired > 0 && study.w.bar.v > 0);
+    assert_eq!(live.w.rng.get_word_pos(), study.w.rng.get_word_pos());
+    assert_eq!(live.queue, study.queue);
+    assert_eq!(live.w.clock, study.w.clock);
+    assert_eq!(
+        serde_json::to_string(&live.w.bar).unwrap(),
+        serde_json::to_string(&study.w.bar).unwrap()
+    );
+    let holding = |a: &Account| (a.pos, a.avg, a.ledger, a.order, a.entered, a.last_loss);
+    assert!(study
+        .w
+        .a
+        .iter()
+        .map(holding)
+        .eq(live.w.a.iter().map(holding)));
+    let resting = |o: &Resting| (o.id, o.side, o.price, o.qty, o.account);
+    assert!(study.w.book.resting_orders().map(resting).eq(live
+        .w
+        .book
+        .resting_orders()
+        .map(resting)));
+    live.w.audit();
+    study.w.audit();
 }

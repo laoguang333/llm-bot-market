@@ -80,7 +80,7 @@ impl<'a> Scope<'a> {
         })
     }
     fn child(&self, i: usize) -> usize {
-        self.parent.children[self.pool.rows[i]][self.offset]
+        self.parent.child(self.pool.rows[i], self.offset)
     }
     pub(super) fn candidates(
         self,
@@ -95,7 +95,7 @@ impl<'a> Scope<'a> {
         // Compare the child's newly closed candle to the corresponding
         // *completed* part of the frozen parent. No future child is graded.
         let deviation = if self.mode == Coupling::Adaptive && self.offset > 0 {
-            let previous = self.parent.children[self.pool.rows[0]][self.offset - 1];
+            let previous = self.parent.child(self.pool.rows[0], self.offset - 1);
             divergence(last, head.source(previous).ohlcv, atr20)
         } else {
             None

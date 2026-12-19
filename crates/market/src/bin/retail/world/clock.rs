@@ -242,7 +242,7 @@ impl<'a, B: Background> Market<'a, B> {
                 }
             }
             if rate > 0 {
-                s.expire(t * 60000 + half * 500);
+                s.expire::<false>(t * 60000 + half * 500);
             } else {
                 s.w.clock += 1;
             }
@@ -259,8 +259,8 @@ impl<'a, B: Background> Market<'a, B> {
             let span = boundary(half / 4 * 4 + 4, rate) - base;
             for j in boundary(half, rate)..boundary(half + 1, rate) {
                 let now = t * 60000 + j * 60000 / rate;
-                s.expire(now);
-                s.decide(now);
+                s.expire::<false>(now);
+                s.decide::<false>(now);
                 // Several maker groups can share a slot on a quiet tape.
                 while group < groups && j == base + (2 * group + 1) * span / (2 * groups) {
                     s.quote_group(group);

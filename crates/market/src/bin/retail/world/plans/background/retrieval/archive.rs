@@ -106,6 +106,19 @@ impl Head {
         }
     }
 
+    // The native successor is already present on every packed row.
+    // Retain the separate vector only for the older JSON encoding.
+    pub(super) fn successor(&self, i: usize) -> Option<usize> {
+        match &self.packed {
+            Some(rows) => usize::try_from(rows.get(i).word(9)).ok(),
+            None => self.next[i],
+        }
+    }
+
+    pub(super) fn child(&self, row: usize, offset: usize) -> usize {
+        self.children[row][offset] as usize
+    }
+
     pub(super) fn stored_key(&self, i: usize) -> Key {
         match &self.packed {
             Some(rows) => rows.get(i).key(),
@@ -155,7 +168,6 @@ impl Head {
             "wrong size for {}",
             path.display()
         );
-        self.next.reserve_exact(self.count);
         if i > 0 {
             self.children.reserve_exact(self.count);
         }
@@ -170,9 +182,8 @@ impl Head {
             if i == 0 {
                 ensure!(child == -1, "leaf has a child");
             } else {
-                self.children.push([usize::try_from(child)?; 6]);
+                self.children.push([u32::try_from(child)?; 6]);
             }
-            self.next.push(usize::try_from(successor).ok());
         }
         self.packed = Some(Rows { data, width });
         Ok(())
@@ -222,11 +233,14 @@ impl Head {
             sum[4] = 0;
             for j in 0..n {
                 if j != 0 {
-                    links[j] = child.next[links[j - 1]]
+                    let next = child
+                        .successor(links[j - 1] as usize)
                         .ok_or_else(|| anyhow::anyhow!("incomplete subperiod"))?;
+                    links[j] = u32::try_from(next)?;
                 }
-                ensure!(links[j] < child.len(), "child out of range");
-                let b = child.source(links[j]);
+                let k = links[j] as usize;
+                ensure!(k < child.len(), "child out of range");
+                let b = child.source(k);
                 let [o, h, l, c, v] = b.ohlcv;
                 ensure!(
                     a.day == b.day
@@ -320,6 +334,19 @@ mod tests {
         assert_eq!(h.budget(0), budget);
         assert_eq!(h.source(0).symbol("pp"), "pp0520");
         Ok(())
+    }
+
+    #[test]
+    fn native_successor_is_read_from_the_correct_storage() {
+        let mut h = fixture();
+        assert_eq!(h.successor(0), None);
+        let next = &mut h.packed.as_mut().unwrap().data[36..40];
+        next.copy_from_slice(&i32::to_le_bytes(100_001));
+        assert_eq!(h.successor(0), Some(100_001));
+        h.packed = None;
+        h.next = vec![Some(31), None];
+        assert_eq!(h.successor(0), Some(31));
+        assert_eq!(h.successor(1), None);
     }
 
     #[test]

@@ -154,7 +154,7 @@ impl Head {
         self.curves = fs::read(&path)?;
         ensure!(
             self.curves.len() == BYTES * self.len()
-                && self.next.len() == self.len()
+                && (self.packed.is_some() || self.next.len() == self.len())
                 && self.turnover.iter().all(|b| b.is_finite() && b.abs() <= 1.)
                 && self.turnover != [0.; 3],
             "bad trajectory book {}",
@@ -163,13 +163,13 @@ impl Head {
         // v3 row ids are the physical indices. Only JSON books provide
         // externally assigned ids which can have duplicates.
         let mut seen = std::collections::HashSet::new();
-        for (i, &successor) in self.next.iter().enumerate() {
+        for i in 0..self.len() {
             let a = self.source(i);
             ensure!(
                 self.packed.is_some() || seen.insert(a.row),
                 "duplicate historical row"
             );
-            if let Some(j) = successor {
+            if let Some(j) = self.successor(i) {
                 ensure!(j < self.len(), "invalid successor");
                 let b = self.source(j);
                 ensure!(
@@ -237,7 +237,7 @@ impl Head {
         } else if let Some(r) = divergence(w.last(), self.source(cursor.index).ohlcv, cursor.atr20)
         {
             r
-        } else if let Some(next) = self.next[cursor.index] {
+        } else if let Some(next) = self.successor(cursor.index) {
             if total(
                 distance(key, &self.stored_key(next)),
                 self.macd2(&q, next),

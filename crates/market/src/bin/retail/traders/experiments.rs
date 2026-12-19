@@ -65,7 +65,7 @@ impl Simulation<'_> {
                     next_phase += 1;
                 }
                 let now = t * 60000 + j * 60000 / rate;
-                self.expire(now);
+                self.expire::<true>(now);
                 if j == 0 {
                     if let Some(action) = instruction {
                         action.execute(&mut self.w);
@@ -90,7 +90,7 @@ impl Simulation<'_> {
                         study::Order::sweep(whale).execute(&mut self.w, start, slice);
                     }
                 }
-                self.decide(now);
+                self.decide::<true>(now);
                 if j == next {
                     self.flow
                         .as_mut()

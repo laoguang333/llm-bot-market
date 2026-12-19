@@ -72,7 +72,8 @@ struct Head {
     #[serde(default)]
     count: usize,
     #[serde(skip)]
-    children: Vec<[usize; 6]>,
+    // Packed sources have at most two million rows per clock.
+    children: Vec<[u32; 6]>,
     checks: [Check; 4],
     #[serde(skip)]
     buckets: Vec<Vec<Point>>,
@@ -322,9 +323,9 @@ impl Cases {
     // Preserve the actual order of the thirty one-minute prints without
     // importing their prices. Only a committed row may supply a live profile.
     pub(super) fn parent_minutes(&self, row: usize) -> [i64; 30] {
-        let five = self.heads[3].children[row];
         std::array::from_fn(|t| {
-            let minute = self.heads[2].children[five[t / 5]][t % 5];
+            let five = self.heads[3].child(row, t / 5);
+            let minute = self.heads[2].child(five, t % 5);
             self.heads[1].source(minute).ohlcv[4]
         })
     }
@@ -399,7 +400,7 @@ impl Cases {
                             } else {
                                 let (parent, bps) = cursors[i + 1].activity;
                                 let offset = (step % LENGTH[i + 1]) / LENGTH[i];
-                                (self.heads[i + 1].children[parent][offset], bps)
+                                (self.heads[i + 1].child(parent, offset), bps)
                             };
                             cursors[i].activity = (row, bps);
                             let v = head.source(row).ohlcv[4];
