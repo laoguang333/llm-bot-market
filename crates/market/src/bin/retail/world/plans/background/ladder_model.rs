@@ -121,7 +121,7 @@ impl Window {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 pub(super) struct Example {
     pub(super) raw: [i64; 24],
     // quarter x distance x side. Every row sums to its passive label.

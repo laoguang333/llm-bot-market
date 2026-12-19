@@ -23,7 +23,7 @@ struct Case {
     plan: Example,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(super) struct Origin {
     row: usize,
     day: i32,
@@ -65,6 +65,8 @@ struct Head {
     keys: Vec<Key>,
     #[serde(default)]
     cases: Vec<Case>,
+    #[serde(skip)]
+    packed: Option<archive::Rows>,
     #[serde(default)]
     root_ids: Vec<usize>,
     #[serde(default)]
@@ -189,17 +191,16 @@ impl Head {
         ensure!(
             self.seconds == length / 2
                 && (K..=16384).contains(&self.roots)
-                && self.cases.len() >= self.roots
-                && (version == 3 || self.cases.len() <= self.roots * if extended { 4 } else { 1 })
+                && self.len() >= self.roots
+                && (version == 3 || self.len() <= self.roots * if extended { 4 } else { 1 })
                 && (2..=128).contains(&self.centers.len())
-                && self.keys.len() == self.cases.len()
+                && (version == 3 || self.keys.len() == self.len())
                 && self.labels.iter().all(|&i| i < self.centers.len())
                 && self.center.iter().all(|n| n.is_finite())
                 && self.multiplier.iter().all(|&m| m.is_finite() && m > 0.)
                 && self
-                    .keys
+                    .centers
                     .iter()
-                    .chain(&self.centers)
                     .flatten()
                     .all(|x| (-CAP..=CAP).contains(x)),
             "invalid retrieval index"
@@ -216,37 +217,15 @@ impl Head {
         ensure!(
             self.root_ids.len() == self.roots
                 && self.root_ids.windows(2).all(|v| v[0] < v[1])
-                && self.root_ids[self.roots - 1] < self.cases.len(),
+                && self.root_ids[self.roots - 1] < self.len(),
             "invalid root map"
         );
-        for (i, e) in self.cases.iter().enumerate() {
-            let [o, h, l, c, v] = e.ohlcv;
-            let raw = &e.plan.raw;
-            ensure!(
-                (20260101..20261001).contains(&e.day)
-                    && (0..86400000).contains(&e.ms)
-                    && e.contract
-                        .strip_prefix(code)
-                        .is_some_and(|m| m.len() == 4 && m.bytes().all(|b| b.is_ascii_digit()))
-                    && (i == 0 || i == self.roots || self.cases[i - 1].row < e.row)
-                    && [o, h, l, c].iter().all(|p| (1..10_000_000).contains(p))
-                    && l <= o.min(c)
-                    && h >= o.max(c)
-                    && e.plan.valid(length)
-                    && h - o + 1 == raw[16]
-                    && o - l + 1 == raw[17]
-                    && (0..4).map(|k| raw[k * 4] + raw[k * 4 + 1]).sum::<i64>() == v,
-                "invalid source case {i} on {length} clock"
-            );
-        }
+        self.validate_sources(length, code)?;
         for (&i, &bucket) in self.root_ids.iter().zip(&self.labels) {
-            let e = &self.cases[i];
-            dates.insert(e.day);
-            self.buckets[bucket].push(Point {
-                index: i,
-                day: e.day,
-                key: self.keys[i],
-            });
+            let day = self.source(i).day;
+            let key = self.stored_key(i);
+            dates.insert(day);
+            self.buckets[bucket].push(Point { index: i, day, key });
         }
         ensure!(dates.len() >= K, "not enough prior dates");
         if !extended {
@@ -309,14 +288,19 @@ impl Cases {
         self.version >= 2
     }
 
-    pub(super) fn example(&self, i: usize, draw: &Draw) -> &Example {
-        &self.heads[i].cases[draw.index].plan
+    pub(super) fn example<'a>(
+        &'a self,
+        i: usize,
+        draw: &Draw,
+        buf: &'a mut Example,
+    ) -> &'a Example {
+        self.heads[i].plan(draw.index, buf)
     }
 
     // No simulation paths or selected cases enter the fitted scale.
     pub(super) fn prepare_quantiles(&self) {
         self.sessions.as_ref().unwrap().calibrate(|| {
-            (0..self.heads[3].cases.len())
+            (0..self.heads[3].len())
                 .flat_map(|row| self.parent_minutes(row))
                 .collect()
         });
@@ -328,16 +312,16 @@ impl Cases {
         let five = self.heads[3].children[row];
         std::array::from_fn(|t| {
             let minute = self.heads[2].children[five[t / 5]][t % 5];
-            self.heads[1].cases[minute].ohlcv[4]
+            self.heads[1].source(minute).ohlcv[4]
         })
     }
 
     pub(super) fn origin(&self, i: usize, draw: &Draw) -> Origin {
-        let x = &self.heads[i].cases[draw.index];
+        let x = self.heads[i].source(draw.index);
         Origin {
             row: x.row,
             day: x.day,
-            contract: x.contract.clone(),
+            contract: x.symbol(&self.code),
             ms: x.ms,
             ohlcv: x.ohlcv,
             proxy: draw.amount,
@@ -391,8 +375,11 @@ impl Cases {
                     };
                     head.choose(query, &mut cursors[i], &mut pick);
                     if search.participation == Some(Participation::Relative) {
-                        let mut scale =
-                            trajectory::relative_scale(&key, &head.keys[pick.index], head.turnover);
+                        let mut scale = trajectory::relative_scale(
+                            &key,
+                            &head.stored_key(pick.index),
+                            head.turnover,
+                        );
                         if coupling == Some(Coupling::Volume) {
                             let (row, bps) = if i == 3 {
                                 (pick.index, scale)
@@ -402,10 +389,10 @@ impl Cases {
                                 (self.heads[i + 1].children[parent][offset], bps)
                             };
                             cursors[i].activity = (row, bps);
-                            let v = head.cases[row].ohlcv[4];
+                            let v = head.source(row).ohlcv[4];
                             scale = trajectory::activity_scale(
                                 scale,
-                                head.cases[pick.index].ohlcv[4],
+                                head.source(pick.index).ohlcv[4],
                                 v,
                                 bps,
                             );
@@ -425,13 +412,13 @@ impl Cases {
         if search.participation == Some(Participation::Pulse) {
             pick.participation_bps = Some(windows[0].pulse_scale());
         }
-        let e = self.example(i, &pick);
+        let (atr20, amount) = head.budget(pick.index);
         pick.atr20 = if w.count < WARM {
-            e.atr20
+            atr20
         } else {
             w.atr20.max(20)
         };
-        pick.amount = std::array::from_fn(|s| (0..4).map(|q| e.raw[4 * q + s]).sum());
+        pick.amount = amount;
         pick
     }
 }

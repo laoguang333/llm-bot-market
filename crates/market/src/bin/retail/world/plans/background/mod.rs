@@ -75,7 +75,7 @@ pub(in super::super) struct Batch {
     draws: [Draw; 4],
 }
 
-#[derive(Serialize, Default)]
+#[derive(Clone, Serialize, Default)]
 pub(super) struct Detail {
     // Same order as Progress::starts. All fields on a schedule are fixed
     // before the first order. Only by_slot is populated after decisions.
@@ -103,6 +103,8 @@ enum Library<'a> {
 #[derive(Clone)]
 pub(in super::super) struct Agents<'a> {
     models: Library<'a>,
+    // A packed historical label only needs to live through schedule creation.
+    scratch: ladder_model::Example,
     windows: [Window; 4],
     cursors: [retrieval::Cursor; 4],
     calendar: Option<calendar::Calendar>,
@@ -179,6 +181,7 @@ impl<'a> Agents<'a> {
                 ..job
             })?,
             windows: Default::default(),
+            scratch: Default::default(),
             cursors: Default::default(),
             calendar: job.volume_clock.map(|clock| {
                 calendar::Calendar::new(
@@ -278,7 +281,7 @@ impl<'a> Agents<'a> {
             let draw = &batch.draws[i];
             let example = match self.models {
                 Library::Neural(m) => m.example(i, draw),
-                Library::Historical(m, _) => m.example(i, draw),
+                Library::Historical(m, _) => m.example(i, draw, &mut self.scratch),
             };
             let active = draw.participation_bps.unwrap_or(10000);
             let passive = draw.session.map_or(active, |s| s.passive_bps);

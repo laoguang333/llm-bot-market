@@ -4,13 +4,16 @@ use plans::background;
 
 pub(super) fn study<B: Background>(base: &Market<B>) -> Result<Value> {
     let j = base.job;
-    let mut stream = Vec::with_capacity(310 * B::PER_MIN);
+    let mut stream = Vec::new();
     let mut idle = base.fork();
     let mut quiet = Pilot::new(Strategy::Idle, j);
     // Compare a later pulse with a first-ever pulse at the same clock phase.
     // Both get their own untreated path, including unfinished native plans.
     let mut isolated = Vec::new();
-    let mut natural = if j.policy.is_some() && !j.idle_only {
+    let mut natural = if j.idle_only {
+        // No frozen or relative rerun will consume a saved tape here.
+        idle.play(0, 310, &mut quiet, Stream::Live)?
+    } else if j.policy.is_some() {
         let mut rows = idle.play(0, 110, &mut quiet, Stream::Save(&mut stream))?;
         for start in [110, 160, 210, 260] {
             let single =

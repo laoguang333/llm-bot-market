@@ -64,6 +64,7 @@ pub(super) fn boundary(half: usize, rate: usize) -> usize {
 // Both lab runs and the interactive desk advance the same market clock.
 // A pause retains the rate, maker cursor and unfinished row. In particular it
 // must not consume another random packet or regenerate any of the four plans.
+#[derive(Clone)]
 pub(super) struct Minute {
     minute: usize,
     offset: usize,
@@ -103,7 +104,9 @@ impl<'a, B: Background> Market<'a, B> {
         let mut s = Simulation::new(m, act, j.config()?, &[]);
         let top = bg.setup(&mut s.w);
         let mut sim = Self { s, bg, job: j, top };
-        sim.play(0, j.warm, participant, Stream::Live)?;
+        // Warming still processes every event and audit. No caller consumes
+        // the several thousand research rows generated before time zero.
+        sim.minutes(0, j.warm, participant, Stream::Live, |_| {})?;
         Ok(sim)
     }
     pub(super) fn fork(&self) -> Self {
@@ -119,22 +122,34 @@ impl<'a, B: Background> Market<'a, B> {
         start: usize,
         minutes: usize,
         pilot: &mut impl Participant,
-        mut source: Stream<B::Record>,
+        source: Stream<B::Record>,
     ) -> Result<Vec<Row>> {
+        let mut rows = Vec::with_capacity(minutes);
+        self.minutes(start, minutes, pilot, source, |r| rows.push(r))?;
+        Ok(rows)
+    }
+
+    fn minutes(
+        &mut self,
+        start: usize,
+        minutes: usize,
+        pilot: &mut impl Participant,
+        mut source: Stream<B::Record>,
+        mut emit: impl FnMut(Row),
+    ) -> Result<()> {
         if let Stream::Frozen(tape) | Stream::Relative(tape) = &source {
             ensure!(
                 tape.len() == minutes * B::PER_MIN,
                 "incomplete reference stream"
             );
         }
-        let mut rows = Vec::with_capacity(minutes);
         for minute in start..start + minutes {
             let mut state = self.begin_minute(minute, (minute - start) * 120);
             self.advance(&mut state, 120, pilot, &mut source)?;
-            rows.push(self.close_minute(state)?);
+            emit(self.close_minute(state)?);
         }
         pilot.finish(&self.s.w);
-        Ok(rows)
+        Ok(())
     }
 
     pub(super) fn begin_minute(&mut self, minute: usize, offset: usize) -> Minute {

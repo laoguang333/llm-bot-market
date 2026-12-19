@@ -1,7 +1,7 @@
 //! Order-book inspection for --audit --plan-detail only. No trading decisions here.
 use super::*;
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub(super) struct Audit {
     // Clock, ten-second slot, side, due and unpaid, external lots inside and outside.
     deadlines: Vec<[i64; 6]>,

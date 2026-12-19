@@ -29,32 +29,33 @@ enum Status {
     Expired,
 }
 
+// Wire fields stay in the same order as the original JSON maps.
 #[derive(Serialize)]
 struct Ticket {
     at: usize,
-    signed: i64,
+    filled: i64,
     limit: i64,
     rest: bool,
-    filled: i64,
-    value: i64,
+    signed: i64,
     status: Status,
     updated: usize,
+    value: i64,
 }
 
 #[derive(Serialize)]
 struct Fill {
-    id: usize,
     at: usize,
-    signed: i64,
-    price: i64,
-    passive: bool,
+    id: usize,
     // Group of the actual counterparty, not an inferred motive.
     other: &'static str,
+    passive: bool,
+    price: i64,
+    signed: i64,
 }
 
 /// Use actual unscaled contracts. World.history has already been normalized
 /// to a reference population and is unsuitable for display or trade review.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Chart {
     candles: Vec<[i64; 5]>,
 }
@@ -278,6 +279,19 @@ impl<'a> Branch<'a> {
         }
     }
 
+    // Commands arrive between half-second slots, after all observers have
+    // consumed the tape. A fork inside a minute also needs its current OHLCV,
+    // decision and maker cursors, and unfinished accounting.
+    fn fork(&self) -> Self {
+        debug_assert!(self.market.s.w.book.tape.is_empty());
+        let mut market = self.market.fork();
+        market.s.w.bar.clone_from(&self.market.s.w.bar);
+        Self {
+            market,
+            minute: self.minute.clone(),
+        }
+    }
+
     fn drive(&mut self, mut start: usize, end: usize, actor: &mut impl Participant) -> Result<()> {
         while start < end {
             let minute = start / 120;
@@ -304,24 +318,49 @@ struct Cursor {
     fill: usize,
 }
 
+struct Control<'a> {
+    branch: Branch<'a>,
+    chart: Chart,
+}
+
 struct Game<'a> {
     live: Branch<'a>,
-    idle: Branch<'a>,
+    control: Option<Box<Control<'a>>>,
     player: Player,
-    control: Chart,
     step: usize,
+}
+
+// Serialize directly from the existing slices. In particular, opening and
+// synchronizing need not allocate a JSON tree for 28,080 prehistory candles.
+#[derive(Serialize)]
+struct Snapshot<'a> {
+    account: Value,
+    asks: Vec<(i64, i64, usize)>,
+    bar_from: usize,
+    baseline: i64,
+    bids: Vec<(i64, i64, usize)>,
+    end: usize,
+    fill_from: usize,
+    fills: &'a [Fill],
+    idle: &'a [[i64; 5]],
+    last: i64,
+    live: &'a [[i64; 5]],
+    order_from: usize,
+    orders: &'a [Ticket],
+    step: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warm: Option<&'a [[i64; 5]]>,
 }
 
 impl<'a> Game<'a> {
     fn new(base: &Historical<'a>) -> Self {
         Self {
             live: Branch::new(base),
-            idle: Branch::new(base),
+            control: None,
             player: Player {
                 retail: base.job.retail,
                 ..Player::default()
             },
-            control: Chart::default(),
             step: 0,
         }
     }
@@ -369,8 +408,19 @@ impl<'a> Game<'a> {
 
     fn advance(&mut self, steps: usize) -> Result<()> {
         let end = self.step + steps;
+        // A queued ticket is still private to Player until the next slot.
+        // Split before the first such slot, even if the order never fills.
+        // From then on the control has independent queues, accounts and RNGs.
+        if self.control.is_none() && !self.player.orders.is_empty() {
+            self.control = Some(Box::new(Control {
+                branch: self.live.fork(),
+                chart: self.player.chart.clone(),
+            }));
+        }
         self.live.drive(self.step, end, &mut self.player)?;
-        self.idle.drive(self.step, end, &mut self.control)?;
+        if let Some(control) = &mut self.control {
+            control.branch.drive(self.step, end, &mut control.chart)?;
+        }
         self.step = end;
         let w = &mut self.live.market.s.w;
         if end == END && self.player.open().is_some() {
@@ -378,7 +428,15 @@ impl<'a> Game<'a> {
         }
         if self.live.market.job.audit {
             w.audit();
-            self.idle.market.s.w.audit();
+            if let Some(control) = &self.control {
+                control.branch.market.s.w.audit();
+                ensure!(
+                    control.chart.candles.len() == end.div_ceil(BAR),
+                    "control cursor mismatch"
+                );
+            } else {
+                ensure!(self.player.orders.is_empty(), "missing player fork");
+            }
             let ledger: i64 = self.player.fills.iter().map(|e| e.signed * e.price).sum();
             ensure!(
                 self.player.position == w.a[0].pos && ledger == w.a[0].ledger,
@@ -395,31 +453,37 @@ impl<'a> Game<'a> {
                 "player queue mismatch"
             );
             ensure!(
-                self.player.chart.candles.len() == end.div_ceil(BAR)
-                    && self.control.candles.len() == end.div_ceil(BAR),
+                self.player.chart.candles.len() == end.div_ceil(BAR),
                 "chart cursor mismatch"
             );
         }
         Ok(())
     }
 
-    fn snapshot(&self, from: Cursor, warm: Option<&Chart>) -> Value {
+    fn snapshot(&self, from: Cursor, warm: Option<&Chart>) -> Result<String> {
         let w = &self.live.market.s.w;
         let p = &self.player;
-        let mut out = json!({
-            "step": self.step, "end": END, "last": w.book.last,
-            "baseline": self.idle.market.s.w.book.last,
-            "bids":w.book.price_levels(Buy).rev().take(10).collect::<Vec<_>>(),
-            "asks":w.book.price_levels(Sell).take(10).collect::<Vec<_>>(),
-            "account":p.account(w,self.live.market.job),
-            "bar_from":from.bar, "order_from":from.order,"fill_from":from.fill,
-            "live":&p.chart.candles[from.bar..], "idle":&self.control.candles[from.bar..],
-            "orders":&p.orders[from.order..], "fills":&p.fills[from.fill..],
-        });
-        if let Some(history) = warm {
-            out["warm"] = json!(history.candles);
-        }
-        out
+        let (baseline, chart) = match &self.control {
+            Some(c) => (c.branch.market.s.w.book.last, &c.chart),
+            None => (w.book.last, &p.chart),
+        };
+        Ok(serde_json::to_string(&Snapshot {
+            account: p.account(w, self.live.market.job),
+            asks: w.book.price_levels(Sell).take(10).collect(),
+            bar_from: from.bar,
+            baseline,
+            bids: w.book.price_levels(Buy).rev().take(10).collect(),
+            end: END,
+            fill_from: from.fill,
+            fills: &p.fills[from.fill..],
+            idle: &chart.candles[from.bar..],
+            last: w.book.last,
+            live: &p.chart.candles[from.bar..],
+            order_from: from.order,
+            orders: &p.orders[from.order..],
+            step: self.step,
+            warm: warm.map(|h| h.candles.as_slice()),
+        })?)
     }
 }
 
@@ -442,26 +506,26 @@ pub(crate) fn run(root: &Path, code: &str, dir: &Path) -> Result<()> {
     let mut warm = Chart::default();
     let base = Market::warm(&m, &activity, j, bg, &mut warm)?;
     let mut game = Game::new(&base);
-    println!("{}", game.snapshot(Cursor::default(), Some(&warm)));
+    println!("{}", game.snapshot(Cursor::default(), Some(&warm))?);
     for line in lines {
         let line = line?;
         let reply = match serde_json::from_str::<Command>(&line) {
-            Ok(Command::State) => game.snapshot(Cursor::default(), Some(&warm)),
+            Ok(Command::State) => game.snapshot(Cursor::default(), Some(&warm))?,
             Ok(Command::Reset) => {
                 game = Game::new(&base);
-                game.snapshot(Cursor::default(), Some(&warm))
+                game.snapshot(Cursor::default(), Some(&warm))?
             }
             Ok(cmd) => {
                 let cursor = game.cursor();
                 match game.accept(cmd) {
                     Ok(steps) => {
                         game.advance(steps)?;
-                        game.snapshot(cursor, None)
+                        game.snapshot(cursor, None)?
                     }
-                    Err(e) => json!({"error": e.to_string()}),
+                    Err(e) => json!({"error": e.to_string()}).to_string(),
                 }
             }
-            Err(_) => json!({"error":"指令格式不正确"}),
+            Err(_) => json!({"error":"指令格式不正确"}).to_string(),
         };
         println!("{reply}");
     }

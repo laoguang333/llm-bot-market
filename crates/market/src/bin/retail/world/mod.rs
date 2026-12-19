@@ -42,7 +42,7 @@ struct Market<'a, B> {
     job: Job,
     top: Inside,
 }
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 struct Row {
     bar: [i64; 5],
     #[serde(skip_serializing_if = "Option::is_none")]

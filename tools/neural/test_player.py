@@ -227,6 +227,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(send({"op": "reset"}), start)
         self.assertEqual(order(500, start["last"] + 10), action)
         if scene == player.Scenario():
+            self.check_late_fork(send)
             # The exact three clicks in the quick-start guide.
             send({"op": "reset"})
             opened = order(50, start["asks"][0][0] + 5)
@@ -257,6 +258,62 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(end["orders"][-1]["status"], "expired")
             self.assertEqual(end["account"]["position"], partial["account"]["position"])
             self.assertEqual(end["account"]["reserved"], 0)
+
+    def check_late_fork(self, send):
+        # Force a first order on either side of ten-second, minute and
+        # 30-minute boundaries. Compare every visible control candle with
+        # an independently run, entirely untraded path at the same times.
+        for split in [1, 19, 20, 73, 119, 120, 121, 3599, 3600, 3601]:
+            with self.subTest(split=split):
+
+                def seek():
+                    state = send({"op": "reset"})
+                    while state["step"] < split:
+                        state = send(
+                            {"op": "advance", "steps": min(1200, split - state["step"])}
+                        )
+                    return state
+
+                before = seek()
+                reference = [
+                    send({"op": "advance", "steps": count})
+                    for count in (1, 7, 119, 244)
+                ]
+                self.assertEqual(seek(), before)
+                first = send(
+                    {
+                        "op": "order",
+                        "signed": 500,
+                        "limit": before["last"] + 50,
+                        "rest": False,
+                    }
+                )
+                self.assertGreater(first["account"]["traded"], 0)
+                path = [first] + [
+                    send({"op": "advance", "steps": count}) for count in (7, 119, 244)
+                ]
+                for live, quiet in zip(path, reference, strict=True):
+                    self.assertEqual(live["step"], quiet["step"])
+                    self.assertEqual(live["bar_from"], quiet["bar_from"])
+                    self.assertEqual(live["baseline"], quiet["last"])
+                    self.assertEqual(live["idle"], quiet["live"])
+                if split == 73:
+                    seek()
+                    passive = send(
+                        {
+                            "op": "order",
+                            "signed": 80,
+                            "limit": before["last"] - 60,
+                            "rest": True,
+                        }
+                    )
+                    self.assertEqual(passive["account"]["traded"], 0)
+                    self.assertEqual(passive["idle"], reference[0]["live"])
+                    self.assertNotIn("error", send({"op": "cancel"}))
+                    self.assertEqual(
+                        send({"op": "advance", "steps": 7})["idle"],
+                        reference[1]["live"],
+                    )
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ impl Pool {
             if p.count == limit || row == usize::MAX {
                 break;
             }
-            if day != head.cases[index].day {
+            if day != head.source(index).day {
                 p.rows[p.count] = row;
                 p.count += 1;
             }
@@ -96,7 +96,7 @@ impl<'a> Scope<'a> {
         // *completed* part of the frozen parent. No future child is graded.
         let deviation = if self.mode == Coupling::Adaptive && self.offset > 0 {
             let previous = self.parent.children[self.pool.rows[0]][self.offset - 1];
-            divergence(last, head.cases[previous].ohlcv, atr20)
+            divergence(last, head.source(previous).ohlcv, atr20)
         } else {
             None
         };
@@ -108,9 +108,9 @@ impl<'a> Scope<'a> {
         for (i, h) in hits.iter_mut().take(count).enumerate() {
             let j = self.child(i);
             *h = (
-                total(distance(key, &head.keys[j]), head.macd2(q, j), mode),
+                total(distance(key, &head.stored_key(j)), head.macd2(q, j), mode),
                 j,
-                head.cases[j].day,
+                head.source(j).day,
             );
         }
         hits[..count].sort_unstable();

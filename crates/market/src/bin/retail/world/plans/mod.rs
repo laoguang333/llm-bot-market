@@ -53,7 +53,7 @@ pub(super) struct Selection {
     anchor: i64,
     choices: [Choice; 4],
 }
-#[derive(Serialize, Default)]
+#[derive(Clone, Serialize, Default)]
 pub(super) struct Progress {
     // Clock index, ten-second slot within this minute, anchor, four budgets,
     // four absolute prices. Roles are aggressive buy/sell then passive buy/sell.

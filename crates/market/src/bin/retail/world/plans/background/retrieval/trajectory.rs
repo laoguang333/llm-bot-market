@@ -146,28 +146,27 @@ impl Head {
         let path = dir.join(format!("{code}-{}.curves", self.seconds));
         self.curves = fs::read(&path)?;
         ensure!(
-            self.curves.len() == BYTES * self.cases.len()
-                && self.next.len() == self.cases.len()
+            self.curves.len() == BYTES * self.len()
+                && self.next.len() == self.len()
                 && self.turnover.iter().all(|b| b.is_finite() && b.abs() <= 1.)
                 && self.turnover != [0.; 3],
             "bad trajectory book {}",
             path.display()
         );
+        // v3 row ids are the physical indices. Only JSON books provide
+        // externally assigned ids which can have duplicates.
         let mut seen = std::collections::HashSet::new();
         for (i, &successor) in self.next.iter().enumerate() {
-            let a = &self.cases[i];
-            ensure!(seen.insert(a.row), "duplicate historical row");
+            let a = self.source(i);
+            ensure!(
+                self.packed.is_some() || seen.insert(a.row),
+                "duplicate historical row"
+            );
             if let Some(j) = successor {
-                let b = self
-                    .cases
-                    .get(j)
-                    .ok_or_else(|| anyhow::anyhow!("invalid successor"))?;
+                ensure!(j < self.len(), "invalid successor");
+                let b = self.source(j);
                 ensure!(
-                    a.day == b.day
-                        && a.contract == b.contract
-                        && a.row < b.row
-                        && a.ohlcv[3] == b.ohlcv[0]
-                        && (a.ms + self.seconds as i32 * 1000) % 86_400_000 == b.ms,
+                    a.row < b.row && b.follows(&a, self.seconds as i32 * 1000),
                     "nonconsecutive historical cases {i} and {j}"
                 );
             }
@@ -227,10 +226,16 @@ impl Head {
             Reason::Start
         } else if cursor.age >= MAX_CHAIN {
             Reason::Length
-        } else if let Some(r) = divergence(w.last(), self.cases[cursor.index].ohlcv, cursor.atr20) {
+        } else if let Some(r) = divergence(w.last(), self.source(cursor.index).ohlcv, cursor.atr20)
+        {
             r
         } else if let Some(next) = self.next[cursor.index] {
-            if total(distance(key, &self.keys[next]), self.macd2(&q, next), mode) <= cutoff2 {
+            if total(
+                distance(key, &self.stored_key(next)),
+                self.macd2(&q, next),
+                mode,
+            ) <= cutoff2
+            {
                 index = next;
                 Reason::Continue
             } else {
@@ -261,7 +266,7 @@ impl Head {
         }
         let follows = reason == Reason::Continue;
         let age = if follows { cursor.age + 1 } else { 1 };
-        let compact2 = distance(key, &self.keys[index]);
+        let compact2 = distance(key, &self.stored_key(index));
         let macd2 = self.macd2(&q, index);
         pick.index = index;
         pick.group = if matches!(reason, Reason::Shared | Reason::Nested | Reason::Continue) {
@@ -276,7 +281,7 @@ impl Head {
             compact2,
             macd2,
             baseline_macd2,
-            fresh_row: self.cases[fresh].row,
+            fresh_row: self.source(fresh).row,
             fresh_rank: rank + 1,
             fresh2,
             cutoff2,
