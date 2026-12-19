@@ -9,9 +9,9 @@ os.environ["OPENBLAS_NUM_THREADS"] = "1"
 import numpy as np
 from flow_train import CODES, SPLIT, duckdb, quotes, read_quotes
 from historical import OUT, K
-from ladder_data import DATA, STRIDES
+from ladder_data import DATA, STRIDES, closed_blocks
 from ladder_features import WARM
-from memory_data import CLOCKS, early_archive
+from memory_data import CLOCKS, History, early_archive
 from plan_data import grids
 from retail_data import PLAN, digest
 from retail_run import windows_build_budget
@@ -22,13 +22,14 @@ D = 24
 CAP = 384
 
 
-def sources(db, code, meta):
+def sources(db, code, meta, *, blocks=None):
     """Recover a source date, millisecond clock and unshifted quote for each training row.
 
     Mirrors ladder_data.prepare's start positions, without touching target labels.
     Keep only rows whose complete next bar was observed inside the same quote segment.
     """
     result = [[] for _ in CLOCKS]
+    history = History()
     base = 0
     for period in range(2):
         if period == 0:
@@ -40,17 +41,23 @@ def sources(db, code, meta):
             assert sha == meta["sha256"]
         for ix in grids(tape):
             day = int(tape["day"][ix[0]])
-            if day >= SPLIT:
+            if day >= SPLIT and blocks is None:
                 break
             start = int(tape["ms"][ix[0]])
             name = str(tape["contract"][ix[0]])
             assert name.startswith(code) and name[len(code) :].isdigit()
             px = np.rint(tape["px"][ix] / meta["tick"]).astype("i8")
             volume = tape["vol"][ix]
+            if blocks is not None:
+                first = history.append(px, name)
+                assert first == base
+                prev = blocks[-1][-1, 3] if blocks else None
+                blocks.append(closed_blocks(px, volume, history.shift, prev))
             for parts, (h, n), stride in zip(result, CLOCKS, STRIDES, strict=True):
                 pos = np.arange(n * h, len(ix) - h, 20)
                 spot = base + pos // 20 - 1
-                pos = pos[(pos % (20 * stride) == 0) & (spot >= WARM * (h // 20) - 1)]
+                spacing = 20 * stride if day < SPLIT else h
+                pos = pos[(pos % spacing == 0) & (spot >= WARM * (h // 20) - 1)]
                 if len(pos):
                     clock = (start + pos * 500 + 18 * 3600000) % 86400000
                     windows = np.lib.stride_tricks.sliding_window_view(px, h + 1)[pos]
@@ -65,6 +72,15 @@ def sources(db, code, meta):
                                 windows.min(1),
                                 px[pos + h],
                                 volume[pos + h] - volume[pos],
+                                *(
+                                    []
+                                    if blocks is None
+                                    else [
+                                        base + pos // 20 - 1,
+                                        np.full(len(pos), len(blocks)),
+                                        pos,
+                                    ]
+                                ),
                             ]
                         )
                     )
@@ -118,12 +134,14 @@ def cluster(x, rng):
     return centers, distance2(x, centers).argmin(1)
 
 
-def search(x, bank, days, centers, label):
-    """Take the closest eight different dates among the two closest clusters."""
+def search(x, bank, days, centers, label, width=K):
+    """Closest distinct dates in two clusters. Only fall back below K dates."""
+    if width < K:
+        raise ValueError("shortlist must contain at least K days")
     order = np.argsort(distance2(x, centers), axis=1, kind="stable")[:, :2]
     clusters = [np.flatnonzero(label == i) for i in range(len(centers))]
-    indices = np.empty((len(x), K), dtype="i4")
-    cost = np.empty_like(indices)
+    indices = np.full((len(x), width), -1, dtype="i4")
+    cost = np.full_like(indices, np.iinfo("i4").max)
     all_ids = np.arange(len(bank))
     for i, (n, m) in enumerate(order):
         candidates = np.concatenate([clusters[n], clusters[m]])
@@ -138,9 +156,9 @@ def search(x, bank, days, centers, label):
                 indices[i, len(found)] = t
                 cost[i, len(found)] = d2[j]
                 found.add(days[t])
-                if len(found) == K:
+                if len(found) == width:
                     break
-            if len(found) == K:
+            if len(found) >= K:
                 break
         if len(found) < K:
             raise ValueError("need at least eight distinct trading days")
@@ -166,9 +184,6 @@ def make_head(code, h, data, rows, seed):
     bank = keys(z, center, multiplier)
     centers, label = cluster(bank, rng)
     source = rows[chosen]
-    layers = data["layers"][chosen].reshape(-1, 24)
-    profile = data["profile"][chosen]
-    atr20 = np.rint(data["atr"][chosen] * 20).astype("i8")
     # Cross-language checks use training observations only, not held-out queries.
     tests = np.arange(1, 5) * n // 5
     expected, distance = search(
@@ -185,24 +200,32 @@ def make_head(code, h, data, rows, seed):
             {"x": x[i].tolist(), "indices": r.tolist(), "distance": d.tolist()}
             for i, r, d in zip(tests, expected, distance, strict=True)
         ],
-        "cases": [
-            {
-                "row": int(t),
-                "day": int(s[0]),
-                "contract": f"{code}{s[1]:04d}",
-                "ms": int(s[2]),
-                "ohlcv": s[3:].tolist(),
-                "plan": {
-                    "residual": [0, 0, 0, 0],
-                    "atr20": int(atr20[i]),
-                    "raw": raw[t].tolist(),
-                    "layers": layers[i].tolist(),
-                    "profile": profile[i].tolist(),
-                },
-            }
-            for i, (t, s) in enumerate(zip(chosen, source, strict=True))
-        ],
+        "cases": encode_cases(code, data, rows, raw, chosen),
     }
+
+
+def encode_cases(code, data, rows, raw, chosen):
+    source = rows[chosen, :8]
+    layers = data["layers"][chosen].reshape(-1, 24)
+    profile = data["profile"][chosen]
+    atr20 = np.rint(data["atr"][chosen] * 20).astype("i8")
+    return [
+        {
+            "row": int(t),
+            "day": int(s[0]),
+            "contract": f"{code}{s[1]:04d}",
+            "ms": int(s[2]),
+            "ohlcv": s[3:].tolist(),
+            "plan": {
+                "residual": [0, 0, 0, 0],
+                "atr20": int(atr20[i]),
+                "raw": raw[t].tolist(),
+                "layers": layers[i].tolist(),
+                "profile": profile[i].tolist(),
+            },
+        }
+        for i, (t, s) in enumerate(zip(chosen, source, strict=True))
+    ]
 
 
 def build(db, code, dest, data):

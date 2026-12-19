@@ -1,0 +1,469 @@
+{
+  "audit-both": {
+    "execution": {
+      "private/reference": {
+        "clocks": {
+          "10s": {
+            "plans": 28800,
+            "fast_fill": 0.6302595606445596,
+            "slow_fill": 0.6231529202480507,
+            "strong": 18560,
+            "flips": 2812,
+            "flat": 130,
+            "reversed": 0.15150862068965518,
+            "dominant_fill": 0.6307610691764738,
+            "minor_fill": 0.672555229588442,
+            "all_unequal": 28367,
+            "all_reversed": 0.1983995487714598,
+            "due_at_deadline": 1250168,
+            "expired": 977126,
+            "outside_capacity": 490504,
+            "without_inside": 446319
+          },
+          "1m": {
+            "plans": 4800,
+            "fast_fill": 0.7209171107462315,
+            "slow_fill": 0.6953933953371568,
+            "strong": 1444,
+            "flips": 127,
+            "flat": 2,
+            "reversed": 0.08795013850415513,
+            "dominant_fill": 0.7104893973487517,
+            "minor_fill": 0.7962049725765407,
+            "all_unequal": 4780,
+            "all_reversed": 0.21192468619246863,
+            "due_at_deadline": 845940,
+            "expired": 753305,
+            "outside_capacity": 84206,
+            "without_inside": 206965
+          },
+          "5m": {
+            "plans": 960,
+            "fast_fill": 0.8673380339030464,
+            "slow_fill": 0.6813397802491352,
+            "strong": 65,
+            "flips": 1,
+            "flat": 0,
+            "reversed": 0.015384615384615385,
+            "dominant_fill": 0.8406784263586065,
+            "minor_fill": 0.8353720224409087,
+            "all_unequal": 957,
+            "all_reversed": 0.14106583072100312,
+            "due_at_deadline": 281203,
+            "expired": 265574,
+            "outside_capacity": 14987,
+            "without_inside": 90192
+          },
+          "30m": {
+            "plans": 160,
+            "fast_fill": 0.9213949049533168,
+            "slow_fill": 0.677890070367217,
+            "strong": 0,
+            "flips": 0,
+            "flat": 0,
+            "reversed": 0.0,
+            "dominant_fill": 0.0,
+            "minor_fill": 0.0,
+            "all_unequal": 160,
+            "all_reversed": 0.15625,
+            "due_at_deadline": 103023,
+            "expired": 102215,
+            "outside_capacity": 2664,
+            "without_inside": 72317
+          }
+        },
+        "extremes": {
+          "n": 9506,
+          "large_jump": 4224,
+          "aggressor": [
+            1655,
+            1442,
+            1406,
+            1465,
+            3520,
+            18,
+            0
+          ],
+          "passive": [
+            0,
+            0,
+            0,
+            0,
+            3510,
+            206,
+            0,
+            1971,
+            2846,
+            973
+          ]
+        }
+      },
+      "private/matched": {
+        "clocks": {
+          "10s": {
+            "plans": 28800,
+            "fast_fill": 0.7370670914790927,
+            "slow_fill": 0.6239883456084058,
+            "strong": 18560,
+            "flips": 1241,
+            "flat": 101,
+            "reversed": 0.06686422413793103,
+            "dominant_fill": 0.7471515096045714,
+            "minor_fill": 0.7689129736048528,
+            "all_unequal": 28367,
+            "all_reversed": 0.1168611414671978,
+            "due_at_deadline": 843803,
+            "expired": 694862,
+            "outside_capacity": 407208,
+            "without_inside": 333902
+          },
+          "1m": {
+            "plans": 4800,
+            "fast_fill": 0.7647546546849159,
+            "slow_fill": 0.7926117121084306,
+            "strong": 1444,
+            "flips": 103,
+            "flat": 2,
+            "reversed": 0.07132963988919667,
+            "dominant_fill": 0.7774454433400534,
+            "minor_fill": 0.816183792498459,
+            "all_unequal": 4780,
+            "all_reversed": 0.1889121338912134,
+            "due_at_deadline": 663511,
+            "expired": 634978,
+            "outside_capacity": 160397,
+            "without_inside": 316541
+          },
+          "5m": {
+            "plans": 960,
+            "fast_fill": 0.868252671856775,
+            "slow_fill": 0.8539623309786468,
+            "strong": 65,
+            "flips": 3,
+            "flat": 0,
+            "reversed": 0.046153846153846156,
+            "dominant_fill": 0.8612710876772157,
+            "minor_fill": 0.877641865170606,
+            "all_unequal": 957,
+            "all_reversed": 0.19644723092998956,
+            "due_at_deadline": 267851,
+            "expired": 263743,
+            "outside_capacity": 36913,
+            "without_inside": 172436
+          },
+          "30m": {
+            "plans": 160,
+            "fast_fill": 0.8896598713741799,
+            "slow_fill": 0.8670853348659433,
+            "strong": 0,
+            "flips": 0,
+            "flat": 0,
+            "reversed": 0.0,
+            "dominant_fill": 0.0,
+            "minor_fill": 0.0,
+            "all_unequal": 160,
+            "all_reversed": 0.2375,
+            "due_at_deadline": 143766,
+            "expired": 143482,
+            "outside_capacity": 5784,
+            "without_inside": 131957
+          }
+        },
+        "extremes": {
+          "n": 8691,
+          "large_jump": 301,
+          "aggressor": [
+            1099,
+            916,
+            1169,
+            1121,
+            4280,
+            106,
+            0
+          ],
+          "passive": [
+            0,
+            0,
+            0,
+            0,
+            5734,
+            137,
+            0,
+            822,
+            1278,
+            720
+          ]
+        }
+      },
+      "private/idle": {
+        "clocks": {
+          "10s": {
+            "plans": 28800,
+            "fast_fill": 0.7203694409847562,
+            "slow_fill": 0.6134261582527195,
+            "strong": 17923,
+            "flips": 1187,
+            "flat": 92,
+            "reversed": 0.06622775205043799,
+            "dominant_fill": 0.7396188948981541,
+            "minor_fill": 0.7580526991173462,
+            "all_unequal": 28235,
+            "all_reversed": 0.12194085355055782,
+            "due_at_deadline": 878206,
+            "expired": 746063,
+            "outside_capacity": 414528,
+            "without_inside": 383554
+          },
+          "1m": {
+            "plans": 4800,
+            "fast_fill": 0.742686244517974,
+            "slow_fill": 0.7686362149565938,
+            "strong": 1485,
+            "flips": 98,
+            "flat": 3,
+            "reversed": 0.06599326599326599,
+            "dominant_fill": 0.7685786062000792,
+            "minor_fill": 0.8032558389478138,
+            "all_unequal": 4781,
+            "all_reversed": 0.1821794603639406,
+            "due_at_deadline": 784718,
+            "expired": 757516,
+            "outside_capacity": 172365,
+            "without_inside": 393929
+          },
+          "5m": {
+            "plans": 960,
+            "fast_fill": 0.8417475276168688,
+            "slow_fill": 0.8452755984733814,
+            "strong": 53,
+            "flips": 1,
+            "flat": 0,
+            "reversed": 0.018867924528301886,
+            "dominant_fill": 0.8913953174448428,
+            "minor_fill": 0.8977538140436316,
+            "all_unequal": 959,
+            "all_reversed": 0.21376433785192908,
+            "due_at_deadline": 336993,
+            "expired": 333130,
+            "outside_capacity": 37413,
+            "without_inside": 216729
+          },
+          "30m": {
+            "plans": 160,
+            "fast_fill": 0.880828639510364,
+            "slow_fill": 0.8456207530481454,
+            "strong": 0,
+            "flips": 0,
+            "flat": 0,
+            "reversed": 0.0,
+            "dominant_fill": 0.0,
+            "minor_fill": 0.0,
+            "all_unequal": 160,
+            "all_reversed": 0.23125,
+            "due_at_deadline": 177709,
+            "expired": 177342,
+            "outside_capacity": 7227,
+            "without_inside": 155069
+          }
+        },
+        "extremes": {
+          "n": 8602,
+          "large_jump": 248,
+          "aggressor": [
+            1130,
+            927,
+            1263,
+            1190,
+            3997,
+            95,
+            0
+          ],
+          "passive": [
+            0,
+            0,
+            0,
+            0,
+            5584,
+            164,
+            0,
+            757,
+            1277,
+            820
+          ]
+        }
+      }
+    },
+    "verified": {},
+    "minute_activity": {
+      "private/reference": {
+        "10s": {
+          "lots_per_minute": 550.5697916666666,
+          "cv": 0.34597381747488487,
+          "rising": 0.15775862068965518,
+          "double_rising": 0.042887931034482754
+        },
+        "1m": {
+          "lots_per_minute": 562.3366666666667,
+          "cv": 0.5141475117423282,
+          "rising": 0.16530172413793104,
+          "double_rising": 0.0853448275862069
+        },
+        "5m": {
+          "lots_per_minute": 417.059375,
+          "cv": 0.5267992540002043,
+          "rising": 0.18706896551724136,
+          "double_rising": 0.08577586206896551
+        },
+        "30m": {
+          "lots_per_minute": 270.90854166666657,
+          "cv": 0.5433798861511991,
+          "rising": 0.1646551724137931,
+          "double_rising": 0.07262931034482759
+        },
+        "due": {
+          "lots_per_minute": 1800.8743749999999,
+          "cv": 0.2846380815711833,
+          "rising": 0.17887931034482757,
+          "double_rising": 0.017241379310344827
+        },
+        "printed": {
+          "lots_per_minute": 1363.7452083333333,
+          "cv": 0.21279007441607578,
+          "rising": 0.18038793103448275,
+          "double_rising": 0.005172413793103449
+        },
+        "other_printed": {
+          "lots_per_minute": 451.18062499999996,
+          "cv": 0.18003224082479327,
+          "rising": 0.18211206896551724,
+          "double_rising": 0.0036637931034482762
+        },
+        "due_plus_other": {
+          "lots_per_minute": 2252.0549999999994,
+          "cv": 0.23746320045632435,
+          "rising": 0.17543103448275865,
+          "double_rising": 0.008189655172413792
+        },
+        "tape": {
+          "lots_per_minute": 1814.9258333333332,
+          "cv": 0.16856304381185633,
+          "rising": 0.18599137931034485,
+          "double_rising": 0.0017241379310344827
+        }
+      },
+      "private/matched": {
+        "10s": {
+          "lots_per_minute": 550.5697916666666,
+          "cv": 0.34597381747488487,
+          "rising": 0.15775862068965518,
+          "double_rising": 0.042887931034482754
+        },
+        "1m": {
+          "lots_per_minute": 562.3366666666667,
+          "cv": 0.5141475117423282,
+          "rising": 0.16530172413793104,
+          "double_rising": 0.0853448275862069
+        },
+        "5m": {
+          "lots_per_minute": 417.059375,
+          "cv": 0.5267992540002043,
+          "rising": 0.18706896551724136,
+          "double_rising": 0.08577586206896551
+        },
+        "30m": {
+          "lots_per_minute": 270.90854166666657,
+          "cv": 0.5433798861511991,
+          "rising": 0.1646551724137931,
+          "double_rising": 0.07262931034482759
+        },
+        "due": {
+          "lots_per_minute": 1800.8743749999999,
+          "cv": 0.2846380815711833,
+          "rising": 0.17887931034482757,
+          "double_rising": 0.017241379310344827
+        },
+        "printed": {
+          "lots_per_minute": 1438.9858333333334,
+          "cv": 0.24662565371017942,
+          "rising": 0.17974137931034484,
+          "double_rising": 0.013577586206896553
+        },
+        "other_printed": {
+          "lots_per_minute": 456.3877083333333,
+          "cv": 0.21008913368635035,
+          "rising": 0.16788793103448277,
+          "double_rising": 0.007758620689655174
+        },
+        "due_plus_other": {
+          "lots_per_minute": 2257.2620833333335,
+          "cv": 0.23297241706738997,
+          "rising": 0.18232758620689654,
+          "double_rising": 0.0073275862068965525
+        },
+        "tape": {
+          "lots_per_minute": 1895.3735416666666,
+          "cv": 0.18526227872940673,
+          "rising": 0.1797413793103448,
+          "double_rising": 0.0017241379310344827
+        }
+      },
+      "private/idle": {
+        "10s": {
+          "lots_per_minute": 555.8397916666667,
+          "cv": 0.42533479878996727,
+          "rising": 0.18254310344827587,
+          "double_rising": 0.062284482758620696
+        },
+        "1m": {
+          "lots_per_minute": 613.3206250000001,
+          "cv": 0.557037058070686,
+          "rising": 0.17155172413793104,
+          "double_rising": 0.09525862068965517
+        },
+        "5m": {
+          "lots_per_minute": 438.55291666666665,
+          "cv": 0.575918046660816,
+          "rising": 0.17435344827586205,
+          "double_rising": 0.0836206896551724
+        },
+        "30m": {
+          "lots_per_minute": 310.02625,
+          "cv": 0.5248969238294171,
+          "rising": 0.16659482758620692,
+          "double_rising": 0.07629310344827586
+        },
+        "due": {
+          "lots_per_minute": 1917.7395833333333,
+          "cv": 0.3360771107910394,
+          "rising": 0.18965517241379307,
+          "double_rising": 0.027586206896551724
+        },
+        "printed": {
+          "lots_per_minute": 1498.145625,
+          "cv": 0.25791241484049104,
+          "rising": 0.1853448275862069,
+          "double_rising": 0.014870689655172414
+        },
+        "other_printed": {
+          "lots_per_minute": 457.9122916666667,
+          "cv": 0.21091730483395557,
+          "rising": 0.16745689655172413,
+          "double_rising": 0.007758620689655172
+        },
+        "due_plus_other": {
+          "lots_per_minute": 2375.6518750000005,
+          "cv": 0.28320682363223026,
+          "rising": 0.19568965517241377,
+          "double_rising": 0.014655172413793105
+        },
+        "tape": {
+          "lots_per_minute": 1956.057916666667,
+          "cv": 0.20374741967941165,
+          "rising": 0.18556034482758624,
+          "double_rising": 0.003017241379310345
+        }
+      }
+    },
+    "shocks": []
+  }
+}

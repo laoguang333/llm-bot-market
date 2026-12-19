@@ -1,0 +1,290 @@
+//! Re-rank distinct dates by past-only MACD. The only OHLCV label used at
+//! selection time is the previous plan's, once its simulated candle has closed.
+use super::*;
+
+const WIDTH: usize = 24;
+const MAX_CHAIN: usize = 4;
+const SAMPLES: usize = 120;
+const BYTES: usize = 3 * SAMPLES;
+type Curve = [u8; BYTES];
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryMode {
+    Curve,  // 120-sample curves, always draw a new case
+    Chain,  // compact index and continuation only
+    Follow, // both
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Cursor {
+    index: usize,
+    age: usize,
+    atr20: i64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Reason {
+    Fresh,
+    Start,
+    End,
+    Length,
+    Change,
+    Range,
+    Volume,
+    Distance,
+    Continue,
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub struct Decision {
+    reason: Reason,
+    age: usize,
+    compact2: i32,
+    macd2: i32,
+    baseline_macd2: i32,
+    fresh_row: usize,
+    fresh_rank: usize,
+    fresh2: i32,
+    cutoff2: i32,
+}
+
+fn encode(lines: &[[f32; 3]; SAMPLES]) -> Curve {
+    // Scale each line about zero, including the most recent close. A flat
+    // period should not make a fraction of a tick into a strong signal.
+    let mut scale = [0_f64; 3];
+    for point in lines {
+        for (s, &v) in scale.iter_mut().zip(point) {
+            *s += f64::from(v) * f64::from(v);
+        }
+    }
+    let scale = scale.map(|s| (s / SAMPLES as f64).sqrt().max(1.));
+    std::array::from_fn(|i| {
+        let value = f64::from(lines[i / 3][i % 3]) * 24. / scale[i % 3];
+        (128. + value.round_ties_even().clamp(-120., 120.)) as u8
+    })
+}
+
+fn curve_distance(a: &Curve, b: &[u8]) -> i32 {
+    a.iter()
+        .zip(b)
+        .map(|(&x, &y)| {
+            let d = i32::from(x) - i32::from(y);
+            d * d
+        })
+        .sum()
+}
+
+fn total(compact: i32, curve: i32, mode: HistoryMode) -> i32 {
+    if mode == HistoryMode::Chain {
+        compact
+    } else {
+        compact + curve / 8
+    }
+}
+
+// Adjust for the difference between two periods' preceding turnover.
+// Never use the selected candle's outcome here. One common scale preserves
+// all four relative budgets, apart from rounding to integer lots.
+pub(super) fn relative_scale(now: &Key, past: &Key, beta: [f64; 3]) -> i64 {
+    let change = (0..3)
+        .map(|i| f64::from(now[i] - past[i]) * beta[i])
+        .sum::<f64>();
+    (change.exp().clamp(0.5, 2.) * 10_000.).round() as i64
+}
+
+fn divergence(last: [i64; 3], previous: [i64; 5], atr20: i64) -> Option<Reason> {
+    let [change, range, volume] = last;
+    let [o, h, l, c, v] = previous;
+    // Use the ATR that was known *before* the new bar. A shock cannot grow
+    // its own tolerance. Allow one tick and one lot for integer rounding.
+    if 40 * (change - (c - o)).abs() > 40 + atr20 {
+        Some(Reason::Change)
+    } else if 20 * (range - (h - l)).abs() > 20 + atr20 {
+        Some(Reason::Range)
+    } else if volume.max(v) + 1 > 2 * (volume.min(v) + 1) {
+        Some(Reason::Volume)
+    } else {
+        None
+    }
+}
+
+impl Head {
+    pub(super) fn load_curves(&mut self, dir: &Path, code: &str) -> Result<()> {
+        let path = dir.join(format!("{code}-{}.curves", self.seconds));
+        self.curves = fs::read(&path)?;
+        ensure!(
+            self.curves.len() == BYTES * self.cases.len()
+                && self.next.len() == self.cases.len()
+                && self.turnover.iter().all(|b| b.is_finite() && b.abs() <= 1.)
+                && self.turnover != [0.; 3],
+            "bad trajectory book {}",
+            path.display()
+        );
+        let mut seen = std::collections::HashSet::new();
+        for (i, &successor) in self.next.iter().enumerate() {
+            let a = &self.cases[i];
+            ensure!(seen.insert(a.row), "duplicate historical row");
+            if let Some(j) = successor {
+                let b = self
+                    .cases
+                    .get(j)
+                    .ok_or_else(|| anyhow::anyhow!("invalid successor"))?;
+                ensure!(
+                    a.day == b.day
+                        && a.contract == b.contract
+                        && a.row < b.row
+                        && a.ohlcv[3] == b.ohlcv[0]
+                        && (a.ms + self.seconds as i32 * 1000) % 86_400_000 == b.ms,
+                    "nonconsecutive historical cases {i} and {j}"
+                );
+            }
+        }
+        for check in &self.checks {
+            let key = self.key(check.x.as_slice().try_into()?);
+            let curve = encode(check.lines.as_slice().try_into()?);
+            let (hits, _) = self.rerank(&key, &curve, HistoryMode::Curve, 0);
+            ensure!(
+                hits.map(|h| h.1).as_slice() == check.ranked
+                    && hits.map(|h| h.0).as_slice() == check.cost,
+                "trajectory mismatch at {} seconds",
+                self.seconds
+            );
+        }
+        Ok(())
+    }
+
+    fn macd2(&self, q: &Curve, i: usize) -> i32 {
+        curve_distance(q, &self.curves[i * BYTES..(i + 1) * BYTES])
+    }
+
+    fn rerank(&self, key: &Key, q: &Curve, mode: HistoryMode, rank: usize) -> ([Hit; K], i32) {
+        let shortlist = self.find::<WIDTH>(key);
+        let mut best = [EMPTY; K];
+        let mut original = 0;
+        for (r, (d, i, day)) in shortlist.into_iter().enumerate() {
+            if i == usize::MAX {
+                break;
+            }
+            let m = self.macd2(q, i);
+            if r == rank {
+                original = m;
+            }
+            insert(&mut best, (total(d, m, mode), i, day));
+        }
+        (best, original)
+    }
+
+    pub(super) fn choose(
+        &self,
+        key: &Key,
+        w: &Window,
+        rank: usize,
+        mode: HistoryMode,
+        cursor: &mut Cursor,
+        pick: &mut Draw,
+    ) {
+        // Always query the newly closed history, even when following an episode.
+        let q = encode(&w.lines());
+        let (hits, baseline_macd2) = self.rerank(key, &q, mode, rank);
+        let (fresh2, fresh, _) = hits[rank];
+        let cutoff2 = hits[K - 1].0 * 2;
+        let mut index = fresh;
+        let reason = if mode == HistoryMode::Curve {
+            Reason::Fresh
+        } else if cursor.age == 0 {
+            Reason::Start
+        } else if cursor.age >= MAX_CHAIN {
+            Reason::Length
+        } else if let Some(r) = divergence(w.last(), self.cases[cursor.index].ohlcv, cursor.atr20) {
+            r
+        } else if let Some(next) = self.next[cursor.index] {
+            if total(distance(key, &self.keys[next]), self.macd2(&q, next), mode) <= cutoff2 {
+                index = next;
+                Reason::Continue
+            } else {
+                Reason::Distance
+            }
+        } else {
+            Reason::End
+        };
+        let follows = reason == Reason::Continue;
+        let age = if follows { cursor.age + 1 } else { 1 };
+        let compact2 = distance(key, &self.keys[index]);
+        let macd2 = self.macd2(&q, index);
+        pick.index = index;
+        pick.group = if follows { 0 } else { rank + 1 };
+        pick.distance2 = total(compact2, macd2, mode);
+        pick.search = Some(Decision {
+            reason,
+            age,
+            compact2,
+            macd2,
+            baseline_macd2,
+            fresh_row: self.cases[fresh].row,
+            fresh_rank: rank + 1,
+            fresh2,
+            cutoff2,
+        });
+        *cursor = Cursor {
+            index,
+            age,
+            atr20: w.atr20.max(20),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quantization_preserves_sign_time_and_quiet_periods() {
+        let mut a = [[0.; 3]; SAMPLES];
+        a[0] = [1., -0.5, 0.125];
+        a[119] = [-1., 0.5, -0.125];
+        let v = encode(&a);
+        assert_eq!(&v[..3], &[152, 116, 131]);
+        assert_eq!(&v[BYTES - 3..], &[104, 140, 125]);
+        assert!(v[3..BYTES - 3].iter().all(|&z| z == 128));
+        a.reverse();
+        assert!(curve_distance(&v, &encode(&a)) > 0);
+        assert_eq!(curve_distance(&v, &v), 0);
+    }
+
+    #[test]
+    fn scale_ignores_price_and_preserves_identical_history() {
+        let mut key = [0; D];
+        key[8] = 280;
+        let beta = [0.01, 0.002, 0.];
+        assert_eq!(relative_scale(&key, &[0; D], beta), 10_000);
+        key[0] = 100;
+        assert_eq!(relative_scale(&key, &[0; D], beta), 20_000);
+        assert_eq!(relative_scale(&[0; D], &key, beta), 5_000);
+        key[0] = 12;
+        key[1] = -60;
+        assert_eq!(relative_scale(&key, &[0; D], beta), 10_000);
+    }
+
+    #[test]
+    fn observed_shocks_invalidate_a_continuation_on_either_side() {
+        let source = [100, 104, 98, 102, 99];
+        assert_eq!(divergence([2, 6, 99], source, 100), None);
+        for change in [6, -2] {
+            assert_eq!(
+                divergence([change, 6, 99], source, 100),
+                Some(Reason::Change)
+            );
+        }
+        assert_eq!(divergence([2, 13, 99], source, 100), Some(Reason::Range));
+        for volume in [48, 200] {
+            assert_eq!(
+                divergence([2, 6, volume], source, 100),
+                Some(Reason::Volume)
+            );
+        }
+        assert_eq!(total(6, 40, HistoryMode::Chain), 6);
+        assert_eq!(total(6, 40, HistoryMode::Follow), 11);
+    }
+}

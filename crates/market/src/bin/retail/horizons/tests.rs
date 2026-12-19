@@ -17,7 +17,57 @@ fn job() -> Job {
         frontload: false,
         policy: None,
         plan_detail: false,
+        execution: None,
+        paired: false,
+        live_quotes: None,
+        quote_floor: None,
+        history: None,
+        shock: None,
+        participation: None,
+        retail_activity: false,
+        activity_response: None,
     }
+}
+
+#[test]
+fn public_range_changes_only_the_next_slot_count() {
+    assert_eq!(reaction_rate(RATE, N, 3, 8., 0, 800), RATE);
+    assert_eq!(reaction_rate(RATE, N, 2, 8., 30, 4), RATE);
+    for n in [N, 2 * N, 5 * N] {
+        for strength in 1..=4 {
+            let mut prev = 0;
+            for range in 0..=500 {
+                let rate = reaction_rate(RATE * n / N, n, strength, 9., 40, range);
+                assert!(rate >= prev && rate <= 4 * RATE * n / N && rate >= 30 * n / N);
+                assert_eq!(rate % 6, 0);
+                assert_eq!(boundary(60, rate) - boundary(40, rate), rate / 6);
+                prev = rate;
+            }
+        }
+    }
+}
+
+#[test]
+fn ordinary_quote_response_uses_signed_symmetric_public_moves() {
+    for sign in [-1, 1] {
+        for (move_ticks, expected) in [(0, 100), (8, 100), (12, 75), (16, 50), (20, 50)] {
+            assert_eq!(
+                live_fraction(50, 100, 4, START, START, START + sign * move_ticks),
+                expected
+            );
+            assert_eq!(
+                live_fraction(50, 100, 4, START, START + sign * move_ticks * 2, START),
+                expected
+            );
+        }
+    }
+    assert_eq!(live_fraction(80, 80, 4, START, 0, 5000), 80);
+    assert!(Job {
+        quote_floor: Some(50),
+        ..job()
+    }
+    .config()
+    .is_err());
 }
 
 #[test]
@@ -97,6 +147,19 @@ fn idle_reproduces_both_replays_and_audit_is_observational() -> Result<()> {
         assert_eq!(target, serde_json::to_value(rows)?);
         assert_eq!(replay.s.w.clock - base.s.w.clock, 2 * RATE);
     }
+    let mut dynamic = base.fork();
+    dynamic.job.retail_activity = true;
+    dynamic.job.activity_response = Some(2);
+    let mut twin = dynamic.fork();
+    let variable = dynamic.play(0, 30, &mut idle, Stream::Live)?;
+    let count: usize = variable.iter().map(|r| r.retail_decisions.unwrap()).sum();
+    assert!(variable.iter().any(|r| r.retail_decisions != Some(RATE)));
+    assert!(variable
+        .iter()
+        .all(|r| (30..=RATE * 4).contains(&r.retail_decisions.unwrap())));
+    assert_eq!(dynamic.s.w.clock - base.s.w.clock, count);
+    let copy = twin.play(0, 30, &mut idle, Stream::Live)?;
+    assert_eq!(serde_json::to_value(variable)?, serde_json::to_value(copy)?);
     assert!(base
         .fork()
         .play(0, 2, &mut idle, Stream::Relative(&tape[..239]))

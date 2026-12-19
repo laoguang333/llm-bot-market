@@ -180,7 +180,7 @@ def summarize(rows):
     return out
 
 
-def paired_days(rows, baseline="macd", policy="ladder"):
+def paired_days(rows, baseline="macd", policy="ladder", metrics=METRICS):
     """Draw one common block of trading days across products and clocks."""
     days = sorted({d for row in rows for d in row["daily"][baseline]})
     draws = np.random.default_rng(96101).integers(len(days), size=(4000, len(days)))
@@ -189,7 +189,7 @@ def paired_days(rows, baseline="macd", policy="ladder"):
     for row in rows:
         old, new = [
             np.array(
-                [row["daily"][key].get(d, [0.0] * (len(METRICS) + 1)) for d in days]
+                [row["daily"][key].get(d, [0.0] * (len(metrics) + 1)) for d in days]
             )[draws].sum(1)
             for key in (baseline, policy)
         ]
@@ -198,7 +198,7 @@ def paired_days(rows, baseline="macd", policy="ladder"):
     sample = np.mean(changes, axis=0)[valid]
     return {
         name: np.quantile(col, [0.025, 0.975]).tolist()
-        for name, col in zip(METRICS, sample.T, strict=True)
+        for name, col in zip(metrics, sample.T, strict=True)
     }
 
 

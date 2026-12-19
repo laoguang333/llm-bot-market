@@ -26,6 +26,42 @@ pub(super) struct Window {
 }
 
 impl Window {
+    // Last full interval vs earlier intervals on the same closed tape.
+    pub(super) fn pulse_scale(&self) -> i64 {
+        if self.bars.len() < 15 {
+            return 10_000;
+        }
+        let mut it = self.bars.iter().rev().map(|b| b.volume);
+        let latest = it.by_ref().take(3).sum::<i64>();
+        let prior = it.take(12).sum::<i64>();
+        let ratio = (latest as f64 + 1.) * 4. / (prior as f64 + 4.);
+        ((ratio * ratio.sqrt()).clamp(0.4, 2.5) * 10_000.).round() as i64
+    }
+
+    pub(super) fn lines(&self) -> [[f32; 3]; 120] {
+        std::array::from_fn(|i| self.bars[i].lines)
+    }
+
+    pub(super) fn last(&self) -> [i64; 3] {
+        let b = self.bars.back().unwrap();
+        [b.change, b.range, b.volume]
+    }
+
+    // For the inspection trace only. Store the first 120 closed candles and
+    // one new observation per subsequent decision, never the following bar.
+    pub(super) fn trace(&self, mut close: i64, first: bool) -> Vec<([i64; 5], [f32; 3])> {
+        let len = if first { 120 } else { 1 };
+        let mut rows = Vec::with_capacity(len);
+        for b in self.bars.iter().rev().take(len) {
+            let low = close - ((1. + b.location) * b.range as f64 / 2.).round() as i64;
+            let open = close - b.change;
+            rows.push(([open, low + b.range, low, close, b.volume], b.lines));
+            close = open;
+        }
+        rows.reverse();
+        rows
+    }
+
     #[cfg(test)]
     pub(super) fn snapshot(&self) -> ([f32; D], i64) {
         (self.features(), self.atr20)

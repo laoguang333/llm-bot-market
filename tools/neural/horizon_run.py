@@ -5,6 +5,7 @@ import gzip
 import json
 import os
 import subprocess
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -12,8 +13,14 @@ from pathlib import Path
 from acceptance_run import BIN, CODES, OUT, ROOT
 from retail_run import windows_build_budget
 
+try:
+    from orjson import loads
+except ImportError:
+    from json import loads
+
 ARMS = ["short", "multi", "retail", "maker", "private"]
 RETRIEVAL = ("retrieval", "retrieval_random")
+EXECUTIONS = ("original", "capped", "recover")
 SCALE = json.loads((OUT / "scale.json").read_text("utf8"))
 
 
@@ -43,26 +50,87 @@ def spec(code, arm, seed, side, args):
         **({"frontload": True} if args.frontload else {}),
         **({"policy": args.policy} if getattr(args, "policy", None) else {}),
         **({"plan_detail": True} if getattr(args, "plan_detail", False) else {}),
+        **({"execution": args.execution} if getattr(args, "execution", None) else {}),
+        **({"history": args.history} if getattr(args, "history", None) else {}),
+        **({"shock": args.shock} if getattr(args, "shock", None) else {}),
+        **(
+            {"participation": args.participation}
+            if getattr(args, "participation", None)
+            else {}
+        ),
+        **(
+            {"retail_activity": True} if getattr(args, "retail_activity", False) else {}
+        ),
+        **(
+            {"activity_response": args.activity_response}
+            if getattr(args, "activity_response", None)
+            else {}
+        ),
+        **({"paired": True} if getattr(args, "paired", False) else {}),
+        **(
+            {"quote_floor": args.quote_floor}
+            if getattr(args, "quote_floor", None) is not None
+            else {}
+        ),
+        **(
+            {"live_quotes": args.live_quotes}
+            if getattr(args, "live_quotes", None) is not None
+            else {}
+        ),
     }
 
 
 def verify(w):
     j = w["job"]
+    if j.get("paired"):
+        assert j["idle_only"]
+        base = {k: v for k, v in j.items() if k != "paired"}
+        for key in ("reference", "matched"):
+            verify({"job": base, "idle": w[key]})
+        for a, b in zip(w["reference"], w["matched"], strict=True):
+            r, s = a["plans"], b["plans"]
+            assert r["signals"] == s["signals"]
+            for x, y in zip(r["starts"], s["starts"], strict=True):
+                assert x[:2] == y[:2] and x[3:7] == y[3:7]
+            if j.get("plan_detail") and j["audit"]:
+                assert r["ladder"]["cases"] == s["ladder"]["cases"]
     if j.get("plan_detail") and j["audit"]:
         from ladder_replay import audit_branches
 
         audit_branches(w)
     idle = w["idle"]
     assert len(idle) == 480 and all(r["whale"] == 0 for r in idle)
+    if j.get("shock"):
+        burst = w["shock"]
+        assert len(burst) == 120 and idle[:60] == burst[:60]
+        assert all(not r["flow"][6] for i, r in enumerate(burst) if i != 60)
+        assert (
+            0
+            <= burst[60]["whale"] * j["direction"]
+            == burst[60]["flow"][6]
+            <= j["shock"]
+        )
+        # All four decisions were already made before the intervention.
+        for section in ("starts", "signals"):
+            assert idle[60]["plans"][section][:4] == burst[60]["plans"][section][:4]
+        if j.get("plan_detail"):
+            for section in ("cases", "schedules"):
+                assert (
+                    idle[60]["plans"]["ladder"][section][:4]
+                    == burst[60]["plans"]["ladder"][section][:4]
+                )
     branches = (
         ["idle"]
         if j["idle_only"]
         else ["idle", "live", "frozen", "relative", "even", "adaptive"]
     )
+    if j.get("shock"):
+        branches.append("shock")
+    expected = {"idle": 480, "even": 480, "adaptive": 480, "shock": 120}
     for key in branches:
         finite = key in ("even", "adaptive")
         data = w[key]["bars"] if finite else w[key]
-        assert len(data) == (480 if finite or key == "idle" else 310)
+        assert len(data) == expected.get(key, 310)
         assert data[:60] == idle[:60]
         for t, r in enumerate(data):
             o, h, l, c, v = r["bar"]
@@ -132,28 +200,47 @@ def verify(w):
     assert w["without_fifth"][0]["bar"][0] == w["live"][259]["bar"][3]
 
 
-def run(code, arm, seed, side, args):
-    job = spec(code, arm, seed, side, args)
+def run_batch(batch):
+    # One process per batch so a large, read-only case index can be reused.
+    # Every line still creates a fresh World, state and independent RNG streams.
+    code, _, _, _, args = batch[0]
     cmd = [
         str(args.binary),
         "plans" if args.plans else "horizons",
         str(args.models),
         code,
     ]
-    if job.get("policy") in RETRIEVAL:
+    if args.policy in RETRIEVAL:
         cmd.append(str(args.cases))
-    p = subprocess.run(
-        cmd, input=json.dumps(job) + "\n", text=True, capture_output=True, check=False
-    )
-    if p.returncode:
-        raise RuntimeError(f"{code} {arm} {seed} {side}: {p.stderr}")
-    w = json.loads(p.stdout)
-    assert w["job"] == job
-    verify(w)
-    name = f"{code}-{arm}-{seed}-{side:+d}.json.gz"
-    (args.dest / name).write_bytes(
-        gzip.compress(p.stdout.encode(), compresslevel=2, mtime=0)
-    )
+    with (
+        tempfile.TemporaryFile() as err,
+        subprocess.Popen(
+            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err
+        ) as proc,
+    ):
+        for c, arm, seed, side, _ in batch:
+            assert c == code
+            job = spec(code, arm, seed, side, args)
+            proc.stdin.write((json.dumps(job) + "\n").encode())
+            proc.stdin.flush()
+            line = proc.stdout.readline()
+            if not line:
+                err.seek(0)
+                raise RuntimeError(
+                    f"{code} {arm} {seed} {side}: {err.read().decode(errors='replace')}"
+                )
+            w = loads(line)
+            assert w["job"] == job
+            verify(w)
+            name = f"{code}-{arm}-{seed}-{side:+d}.json.gz"
+            (args.dest / name).write_bytes(
+                gzip.compress(line, compresslevel=2, mtime=0)
+            )
+            del w, line
+        proc.stdin.close()
+        if proc.wait():
+            err.seek(0)
+            raise RuntimeError(f"{code}: {err.read().decode(errors='replace')}")
 
 
 def main():
@@ -209,13 +296,76 @@ def main():
     )
     p.add_argument("--audit", action="store_true")
     p.add_argument("--idle-only", action="store_true")
+    p.add_argument(
+        "--participation",
+        choices=("pulse", "relative"),
+        help="Scale cohort size at each native close using only already traded volume",
+    )
+    p.add_argument(
+        "--shock",
+        type=int,
+        help="Add a paired ten-second trader impulse in lots at 60:00",
+    )
+    p.add_argument(
+        "--history",
+        choices=("curve", "chain", "follow"),
+        help="120-bar MACD re-ranking, conditional continuation, or both",
+    )
+    p.add_argument(
+        "--activity-response",
+        type=int,
+        choices=(1, 2, 3, 4),
+        help="Adapt ordinary arrivals to the public range after each completed ten seconds",
+    )
+    p.add_argument(
+        "--retail-activity",
+        action="store_true",
+        help="Use the existing activity model for ordinary retail arrivals only",
+    )
+    p.add_argument(
+        "--quote-floor",
+        type=int,
+        help="Minimum live-quote percentage as public prices move away from recent closes",
+    )
+    p.add_argument(
+        "--live-quotes",
+        type=int,
+        help="Share of ordinary retail accounts pricing limits from the latest print (0..100)",
+    )
+    p.add_argument(
+        "--execution",
+        choices=EXECUTIONS,
+        help="Opt-in execution experiment, the same rule on all four clocks",
+    )
+    p.add_argument(
+        "--paired",
+        action="store_true",
+        help="Replay identical historical draws and compare closed-loop execution on the same warm book",
+    )
     a = p.parse_args()
+    if a.execution and a.policy != "retrieval":
+        p.error("--execution requires --policy retrieval")
+    if a.history and a.policy != "retrieval":
+        p.error("--history requires --policy retrieval")
+    if a.participation and a.policy != "retrieval":
+        p.error("--participation requires --policy retrieval")
+    if a.participation == "relative" and not a.history:
+        p.error("relative participation needs a v2 library and --history")
+    if a.shock is not None and (
+        a.policy != "retrieval" or not 1 <= a.shock <= 100000 or a.paired
+    ):
+        p.error("--shock needs retrieval without --paired and 1..100000 lots")
+    if a.paired and not (a.execution and a.idle_only):
+        p.error("--paired requires --execution and --idle-only")
     ladder = a.policy in ("ladder", "ladder_near", *RETRIEVAL)
     if a.policy in RETRIEVAL:
-        a.cases = a.cases or ROOT / "runs/retail-retrieval/book"
+        a.cases = a.cases or ROOT / (
+            "runs/retail-trajectory/book" if a.history else "runs/retail-retrieval/book"
+        )
         if any(not (a.cases / f"{code}.json").is_file() for code in a.codes):
             p.error(
-                "missing historical case library, run tools/neural/retrieval_book.py"
+                "missing historical case library, run tools/neural/"
+                + ("trajectory_book.py" if a.history else "retrieval_book.py")
             )
     elif a.cases:
         p.error("--cases requires a retrieval policy")
@@ -228,6 +378,24 @@ def main():
     if a.policy and (not a.plans or a.warm < 4680):
         p.error("--policy requires --plans and --warm of at least 4680 minutes")
     a.arms = a.arms or (ARMS[1:] if a.plans else ARMS)
+    if (a.retail_activity or a.activity_response) and (
+        a.policy != "retrieval" or not set(a.arms) <= {"retail", "maker", "private"}
+    ):
+        p.error("activity experiments need ordinary participants and retrieval")
+    if a.quote_floor is not None and (
+        a.live_quotes is None or not 0 <= a.quote_floor <= a.live_quotes
+    ):
+        p.error(
+            "--quote-floor needs --live-quotes and must lie between 0 and that share"
+        )
+    if a.live_quotes is not None and (
+        not 0 <= a.live_quotes <= 100
+        or a.policy != "retrieval"
+        or not set(a.arms) <= {"maker", "private"}
+    ):
+        p.error(
+            "--live-quotes needs retrieval, mixed retail arms, and a percentage in 0..100"
+        )
     if a.plans and ("short" in a.arms or a.warm % 30):
         p.error("plans requires four clocks and whole 30-minute warmup periods")
     n = min(
@@ -248,8 +416,13 @@ def main():
         for s in a.side
     ]
     start = time.monotonic()
+    batches = []
+    for c in a.codes:
+        group = [j for j in jobs if j[0] == c]
+        splits = min(len(group), (n + len(a.codes) - 1) // len(a.codes))
+        batches.extend(group[i::splits] for i in range(splits))
     with ThreadPoolExecutor(n) as pool:
-        for f in [pool.submit(run, *j) for j in jobs]:
+        for f in [pool.submit(run_batch, b) for b in batches]:
             f.result()
     manifest = {
         **vars(a),

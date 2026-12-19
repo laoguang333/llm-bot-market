@@ -18,6 +18,12 @@ pub(super) struct Schedule {
     // [time, side, cumulative eligibility]. Last two opportunities are retries.
     pub(super) ioc: Vec<[i64; 3]>,
     pub(super) first_side: usize,
+    // Distances for passive slices relative to the latest print, still
+    // subject to separate precommitted absolute limits in prices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) peg: Option<[i64; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) chase: Option<[i64; 2]>,
 }
 
 // Split even tiny integer budgets without rounding away the last lots.
@@ -39,6 +45,30 @@ fn split<const N: usize>(lots: i64, weights: [i64; N]) -> [i64; N] {
 }
 
 impl Schedule {
+    pub(super) fn execution(&mut self, rule: Rule, source_atr20: i64) {
+        if rule == Rule::Original {
+            return;
+        }
+        // Each tier has its own capacity and release clock. Repricing may
+        // improve the quote but must respect its original absolute bound.
+        let offsets = [0, 1, 2];
+        for (j, px) in self.prices.iter_mut().enumerate() {
+            *px = (self.limit[j % 2] - SIGNS[j % 2] * offsets[j / 2]).max(1);
+        }
+        self.peg = Some(offsets);
+        // At most one tick through the latest trade, including the deadline.
+        self.chase = Some([1, 1]);
+        let delta = self.total[0] - self.total[1];
+        if rule == Rule::Recover && delta != 0 {
+            // Only the larger side has a reserve. Execution::limit locks it
+            // whenever that side's fill fraction is at least the other's.
+            let s = usize::from(delta < 0);
+            let fraction = delta.abs() as f64 / (self.total[0] + self.total[1]) as f64;
+            let ticks = (source_atr20 as f64 * fraction / 20.).round() as i64;
+            self.limit[s] = (self.limit[s] + SIGNS[s] * ticks).max(1);
+        }
+    }
+
     pub(super) fn new(
         draw: &Draw,
         e: &Example,

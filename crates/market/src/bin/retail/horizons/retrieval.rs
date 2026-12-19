@@ -1,6 +1,10 @@
 //! Read-only L1 history. The search only sees feature keys and dates, never labels.
 use super::*;
 use ladder_model::{Example, WARM};
+#[path = "trajectory.rs"]
+mod trajectory;
+pub(in super::super::super) use trajectory::HistoryMode;
+pub(super) use trajectory::{Cursor, Decision};
 
 const D: usize = 24;
 const K: usize = 8;
@@ -29,6 +33,10 @@ pub(super) struct Origin {
     proxy: [i64; 4],
     rank: usize, // 0 for unconditional draws
     distance2: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    search: Option<Decision>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    participation_bps: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +44,12 @@ struct Check {
     x: Vec<f32>,
     indices: [usize; K],
     distance: [i32; K],
+    #[serde(default)]
+    lines: Vec<[f32; 3]>,
+    #[serde(default)]
+    ranked: Vec<usize>,
+    #[serde(default)]
+    cost: Vec<i32>,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +64,14 @@ struct Head {
     checks: [Check; 4],
     #[serde(skip)]
     buckets: Vec<Vec<Point>>,
+    #[serde(default)]
+    next: Vec<Option<usize>>,
+    #[serde(default)]
+    turnover: [f64; 3],
+    #[serde(skip)]
+    curves: Vec<u8>,
+    #[serde(skip)]
+    roots: usize,
 }
 
 struct Point {
@@ -96,14 +118,14 @@ fn distance(a: &Key, b: &Key) -> i32 {
     a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum()
 }
 
-fn insert(best: &mut [Hit; K], hit: Hit) {
-    if hit >= best[K - 1] {
+fn insert<const N: usize>(best: &mut [Hit; N], hit: Hit) {
+    if hit >= best[N - 1] {
         return;
     }
     let slot = best
         .iter()
         .position(|&(_, _, d)| d == hit.2)
-        .unwrap_or(K - 1);
+        .unwrap_or(N - 1);
     if hit < best[slot] {
         let p = best[..slot].partition_point(|&h| h < hit);
         best.copy_within(p..slot, p + 1);
@@ -121,7 +143,7 @@ impl Head {
         })
     }
 
-    fn find(&self, key: &Key) -> [Hit; K] {
+    fn find<const N: usize>(&self, key: &Key) -> [Hit; N] {
         let mut two = [(i32::MAX, usize::MAX); 2];
         for (i, c) in self.centers.iter().enumerate() {
             let candidate = (distance(c, key), i);
@@ -131,11 +153,11 @@ impl Head {
                 two[1] = candidate;
             }
         }
-        let mut best = [EMPTY; K];
-        let scan = |b: &[Point], best: &mut [Hit; K]| {
+        let mut best = [EMPTY; N];
+        let scan = |b: &[Point], best: &mut [Hit; N]| {
             for p in b {
                 let d = distance(key, &p.key);
-                if d <= best[K - 1].0 {
+                if d <= best[N - 1].0 {
                     insert(best, (d, p.index, p.day));
                 }
             }
@@ -151,12 +173,14 @@ impl Head {
         best
     }
 
-    fn prepare(&mut self, length: usize, code: &str) -> Result<()> {
+    fn prepare(&mut self, length: usize, code: &str, extended: bool) -> Result<()> {
+        self.roots = self.labels.len();
         ensure!(
             self.seconds == length / 2
-                && (K..=16384).contains(&self.cases.len())
+                && (K..=16384).contains(&self.roots)
+                && (self.roots..=self.roots * if extended { 4 } else { 1 })
+                    .contains(&self.cases.len())
                 && (2..=128).contains(&self.centers.len())
-                && self.labels.len() == self.cases.len()
                 && self.keys.len() == self.cases.len()
                 && self.labels.iter().all(|&i| i < self.centers.len())
                 && self.center.iter().all(|n| n.is_finite())
@@ -180,7 +204,7 @@ impl Head {
                     && e.contract
                         .strip_prefix(code)
                         .is_some_and(|m| m.len() == 4 && m.bytes().all(|b| b.is_ascii_digit()))
-                    && (i == 0 || self.cases[i - 1].row < e.row)
+                    && (i == 0 || i == self.roots || self.cases[i - 1].row < e.row)
                     && [o, h, l, c].iter().all(|p| (1..10_000_000).contains(p))
                     && l <= o.min(c)
                     && h >= o.max(c)
@@ -190,6 +214,9 @@ impl Head {
                     && (0..4).map(|k| raw[k * 4] + raw[k * 4 + 1]).sum::<i64>() == v,
                 "invalid source case {i} on {length} clock"
             );
+            if i >= self.roots {
+                continue;
+            }
             dates.insert(e.day);
             self.buckets[self.labels[i]].push(Point {
                 index: i,
@@ -198,10 +225,12 @@ impl Head {
             });
         }
         ensure!(dates.len() >= K, "not enough prior dates");
-        self.keys = Vec::new();
+        if !extended {
+            self.keys = Vec::new();
+        }
         self.labels = Vec::new();
         for check in &self.checks {
-            let hits = self.find(&self.key(check.x.as_slice().try_into()?));
+            let hits = self.find::<K>(&self.key(check.x.as_slice().try_into()?));
             ensure!(
                 hits.map(|h| h.1) == check.indices && hits.map(|h| h.0) == check.distance,
                 "retrieval mismatch on {length} clock"
@@ -225,15 +254,22 @@ impl Cases {
         let mut m: Self = serde_json::from_slice(&fs::read(dir.join(format!("{code}.json")))?)?;
         ensure!(
             m.code == code
-                && m.version == 1
+                && (1..=2).contains(&m.version)
                 && m.split == 20261001
                 && m.snapshot == "causal-main-20261108-v1",
             "wrong case library"
         );
         for (head, len) in m.heads.iter_mut().zip(LENGTH) {
-            head.prepare(len, code)?;
+            head.prepare(len, code, m.version == 2)?;
+            if m.version == 2 {
+                head.load_curves(dir, code)?;
+            }
         }
         Ok(m)
+    }
+
+    pub(super) fn extended(&self) -> bool {
+        self.version == 2
     }
 
     pub(super) fn example(&self, i: usize, draw: &Draw) -> &Example {
@@ -250,29 +286,54 @@ impl Cases {
             ohlcv: x.ohlcv,
             proxy: draw.amount,
             rank: draw.group,
-            distance2: (draw.group > 0).then_some(draw.distance2),
+            distance2: (draw.group > 0 || draw.search.is_some()).then_some(draw.distance2),
+            search: draw.search,
+            participation_bps: draw.participation_bps,
         }
     }
 
-    pub(super) fn sample(&self, i: usize, w: &Window, rng: &mut ChaCha8Rng, random: bool) -> Draw {
+    pub(super) fn sample(
+        &self,
+        i: usize,
+        windows: &[Window; 4],
+        rng: &mut ChaCha8Rng,
+        search: Search,
+        cursor: &mut Cursor,
+    ) -> Draw {
         // One packet per clock as in the network branch, including prehistory.
         let (bits, seed): (u32, u64) = rng.gen();
+        let w = &windows[i];
         let head = &self.heads[i];
         let mut pick = Draw {
             seed,
-            index: ((u64::from(bits) * head.cases.len() as u64) >> 32) as usize,
+            index: ((u64::from(bits) * head.roots as u64) >> 32) as usize,
             ..Default::default()
         };
         if w.count >= WARM {
             let x = w.features();
-            if !random {
+            if !search.random {
                 let rank = bits as usize % K;
-                let (d, index, _) = head.find(&head.key(&x))[rank];
-                pick.index = index;
-                pick.distance2 = d;
-                pick.group = rank + 1;
+                let key = head.key(&x);
+                if let Some(mode) = search.history {
+                    head.choose(&key, w, rank, mode, cursor, &mut pick);
+                    if search.participation == Some(Participation::Relative) {
+                        pick.participation_bps = Some(trajectory::relative_scale(
+                            &key,
+                            &head.keys[pick.index],
+                            head.turnover,
+                        ));
+                    }
+                } else {
+                    let (d, index, _) = head.find::<K>(&key)[rank];
+                    pick.index = index;
+                    pick.distance2 = d;
+                    pick.group = rank + 1;
+                }
             }
             pick.signal = [x[168], x[170], x[174], pick.group as f32];
+        }
+        if search.participation == Some(Participation::Pulse) {
+            pick.participation_bps = Some(windows[0].pulse_scale());
         }
         let e = self.example(i, &pick);
         pick.atr20 = if w.count < WARM {

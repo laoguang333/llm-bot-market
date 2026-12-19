@@ -29,6 +29,15 @@ pub(super) fn job() -> Job {
         frontload: false,
         policy: None,
         plan_detail: false,
+        execution: None,
+        paired: false,
+        live_quotes: None,
+        quote_floor: None,
+        history: None,
+        shock: None,
+        participation: None,
+        retail_activity: false,
+        activity_response: None,
     }
 }
 #[test]

@@ -7,12 +7,14 @@ pub(super) fn seat(w: &World, i: usize, leg: usize) -> usize {
 
 #[derive(Clone, Default)]
 pub(super) struct Execution {
+    pub(super) rule: Rule,
     pub(super) schedule: Schedule,
     pub(super) filled: [i64; 4],
     pub(super) quote: [Quote; 6],
     open_pos: [i64; 6],
     eligible: [i64; 6],
-    next: usize,
+    pub(super) next: usize,
+    released: [i64; 2],
 }
 
 impl Execution {
@@ -23,7 +25,7 @@ impl Execution {
             ..Default::default()
         }
     }
-    fn used(&self, w: &World, i: usize, leg: usize) -> i64 {
+    pub(super) fn used(&self, w: &World, i: usize, leg: usize) -> i64 {
         (w.a[seat(w, i, leg)].pos - self.open_pos[leg]) * SIGNS[leg % 2]
     }
     pub(super) fn cancel(&mut self, w: &mut World, i: usize, leg: usize) {
@@ -35,9 +37,30 @@ impl Execution {
         self.quote[leg] = Quote::default();
     }
 
+    pub(super) fn limit(&self, last: i64, i: usize, s: usize, time: usize) -> i64 {
+        let sign = SIGNS[s];
+        let plan = &self.schedule;
+        let on_track = self.rule == Rule::Recover
+            && self.filled[s] * plan.total[1 - s] >= self.filled[1 - s] * plan.total[s];
+        let hard = if on_track {
+            plan.prices[s]
+        } else {
+            plan.limit[s]
+        };
+        let last_chance = time >= LENGTH[i] - 2;
+        let Some(chase) = plan.chase else { return hard };
+        let ticks = chase[usize::from(last_chance)];
+        let edge = last + ticks * sign;
+        if (hard - edge) * sign > 0 {
+            edge
+        } else {
+            hard
+        }
+    }
+
     fn take(&mut self, w: &mut World, i: usize, s: usize, want: i64, time: usize) {
         let sign = SIGNS[s];
-        let hard = self.schedule.limit[s];
+        let hard = self.limit(w.book.last, i, s, time);
         let other = 1 - s;
         let side = if s == 0 { Sell } else { Buy };
         let Some(best) = w.book.best(side) else {
@@ -49,7 +72,13 @@ impl Execution {
         // Reserve the last two half-seconds for the final catch-up attempts.
         // Before then each IOC can hit just the best available external price.
         // Never turn the group's opposite resting quantity into a trade.
-        let bound = |px| if time >= LENGTH[i] - 2 { hard } else { px };
+        let bound = |px| {
+            if time >= LENGTH[i] - 2 {
+                hard
+            } else {
+                px
+            }
+        };
         let legs = [other, other + 2, other + 4];
         let limit = if legs
             .iter()
@@ -112,14 +141,32 @@ impl Execution {
         if self.filled == self.schedule.total {
             return;
         }
-        if let Some(&[at, side, due]) = self.schedule.ioc.get(self.next) {
-            if time == at as usize {
-                self.next += 1;
-                let s = side as usize;
-                let want = due - self.filled[s];
-                if want > 0 {
-                    self.take(w, i, s, want, time);
-                }
+        // The fixed calendar releases cumulative quantities. Empty half-second
+        // slots may retry debt only, never borrow from a future release.
+        let scheduled = self
+            .schedule
+            .ioc
+            .get(self.next)
+            .copied()
+            .filter(|v| v[0] == time as i64);
+        let side = if let Some([_, side, due]) = scheduled {
+            self.next += 1;
+            self.released[side as usize] = due;
+            Some(side as usize)
+        } else if self.rule != Rule::Original && time < LENGTH[i] - 2 {
+            let a = (time + self.schedule.first_side) % 2;
+            Some(if self.released[a] > self.filled[a] {
+                a
+            } else {
+                1 - a
+            })
+        } else {
+            None
+        };
+        if let Some(s) = side {
+            let want = self.released[s] - self.filled[s];
+            if want > 0 {
+                self.take(w, i, s, want, time);
             }
         }
         let q = time / (LENGTH[i] / 4);
@@ -132,7 +179,9 @@ impl Execution {
                 continue;
             }
             let used = self.used(w, i, leg);
-            if used < self.quote[leg].until || used >= self.eligible[leg] {
+            let posted = used < self.quote[leg].until;
+            let peg = self.schedule.peg.map(|offsets| offsets[leg / 2]);
+            if (posted && peg.is_none()) || used >= self.eligible[leg] {
                 continue;
             }
             let side = leg % 2;
@@ -141,14 +190,15 @@ impl Execution {
             let cap = self.schedule.prices[leg];
             let other = if side == 0 { Sell } else { Buy };
             let best = w.book.best(other);
-            let px = if leg < 2 || near {
-                // A post-only near order may improve the quote, but never
-                // exceed the original cap. Once posted, do not chase the book.
+            let px = if leg < 2 || near || peg.is_some() {
+                // A passive child must stay on its side of the spread and inside
+                // its original cap, even when the reference price changes.
                 let bound = best.map_or(w.book.last, |p| p - sign);
+                let lean = peg.map_or(1, |offset| -offset);
                 if side == 0 {
-                    cap.min(bound).min(w.book.last + 1)
+                    cap.min(bound).min(w.book.last + lean)
                 } else {
-                    cap.max(bound).max(w.book.last - 1)
+                    cap.max(bound).max(w.book.last - lean)
                 }
             } else {
                 // If the market has already moved through this level, wait.
@@ -158,6 +208,14 @@ impl Execution {
                 cap
             };
             if px > 0 {
+                if posted {
+                    // Keep queue priority at the same or a more competitive
+                    // price. Cancel before improving a stale near quote.
+                    if sign * (px - self.quote[leg].price) <= peg.unwrap_or(0) {
+                        continue;
+                    }
+                    self.cancel(w, i, leg);
+                }
                 w.submit(seat(w, i, leg), sign * lots, px, true, Reason::Normal);
                 self.quote[leg] = Quote {
                     price: px,

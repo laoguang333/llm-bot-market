@@ -24,6 +24,150 @@ fn world(agents: &Agents) -> World {
 }
 
 #[test]
+fn retries_cannot_spend_future_lots_or_double_trade() -> Result<()> {
+    let models = models()?;
+    let mut a = Agents::new(&models, job())?;
+    let mut w = world(&a);
+    let top = a.setup(&mut w);
+    let mut row = Row {
+        plans: Some(Box::default()),
+        ..Default::default()
+    };
+    let mut p = Schedule {
+        total: [8, 7, 0, 0],
+        limit: [START + 3, START - 4],
+        ioc: vec![[0, 0, 3], [1, 1, 7], [5, 0, 8], [18, 0, 8], [19, 1, 7]],
+        ..Default::default()
+    };
+    p.execution(Rule::Recover, 80);
+    a.plan[0] = Execution::start(&w, 0, p.clone());
+    a.plan[0].rule = Rule::Recover;
+    for t in 0..20 {
+        if t == 1 {
+            // This sale cannot trade. Only the next empty slot may retry the buy.
+            w.submit(1, -10, START + 1, true, Reason::Normal);
+        }
+        if t == 3 {
+            w.submit(2, 9, START, true, Reason::Normal);
+        }
+        a.plan[0].act(&mut w, 0, t, false);
+        assert!(w.book.tape.len() <= 1);
+        a.observe(&mut w, &mut row, t, top, (0, 0))?;
+        w.book.tape.clear();
+        assert_eq!(a.plan[0].schedule, p);
+        assert_eq!(
+            a.plan[0].filled[0],
+            if t < 2 {
+                0
+            } else if t < 5 {
+                3
+            } else {
+                8
+            }
+        );
+        assert_eq!(a.plan[0].filled[1], if t < 3 { 0 } else { 7 });
+    }
+    assert_eq!(row.plans.as_ref().unwrap().expired[0], [0; 4]);
+    w.audit();
+    Ok(())
+}
+
+#[test]
+fn tight_calendar_and_price_bounds_survive_a_jump() {
+    for length in LENGTH {
+        let mut p = Schedule {
+            total: [17, 9, 12, 8],
+            limit: [START + 4, START - 3],
+            ..Default::default()
+        };
+        let original = p.clone();
+        p.execution(Rule::Capped, 100);
+        assert_eq!(p.limit, original.limit);
+        assert_eq!(p.peg, Some([0, 1, 2]));
+        assert_eq!(
+            p.prices,
+            [
+                START + 4,
+                START - 3,
+                START + 3,
+                START - 2,
+                START + 2,
+                START - 1
+            ]
+        );
+        let mut e = Execution::default();
+        e.schedule = p.clone();
+        e.rule = Rule::Capped;
+        let i = LENGTH.iter().position(|&s| s == length).unwrap();
+        for t in [0, length - 3, length - 2, length - 1] {
+            assert_eq!(e.limit(START, i, 0, t), START + 1);
+            assert_eq!(e.limit(START, i, 1, t), START - 1);
+            assert_eq!(e.limit(START + 30, i, 0, t), START + 4);
+            assert_eq!(e.limit(START - 30, i, 1, t), START - 3);
+        }
+        assert_eq!(e.schedule, p);
+    }
+}
+
+#[test]
+fn reserve_is_frozen_and_only_helps_a_lagging_dominant_side() {
+    for side in 0..2 {
+        let mut execution = Execution::default();
+        execution.rule = Rule::Recover;
+        let p = &mut execution.schedule;
+        p.limit = [START + 1, START - 1];
+        p.total[side] = 15;
+        p.total[1 - side] = 5;
+        p.execution(Rule::Recover, 200);
+        let sign = SIGNS[side];
+        assert_eq!(p.limit[side], START + 6 * sign);
+        assert_eq!(p.limit[1 - side], START - sign);
+        let market = START + 3 * sign;
+        let fixed = p.clone();
+        assert_eq!(execution.limit(market, 1, side, 119), START + sign);
+        execution.filled[1 - side] = 1;
+        assert_eq!(execution.limit(market, 1, side, 0), START + 4 * sign);
+        assert_eq!(
+            execution.limit(START + 30 * sign, 1, side, 119),
+            START + 6 * sign
+        );
+        execution.filled[side] = 3;
+        assert_eq!(execution.limit(market, 1, side, 119), START + sign);
+        assert_eq!(execution.schedule, fixed);
+        execution.schedule.total[1 - side] = 0;
+        execution.filled = [0; 4];
+        assert_eq!(execution.limit(market, 1, side, 119), START + sign);
+    }
+}
+
+#[test]
+fn recruitment_and_trace_use_only_completed_bars() {
+    let mut windows: [Window; 4] = Default::default();
+    for j in 0..120 {
+        windows[0].push(
+            &Candle {
+                open: START,
+                high: START + 4,
+                low: START - 3,
+                vol: if j >= 117 { 1000 } else { 30 },
+            },
+            START,
+        );
+    }
+    assert_eq!(windows[0].pulse_scale(), 25000);
+    assert_eq!(windows[1].pulse_scale(), 10000);
+    assert_eq!(windows[0].trace(START, true).len(), 120);
+    assert_eq!(
+        windows[0].trace(START, false)[0].0,
+        [START, START + 4, START - 3, START, 1000]
+    );
+    for _ in 0..3 {
+        windows[0].push(&Candle::new(START), START);
+    }
+    assert_eq!(windows[0].pulse_scale(), 4000);
+}
+
+#[test]
 fn python_long_history_at_warmup_and_after_rotation() {
     // Same deterministic sequence and weighted checksums as test_ladder.py.
     let mut window = Window::default();

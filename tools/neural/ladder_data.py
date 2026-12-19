@@ -60,12 +60,17 @@ def capture(raw, shift, previous):
     px, b, a, bq, aq, sums = raw
     book = np.column_stack([b, a, bq, aq, np.diff(sums[:, 2:4], axis=0, prepend=0)])
     assert np.abs(book).max() < 2**31
+    blocks = closed_blocks(px, sums[:, :2].sum(1), shift, previous)
+    return blocks, book.astype("i4")
+
+
+def closed_blocks(px, volume, shift, previous):
     ends = np.arange(20, len(px), 20)
     price = px[ends[:, None] + np.arange(-20, 1)] + shift
     # A gap belongs to the first true range after it. Never add gap volume.
     first = price[0, 0] if previous is None else previous
     op = np.r_[first, price[:-1, -1]]
-    vol = np.diff(sums[::20, :2].sum(1))
+    vol = np.diff(volume[::20])
     blocks = np.column_stack(
         [
             op,
@@ -75,7 +80,7 @@ def capture(raw, shift, previous):
             vol,
         ]
     )
-    return blocks, book.astype("i4")
+    return blocks
 
 
 def prepare(db, code, dest):

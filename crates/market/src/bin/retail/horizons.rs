@@ -39,9 +39,73 @@ struct Job {
     policy: Option<plans::Policy>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     plan_detail: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    execution: Option<plans::ladder::Rule>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    paired: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    live_quotes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quote_floor: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    history: Option<plans::ladder::HistoryMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shock: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    participation: Option<plans::ladder::Participation>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    retail_activity: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    activity_response: Option<u32>,
 }
 impl Job {
     fn config(self) -> Result<Job5> {
+        ensure!(
+            self.quote_floor
+                .is_none_or(|low| self.live_quotes.is_some_and(|high| low <= high)),
+            "the minimum live cohort needs --live-quotes and cannot exceed it"
+        );
+        ensure!(
+            self.activity_response.is_none_or(|n| (1..=4).contains(&n)),
+            "activity response must be between 1 and 4"
+        );
+        ensure!(
+            (!self.retail_activity && self.activity_response.is_none())
+                || (self.policy == Some(plans::Policy::Retrieval)
+                    && self.retail >= N
+                    && self.background_bps < 10_000),
+            "retail activity requires mixed retrieval with ordinary participants"
+        );
+        ensure!(
+            self.participation.is_none() || self.policy == Some(plans::Policy::Retrieval),
+            "participation is a retrieval experiment"
+        );
+        ensure!(
+            self.participation != Some(plans::ladder::Participation::Relative)
+                || self.history.is_some(),
+            "relative participation requires a v2 history mode"
+        );
+        ensure!(
+            self.shock.is_none_or(|lots| (1..=100_000).contains(&lots)
+                && self.policy == Some(plans::Policy::Retrieval)
+                && !self.paired),
+            "shock requires unpaired retrieval and 1..100000 lots"
+        );
+        ensure!(
+            (self.execution.is_none() && self.history.is_none())
+                || self.policy == Some(plans::Policy::Retrieval),
+            "history and execution experiments require the retrieval policy"
+        );
+        ensure!(
+            !self.paired || (self.idle_only && self.execution.is_some()),
+            "paired execution needs an idle-only treatment"
+        );
+        ensure!(
+            self.live_quotes.is_none_or(|n| n <= 100
+                && (self.makers > 0 || self.private)
+                && self.policy == Some(plans::Policy::Retrieval)),
+            "live_quotes requires mixed retrieval and 0..100"
+        );
         ensure!(
             !self.plan_detail || self.policy.is_some_and(plans::Policy::ladder),
             "plan_detail requires a ladder policy"
@@ -67,6 +131,9 @@ impl Job {
               "budget_pct":if self.private {100}else{0},
               "exit":if self.private {"behavioral"}else{"off"}}}});
         }
+        if let Some(pct) = self.live_quotes.filter(|_| !self.paired) {
+            p["acceptance"]["resilience"]["live_pct"] = json!(pct);
+        }
         let cfg: Job5 = serde_json::from_value(p)?;
         cfg.validate()?;
         Ok(cfg)
@@ -91,6 +158,8 @@ struct Joint<'a> {
 #[derive(Default, Serialize)]
 struct Row {
     bar: [i64; 5],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retail_decisions: Option<usize>,
     whale: i64,
     mid2: Option<i64>,
     quotes: i64,
@@ -126,6 +195,62 @@ enum Stream<'a, R> {
     Frozen(&'a [R]),
     Relative(&'a [R]),
 }
+// Activity was fitted per 4,000 ordinary accounts in the original market.
+// Here the observed tape includes the four cohorts as well. Convert only the
+// activity model's *input* to whole-market units, preserving everyone else's
+// history, the four native decisions and the half-second order calendar.
+fn retail_rate(sim: &mut Simulation<'_>, job: Job) -> usize {
+    if !job.retail_activity {
+        return RATE * job.retail / N;
+    }
+    let history = &sim.w.history;
+    let mut recent = history[history.len().saturating_sub(21)..].to_vec();
+    let share = i64::from(10_000 - job.background_bps);
+    for bar in &mut recent {
+        bar.v = (bar.v * share + 5_000) / 10_000;
+    }
+    let shock = sim.noise.gen::<u8>() as usize;
+    sim.activity.rate(&recent, Mode::Calibrated, shock) * job.retail / N
+}
+
+// Optional activity experiment. Each *completed* ten seconds can change the
+// number of ordinary customers arriving in the following ten seconds.
+// The four historical cohorts still keep their own schedules.
+fn reaction_rate(
+    base: usize,
+    population: usize,
+    power: u32,
+    typical: f64,
+    half: usize,
+    range: i64,
+) -> usize {
+    let response = if half == 0 {
+        1.
+    } else {
+        // Compare like amounts of elapsed time, with a one-tick floor.
+        let normal = typical * (half as f64 / 120.).sqrt();
+        ((range as f64 + 1.) / (normal + 1.)).powi(power as i32)
+    };
+    // A multiple of six gives exact 10s boundaries. The upper bound is
+    // the reserved per-minute RNG block, the lower one permits staggered
+    // maker decisions even in quiet periods.
+    let min = 5 * population / N;
+    let max = 4 * RATE * population / (6 * N);
+    ((base as f64 * response / 6.).round() as usize).clamp(min, max) * 6
+}
+
+// Re-evaluate the reference of ordinary *limit* orders from public trades.
+// One fixed account bucket per trader, no extra lottery or order. The switch
+// never clamps trade prices or changes any of the four historical plans.
+fn live_fraction(lo: u32, hi: u32, unit: i64, open: i64, older: i64, last: i64) -> u32 {
+    let drift = (2 * (last - open).abs()).max((last - older).abs());
+    // In units of one-minute move, dividing the four-minute move by two.
+    // Keep all live accounts to two units, then taper to lo by four units.
+    let band = 4 * unit.max(1);
+    let weight = (drift - band).clamp(0, band);
+    hi - ((i64::from(hi - lo) * weight + band / 2) / band) as u32
+}
+
 // The order at j * 60_000 / rate belongs to [half * 500, (half + 1) * 500).
 // Rounding down here can expire orders before an earlier decision is made.
 fn boundary(half: usize, rate: usize) -> usize {
@@ -298,20 +423,66 @@ impl<'a, B: Background> Market<'a, B> {
         for minute in start..start + minutes {
             let s = &mut self.s;
             let t = s.elapsed;
-            let rate = RATE * self.job.retail / N;
+            let base_rate = retail_rate(s, self.job);
+            let mut rate = base_rate;
+            let response = self.job.activity_response.map(|power| {
+                let n = s.w.history.len().min(20);
+                let typical = if n == 0 {
+                    f64::from(s.model.unit)
+                } else {
+                    s.w.history
+                        .iter()
+                        .rev()
+                        .take(n)
+                        .map(|b| b.h - b.l)
+                        .sum::<i64>() as f64
+                        / n as f64
+                };
+                (power, typical.max(1.))
+            });
+            let previous_clock = s.w.clock;
             if rate > 0 {
                 s.w.rng
                     .set_word_pos((t * RATE * 4 * 6 * self.job.retail / N) as u128);
                 s.signals.update(s.model, &s.w.history, s.config);
             }
             s.w.bar = Bar::new(s.w.book.last);
-            let mut row = Row::default();
+            let mut row = Row {
+                retail_decisions: if response.is_some() {
+                    Some(0)
+                } else {
+                    self.job.retail_activity.then_some(rate)
+                },
+                ..Default::default()
+            };
+            let reference = self
+                .job
+                .quote_floor
+                .zip(self.job.live_quotes)
+                .filter(|_| !self.job.paired)
+                .map(|(lo, hi)| {
+                    let older = s.w.history.iter().rev().nth(3).map_or(s.w.bar.o, |b| b.c);
+                    (lo, hi, s.model.unit.round() as i64, older)
+                });
             let mut group = 0;
             let groups = s.flow.as_ref().map_or(0, |f| f.groups());
             for half in 0..120 {
                 let step = t * 120 + half;
                 let at = (minute - start) * 120 + half;
                 let vol = s.w.bar.v;
+                if let Some((power, typical)) = response {
+                    if half % 20 == 0 {
+                        rate = reaction_rate(
+                            base_rate,
+                            self.job.retail,
+                            power,
+                            typical,
+                            half,
+                            s.w.bar.h - s.w.bar.l,
+                        );
+                        *row.retail_decisions.as_mut().unwrap() += rate / 6;
+                    }
+                }
                 if rate > 0 {
                     s.expire(t * 60000 + half * 500);
                 } else {
@@ -322,6 +493,14 @@ impl<'a, B: Background> Market<'a, B> {
                     group = 0;
                     pilot.act(&mut s.w, minute, half / 4);
                 }
+                if let Some((lo, hi, unit, older)) = reference {
+                    let Some(PulseStudy::Resilience { resilience }) = &mut s.config.acceptance
+                    else {
+                        unreachable!("validated retail mix")
+                    };
+                    resilience.live_pct =
+                        live_fraction(lo, hi, unit, s.w.bar.o, older, s.w.book.last);
+                }
                 // Same count and staggered opportunity offsets as two-lines.
                 let base = boundary(half / 4 * 4, rate);
                 let span = boundary(half / 4 * 4 + 4, rate) - base;
@@ -329,10 +508,14 @@ impl<'a, B: Background> Market<'a, B> {
                     let now = t * 60000 + j * 60000 / rate;
                     s.expire(now);
                     s.decide(now);
-                    if group < groups && j == base + (2 * group + 1) * span / (2 * groups) {
+                    // Several maker groups can share a slot on a quiet tape.
+                    while group < groups && j == base + (2 * group + 1) * span / (2 * groups) {
                         s.flow.as_mut().unwrap().quote(&mut s.w, s.model, group);
                         group += 1;
                     }
+                }
+                if self.job.audit && half % 4 == 3 {
+                    ensure!(group == groups, "skipped liquidity group");
                 }
                 let w = &mut s.w;
                 let mut last = 0;
@@ -406,7 +589,10 @@ impl<'a, B: Background> Market<'a, B> {
                     "bad bar or volume accounting"
                 );
                 ensure!(
-                    w.clock == (t + 1) * if rate == 0 { 120 } else { rate },
+                    w.clock - previous_clock
+                        == row
+                            .retail_decisions
+                            .unwrap_or(if rate == 0 { 120 } else { rate }),
                     "unexpected decision count"
                 );
             }
@@ -447,6 +633,12 @@ fn study<B: Background>(base: &Market<B>) -> Result<Value> {
     };
     natural.extend(idle.play(310, 170, &mut quiet, Stream::Live)?);
     let mut out = json!({"job":j,"idle":natural});
+    if let Some(lots) = j.shock {
+        // Observe two hours on the same initial book, changing only the
+        // player's order flow in the first ten seconds of the second hour.
+        let mut shock = Pilot::new(Strategy::Shock(lots), j);
+        out["shock"] = json!(base.fork().play(0, 120, &mut shock, Stream::Live)?);
+    }
     if j.idle_only {
         return Ok(out);
     }
@@ -538,7 +730,12 @@ pub(crate) fn run(
                     plans::ladder::Agents::new(ladder.as_ref().unwrap(), job)?
                 };
                 let base = Market::build(&m, &activity, job, bg)?;
-                println!("{}", study(&base)?);
+                let out = if job.paired {
+                    plans::ladder::compare(&base)?
+                } else {
+                    study(&base)?
+                };
+                println!("{out}");
                 continue;
             }
             let bg = if let Some(policy) = job.policy {

@@ -1,6 +1,8 @@
 //! One finite, two-sided cohort on each clock. A Draw plus its anchor and
 //! immutable model library determines the whole plan on all paired branches.
 use super::*;
+#[path = "ladder_diagnostics.rs"]
+mod diagnostics;
 #[path = "ladder_execution.rs"]
 mod execution;
 #[path = "ladder_model.rs"]
@@ -12,14 +14,41 @@ mod schedule;
 use execution::Execution;
 pub(in super::super) use ladder_model::Models;
 use ladder_model::Window;
-pub(in super::super) use retrieval::Cases;
+pub(in super::super) use retrieval::{Cases, HistoryMode};
 use schedule::Schedule;
 #[cfg(test)]
 #[path = "ladder_tests.rs"]
 mod tests;
 
+/// One rule for all four clocks, fixed before the first order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(in super::super) enum Rule {
+    #[default]
+    Original,
+    Capped,
+    Recover,
+}
+
+/// A participation change recruits more or fewer members on both sides
+/// together. Only a native decision can set this scale, never a child order.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(in super::super) enum Participation {
+    Pulse,
+    Relative,
+}
+
+#[derive(Clone, Copy)]
+struct Search {
+    random: bool,
+    history: Option<HistoryMode>,
+    participation: Option<Participation>,
+}
+
 #[derive(Default, Clone, Copy)]
 struct Draw {
+    participation_bps: Option<i64>,
     seed: u64,
     index: usize,
     flip: usize,
@@ -28,6 +57,7 @@ struct Draw {
     atr20: i64,
     amount: [i64; 4],
     signal: [f32; 4],
+    search: Option<retrieval::Decision>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -43,6 +73,10 @@ pub(super) struct Detail {
     schedules: Vec<Schedule>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     cases: Vec<retrieval::Origin>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    closed: Vec<Vec<([i64; 5], [f32; 3])>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audit: Option<diagnostics::Audit>,
     // Ten-second slot x clock x [IOC buy, IOC sell, six passive legs].
     by_slot: [[[i64; 8]; 4]; 6],
 }
@@ -50,18 +84,21 @@ pub(super) struct Detail {
 #[derive(Clone, Copy)]
 enum Library<'a> {
     Neural(&'a Models),
-    Historical(&'a Cases, bool),
+    Historical(&'a Cases, Search),
 }
 
 #[derive(Clone)]
 pub(in super::super) struct Agents<'a> {
     models: Library<'a>,
     windows: [Window; 4],
+    cursors: [retrieval::Cursor; 4],
     candles: [Candle; 4],
     plan: [Execution; 4],
     rng: [ChaCha8Rng; 4],
     bps: [i64; 4],
     near: bool,
+    rule: Rule,
+    retail: usize,
     audit: bool,
     detail_from: usize,
 }
@@ -76,11 +113,22 @@ impl<'a> Agents<'a> {
     }
     pub(in super::super) fn historical(cases: &'a Cases, job: Job) -> Result<Self> {
         ensure!(
+            job.history.is_some() == cases.extended(),
+            "history mode requires a v2 book and vice versa"
+        );
+        ensure!(
             job.policy.is_some_and(Policy::retrieval),
             "expected retrieval policy"
         );
         Self::create(
-            Library::Historical(cases, job.policy == Some(Policy::RetrievalRandom)),
+            Library::Historical(
+                cases,
+                Search {
+                    random: job.policy == Some(Policy::RetrievalRandom),
+                    history: job.history,
+                    participation: job.participation,
+                },
+            ),
             job,
         )
     }
@@ -96,12 +144,19 @@ impl<'a> Agents<'a> {
             models,
             bps,
             windows: Default::default(),
+            cursors: Default::default(),
             candles: std::array::from_fn(|_| Candle::new(START)),
             plan: Default::default(),
             rng: std::array::from_fn(|i| {
                 ChaCha8Rng::seed_from_u64(job.seed ^ 0x7584be31b41797d1 ^ ((i as u64) << 32))
             }),
             near: job.policy == Some(Policy::LadderNear),
+            rule: if job.paired {
+                Rule::Original
+            } else {
+                job.execution.unwrap_or_default()
+            },
+            retail: job.retail,
             audit: job.audit,
             detail_from: if job.plan_detail {
                 job.warm * 120
@@ -138,24 +193,30 @@ impl<'a> Agents<'a> {
                 _ => {
                     batch.draws[i] = match self.models {
                         Library::Neural(m) => m.sample(i, &self.windows[i], &mut self.rng[i]),
-                        Library::Historical(m, random) => {
-                            m.sample(i, &self.windows[i], &mut self.rng[i], random)
-                        }
-                    }
+                        Library::Historical(m, search) => m.sample(
+                            i,
+                            &self.windows,
+                            &mut self.rng[i],
+                            search,
+                            &mut self.cursors[i],
+                        ),
+                    };
                 }
             }
             let draw = &batch.draws[i];
-            let p = Schedule::new(
+            let example = match self.models {
+                Library::Neural(m) => m.example(i, draw),
+                Library::Historical(m, _) => m.example(i, draw),
+            };
+            let mut p = Schedule::new(
                 draw,
-                match self.models {
-                    Library::Neural(m) => m.example(i, draw),
-                    Library::Historical(m, _) => m.example(i, draw),
-                },
+                example,
                 batch.anchor,
                 length,
-                self.bps[i],
+                (self.bps[i] * draw.participation_bps.unwrap_or(10000) + 5000) / 10000,
                 self.near,
             );
+            p.execution(self.rule, example.atr20);
             let mut start = [0; 11];
             start[..3].copy_from_slice(&[i as i64, (step % 120 / 20) as i64, batch.anchor]);
             start[3..7].copy_from_slice(&p.total);
@@ -166,12 +227,20 @@ impl<'a> Agents<'a> {
             if step >= self.detail_from {
                 let detail = trace.ladder.get_or_insert_with(Default::default);
                 detail.schedules.push(p.clone());
-                if let Library::Historical(cases, _) = self.models {
+                if let Library::Historical(cases, search) = self.models {
                     detail.cases.push(cases.origin(i, draw));
+                    // Even a frozen replay sees its own fills. In that arm
+                    // the source decision is copied from idle, not recomputed.
+                    if search.history.is_some() {
+                        detail
+                            .closed
+                            .push(self.windows[i].trace(w.book.last, step == self.detail_from));
+                    }
                 }
             }
             requested += p.total[0] + p.total[1];
             self.plan[i] = Execution::start(w, i, p);
+            self.plan[i].rule = self.rule;
         }
         if let Stream::Save(tape) = source {
             tape.push(batch);
@@ -210,7 +279,18 @@ impl Background for Agents<'_> {
         }
         for n in 0..4 {
             let i = (step + n) % 4;
-            self.plan[i].act(w, i, step % LENGTH[i], self.near);
+            let time = step % LENGTH[i];
+            if self.audit && step >= self.detail_from && time >= LENGTH[i] - 2 {
+                let detail = row.plans.as_mut().unwrap().ladder.as_mut().unwrap();
+                detail.audit.get_or_insert_with(Default::default).deadline(
+                    w,
+                    i,
+                    step,
+                    time,
+                    &self.plan[i],
+                );
+            }
+            self.plan[i].act(w, i, time, self.near);
         }
     }
     fn observe(
@@ -222,6 +302,13 @@ impl Background for Agents<'_> {
         _: (i64, i64),
     ) -> Result<()> {
         let trace = row.plans.as_mut().unwrap();
+        if self.audit && step >= self.detail_from {
+            let detail = trace.ladder.as_mut().unwrap();
+            detail
+                .audit
+                .get_or_insert_with(Default::default)
+                .trades(w, self.retail, step);
+        }
         let first = w.population + 1;
         let slot = step % 120 / 20;
         for trade in &w.book.tape {
@@ -291,4 +378,24 @@ impl Background for Agents<'_> {
         }
         Ok(())
     }
+}
+
+/// Begin on the *same* warmed book. The matched arm reuses all source
+/// choices, lot allocations, ATRs and calendar seeds. Only prices re-anchor.
+pub(in super::super) fn compare(base: &Market<Agents<'_>>) -> Result<Value> {
+    let job = base.job;
+    let mut tape = Vec::new();
+    let quiet = || Pilot::new(Strategy::Idle, job);
+    let reference = base
+        .fork()
+        .play(0, 480, &mut quiet(), Stream::Save(&mut tape))?;
+    let mut changed = base.fork();
+    changed.bg.rule = job.execution.unwrap();
+    changed.job.paired = false;
+    changed.s.config = changed.job.config()?;
+    let matched = changed
+        .fork()
+        .play(0, 480, &mut quiet(), Stream::Relative(&tape))?;
+    let idle = changed.play(0, 480, &mut quiet(), Stream::Live)?;
+    Ok(json!({"job":job, "reference":reference, "matched":matched, "idle":idle}))
 }

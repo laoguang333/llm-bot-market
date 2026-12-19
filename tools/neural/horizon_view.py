@@ -111,6 +111,8 @@ def export(folder: Path, view=None, compare=()):
             if name in public["policies"]:
                 raise ValueError("repeated policy")
             public["policies"][name] = run["arms"]
+            if run.get("history"):
+                public["history"] = run["history"]
             prefix = name + "-"
         export_paths(base, run, data, prefix)
     html = Path(__file__).with_suffix(".html").read_text("utf8")

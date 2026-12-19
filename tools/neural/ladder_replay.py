@@ -34,6 +34,7 @@ def instruction(start, signal, spec, source=None):
     assert due == amounts[:2]
     return {
         **({"source": source} if source is not None else {}),
+        **{k: spec[k] for k in ("peg", "chase") if k in spec},
         "anchor": anchor,
         "atr": spec["atr20"] / 20,
         "radius": spec["radius20"] / 20,
@@ -84,6 +85,16 @@ def reconstruct(rows):
                         expired[i][k] += qty
         assert next(orders, None) is None
         assert actual == tr["fills"] and expired == tr["expired"]
+        if audit := detail.get("audit"):
+            deadline_losses = [[0, 0] for _ in BARS]
+            for i, slot, side, left, inside, outside in audit["deadlines"]:
+                assert (minute * 6 + slot + 1) % BARS[i] == 0
+                assert min(left, inside, outside) >= 0
+                deadline_losses[i][side] += max(0, left - inside)
+            assert deadline_losses == [r[:2] for r in expired]
+            for j, name in enumerate(("high", "low"), 1):
+                point = audit[name]
+                assert (point[1] if point else row["bar"][0]) == row["bar"][j]
     return histories
 
 
@@ -98,22 +109,55 @@ def audit_branches(w):
         share = job["background_bps"]
         weights = [(share * n + 40) // 80 for n in (20, 25, 20)]
         weights.append(share - sum(weights))
-        for history, bps in zip(plans, weights, strict=True):
+        for clock, (history, bps) in enumerate(zip(plans, weights, strict=True)):
+            previous = None
             for p in history:
                 case = p["source"]
                 assert 20260101 <= case["day"] < 20261001
                 assert 0 <= case["ms"] < 86400000
                 assert case["ohlcv"][4] == sum(case["proxy"][:2])
                 assert case["rank"] == p["signal"][3]
-                if job["policy"] == "retrieval":
+                if job.get("history"):
+                    search = case["search"]
+                    carry = search["reason"] == "continue"
+                    assert 1 <= search["fresh_rank"] <= 8
+                    assert case["rank"] == (0 if carry else search["fresh_rank"])
+                    assert 1 <= search["age"] <= 4 and (search["age"] > 1) == carry
+                    assert case["distance2"] == search["compact2"] + (
+                        0 if job["history"] == "chain" else search["macd2"] // 8
+                    )
+                    assert case["distance2"] <= search["cutoff2"]
+                    if not carry:
+                        assert (
+                            search["fresh_row"] == case["row"]
+                            and search["fresh2"] == case["distance2"]
+                        )
+                    elif previous:
+                        assert previous["search"]["age"] + 1 == search["age"]
+                        assert (
+                            previous["day"] == case["day"]
+                            and previous["contract"] == case["contract"]
+                        )
+                        assert (case["ms"] - previous["ms"]) % 86400000 == 10000 * BARS[
+                            clock
+                        ]
+                        assert previous["ohlcv"][3] == case["ohlcv"][0]
+                    previous = case
+                elif job["policy"] == "retrieval":
                     assert 1 <= case["rank"] <= 8 and case["distance2"] >= 0
                 else:
                     assert case["rank"] == 0 and case["distance2"] is None
-                assert [(a * bps + 5000) // 10000 for a in case["proxy"]] == roles(
-                    p["amounts"]
-                )
+                assert ("participation_bps" in case) == bool(job.get("participation"))
+                factor = case.get("participation_bps", 10000)
+                assert 4000 <= factor <= 25000
+                effective = (bps * factor + 5000) // 10000
+                assert [
+                    (a * effective + 5000) // 10000 for a in case["proxy"]
+                ] == roles(p["amounts"])
 
     check(w["idle"])
+    if w["job"].get("shock"):
+        check(w["shock"])
     if w["job"]["idle_only"]:
         return
     for key in ("live", "frozen", "relative", "even", "adaptive"):

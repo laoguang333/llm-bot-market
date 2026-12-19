@@ -4,6 +4,7 @@ use super::*;
 pub(super) enum Strategy {
     Idle,
     Pulse,
+    Shock(i64),
     Even,
     Adaptive,
 }
@@ -61,6 +62,25 @@ impl Pilot {
     }
     pub fn act(&mut self, w: &mut World, minute: usize, slot: usize) {
         if self.style == Strategy::Idle {
+            return;
+        }
+        if let Strategy::Shock(lots) = self.style {
+            if minute == 60 && slot < 5 {
+                // Five IOC slices. Retry any debt within the ten seconds,
+                // at most three ticks through the current opposing best.
+                let due = lots * (slot as i64 + 1) / 5;
+                let debt = due - w.a[0].pos * self.sign;
+                let side = if self.sign > 0 { Sell } else { Buy };
+                if let Some(px) = w.book.best(side).filter(|_| debt > 0) {
+                    w.submit(
+                        0,
+                        self.sign * debt,
+                        (px + 3 * self.sign).max(1),
+                        false,
+                        Reason::Normal,
+                    );
+                }
+            }
             return;
         }
         let i = minute * 30 + slot;

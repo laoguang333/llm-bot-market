@@ -113,7 +113,7 @@ td:first-child,th:first-child{text-align:left}
 </section>
 <aside><details><summary>实验口径与读图方法</summary>
 <div id="outlookNote" hidden>预测跨度按每个账户自己的 K 线计算。概率从左到右为 DIF、DEA。上行指到期高于决策时，超出横盘指高于从决策时起价格保持不变时的指标值。事后方向从本路径后续收线读取，供复核，未用于下单。表格保留各账户原计划的预测。只有“预测再下单”组将预测概率直接用于修正本次订单分布，单独学习指标和联合学习组通过共同训练影响下单。<br></div>
-<div id="memoryNote" hidden>四个账户各自预热至少 156 根。MACD（24、52、9）副图显示每根 K 线开头已知的上一根收线值。表格按各自周期最近一次决策记录。DIF 同侧时，收盘峰值高过前一纪录而对应 DIF 减弱计一次顶背离，底背离对称。峰谷等两根收线确认，DIF 过零重置。短历史和长历史对照只记录这些指标，其他模型把指标用于判断。<br>
+<div id="memoryNote" hidden>四个账户各自预热至少 156 根。MACD（24、52、9）副图显示每根 K 线开头已知的上一根收线值。表格按各自周期最近一次决策记录。DIF 同侧时，收盘峰值高过前一纪录而对应 DIF 减弱计一次顶背离，底背离对称。峰谷等两根收线确认，DIF 过零重置。相似案例检索会比较历史量价和 MACD，表格中的连续背离计数仅供观察。<br>
 同刻首次操作取此前一直未交易的大户在该时点操作一波，与无大户路径比较。它和连续操作分支的起始价可能不同。前波影响等于本波新增影响减去同刻首次操作的新增影响，负值表示前几波让这一次更难推动。</div>
 每条 K 线来自独立账户在同一订单簿的实际撮合。横轴为预热后的第几分钟，从 1 开始。5 分钟线由连续五根 1 分钟线合成，标在末分钟。<br>
 五段浅色区域各为 30 分钟主动交易，间歇 20 分钟。每波增量取该波交易结束时两条分支的价格差，按大户方向折算。回吐取随后 20 个分钟收盘中最不利的价格。<br>
@@ -141,6 +141,7 @@ if(cfg.plans){
  $("experiment").textContent="期货模拟研究  /  "+(cfg.dose===2?"双倍手数":"常规手数")+"  /  "+(cfg.frontload?"长周期提前释放额度":"分段执行");
  document.querySelector("h1").textContent="四个周期，各自收线下单";
  if(cfg.policies){
+   if(cfg.history)names.retrieval={follow:"长 MACD 检索与条件续用",chain:"历史案例与条件续用",curve:"长 MACD 检索"}[cfg.history];
    document.title="长历史与逐波阻力 · 盘口回放";
    document.querySelector("h1").textContent="五波操作与 MACD 背离";
    if(cfg.policies.ladder||cfg.policies.ladder_near||cfg.policies.retrieval||cfg.policies.retrieval_random){
@@ -232,11 +233,16 @@ function renderPlan(){
  $("sourceCase").hidden=!p.source;
  if(p.source){
    const s=p.source,t=new Date(s.ms).toISOString().slice(11,23);
-   const match=s.rank?"近邻第 "+s.rank+" 名，平方距离 "+fmt(s.distance2):"随机案例";
+   const match=s.search?.reason==="continue"?"续用同段第 "+s.search.age+" 根，合计距离 "+fmt(s.distance2):
+     s.rank?"近邻第 "+s.rank+" 名，距离 "+fmt(s.distance2):"随机案例";
    $("sourceCase").textContent="来源交易日 "+s.day+" · "+s.contract+" · "+t+" 起 · "+match+" · 样本 "+s.row+
      "。历史开高低收量 "+s.ohlcv.join(" / ")+"。按一档行情估算，分配群体份额前的急买、急卖、缓买、缓卖为 "+s.proxy.join(" / ")+" 手。下表为本次模拟的计划与成交。";
+   if(s.search){
+     const d=s.search, reason={start:"首次选择",fresh:"每次新选",end:"没有连续后继",length:"已连续四根",change:"涨跌偏差过大",range:"振幅偏差过大",volume:"成交量偏差过大",distance:"后继距离过大",continue:"延续原片段"};
+     $("sourceCase").textContent+=" 本轮新抽样本 "+d.fresh_row+"（第 "+d.fresh_rank+" 名），"+reason[d.reason]+"。近期特征距离 "+fmt(d.compact2)+(cfg.history==="chain"?"。":"，120 根 MACD 距离 "+fmt(d.macd2)+"，计入八分之一取整。");
+   }
  }
- $("ladderMeta").textContent=when+"　锚定价 "+fmt(p.anchor)+"　ATR(20) "+fmt(p.atr)+" 跳　分档基准 "+fmt(p.radius)+" 跳　DIF / DEA "+fmt(p.signal[0])+" / "+fmt(p.signal[1])+"　每段 "+fmt(width*2.5)+" 秒";
+ $("ladderMeta").textContent=when+"　锚定价 "+fmt(p.anchor)+"　ATR(20) "+fmt(p.atr)+" 跳"+(p.peg?"　缓单档距 "+p.peg.join(" / "):"　分档基准 "+fmt(p.radius))+" 跳　DIF / DEA "+fmt(p.signal[0])+" / "+fmt(p.signal[1])+"　每段 "+fmt(width*2.5)+" 秒";
  $("ladderSummary").textContent="急买 "+fmt(qty[0])+"　急卖 "+fmt(qty[1])+"　缓买 "+fmt(pair(0))+"　缓卖 "+fmt(pair(1))+" 手";
  $("unfilled").textContent=done?"到期未成交":"截点剩余";
  const names=["急买","急卖",...(near?["近端 A","近端 B","近端 C"]:["近档","中档","远档"]).flatMap(k=>["缓买 · "+k,"缓卖 · "+k])];
@@ -244,17 +250,21 @@ function renderPlan(){
  $("ladderRows").innerHTML=qty.map((n,j)=>{
    const color=j%2?"#dcf2eb":"#fbe3dd";
    const cells=p.calendar.map((row,k)=>{
-     const sub=j<2?(counts[j][k]?counts[j][k]+" 次机会":""):row[j]?"+"+fmt(p.release[k][j-2]/2)+" 秒":"";
+     const sub=j<2?(counts[j][k]?counts[j][k]+" 次定时释放或重试":""):row[j]?"+"+fmt(p.release[k][j-2]/2)+" 秒":"";
      const fraction=n?94*row[j]/n:0;
      return '<td class="phase"><i style="background:'+color+';width:'+fraction+'%"></i>'+fmt(row[j])+'<small>'+sub+'</small></td>';
    }).join("");
-   const px=(j>=4&&!near?"固定 ":j%2?"≥ ":"≤ ")+fmt(p.prices[j]);
+   const px=(j>=4&&!near&&!p.peg?"固定 ":j%2?"≥ ":"≤ ")+fmt(p.prices[j]);
    return '<tr><td class="side'+j%2+'">'+names[j]+'</td><td>'+px+'</td><td><b>'+fmt(n)+'</b></td>'+cells+
       '<td class="after">'+fmt(p.fills[j])+'</td><td class="after">'+fmt(n-p.fills[j])+'</td></tr>';
  }).join("");
  $("ladderNote").textContent=(done?"最后两列是本计划到期结果。":"记录在计划到期前结束，最后两列只统计已记录的 "+fmt(p.slots*10)+" 秒。")+
    "四段列出新增额度，色块表示占本行总量的比例。急单平时尝试最优对手价，最后一秒可在原定价界内扫多档。缓单时间从计划开始计算，单档同时最多展示买 "+fmt(p.display[0])+" 手、卖 "+fmt(p.display[1])+" 手。"+
-   (near?"此组各档都使用近端价界。":"中远档若会立即成交就等待。");
+   (p.peg?"各档以最近成交价为基准，相距 "+p.peg.join(" / ")+" 跳，受各档固定价界限制。":
+     near?"此组各档都使用近端价界。":"中远档若会立即成交就等待。")+
+   (p.chase?"急单每次最多追 "+p.chase[0]+" 跳，最后一秒最多 "+p.chase[1]+" 跳。":"")+
+   (p.peg&&(p.prices[0]!==p.prices[2]||p.prices[1]!==p.prices[3])?"急买卖基础价界为 "+fmt(p.prices[2])+" / "+fmt(p.prices[3])+"，计划量较大的一侧只在成交比例落后时启用预留价差。":"")+
+   (p.source?.participation_bps?"本次群体规模为常态的 "+fmt(p.source.participation_bps/10000)+" 倍。":"");
  renderAttempts();
 }
 function trackPlan(m){
