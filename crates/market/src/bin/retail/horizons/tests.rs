@@ -1,6 +1,6 @@
 use super::*;
 
-fn job() -> Job {
+pub(super) fn job() -> Job {
     Job {
         seed: 23,
         retail: 0,

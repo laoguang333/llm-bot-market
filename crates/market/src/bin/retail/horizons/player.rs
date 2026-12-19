@@ -1,0 +1,604 @@
+//! Demand-driven, local player session. No wall clock and no lookahead.
+//! Account zero is the external seat already used by the pressure tests.
+use super::*;
+use plans::ladder::{Agents, Cases};
+
+const END: usize = 480 * 120;
+const BAR: usize = 20; // half-second slots per ten-second candle
+const MAX_ADVANCE: usize = 10 * 120;
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "snake_case", tag = "op", deny_unknown_fields)]
+enum Command {
+    State,
+    Reset,
+    Advance { steps: usize },
+    Order { signed: i64, limit: i64, rest: bool },
+    Close { limit: i64 },
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Status {
+    Queued,
+    Open,
+    Filled,
+    Ioc,
+    Canceled,
+    Expired,
+}
+
+#[derive(Serialize)]
+struct Ticket {
+    at: usize,
+    signed: i64,
+    limit: i64,
+    rest: bool,
+    filled: i64,
+    value: i64,
+    status: Status,
+    updated: usize,
+}
+
+#[derive(Serialize)]
+struct Fill {
+    id: usize,
+    at: usize,
+    signed: i64,
+    price: i64,
+    passive: bool,
+    // Group of the actual counterparty, not an inferred motive.
+    other: &'static str,
+}
+
+/// Use actual unscaled contracts. World.history has already been normalized
+/// to a reference population and is unsuitable for display or trade review.
+#[derive(Default)]
+struct Chart {
+    candles: Vec<[i64; 5]>,
+}
+
+impl Participant for Chart {
+    fn observe(&mut self, w: &World, step: usize) {
+        if step.is_multiple_of(BAR) {
+            let open = self.candles.last().map_or(w.bar.o, |bar| bar[3]);
+            self.candles.push([open, open, open, open, 0]);
+        }
+        let bar = self.candles.last_mut().unwrap();
+        for trade in &w.book.tape {
+            bar[1] = bar[1].max(trade.price);
+            bar[2] = bar[2].min(trade.price);
+            bar[3] = trade.price;
+            bar[4] += trade.qty;
+        }
+    }
+}
+
+#[derive(Default)]
+struct Player {
+    chart: Chart,
+    orders: Vec<Ticket>,
+    fills: Vec<Fill>,
+    retail: usize,
+    // Keep average cost in double precision for partial closes. Authoritative
+    // inventory and cash always come from World, including for passive fills.
+    position: i64,
+    average: f64,
+    traded: i64,
+    peak: f64,
+    drawdown: f64,
+}
+
+impl Player {
+    fn open(&self) -> Option<&Ticket> {
+        self.orders.last().filter(|o| o.status == Status::Open)
+    }
+
+    fn net(&self, w: &World) -> f64 {
+        let a = &w.a[0];
+        (a.pos * w.book.last - a.ledger) as f64 - self.traded as f64 * 0.5
+    }
+
+    fn margin(w: &World) -> i64 {
+        w.a[0].pos.abs() * (w.book.last / 10).max(1)
+    }
+
+    // Reserve the larger loss from marking at last or at the worst allowed
+    // execution price. A pure reduction is always allowed through.
+    fn required(w: &World, signed: i64, limit: i64) -> f64 {
+        let position = w.a[0].pos;
+        let delta = limit - w.book.last;
+        let loss = (delta * signed).max(-delta * position).max(0);
+        let per_lot = (limit.max(w.book.last) / 10).max(1);
+        ((position + signed).abs() * per_lot + loss) as f64 + signed.abs() as f64 * 0.5
+    }
+
+    fn place(
+        &mut self,
+        w: &World,
+        job: Job,
+        step: usize,
+        signed: i64,
+        limit: i64,
+        rest: bool,
+    ) -> Result<()> {
+        ensure!(self.open().is_none(), "请先撤销当前挂单");
+        let cap = job.dose * 5;
+        ensure!(
+            signed != 0 && (-cap * 2..=cap * 2).contains(&signed),
+            "委托数量超出范围"
+        );
+        ensure!(
+            limit > 0 && (limit - w.book.last).abs() <= (w.book.last / 10).max(100),
+            "限价须在最新价的 ±10% 内（最少允许 100 跳）"
+        );
+        let pos = w.a[0].pos;
+        let reducing = pos * signed < 0 && signed.abs() <= pos.abs();
+        ensure!((pos + signed).abs() <= cap, "超出本局持仓上限");
+        if !reducing {
+            let equity = job.capital as f64 + self.net(w);
+            ensure!(
+                equity >= Self::margin(w) as f64 && equity >= Self::required(w, signed, limit),
+                "可用保证金不足，请减少手数或先减仓"
+            );
+        }
+        self.orders.push(Ticket {
+            at: step + 1,
+            signed,
+            limit,
+            rest,
+            filled: 0,
+            value: 0,
+            status: Status::Queued,
+            updated: step + 1,
+        });
+        Ok(())
+    }
+
+    fn cancel(&mut self, w: &mut World, step: usize, status: Status) -> Result<()> {
+        let o = self
+            .orders
+            .last_mut()
+            .filter(|o| o.status == Status::Open)
+            .ok_or_else(|| anyhow::anyhow!("当前没有待撤委托"))?;
+        let left = w.book.cancel(std::mem::take(&mut w.a[0].order));
+        ensure!(left == o.signed.abs() - o.filled, "挂单余量与订单簿不一致");
+        o.status = status;
+        o.updated = step;
+        Ok(())
+    }
+
+    fn fill(&mut self, signed: i64, price: i64) {
+        let pos = self.position;
+        let new = pos + signed;
+        if new == 0 {
+            self.average = 0.;
+        } else if new.signum() != pos.signum() {
+            self.average = price as f64;
+        } else if pos.signum() == signed.signum() {
+            self.average += (price as f64 - self.average) * signed as f64 / new as f64;
+        }
+        self.position = new;
+        self.traded += signed.abs();
+    }
+
+    fn account(&self, w: &World, j: Job) -> Value {
+        let a = &w.a[0];
+        let net = self.net(w);
+        let floating = (w.book.last as f64 - self.average) * a.pos as f64;
+        let equity = j.capital as f64 + net;
+        let margin = Self::margin(w);
+        let reserved = self.open().map_or(0., |o| {
+            let left = o.signed.signum() * (o.signed.abs() - o.filled);
+            (Self::required(w, left, o.limit) - margin as f64).max(0.)
+        });
+        json!({
+            "capital":j.capital, "cap":j.dose * 5, "position":a.pos, "average":self.average,
+            "net":net, "floating":floating, "realized":net - floating, "equity":equity,
+            "fees":self.traded as f64 * 0.5, "traded":self.traded, "margin":margin,
+            "reserved":reserved, "free":equity-margin as f64-reserved, "drawdown":self.drawdown
+        })
+    }
+}
+
+impl Participant for Player {
+    fn submit(&mut self, w: &mut World, _: usize, _: usize) {
+        if let Some(o) = self
+            .orders
+            .last_mut()
+            .filter(|o| o.status == Status::Queued)
+        {
+            w.submit(0, o.signed, o.limit, o.rest, Reason::Normal);
+            o.status = Status::Open;
+        }
+    }
+
+    fn observe(&mut self, w: &World, step: usize) {
+        self.chart.observe(w, step);
+        if self.open().is_some() {
+            let id = self.orders.len();
+            for e in &w.book.tape {
+                if e.maker != 0 && e.taker != 0 {
+                    continue;
+                }
+                let passive = e.maker == 0;
+                let other = if passive { e.taker } else { e.maker } as usize;
+                let other = if other <= self.retail {
+                    "retail"
+                } else if other <= w.population {
+                    "maker"
+                } else {
+                    "background"
+                };
+                let signed = if (e.aggressor == Buy) != passive {
+                    e.qty
+                } else {
+                    -e.qty
+                };
+                self.fill(signed, e.price);
+                let o = self.orders.last_mut().unwrap();
+                o.filled += e.qty;
+                o.value += e.price * e.qty;
+                o.updated = step + 1;
+                self.fills.push(Fill {
+                    id,
+                    at: step + 1,
+                    signed,
+                    price: e.price,
+                    passive,
+                    other,
+                });
+            }
+            let o = self.orders.last_mut().unwrap();
+            if o.signed.abs() == o.filled {
+                o.status = Status::Filled;
+            } else if !o.rest {
+                o.status = Status::Ioc;
+            }
+        }
+        let net = self.net(w);
+        self.peak = self.peak.max(net);
+        self.drawdown = self.drawdown.max(self.peak - net);
+    }
+}
+
+type Historical<'a> = Market<'a, Agents<'a>>;
+
+struct Branch<'a> {
+    market: Historical<'a>,
+    minute: Option<Minute>,
+}
+
+impl<'a> Branch<'a> {
+    fn new(base: &Historical<'a>) -> Self {
+        Self {
+            market: base.fork(),
+            minute: None,
+        }
+    }
+
+    fn drive(&mut self, mut start: usize, end: usize, actor: &mut impl Participant) -> Result<()> {
+        while start < end {
+            let minute = start / 120;
+            let offset = minute * 120;
+            let state = self
+                .minute
+                .get_or_insert_with(|| self.market.begin_minute(minute, offset));
+            debug_assert_eq!(offset + state.half, start);
+            let stop = (end - offset).min(120);
+            self.market.advance(state, stop, actor, &mut Stream::Live)?;
+            if stop == 120 {
+                self.market.close_minute(self.minute.take().unwrap())?;
+            }
+            start = offset + stop;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Cursor {
+    bar: usize,
+    order: usize,
+    fill: usize,
+}
+
+struct Game<'a> {
+    live: Branch<'a>,
+    idle: Branch<'a>,
+    player: Player,
+    control: Chart,
+    step: usize,
+}
+
+impl<'a> Game<'a> {
+    fn new(base: &Historical<'a>) -> Self {
+        Self {
+            live: Branch::new(base),
+            idle: Branch::new(base),
+            player: Player {
+                retail: base.job.retail,
+                ..Player::default()
+            },
+            control: Chart::default(),
+            step: 0,
+        }
+    }
+
+    fn cursor(&self) -> Cursor {
+        // Replace the current unclosed bar and the one order that may be
+        // resting. The rest of the browser's history is immutable.
+        Cursor {
+            bar: self.step / BAR,
+            order: self.player.orders.len().saturating_sub(1),
+            fill: self.player.fills.len(),
+        }
+    }
+
+    fn accept(&mut self, cmd: Command) -> Result<usize> {
+        let w = &mut self.live.market.s.w;
+        let j = self.live.market.job;
+        ensure!(self.step < END, "本局已结束，请选择重来或新局");
+        match cmd {
+            Command::Advance { steps } => {
+                ensure!((1..=MAX_ADVANCE).contains(&steps), "每次最多推进 10 分钟");
+                Ok(steps.min(END - self.step))
+            }
+            Command::Order {
+                signed,
+                limit,
+                rest,
+            } => {
+                self.player.place(w, j, self.step, signed, limit, rest)?;
+                Ok(1)
+            }
+            Command::Close { limit } => {
+                ensure!(w.a[0].pos != 0, "当前没有持仓");
+                self.player
+                    .place(w, j, self.step, -w.a[0].pos, limit, false)?;
+                Ok(1)
+            }
+            Command::Cancel => {
+                self.player.cancel(w, self.step, Status::Canceled)?;
+                Ok(0)
+            }
+            Command::State | Command::Reset => unreachable!(),
+        }
+    }
+
+    fn advance(&mut self, steps: usize) -> Result<()> {
+        let end = self.step + steps;
+        self.live.drive(self.step, end, &mut self.player)?;
+        self.idle.drive(self.step, end, &mut self.control)?;
+        self.step = end;
+        let w = &mut self.live.market.s.w;
+        if end == END && self.player.open().is_some() {
+            self.player.cancel(w, end, Status::Expired)?;
+        }
+        if self.live.market.job.audit {
+            w.audit();
+            self.idle.market.s.w.audit();
+            let ledger: i64 = self.player.fills.iter().map(|e| e.signed * e.price).sum();
+            ensure!(
+                self.player.position == w.a[0].pos && ledger == w.a[0].ledger,
+                "player fills disagree with clearing"
+            );
+            let outstanding: i64 = w
+                .book
+                .resting_orders()
+                .filter(|o| o.account == 0)
+                .map(|o| o.qty)
+                .sum();
+            ensure!(
+                self.player.open().map_or(0, |o| o.signed.abs() - o.filled) == outstanding,
+                "player queue mismatch"
+            );
+            ensure!(
+                self.player.chart.candles.len() == end.div_ceil(BAR)
+                    && self.control.candles.len() == end.div_ceil(BAR),
+                "chart cursor mismatch"
+            );
+        }
+        Ok(())
+    }
+
+    fn snapshot(&self, from: Cursor, warm: Option<&Chart>) -> Value {
+        let w = &self.live.market.s.w;
+        let p = &self.player;
+        let mut out = json!({
+            "step": self.step, "end": END, "last": w.book.last,
+            "baseline": self.idle.market.s.w.book.last,
+            "bids":w.book.price_levels(Buy).rev().take(10).collect::<Vec<_>>(),
+            "asks":w.book.price_levels(Sell).take(10).collect::<Vec<_>>(),
+            "account":p.account(w,self.live.market.job),
+            "bar_from":from.bar, "order_from":from.order,"fill_from":from.fill,
+            "live":&p.chart.candles[from.bar..], "idle":&self.control.candles[from.bar..],
+            "orders":&p.orders[from.order..], "fills":&p.fills[from.fill..],
+        });
+        if let Some(history) = warm {
+            out["warm"] = json!(history.candles);
+        }
+        out
+    }
+}
+
+/// One validated job on the first line, then one reply per command. Treat
+/// invalid user input as recoverable, but never continue a failed simulation.
+pub(crate) fn run(root: &Path, code: &str, dir: &Path) -> Result<()> {
+    let mut lines = io::stdin().lock().lines();
+    let j: Job = serde_json::from_str(
+        &lines
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("missing player job"))??,
+    )?;
+    ensure!(
+        j.warm >= 4680 && j.warm.is_multiple_of(30) && j.retail >= N && !j.paired,
+        "invalid player job"
+    );
+    let (m, activity) = load_models(root, code)?;
+    let cases = Cases::load(dir, code)?;
+    let bg = Agents::historical(&cases, j)?;
+    let mut warm = Chart::default();
+    let base = Market::warm(&m, &activity, j, bg, &mut warm)?;
+    let mut game = Game::new(&base);
+    println!("{}", game.snapshot(Cursor::default(), Some(&warm)));
+    for line in lines {
+        let line = line?;
+        let reply = match serde_json::from_str::<Command>(&line) {
+            Ok(Command::State) => game.snapshot(Cursor::default(), Some(&warm)),
+            Ok(Command::Reset) => {
+                game = Game::new(&base);
+                game.snapshot(Cursor::default(), Some(&warm))
+            }
+            Ok(cmd) => {
+                let cursor = game.cursor();
+                match game.accept(cmd) {
+                    Ok(steps) => {
+                        game.advance(steps)?;
+                        game.snapshot(cursor, None)
+                    }
+                    Err(e) => json!({"error": e.to_string()}),
+                }
+            }
+            Err(_) => json!({"error":"指令格式不正确"}),
+        };
+        println!("{reply}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::job;
+    use super::*;
+
+    fn setup() -> (World, Player, Job) {
+        let mut w = World::new(15);
+        w.bar = Bar::new(START);
+        (
+            w,
+            Player {
+                retail: N,
+                ..Default::default()
+            },
+            Job {
+                capital: 100_000,
+                ..job()
+            },
+        )
+    }
+
+    fn settle(w: &mut World, player: &mut Player, step: usize) {
+        player.observe(w, step);
+        w.book.tape.clear();
+        w.audit();
+        assert_eq!(w.a[0].pos, player.position);
+        assert_eq!(
+            w.a[0].ledger,
+            player.fills.iter().map(|f| f.signed * f.price).sum::<i64>()
+        );
+    }
+
+    #[test]
+    fn passive_partial_obeys_time_priority_then_cancels_only_remainder() -> Result<()> {
+        let (mut w, mut p, j) = setup();
+        w.submit(1, 4, START, true, Reason::Normal);
+        p.place(&w, j, 0, 7, START, true)?;
+        p.submit(&mut w, 0, 0);
+        w.submit(2, 2, START, true, Reason::Normal);
+        w.submit(3, -6, START, false, Reason::Normal);
+        settle(&mut w, &mut p, 0);
+        assert_eq!((w.a[1].pos, w.a[0].pos, w.a[2].pos), (4, 2, 0));
+        assert_eq!(p.fills.len(), 1);
+        assert!(p.fills[0].passive);
+        assert_eq!(p.open().unwrap().filled, 2);
+        assert!(p.place(&w, j, 1, -3, START, false).is_err());
+        p.cancel(&mut w, 1, Status::Canceled)?;
+        assert_eq!(w.book.price_levels(Buy).next(), Some((START, 2, 1)));
+        assert!(p.cancel(&mut w, 1, Status::Canceled).is_err());
+        assert_eq!(p.net(&w), -1.);
+        w.audit();
+        Ok(())
+    }
+
+    #[test]
+    fn one_limit_can_execute_actively_then_passively_in_the_same_slot() -> Result<()> {
+        let (mut w, mut p, j) = setup();
+        w.submit(1, -4, START, true, Reason::Normal);
+        p.place(&w, j, 0, 7, START + 1, true)?;
+        p.submit(&mut w, 0, 0);
+        w.submit(2, -6, START, false, Reason::Normal);
+        settle(&mut w, &mut p, 0);
+        assert_eq!(p.orders[0].status, Status::Filled);
+        assert_eq!(p.fills.len(), 2);
+        assert!(!p.fills[0].passive && p.fills[1].passive);
+        assert_eq!(p.orders[0].value, 7 * START + 3);
+        assert_eq!(p.net(&w), 0.5);
+        assert_eq!(
+            p.chart.candles,
+            vec![[START, START + 1, START, START + 1, 7]]
+        );
+        assert!(p.open().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn ioc_partial_reversal_and_flat_fees_use_actual_fills() -> Result<()> {
+        let (mut w, mut p, j) = setup();
+        w.submit(1, -4, START, true, Reason::Normal);
+        w.submit(2, -5, START + 8, true, Reason::Normal);
+        p.place(&w, j, 0, 10, START + 2, false)?;
+        p.submit(&mut w, 0, 0);
+        settle(&mut w, &mut p, 0);
+        assert_eq!(p.orders[0].status, Status::Ioc);
+        assert_eq!(p.orders[0].filled, 4);
+        assert!(w.book.best(Buy).is_none());
+        w.submit(3, 7, START + 2, true, Reason::Normal);
+        p.place(&w, j, 1, -7, START + 1, false)?;
+        p.submit(&mut w, 0, 1);
+        settle(&mut w, &mut p, 1);
+        assert_eq!(p.position, -3);
+        assert_eq!(p.average, (START + 2) as f64);
+        w.submit(4, -3, START + 1, true, Reason::Normal);
+        p.place(&w, j, 2, 3, START + 1, false)?;
+        p.submit(&mut w, 0, 2);
+        settle(&mut w, &mut p, 2);
+        assert_eq!((p.traded, p.position, p.average), (14, 0, 0.));
+        assert_eq!(p.net(&w), 4.); // 4*2 + 3*1 gross, 14 half-ticks of fees.
+        assert_eq!(p.account(&w, j)["realized"], 4.);
+        Ok(())
+    }
+
+    #[test]
+    fn margin_and_input_rejections_have_no_side_effects_and_never_block_reducing() -> Result<()> {
+        let (mut w, mut p, mut j) = setup();
+        j.capital = 1000;
+        for (signed, limit) in [
+            (1, START),
+            (-1, START),
+            (i64::MIN, START),
+            (5, i64::MAX),
+            (0, START),
+        ] {
+            assert!(p.place(&w, j, 0, signed, limit, true).is_err());
+        }
+        assert!(p.orders.is_empty());
+        j.capital = 1001;
+        w.submit(1, -1, START, true, Reason::Normal);
+        p.place(&w, j, 0, 1, START, false)?;
+        p.submit(&mut w, 0, 0);
+        settle(&mut w, &mut p, 0);
+        w.submit(2, 2, START - 10, true, Reason::Normal);
+        w.submit(3, -1, START - 10, false, Reason::Normal);
+        settle(&mut w, &mut p, 1);
+        assert!(p.account(&w, j)["free"].as_f64().unwrap() < 0.);
+        assert!(p.place(&w, j, 2, 1, START, true).is_err());
+        p.place(&w, j, 2, -1, START - 10, false)?;
+        p.submit(&mut w, 0, 2);
+        settle(&mut w, &mut p, 2);
+        assert_eq!(p.position, 0);
+        assert_eq!(p.net(&w), -11.);
+        Ok(())
+    }
+}

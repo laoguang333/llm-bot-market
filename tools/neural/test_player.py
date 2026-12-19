@@ -1,0 +1,221 @@
+"""Unit tests plus opt-in release validation against the archived 480-minute runs."""
+
+import gzip
+import http.client
+import json
+import os
+import threading
+import unittest
+
+import player
+
+
+class BridgeTests(unittest.TestCase):
+    def test_reject_invalid_scenarios(self):
+        for values in [
+            {"code": "../p"},
+            {"mode": "other"},
+            {"seed": True},
+            {"seed": 0},
+            {"seed": 2**31},
+            {"seed": 3.5},
+        ]:
+            with self.assertRaises(ValueError):
+                player.Scenario(**values)
+
+    def test_stale_tab_cannot_place_an_order_twice(self):
+        class Worker:
+            calls = 0
+
+            def send(self, cmd):
+                self.calls += 1
+                return {"step": self.calls}
+
+        desk = player.Desk(None, player.Scenario())
+        desk.worker = Worker()
+        desk.version = "initial"
+        body = {
+            "version": "initial",
+            "cmd": {"op": "order", "signed": 1, "limit": 42, "rest": False},
+        }
+        self.assertEqual(desk.handle(body)[0], 200)
+        self.assertEqual(desk.handle(body)[0], 409)
+        self.assertEqual(desk.worker.calls, 1)
+
+    def test_restrict_files_and_origins(self):
+        with player.ThreadingHTTPServer((player.HOST, 0), player.Handler) as httpd:
+            httpd.desk = player.Desk(None, player.Scenario())
+            thread = threading.Thread(target=httpd.serve_forever)
+            thread.start()
+            try:
+                host = f"{player.HOST}:{httpd.server_port}"
+
+                def request(method, path, extra=None):
+                    conn = http.client.HTTPConnection(host, timeout=3)
+                    try:
+                        headers = {
+                            "Content-Type": "application/json",
+                            "Origin": f"http://{host}",
+                        }
+                        headers.update(extra or {})
+                        conn.request(method, path, body="null", headers=headers)
+                        res = conn.getresponse()
+                        res.read()
+                        return res.status
+                    finally:
+                        conn.close()
+
+                self.assertEqual(request("GET", "/health"), 200)
+                self.assertEqual(
+                    request("GET", "/health", {"Host": "example.org"}), 403
+                )
+                self.assertEqual(request("GET", "/../README.md"), 404)
+                self.assertEqual(
+                    request("GET", "/api/state", {"Sec-Fetch-Site": "cross-site"}), 403
+                )
+                self.assertEqual(
+                    request("POST", "/api/action", {"Origin": "null"}), 403
+                )
+                self.assertEqual(
+                    request("POST", "/api/action", {"Content-Type": "text/plain"}), 403
+                )
+                self.assertEqual(request("POST", "/api/action"), 400)
+            finally:
+                httpd.shutdown()
+                thread.join()
+
+
+def minutes(bars):
+    assert len(bars) % 6 == 0
+    for index in range(0, len(bars), 6):
+        b = bars[index : index + 6]
+        yield [
+            b[0][0],
+            max(row[1] for row in b),
+            min(row[2] for row in b),
+            b[-1][3],
+            sum(row[4] for row in b),
+        ]
+
+
+@unittest.skipUnless(
+    os.environ.get("RETAIL_PLAYER_AUDIT"),
+    "requires release, local case library and lab runs",
+)
+class SimulationTests(unittest.TestCase):
+    def test_against_complete_archives(self):
+        if os.name == "nt":
+            player.lab.windows_build_budget()
+        for code, mode in [
+            ("p", "parent"),
+            ("v", "quantile"),
+            ("bu", "rolling"),
+            ("pp", "parent"),
+            ("l", "parent"),
+        ]:
+            with self.subTest(code=code, mode=mode):
+                scene = player.Scenario(code, 111001, mode)
+                folder = {
+                    "parent": "link-parent",
+                    "rolling": "study-rolling",
+                    "quantile": "rank-quantile",
+                }[mode]
+                path = player.BOOK.parent / folder / f"{code}-private-111001-+1.json.gz"
+                with gzip.open(path) as f:
+                    archive = json.load(f)
+                self.assertEqual(scene.job(), archive["job"])
+                expected = [row["bar"] for row in archive["idle"]]
+                worker = player.Worker(player.lab.BIN, scene)
+                try:
+                    self.simulate(worker.send, scene, expected)
+                finally:
+                    worker.close()
+
+    def simulate(self, send, scene, expected):
+        start = send(scene.job(audit=True))
+        self.assertEqual(len(start["warm"]), 4680 * 6)
+        self.assertEqual(start["live"], [])
+        self.assertEqual(start["last"], expected[0][0])
+        bars = []
+        # Include unfinished 10s bars and fractional minute boundaries.
+        for steps in [1, 2, 17, 3, 59, 5, 33, 121, 322, 359, 1, 99] + [1197] * 50:
+            state = send({"op": "advance", "steps": steps})
+            self.assertEqual(state["live"], state["idle"])
+            bars[state["bar_from"] :] = state["live"]
+            self.assertEqual(len(bars), (state["step"] + 19) // 20)
+            if state["step"] == state["end"]:
+                break
+        self.assertEqual(state["step"], 480 * 120)
+        self.assertEqual(list(minutes(bars)), expected)
+        self.assertIn("error", send({"op": "advance", "steps": 1}))
+        self.assertEqual(send({"op": "reset"}), start)
+
+        def order(signed, limit, rest=False):
+            return send({"op": "order", "signed": signed, "limit": limit, "rest": rest})
+
+        # Reject invalid inputs without advancing the world.
+        for signed, price in [(0, start["last"]), (10, 0), (10**11, start["last"])]:
+            self.assertIn("error", order(signed, price))
+        self.assertEqual(start, send({"op": "state"}))
+        bid = start["last"] - 60
+        placed = order(100, bid, True)
+        self.assertEqual(placed["orders"][-1]["status"], "open")
+        self.assertIn("error", order(-1, bid))
+        canceled = send({"op": "cancel"})
+        self.assertEqual(canceled["step"], 1)
+        self.assertEqual(canceled["orders"][-1]["status"], "canceled")
+        self.assertEqual(canceled["account"]["reserved"], 0)
+        send({"op": "reset"})
+
+        action = order(500, start["last"] + 10)
+        self.assertGreater(action["account"]["position"], 0)
+        self.assertNotEqual(action["live"], action["idle"])
+        after = send({"op": "advance", "steps": 1199})
+        close = send({"op": "close", "limit": after["last"] - 50})
+        self.assertGreaterEqual(close["account"]["position"], 0)
+        replay = send({"op": "state"})
+        self.assertEqual(list(minutes(replay["idle"][:60])), expected[:10])
+        pos = sum(e["signed"] for e in replay["fills"])
+        turnover = sum(abs(e["signed"]) for e in replay["fills"])
+        value = sum(e["signed"] * e["price"] for e in replay["fills"])
+        self.assertEqual(pos, replay["account"]["position"])
+        self.assertEqual(
+            pos * replay["last"] - value - 0.5 * turnover, replay["account"]["net"]
+        )
+        self.assertEqual(send({"op": "reset"}), start)
+        self.assertEqual(order(500, start["last"] + 10), action)
+        if scene == player.Scenario():
+            # The exact three clicks in the quick-start guide.
+            send({"op": "reset"})
+            opened = order(50, start["asks"][0][0] + 5)
+            self.assertEqual(opened["account"]["position"], 50)
+            later = send({"op": "advance", "steps": 20})
+            flat = send({"op": "close", "limit": later["bids"][0][0] - 5})
+            self.assertEqual(flat["account"]["position"], 0)
+            self.assertEqual(flat["account"]["fees"], 50)
+            self.assertEqual(flat["account"]["net"], -100)
+
+            # A live maker, a partial fill while the trader is absent and an
+            # unfinished order at session end must all settle on the same tape.
+            send({"op": "reset"})
+            entry = order(5000, start["bids"][0][0], True)
+            self.assertEqual(entry["orders"][-1]["status"], "open")
+            partial = send({"op": "advance", "steps": 119})
+            self.assertTrue(any(fill["passive"] for fill in partial["fills"]))
+            self.assertGreater(partial["account"]["position"], 0)
+            self.assertLess(partial["account"]["position"], 5000)
+            canceled = send({"op": "cancel"})
+            self.assertEqual(canceled["account"]["reserved"], 0)
+            state = canceled
+            while state["step"] < state["end"] - 1:
+                remaining = state["end"] - 1 - state["step"]
+                state = send({"op": "advance", "steps": min(1200, remaining)})
+            end = order(-1, state["last"] + 100, True)
+            self.assertEqual(end["step"], end["end"])
+            self.assertEqual(end["orders"][-1]["status"], "expired")
+            self.assertEqual(end["account"]["position"], partial["account"]["position"])
+            self.assertEqual(end["account"]["reserved"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

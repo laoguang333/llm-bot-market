@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>模拟交易台 · 四周期市场</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/desk.css">
+  <script defer src="/echarts.js"></script>
+  <script defer src="/chart.js"></script>
+  <script defer src="/desk.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="29" height="29" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="#b5dcff"/>
+      <path d="M8 13v13M16 5v19M24 9v10" stroke="#122439" stroke-width="1.8"/>
+      <path d="M8 16v7M16 8v12M24 11v5" stroke="#122439" stroke-width="4.8"/>
+    </svg>
+    <h1>模拟交易台</h1><span class="tag">仅本机模拟</span>
+  </div>
+  <span id="scene" class="muted"></span>
+  <nav>
+    <button id="retry" title="用同一初始盘口重新开始"><span aria-hidden="true">↺</span> 同局重来</button>
+    <button id="new">新开一局</button>
+    <button id="help">玩法说明</button>
+    <button id="stop" title="结束本地服务" aria-label="结束本地服务">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M12 2v10M6.5 5.5a9 9 0 1 0 11 0"/>
+      </svg>
+    </button>
+  </nav>
+</header>
+<div id="loading" role="status">
+  <div class="loader"></div>
+  <strong>正在建立模拟市场</strong>
+  <p id="load-text">载入历史案例，生成开局前的 4,680 分钟行情…</p>
+  <button id="reconnect" hidden>重新连接</button>
+</div>
+<main hidden>
+  <section class="summary box" aria-label="本局概况">
+    <div class="product">
+      <div><h2 id="product"></h2><small id="symbol"></small></div>
+      <div><b id="last"></b><small id="change" title="相对本局初始成交价"></small></div>
+    </div>
+    <div><label>与无玩家盘价差</label><b id="impact"></b><small id="base"></small></div>
+    <div><label>净持仓</label><b id="position"></b><small id="average"></small></div>
+    <div><label>净盈亏 <span class="faint">已扣费</span></label><b id="net"></b><small id="realized"></small></div>
+    <div><label>浮动盈亏</label><b id="floating"></b><small id="fees"></small></div>
+    <div><label>可用资金</label><b id="available"></b><small id="margin"></small></div>
+  </section>
+  <div class="workspace">
+    <section class="market box" aria-label="行情与时间控制">
+      <div class="chart-tools">
+        <div class="segmented" id="frames" role="group" aria-label="K 线周期">
+          <button data-bars="1" aria-pressed="true">10 秒</button>
+          <button data-bars="6" aria-pressed="false">1 分</button>
+          <button data-bars="30" aria-pressed="false">5 分</button>
+          <button data-bars="180" aria-pressed="false">30 分</button>
+        </div>
+        <div class="overlays">
+          <button id="macd" aria-pressed="true">MACD</button>
+          <button id="compare" aria-pressed="true" title="同一初始盘口，不提交你的订单，独立同步撮合"><i></i>无玩家盘</button>
+          <button id="markers" aria-pressed="true">我的成交</button>
+        </div>
+        <div class="zoom">
+          <button id="out" aria-label="缩小">−</button><button id="in" aria-label="放大">＋</button>
+          <button id="latest" title="回到最新一根并跟随">最新</button>
+        </div>
+      </div>
+      <div id="readout" class="numbers"></div>
+      <div id="chart-wrap">
+        <div id="chart" role="img" aria-label="价格、成交量与 MACD。滚轮缩放，拖动查看历史。"></div>
+        <div id="volume-label" class="chart-label"></div>
+        <div id="macd-label" class="chart-label"></div>
+      </div>
+      <div class="playback">
+        <button id="play" class="primary">▶ 开始</button>
+        <select id="speed" aria-label="模拟倍速" title="模拟时间倍速">
+          <option value="1">1×</option><option value="5">5×</option><option value="10" selected>10×</option>
+          <option value="30">30×</option><option value="60">60×</option><option value="120">120×</option>
+        </select>
+        <div class="steps" aria-label="向前推进">
+          <button data-step="2">+1 秒</button><button data-step="20">+10 秒</button>
+          <button data-step="120">+1 分</button><button data-step="600">+5 分</button>
+        </div>
+        <div class="time"><span id="status">暂停中</span><output id="time"></output><span class="faint">/ 08:00:00</span></div>
+      </div>
+      <div class="progress"><div id="progress"></div></div>
+    </section>
+    <aside class="box">
+      <div class="book">
+        <div class="heading"><h2>五档盘口</h2><span class="muted">点选价格挂单</span><span id="spread"></span></div>
+        <div class="level titles"><span>档位</span><span>价格</span><span>手数</span></div>
+        <div id="asks"></div>
+        <div id="bids"></div>
+      </div>
+      <div class="ticket">
+        <div class="heading"><h2>下单</h2><span class="muted">提交后推进 0.5 秒</span></div>
+        <div class="segmented" id="type" role="group" aria-label="委托方式">
+          <button data-rest="0" aria-pressed="true" title="立即成交，剩余撤销">对手价 IOC</button>
+          <button data-rest="1" aria-pressed="false">限价挂单</button>
+        </div>
+        <div class="field">
+          <label for="quantity">数量 <small>手</small></label>
+          <div class="stepper">
+            <button data-delta="-1" aria-label="减少手数">−</button>
+            <input id="quantity" type="number" inputmode="numeric" value="50" min="1" step="1">
+            <button data-delta="1" aria-label="增加手数">＋</button>
+          </div>
+        </div>
+        <div class="quick">
+          <button data-qty="10">10</button><button data-qty="50">50</button>
+          <button data-qty="100">100</button><button data-qty="500">500</button><button data-qty="1000">1,000</button>
+        </div>
+        <div class="field" id="slip-field">
+          <label for="slip" title="在当前对手最优价基础上，最多多付或少收多少跳">容许滑点</label>
+          <select id="slip">
+            <option value="0">0 跳</option><option value="1">1 跳</option><option value="3">3 跳</option>
+            <option value="5" selected>5 跳</option><option value="10">10 跳</option>
+            <option value="20">20 跳</option><option value="50">50 跳</option>
+          </select>
+        </div>
+        <div class="field" id="price-field" hidden>
+          <label for="limit">委托价</label>
+          <div class="stepper">
+            <button data-price="-1" aria-label="降低委托价">−</button>
+            <input id="limit" type="number" inputmode="numeric" min="1" step="1">
+            <button data-price="1" aria-label="提高委托价">＋</button>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="buy">买入<small id="buy-price"></small></button>
+          <button id="sell">卖出<small id="sell-price"></small></button>
+        </div>
+        <div class="actions secondary">
+          <button id="close" title="按对手价和容许滑点尝试平掉全部持仓，未成交部分仍持有">平仓</button>
+          <button id="cancel">撤单</button>
+        </div>
+        <div id="notice" role="status" aria-live="polite"></div>
+      </div>
+    </aside>
+    <section class="journal box" aria-label="账户与交易记录">
+      <div class="log-head">
+        <div id="tabs" role="group" aria-label="查看记录">
+          <button data-tab="orders" aria-pressed="true">委托 <span id="order-count">0</span></button>
+          <button data-tab="fills" aria-pressed="false">成交 <span id="fill-count">0</span></button>
+          <button data-tab="wallet" aria-pressed="false">账户明细</button>
+        </div>
+        <button id="export" title="下载本局全部委托、逐笔成交及两条 10 秒行情">导出本局 ↓</button>
+      </div>
+      <div id="log"></div>
+    </section>
+  </div>
+</main>
+<div id="error" role="alert" hidden><span></span><button id="sync">同步当前局</button><button id="dismiss" aria-label="关闭提示">×</button></div>
+<dialog id="settings">
+  <h2>新开一局</h2>
+  <form id="config">
+    <label>交易品种
+      <select id="code">
+        <option value="p">P · 棕榈油</option><option value="v">V · PVC</option>
+        <option value="l">L · 塑料</option><option value="pp">PP · 聚丙烯</option><option value="bu">BU · 沥青</option>
+      </select>
+    </label>
+    <label>成交量方案
+      <select id="mode">
+        <option value="parent">继承父案例量</option>
+        <option value="quantile">父案例量分位校正</option>
+        <option value="rolling">连续时段</option>
+      </select>
+    </label>
+    <label for="seed">开局种子</label>
+    <div class="seed-field"><input id="seed" type="number" required min="1" max="2147483647"><button id="random" type="button">随机</button></div>
+    <p>相同品种、方案和种子可以重现起点。开局将清空当前记录，需要留存时请先导出。</p>
+    <footer><button type="button" data-dismiss>取消</button><button class="primary">开始新局</button></footer>
+  </form>
+</dialog>
+<dialog id="guide">
+  <h2>在同一个盘口做实验</h2>
+  <p>开局暂停，左侧负时间表示开局前。按空格开始或暂停，也可以逐步推进。滚轮缩放，拖动回看，点「最新」恢复跟随。切换周期保留右端观察时点。点委托或成交时间可暂停并定位到所在 K 线，回看时下单仍按最新盘口。</p>
+  <h3>先试一笔，再看能否退出</h3>
+  <p>可以先买 50 手，推进 10 秒后观察与无玩家盘的价差，再点平仓。两边从同一盘口分开，另一边没有你的订单。价差表示两条路径的差异，最后能赚多少要看实际退出成交和费用。</p>
+  <p><b>对手价 IOC</b> 按点击时的卖一加滑点买入，或买一减滑点卖出。未成交部分立即撤回。<b>限价挂单</b> 可以点盘口填价，余量排队到成交、撤单或收局。每次委托推进半秒，背景组先行动，成交价和数量可能变化。每次只能挂一笔。</p>
+  <p>买卖先抵销反向仓位，超过部分会反向开仓。平仓按 IOC 和所选滑点尝试退出全部仓位，未成交需再操作。每手单边收 0.5 点，保证金约为成交价的 10%。资金不足仅允许减仓，不自动强平。资金单位为模拟点，非人民币。</p>
+  <h3>图表与记录</h3>
+  <p>每局 8 小时，收局撤余单，未平仓按最新价估值。红涨绿跌，金色虚线是无玩家盘的收盘价。三角表示实际买卖成交，蓝线为持仓均价。每根 K 线按起始时刻标记，未结束的 K 线仅含已经发生的成交。MACD 基于所选周期的收盘价，参数为 12、26、9。</p>
+  <p>自动推进仅在当前页面可见时运行。刷新可重新同步，多个页面共享一局。结束本地服务后本局消失，导出可保留交易和行情记录。</p>
+  <footer><button class="primary" data-dismiss>知道了</button></footer>
+</dialog>
+<dialog id="confirm">
+  <h2></h2><p></p>
+  <footer><button data-dismiss>取消</button><button id="confirm-ok" class="primary">确定</button></footer>
+</dialog>
+</body>
+</html>

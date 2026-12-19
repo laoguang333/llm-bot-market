@@ -46,4 +46,4 @@
 
 - **背景层**已有[四周期检索、分组执行与成交量实验](retail-cohorts/results.md)，可查看[行情和历史案例](retail-cohorts/index.html#view-search)。
 - **行为层**已有[空头强平与追涨实验](retail-waves/results.md)和[多头亏损平仓实验](retail-distribution/results.md)。这些是分散的行为证据，完整的韭菜 bot 体系仍待建设。
-- **玩家层**已有[同一盘口的玩家冲击回放](retail-cohorts/index.html#view-impact)。它可以检查市场如何响应一次干预。系统地发掘、比较和验证玩家手法仍是后续目标。
+- **玩家层**已有[手动模拟盘](player.md)。可以亲自下单、撤单、平仓，观察同一起点的无玩家行情，回看成交，或从同一盘口重来。[预设的玩家冲击回放](retail-cohorts/index.html#view-impact)仍可单独查看。系统比较手法还需要跨种子、跨品种复验。

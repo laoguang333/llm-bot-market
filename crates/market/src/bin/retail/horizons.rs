@@ -7,6 +7,8 @@ mod network;
 mod orders;
 #[path = "horizons/plans.rs"]
 mod plans;
+#[path = "horizons/player.rs"]
+pub(crate) mod player;
 #[cfg(test)]
 #[path = "horizons/tests.rs"]
 mod tests;
@@ -462,12 +464,55 @@ impl<'a> Market<'a, Joint<'a>> {
         )
     }
 }
+// Both lab runs and the interactive desk advance the same market clock.
+// A pause retains the rate, maker cursor and unfinished row. In particular it
+// must not consume another random packet or regenerate any of the four plans.
+struct Minute {
+    minute: usize,
+    offset: usize,
+    half: usize,
+    base_rate: usize,
+    rate: usize,
+    response: Option<(u32, f64)>,
+    previous_clock: usize,
+    reference: Option<(u32, u32, i64, i64)>,
+    group: usize,
+    groups: usize,
+    row: Row,
+}
+
+trait Participant {
+    fn submit(&mut self, _w: &mut World, _minute: usize, _half: usize) {}
+    fn observe(&mut self, _w: &World, _step: usize) {}
+    fn finish(&mut self, _w: &World) {}
+}
+
+impl Participant for Pilot {
+    fn submit(&mut self, w: &mut World, minute: usize, half: usize) {
+        if half.is_multiple_of(4) {
+            self.act(w, minute, half / 4);
+        }
+    }
+    fn finish(&mut self, w: &World) {
+        Pilot::finish(self, w);
+    }
+}
+
 impl<'a, B: Background> Market<'a, B> {
     fn build(m: &'a Model, act: &'a Activity, j: Job, bg: B) -> Result<Self> {
+        Self::warm(m, act, j, bg, &mut Pilot::new(Strategy::Idle, j))
+    }
+    fn warm(
+        m: &'a Model,
+        act: &'a Activity,
+        j: Job,
+        bg: B,
+        participant: &mut impl Participant,
+    ) -> Result<Self> {
         let mut s = Simulation::new(m, act, j.config()?, &[]);
         let top = bg.setup(&mut s.w);
         let mut sim = Self { s, bg, job: j, top };
-        sim.play(0, j.warm, &mut Pilot::new(Strategy::Idle, j), Stream::Live)?;
+        sim.play(0, j.warm, participant, Stream::Live)?;
         Ok(sim)
     }
     fn fork(&self) -> Self {
@@ -496,7 +541,7 @@ impl<'a, B: Background> Market<'a, B> {
         &mut self,
         start: usize,
         minutes: usize,
-        pilot: &mut Pilot,
+        pilot: &mut impl Participant,
         mut source: Stream<B::Record>,
     ) -> Result<Vec<Row>> {
         if let Stream::Frozen(tape) | Stream::Relative(tape) = &source {
@@ -507,188 +552,230 @@ impl<'a, B: Background> Market<'a, B> {
         }
         let mut rows = Vec::with_capacity(minutes);
         for minute in start..start + minutes {
-            let s = &mut self.s;
-            let t = s.elapsed;
-            let base_rate = retail_rate(s, self.job);
-            let mut rate = base_rate;
-            let response = self.job.activity_response.map(|power| {
-                let n = s.w.history.len().min(20);
-                let typical = if n == 0 {
-                    f64::from(s.model.unit)
-                } else {
-                    s.w.history
-                        .iter()
-                        .rev()
-                        .take(n)
-                        .map(|b| b.h - b.l)
-                        .sum::<i64>() as f64
-                        / n as f64
-                };
-                (power, typical.max(1.))
-            });
-            let previous_clock = s.w.clock;
-            if rate > 0 {
-                s.w.rng
-                    .set_word_pos((t * RATE * 4 * 6 * self.job.retail / N) as u128);
-                s.signals.update(s.model, &s.w.history, s.config);
-            }
-            s.w.bar = Bar::new(s.w.book.last);
-            let mut row = Row {
-                retail_decisions: if response.is_some() {
-                    Some(0)
-                } else {
-                    self.job.retail_activity.then_some(rate)
-                },
-                ..Default::default()
-            };
-            let reference = self
-                .job
-                .quote_floor
-                .zip(self.job.live_quotes)
-                .filter(|_| !self.job.old_pair())
-                .map(|(lo, hi)| {
-                    let older = s.w.history.iter().rev().nth(3).map_or(s.w.bar.o, |b| b.c);
-                    (lo, hi, s.model.unit.round() as i64, older)
-                });
-            let mut group = 0;
-            let groups = s.flow.as_ref().map_or(0, |f| f.groups());
-            for half in 0..120 {
-                let step = t * 120 + half;
-                let at = (minute - start) * 120 + half;
-                let vol = s.w.bar.v;
-                if let Some((power, typical)) = response {
-                    if half % 20 == 0 {
-                        rate = reaction_rate(
-                            base_rate,
-                            self.job.retail,
-                            power,
-                            typical,
-                            half,
-                            s.w.bar.h - s.w.bar.l,
-                        );
-                        *row.retail_decisions.as_mut().unwrap() += rate / 6;
-                    }
-                }
-                if rate > 0 {
-                    s.expire(t * 60000 + half * 500);
-                } else {
-                    s.w.clock += 1;
-                }
-                self.bg.submit(&mut s.w, &mut row, step, at, &mut source);
-                if half % 4 == 0 {
-                    group = 0;
-                    pilot.act(&mut s.w, minute, half / 4);
-                }
-                if let Some((lo, hi, unit, older)) = reference {
-                    let Some(PulseStudy::Resilience { resilience }) = &mut s.config.acceptance
-                    else {
-                        unreachable!("validated retail mix")
-                    };
-                    resilience.live_pct =
-                        live_fraction(lo, hi, unit, s.w.bar.o, older, s.w.book.last);
-                }
-                // Same count and staggered opportunity offsets as two-lines.
-                let base = boundary(half / 4 * 4, rate);
-                let span = boundary(half / 4 * 4 + 4, rate) - base;
-                for j in boundary(half, rate)..boundary(half + 1, rate) {
-                    let now = t * 60000 + j * 60000 / rate;
-                    s.expire(now);
-                    s.decide(now);
-                    // Several maker groups can share a slot on a quiet tape.
-                    while group < groups && j == base + (2 * group + 1) * span / (2 * groups) {
-                        s.flow.as_mut().unwrap().quote(&mut s.w, s.model, group);
-                        group += 1;
-                    }
-                }
-                if self.job.audit && half % 4 == 3 {
-                    ensure!(group == groups, "skipped liquidity group");
-                }
-                let w = &mut s.w;
-                let mut last = 0;
-                for e in &w.book.tape {
-                    let id = e.taker as usize;
-                    let maker = e.maker as usize;
-                    let other = if maker <= self.job.retail {
-                        0
-                    } else if maker <= w.population {
-                        1
-                    } else {
-                        2
-                    };
-                    let idx = if id == 0 {
-                        6
-                    } else if id <= self.job.retail {
-                        4
-                    } else if id <= w.population {
-                        5
-                    } else {
-                        id - w.population - 1
-                    };
-                    row.flow[idx] += e.qty;
-                    if id == 0 {
-                        row.counterpart[other] += e.qty;
-                    }
-                    row.scalper_sides += e.qty * (i64::from(idx == 5) + i64::from(other == 1));
-                    last = if e.aggressor == Buy { 1 } else { -1 };
-                }
-                let end = Inside::read(w, self.top);
-                self.top = end;
-                if end.aq > 0 && end.bq > 0 {
-                    row.quotes += 1;
-                    row.depth += end.bq + end.aq;
-                    row.spread += end.ask - end.bid;
-                    if half == 119 {
-                        row.mid2 = Some(end.mid2());
-                    }
-                }
-                self.bg
-                    .observe(w, &mut row, step, end, (w.bar.v - vol, last))?;
-                w.book.tape.clear();
-            }
-            let w = &mut s.w;
-            let mut b = std::mem::take(&mut w.bar);
-            row.bar = [b.o, b.h, b.l, b.c, b.v];
-            row.whale = b.whale;
-            row.forced = b.forced;
-            for a in &w.a[s.config.population + 1..=w.population] {
-                row.scalper_pos += a.pos;
-                row.scalper_gross += a.pos.abs();
-                row.scalper_mark += a.pos * b.c - a.ledger;
-            }
-            for (idx, a) in w.a[w.population + 1..].iter().enumerate() {
-                row.background_pos[usize::from(idx >= 4)] += a.pos;
-            }
-            if self.job.audit {
-                w.audit();
-                let ordinary: i64 = w.a[1..=s.config.population].iter().map(|a| a.pos).sum();
-                ensure!(
-                    ordinary
-                        + row.scalper_pos
-                        + row.background_pos.iter().sum::<i64>()
-                        + w.a[0].pos
-                        == 0
-                        && row.counterpart.iter().sum::<i64>() == row.flow[6],
-                    "bad participant accounting"
-                );
-                ensure!(
-                    b.v == row.flow.iter().sum::<i64>() && b.l > 0 && b.h >= b.c && b.l <= b.c,
-                    "bad bar or volume accounting"
-                );
-                ensure!(
-                    w.clock - previous_clock
-                        == row
-                            .retail_decisions
-                            .unwrap_or(if rate == 0 { 120 } else { rate }),
-                    "unexpected decision count"
-                );
-            }
-            b.v = (b.v * N as i64 + s.config.population as i64 / 2) / s.config.population as i64;
-            w.history.push(b);
-            s.elapsed += 1;
-            rows.push(row);
+            let mut state = self.begin_minute(minute, (minute - start) * 120);
+            self.advance(&mut state, 120, pilot, &mut source)?;
+            rows.push(self.close_minute(state)?);
         }
         pilot.finish(&self.s.w);
         Ok(rows)
+    }
+
+    fn begin_minute(&mut self, minute: usize, offset: usize) -> Minute {
+        let s = &mut self.s;
+        let t = s.elapsed;
+        let base_rate = retail_rate(s, self.job);
+        let rate = base_rate;
+        let response = self.job.activity_response.map(|power| {
+            let n = s.w.history.len().min(20);
+            let typical = if n == 0 {
+                f64::from(s.model.unit)
+            } else {
+                s.w.history
+                    .iter()
+                    .rev()
+                    .take(n)
+                    .map(|b| b.h - b.l)
+                    .sum::<i64>() as f64
+                    / n as f64
+            };
+            (power, typical.max(1.))
+        });
+        let previous_clock = s.w.clock;
+        if rate > 0 {
+            s.w.rng
+                .set_word_pos((t * RATE * 4 * 6 * self.job.retail / N) as u128);
+            s.signals.update(s.model, &s.w.history, s.config);
+        }
+        s.w.bar = Bar::new(s.w.book.last);
+        let row = Row {
+            retail_decisions: if response.is_some() {
+                Some(0)
+            } else {
+                self.job.retail_activity.then_some(rate)
+            },
+            ..Default::default()
+        };
+        let reference = self
+            .job
+            .quote_floor
+            .zip(self.job.live_quotes)
+            .filter(|_| !self.job.old_pair())
+            .map(|(lo, hi)| {
+                let older = s.w.history.iter().rev().nth(3).map_or(s.w.bar.o, |b| b.c);
+                (lo, hi, s.model.unit.round() as i64, older)
+            });
+        let groups = s.flow.as_ref().map_or(0, |f| f.groups());
+        Minute {
+            minute,
+            offset,
+            half: 0,
+            base_rate,
+            rate,
+            response,
+            previous_clock,
+            reference,
+            group: 0,
+            groups,
+            row,
+        }
+    }
+
+    fn advance(
+        &mut self,
+        state: &mut Minute,
+        end_half: usize,
+        pilot: &mut impl Participant,
+        source: &mut Stream<B::Record>,
+    ) -> Result<()> {
+        debug_assert!(state.half < end_half && end_half <= 120);
+        let s = &mut self.s;
+        let t = s.elapsed;
+        let (mut group, groups, mut rate) = (state.group, state.groups, state.rate);
+        let row = &mut state.row;
+        for half in state.half..end_half {
+            let step = t * 120 + half;
+            let at = state.offset + half;
+            let vol = s.w.bar.v;
+            if let Some((power, typical)) = state.response {
+                if half % 20 == 0 {
+                    rate = reaction_rate(
+                        state.base_rate,
+                        self.job.retail,
+                        power,
+                        typical,
+                        half,
+                        s.w.bar.h - s.w.bar.l,
+                    );
+                    *row.retail_decisions.as_mut().unwrap() += rate / 6;
+                }
+            }
+            if rate > 0 {
+                s.expire(t * 60000 + half * 500);
+            } else {
+                s.w.clock += 1;
+            }
+            self.bg.submit(&mut s.w, row, step, at, source);
+            if half % 4 == 0 {
+                group = 0;
+            }
+            pilot.submit(&mut s.w, state.minute, half);
+            if let Some((lo, hi, unit, older)) = state.reference {
+                let Some(PulseStudy::Resilience { resilience }) = &mut s.config.acceptance else {
+                    unreachable!("validated retail mix")
+                };
+                resilience.live_pct = live_fraction(lo, hi, unit, s.w.bar.o, older, s.w.book.last);
+            }
+            // Same count and staggered opportunity offsets as two-lines.
+            let base = boundary(half / 4 * 4, rate);
+            let span = boundary(half / 4 * 4 + 4, rate) - base;
+            for j in boundary(half, rate)..boundary(half + 1, rate) {
+                let now = t * 60000 + j * 60000 / rate;
+                s.expire(now);
+                s.decide(now);
+                // Several maker groups can share a slot on a quiet tape.
+                while group < groups && j == base + (2 * group + 1) * span / (2 * groups) {
+                    s.flow.as_mut().unwrap().quote(&mut s.w, s.model, group);
+                    group += 1;
+                }
+            }
+            if self.job.audit && half % 4 == 3 {
+                ensure!(group == groups, "skipped liquidity group");
+            }
+            let w = &mut s.w;
+            let mut last = 0;
+            for e in &w.book.tape {
+                let id = e.taker as usize;
+                let maker = e.maker as usize;
+                let other = if maker <= self.job.retail {
+                    0
+                } else if maker <= w.population {
+                    1
+                } else {
+                    2
+                };
+                let idx = if id == 0 {
+                    6
+                } else if id <= self.job.retail {
+                    4
+                } else if id <= w.population {
+                    5
+                } else {
+                    id - w.population - 1
+                };
+                row.flow[idx] += e.qty;
+                if id == 0 {
+                    row.counterpart[other] += e.qty;
+                }
+                row.scalper_sides += e.qty * (i64::from(idx == 5) + i64::from(other == 1));
+                last = if e.aggressor == Buy { 1 } else { -1 };
+            }
+            let end = Inside::read(w, self.top);
+            self.top = end;
+            if end.aq > 0 && end.bq > 0 {
+                row.quotes += 1;
+                row.depth += end.bq + end.aq;
+                row.spread += end.ask - end.bid;
+                if half == 119 {
+                    row.mid2 = Some(end.mid2());
+                }
+            }
+            self.bg.observe(w, row, step, end, (w.bar.v - vol, last))?;
+            pilot.observe(w, state.minute * 120 + half);
+            w.book.tape.clear();
+        }
+        state.half = end_half;
+        state.group = group;
+        state.rate = rate;
+        Ok(())
+    }
+
+    fn close_minute(&mut self, state: Minute) -> Result<Row> {
+        debug_assert_eq!(state.half, 120);
+        let Minute {
+            mut row,
+            rate,
+            previous_clock,
+            ..
+        } = state;
+        let s = &mut self.s;
+        let w = &mut s.w;
+        let mut b = std::mem::take(&mut w.bar);
+        row.bar = [b.o, b.h, b.l, b.c, b.v];
+        row.whale = b.whale;
+        row.forced = b.forced;
+        for a in &w.a[s.config.population + 1..=w.population] {
+            row.scalper_pos += a.pos;
+            row.scalper_gross += a.pos.abs();
+            row.scalper_mark += a.pos * b.c - a.ledger;
+        }
+        for (idx, a) in w.a[w.population + 1..].iter().enumerate() {
+            row.background_pos[usize::from(idx >= 4)] += a.pos;
+        }
+        if self.job.audit {
+            w.audit();
+            let ordinary: i64 = w.a[1..=s.config.population].iter().map(|a| a.pos).sum();
+            ensure!(
+                ordinary + row.scalper_pos + row.background_pos.iter().sum::<i64>() + w.a[0].pos
+                    == 0
+                    && row.counterpart.iter().sum::<i64>() == row.flow[6],
+                "bad participant accounting"
+            );
+            ensure!(
+                b.v == row.flow.iter().sum::<i64>() && b.l > 0 && b.h >= b.c && b.l <= b.c,
+                "bad bar or volume accounting"
+            );
+            ensure!(
+                w.clock - previous_clock
+                    == row
+                        .retail_decisions
+                        .unwrap_or(if rate == 0 { 120 } else { rate }),
+                "unexpected decision count"
+            );
+        }
+        b.v = (b.v * N as i64 + s.config.population as i64 / 2) / s.config.population as i64;
+        w.history.push(b);
+        s.elapsed += 1;
+        Ok(row)
     }
 }
 fn study<B: Background>(base: &Market<B>) -> Result<Value> {
@@ -772,12 +859,7 @@ fn study<B: Background>(base: &Market<B>) -> Result<Value> {
     Ok(out)
 }
 
-pub(crate) fn run(
-    root: &Path,
-    code: &str,
-    independent: bool,
-    case_dir: Option<&Path>,
-) -> Result<()> {
+fn load_models(root: &Path, code: &str) -> Result<(Model, Activity)> {
     ensure!(
         matches!(code, "v" | "l" | "pp" | "p" | "bu"),
         "unsupported product"
@@ -790,6 +872,16 @@ pub(crate) fn run(
         m.unit,
     )?);
     let activity = Activity::load(&root.join("retail-v3"), code)?;
+    Ok((m, activity))
+}
+
+pub(crate) fn run(
+    root: &Path,
+    code: &str,
+    independent: bool,
+    case_dir: Option<&Path>,
+) -> Result<()> {
+    let (m, activity) = load_models(root, code)?;
     if independent {
         let mut legacy = None;
         let mut learned = None;
