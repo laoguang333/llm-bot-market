@@ -16,7 +16,7 @@
 
 ### 维护与复验
 
-[运行与架构](docs/trading-world-engine.md) · [场景参数](tools/trading_world/scenario.py) · [市场时钟](crates/market/src/bin/retail/world/clock.rs) · [玩家说明](docs/player.md)
+[运行与架构](docs/trading-world-engine.md) · [性能实测与复验](docs/trading-world-performance.md) · [场景参数](tools/trading_world/scenario.py) · [市场时钟](crates/market/src/bin/retail/world/clock.rs) · [玩家说明](docs/player.md)
 
 ```powershell
 python -B -m tools.trading_world play --open

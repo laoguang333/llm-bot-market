@@ -1,0 +1,277 @@
+{
+  "baseline_revision": "338fab6",
+  "candidate_engine_revision": "1962be7",
+  "binary_sha256": {
+    "baseline": "0e1dca7b02cf78d85aa289cee419efb30de1d56f2c2c3a0001033bf0e9986299",
+    "candidate": "620ddaa6032516b7edf3c57092edaf8a5ae8d0f0b7c7e573a9b263e74d5a4e80"
+  },
+  "platform": "Windows-10-10.0.19045-SP0",
+  "processor": "Intel Core i7-12700",
+  "rustc": "1.100.0 x86_64-pc-windows-msvc",
+  "profile": "release",
+  "workers": 1,
+  "affinity_mask": 4,
+  "warm_minutes": 4680,
+  "session_minutes": 480,
+  "time_unit": "seconds",
+  "results": [
+    {
+      "scene": {
+        "code": "p",
+        "seed": 111001,
+        "mode": "parent"
+      },
+      "sha256": {
+        "open": "95c3a4c4218901ea6f3c4e4601634678f0e54b9f2690f02ce9318422d8522ea3",
+        "watch": "c2034ec64385ef50d4b87da87cee3c6408328ee09c5b25093df43ad1b6c265d3",
+        "reset": "95c3a4c4218901ea6f3c4e4601634678f0e54b9f2690f02ce9318422d8522ea3",
+        "trade": "8586531bf5be25c5e3b270db5cd9cac71ebcc5cf9f90d1f38a3cd38780515c36",
+        "sync": "29fe924b29c2e47f2bd83fe34e93c0e2deb3c95f7f53a9b32e14104ef2ee6caa",
+        "matrix": "e687577e5e207411deb75c4310437d9baedadd24e83d6fd3d04319fdb183dc07",
+        "switch": "551f04df93923acf1298770c1dd15c9410767023b8830047d8333f3c002403a3",
+        "new_seed": "2194feaeee20f8ee0b703a153083ec920314845e06ec1126b501337d2bf87982",
+        "return": "ffac99c060d701383a314812a6441b0561f236d8bc15c9b78dda8ea3802383e8",
+        "directions": "e4a36a84e2b85427244b14494f270a27440bd44d776a12de2742f75af3325034"
+      },
+      "repeat": 5,
+      "median": {
+        "baseline": {
+          "open": 3.9905606,
+          "watch": 0.7471148,
+          "reset": 0.0151569,
+          "trade": 0.7634855,
+          "sync": 0.013866,
+          "matrix": 5.1640149,
+          "peak_mib": 869.29
+        },
+        "candidate": {
+          "open": 2.6559198,
+          "watch": 0.2682609,
+          "reset": 0.0058023,
+          "trade": 0.5296512,
+          "sync": 0.0035827,
+          "matrix": 3.4237357,
+          "peak_mib": 581.72
+        }
+      },
+      "reuse": {
+        "repeat": 3,
+        "median": {
+          "baseline": {
+            "switch": 3.8516544,
+            "new_seed": 4.017583,
+            "return": 4.0844197,
+            "directions": 7.801817
+          },
+          "candidate": {
+            "switch": 0.0088751,
+            "new_seed": 2.1163869,
+            "return": 0.0051228,
+            "directions": 3.1325334
+          }
+        }
+      }
+    },
+    {
+      "scene": {
+        "code": "v",
+        "seed": 111001,
+        "mode": "parent"
+      },
+      "sha256": {
+        "open": "b45f1ed97e982385b208f2952e269158e4279a4ea2ac45978aac90776fd39274",
+        "watch": "3de07d88e0d1489e91a875497d769b5e78829acf5fb51c8163c961e239b01318",
+        "reset": "b45f1ed97e982385b208f2952e269158e4279a4ea2ac45978aac90776fd39274",
+        "trade": "1b1eb1d752e5e2f4b56ac07a09882aa88ee4c6a1a2eea5ed980637c315d4a996",
+        "sync": "da961437a08fb58dd4d3ed257bdc12d8943345a326c37abbe2f5e348d5f52a56",
+        "matrix": "5daf1a099ca0704d64d3e8a0abc6548e075cf10935d1678e70e10b58c227d614"
+      },
+      "repeat": 4,
+      "median": {
+        "baseline": {
+          "open": 4.9286954,
+          "watch": 0.9098463,
+          "reset": 0.0149639,
+          "trade": 0.895153,
+          "sync": 0.0122316,
+          "matrix": 6.1790354,
+          "peak_mib": 1040.505
+        },
+        "candidate": {
+          "open": 3.3314404,
+          "watch": 0.3096905,
+          "reset": 0.0053502,
+          "trade": 0.6790663,
+          "sync": 0.0037927,
+          "matrix": 4.36206,
+          "peak_mib": 688.24
+        }
+      }
+    },
+    {
+      "scene": {
+        "code": "l",
+        "seed": 111001,
+        "mode": "parent"
+      },
+      "sha256": {
+        "open": "1699639352db970d7eab14d61579cf15694957c59b21fe633087b616ec8ace70",
+        "watch": "fe4c6d71efa872a23dff54d02da75c2c6282271cd650d01114ee6c0e048030f4",
+        "reset": "1699639352db970d7eab14d61579cf15694957c59b21fe633087b616ec8ace70",
+        "trade": "8f3264c48d3476a66f24887710696899d2b018dcffab14ecffb7310219d05124",
+        "sync": "368883beb2843db297565d311be3a969c49837942db6f4bd89f5bb07f4d9304b",
+        "matrix": "d17c495b261be13c6198a9fd80c45da3134a3f5b5e383dd4a967d7a448ea827f"
+      },
+      "repeat": 4,
+      "median": {
+        "baseline": {
+          "open": 3.6389539,
+          "watch": 0.6143728,
+          "reset": 0.0135102,
+          "trade": 0.6483255,
+          "sync": 0.0134481,
+          "matrix": 4.6494472,
+          "peak_mib": 847.3
+        },
+        "candidate": {
+          "open": 2.2903898,
+          "watch": 0.2082912,
+          "reset": 0.0052713,
+          "trade": 0.4291746,
+          "sync": 0.0035896,
+          "matrix": 3.0323564,
+          "peak_mib": 567.84
+        }
+      }
+    },
+    {
+      "scene": {
+        "code": "pp",
+        "seed": 111001,
+        "mode": "parent"
+      },
+      "sha256": {
+        "open": "0fda3fb75562152b750efcbbce93c6ad1d2c1682bd109b4d37afdf1c1b65e0ca",
+        "watch": "9fcee6f0183acc77de640ae7b5b1b9ac77a400c0a46f9432d262e28d97a7f115",
+        "reset": "0fda3fb75562152b750efcbbce93c6ad1d2c1682bd109b4d37afdf1c1b65e0ca",
+        "trade": "97bb5d1d39534b577d32d76e92bfc9ed10a6f50ba9cc5337f9208213b47cb730",
+        "sync": "26bd1aab0edf179e08cf5ad7a0191d8a5c461a14741670546258e335bda54e5f",
+        "matrix": "aee9829695ce8abc98d09fccd69bba7f6da4f299b9ac38e5e81ef320161f6579"
+      },
+      "repeat": 4,
+      "median": {
+        "baseline": {
+          "open": 4.0961013,
+          "watch": 0.7583705,
+          "reset": 0.014016,
+          "trade": 0.751355,
+          "sync": 0.0134838,
+          "matrix": 5.142265,
+          "peak_mib": 862.675
+        },
+        "candidate": {
+          "open": 2.6581135,
+          "watch": 0.2677416,
+          "reset": 0.0047724,
+          "trade": 0.545826,
+          "sync": 0.0034361,
+          "matrix": 3.4331695,
+          "peak_mib": 577.055
+        }
+      }
+    },
+    {
+      "scene": {
+        "code": "bu",
+        "seed": 111001,
+        "mode": "parent"
+      },
+      "sha256": {
+        "open": "75b68a6f0fb469980689599e2486eae2575508c56d000222ff15d7c94daa2dd1",
+        "watch": "63418298bb6a306ea94fa289f12bfc8cd886ee1e97c1e811e662b64f97a0f0be",
+        "reset": "75b68a6f0fb469980689599e2486eae2575508c56d000222ff15d7c94daa2dd1",
+        "trade": "fe3b8828486b78821bf54853b7adc6cd7d1cddc07341620c111ef0a6a232c0c0",
+        "sync": "c620f3d2c7142258ce7aac6d9bd48141feb6ee88bccdf0bce6d77819a085b045",
+        "matrix": "2e9428b73df3536c8eb6b204b3bf33f7a272f06c6ecf07a94c8822ea881918da"
+      },
+      "repeat": 4,
+      "median": {
+        "baseline": {
+          "open": 3.2713697,
+          "watch": 0.5487788,
+          "reset": 0.0136718,
+          "trade": 0.5336024,
+          "sync": 0.0137808,
+          "matrix": 4.0227113,
+          "peak_mib": 975.805
+        },
+        "candidate": {
+          "open": 1.8709852,
+          "watch": 0.1709417,
+          "reset": 0.0041473,
+          "trade": 0.3436889,
+          "sync": 0.0031741,
+          "matrix": 2.4982735,
+          "peak_mib": 648.065
+        }
+      }
+    }
+  ],
+  "scheduling": {
+    "fixed_engine_revision": "1962be7",
+    "workers": 4,
+    "affinity_mask": 85,
+    "code_order": [
+      "v",
+      "l",
+      "pp",
+      "p",
+      "bu"
+    ],
+    "seeds": [
+      111001,
+      111002,
+      111003
+    ],
+    "mode": "parent",
+    "sha256": "6f21dcc715c1b23b31baa56774abc755b42e6af28c2d4494ba42a7251a543a9c",
+    "seconds": {
+      "static": [
+        14.0870453,
+        14.1662602,
+        14.0287934
+      ],
+      "dynamic": [
+        12.008083,
+        12.5385854,
+        13.2774939
+      ]
+    }
+  },
+  "loopback": {
+    "same_rust_release": "1962be7",
+    "candidate_bridge": "b6ebb99",
+    "workers_per_request": 1,
+    "affinity_mask": 4,
+    "milliseconds": {
+      "previous": {
+        "sync": 25.7583,
+        "reset": 29.7769,
+        "switch": 27.2173,
+        "return_p": 2771.3455,
+        "return_bu": 2297.4446
+      },
+      "new": {
+        "sync": 8.1255,
+        "reset": 9.9562,
+        "switch": 9.1453,
+        "return_p": 18.6239,
+        "return_bu": 22.627
+      }
+    },
+    "snapshot_pairs": 9,
+    "product_pairs": 3,
+    "bridge_baseline": "bdbca83",
+    "product_baseline": "1962be7"
+  }
+}

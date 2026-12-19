@@ -1,6 +1,6 @@
 # 交易世界的运行与架构
 
-[Tier 0 设计](trading-world.md) · [玩家手册](player.md) · [四周期实验](retail-cohorts/results.md)
+[Tier 0 设计](trading-world.md) · [玩家手册](player.md) · [性能实测](trading-world-performance.md) · [四周期实验](retail-cohorts/results.md)
 
 这里维护期货交易世界。玩家要能亲自试一种手法，研究脚本要能在同样的市场条件下复验它。股票对抗和斗兽仍有各自的程序与规则。
 
@@ -15,6 +15,8 @@
 | 行情与账本复验 | `python -B -m tools.trading_world check --audit`，构建 release 并检查五个品种 |
 | 研究脚本 | `python -B -m tools.trading_world check --research`，另测特征、检索、计划、执行与评分，需安装研究依赖 |
 | 性能对照 | `python -B -m tools.trading_world bench --baseline <旧版程序路径> --out runs/world-bench.json`，当前版需先构建 release |
+| 输出复验 | `python -B -m tools.trading_world bench --codes p v l pp bu --repeat 1 --reference docs/trading-world-performance.json`，无需保留旧程序 |
+| 开局与冲击复用 | `python -B -m tools.trading_world bench --suite reuse --codes p --reference docs/trading-world-performance.json`，比较独立预热与复用 |
 | 重建实验 | [数据准备与运行步骤](retail-cohorts/results.md#如何复现)，批量入口保留在 [cohort_run.py](../tools/neural/cohort_run.py) |
 
 [场景配置](../tools/trading_world/scenario.py) 是手动盘和研究脚本的共用入口。默认棕榈油 P、种子 `111001`、`parent` 量能方案。品种规模来自[校准表](retail-acceptance/scale.json)。在这里改参数后，检查同一场景的玩家任务与批量任务是否相同。
@@ -43,14 +45,23 @@
 3. 撮合生成成交。背景组和玩家在本时隙结束前各自读取同一份成交带。图表使用实成交手数，普通交易者的历史成交量另按人口规模归一化。每个周期收线后才能用新行情决定续用或更换案例。
 4. 盘中暂停保留未完成的分钟、委托队列、随机数位置与任务进度。第一笔有效委托提交前才复制市场和未完成的分钟。随后对照路径独立推进，不接收玩家指令。比较时按同一模拟时间看两条路径，区分未实现收益、实际退出和净收益。
 
+## 检索怎样减少重复计算
+
+[检索索引](../crates/market/src/bin/retail/world/plans/background/retrieval/index.rs)先查两个最近的分桶。每个交易日只保留一个最低距离的历史起点，同分时按原始行序。日期不足 8 个才补扫全库。这样不用在扫描每个候选点时反复搬动排名表。
+
+[MACD 精排](../crates/market/src/bin/retail/world/plans/background/retrieval/trajectory.rs)仍对最多 24 个不同日期的候选逐一比较，每条曲线保留 120 个时点的三项数值。候选起点的曲线提前按检索顺序连续存放，后续行情仍从原始位置读取。这样换取了更快的反复查找，保留原有距离、排序和采样规则。
+
 ## 开局可以复用到哪里
 
-- 同一品种的只读案例库随工作进程保留。同局重来从原始开局分出市场。同种子切换量能方案保留预热期的窗口、收线位置和随机序列，丢弃旧局的玩家操作。换种子时按新参数重新预热，换品种时另建工作进程。
+- 同一品种的只读案例库随工作进程保留。同局重来从原始开局分出市场。同种子切换量能方案保留预热期的窗口、收线位置和随机序列，丢弃旧局的玩家操作。
+- 每个品种另存最近三个种子的原始开局。若没有命中或开局配置不相容，按新参数重新预热。
+- 本机服务最多保留两个品种的工作进程。换品种时先准备新开局，再将原品种重置并留待复用。返回时按请求的种子和量能方案重开。若空闲进程已退出，重新加载该品种。缓存里没有玩家的盘中状态。
 - [批量分支](../crates/market/src/bin/retail/world/plans/background/matrix.rs)只允许共享完全相容的预热期。4,680 分钟处四周期同时收线，预热时干预席位一直空闲，正反向冲击才可以复用同一开局。修改普通交易者配置、种子、预热长度等条件会阻止共享。
 - [实验脚本](../tools/neural/cohort_run.py)按可共享条件分组，Rust 逐项复核，随后各组独立生成计划和成交。每个方向仍然单独出文件。传入 `--separate` 可逐个方案、逐个方向重新预热，用于验证共享结果。
+- [批量调度](../tools/trading_world/batches.py)按品种排队。每个工作进程优先继续处理已加载品种，做完后再帮助其他品种。不同进程不共享持仓或随机序列。切分单位是整组实验，保留组内可复用的预热。
 
 ## 改动后怎样判断
 
 纯整理与加速对照固定种子下的完整输出，尤其检查开局、第一次干预前的盘口、挂单排队、部分成交、同局重来和对照行情。开发新策略时另外记录行为差异与研究结果。行情相似性、账户反应、任务履约和玩家收益各自评价。
 
-`--audit` 显式打开账本、头寸、队列、计划和分组核对。详细任务回放还需研究任务的 `--plan-detail`。正式性能测试关闭审计，使用相同 release 配置，串行交替测量，不改变 bot 的观察与决策频率。
+`--audit` 显式打开账本、头寸、队列、计划和分组核对。`check --audit` 还会将棕榈油两套量能方案、两个冲击方向的共享结果与逐一独立预热的四份结果对照。详细任务回放还需研究任务的 `--plan-detail`。正式性能测试关闭审计，使用相同 release 配置，串行交替测量，不改变 bot 的观察与决策频率。
