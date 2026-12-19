@@ -54,20 +54,35 @@ class Worker:
             )
             self.resources = files.pop_all()
 
-    def send(self, obj):
+    def _line(self, obj):
         try:
             self.process.stdin.write(json.dumps(obj, allow_nan=False).encode() + b"\n")
             self.process.stdin.flush()
             reply = self.process.stdout.readline()
         except (BrokenPipeError, OSError):
             reply = b""
-        if not reply:
+        if not reply.endswith(b"\n"):
             self.log.seek(0)
             detail = self.log.read(1500).decode("utf-8", errors="replace")
             raise RuntimeError(
                 "撮合进程已停止。请检查本地数据和 release 版本。" + detail
             )
-        return json.loads(reply)
+        return reply
+
+    def send(self, obj):
+        return json.loads(self._line(obj))
+
+    def snapshot(self, obj):
+        # Full snapshots contain 28,080 warm candles. Only the local Rust
+        # worker produces these compact JSON lines. Never splice HTTP input.
+        line = self._line(obj)
+        if not (
+            line.startswith(b"{")
+            and line.endswith((b"}\n", b"}\r\n"))
+            and b'"warm":[' in line
+        ):
+            raise RuntimeError("撮合进程未返回完整行情，请检查 retail-lab 版本")
+        return line
 
     def close(self):
         try:
@@ -94,40 +109,34 @@ class Desk:
         self.lock = threading.Lock()
         self.version = None
 
-    def start(self, scenario):
+    def _start(self, scenario):
         if self.worker and self.scenario.code == scenario.code:
             # The worker owns an immutable product archive and a pristine
             # opening. Never reuse the branches in which the user traded.
-            state = self.worker.send(
+            state = self.worker.snapshot(
                 {"op": "restart", "seed": scenario.seed, "mode": scenario.mode}
             )
-            if "warm" not in state:
-                raise RuntimeError("切换场景失败，请重新构建 retail-lab")
-            self.scenario = scenario
-            self.version = secrets.token_hex(12)
-            return state
-        candidate = Worker(self.binary, scenario)
-        try:
-            state = candidate.send(scenario.job(self.audit))
-            if "warm" not in state:
-                raise RuntimeError("撮合进程未返回行情，请重新构建 retail-lab")
-        except Exception:
-            candidate.close()
-            raise
-        if self.worker:
-            self.worker.close()
-        self.worker = candidate
+        else:
+            candidate = Worker(self.binary, scenario)
+            try:
+                state = candidate.snapshot(scenario.job(self.audit))
+            except Exception:
+                candidate.close()
+                raise
+            if self.worker:
+                self.worker.close()
+            self.worker = candidate
         self.scenario = scenario
         self.version = secrets.token_hex(12)
         return state
 
-    def handle(self, body=None):
+    def handle(self, body=None, *, raw=False):
         with self.lock:
             if body is None:
                 state = (
-                    self.worker.send({"op": "state"})
+                    self.worker.snapshot({"op": "state"})
                     if self.worker
-                    else self.start(self.scenario)
+                    else self._start(self.scenario)
                 )
             else:
                 if not isinstance(body, dict) or not isinstance(body.get("cmd"), dict):
@@ -142,8 +151,11 @@ class Desk:
                     return 200, {"stopped": True}
                 if cmd.get("op") == "new":
                     scene = Scenario(cmd.get("code"), cmd.get("seed"), cmd.get("mode"))
-                    state = self.start(scene)
-                elif cmd.get("op") in ("advance", "reset", "order", "close", "cancel"):
+                    state = self._start(scene)
+                elif cmd.get("op") == "reset":
+                    state = self.worker.snapshot(cmd)
+                    self.version = secrets.token_hex(12)
+                elif cmd.get("op") in ("advance", "order", "close", "cancel"):
                     state = self.worker.send(cmd)
                     if "error" in state:
                         return 422, state
@@ -153,7 +165,9 @@ class Desk:
             return 200, {
                 "version": self.version,
                 "scenario": asdict(self.scenario),
-                "state": state,
+                "state": json.loads(state)
+                if isinstance(state, bytes) and not raw
+                else state,
             }
 
     def close(self):
@@ -162,6 +176,20 @@ class Desk:
                 self.worker.close()
                 self.worker = None
                 self.version = None
+
+
+def encode_reply(result):
+    """Encode the envelope once and pass through the engine's full snapshot."""
+
+    def encode(value):
+        return json.dumps(
+            value, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        ).encode()
+
+    if isinstance(state := result.get("state"), bytes):
+        header = encode({"version": result["version"], "scenario": result["scenario"]})
+        return b"".join((header[:-1], b',"state":', state, b"}"))
+    return encode(result)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -188,17 +216,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, body=None):
         try:
-            status, result = self.server.desk.handle(body)
+            status, result = self.server.desk.handle(body, raw=True)
         except (ValueError, TypeError) as exc:
             status, result = 400, {"error": str(exc)}
         except (OSError, RuntimeError) as exc:
             status, result = 503, {"error": str(exc)}
-        self.send_data(
-            status,
-            json.dumps(
-                result, ensure_ascii=False, allow_nan=False, separators=(",", ":")
-            ).encode(),
-        )
+        self.send_data(status, encode_reply(result))
         if result.get("stopped"):
             self.server.shutdown()
 

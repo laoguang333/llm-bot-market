@@ -56,11 +56,34 @@ class BridgeTests(unittest.TestCase):
             [(mode, side, mode) for side in (1, -1) for mode in scenario.MODES],
         )
 
+    def test_full_snapshot_wire_response_matches_decoded_json(self):
+        worker = player.Worker.__new__(player.Worker)
+        desk = player.Desk(None, player.Scenario())
+        desk.worker = worker
+        desk.version = "sample"
+        state = {"account": {"net": -0.5}, "step": 0, "warm": [[1, 2, 1, 2, 80]]}
+        wire = json.dumps(state, separators=(",", ":")).encode() + b"\n"
+        with patch.object(worker, "_line", return_value=wire):
+            status, encoded = desk.handle(raw=True)
+            self.assertEqual(status, 200)
+            self.assertIs(encoded["state"], wire)
+            self.assertEqual(json.loads(player.encode_reply(encoded)), desk.handle()[1])
+        for error in (b'{"error":"bad"}\n', b'{"account":{}}\n', b'{"warm":[1,2,3'):
+            with (
+                self.subTest(error=error),
+                patch.object(worker, "_line", return_value=error),
+                self.assertRaises(RuntimeError),
+            ):
+                desk.handle(raw=True)
+        self.assertEqual(desk.version, "sample")
+        rejected = {"error": "余额不足"}
+        self.assertEqual(json.loads(player.encode_reply(rejected)), rejected)
+
     def test_opening_changes_are_versioned_and_product_scoped(self):
         with patch.object(player, "Worker") as spawn:
             original = player.Scenario()
             initial = spawn.return_value
-            initial.send.return_value = {"warm": []}
+            initial.snapshot.return_value = b'{"warm":[]}\n'
             desk = player.Desk("lab", original)
             _, start = desk.handle()
 
@@ -69,7 +92,7 @@ class BridgeTests(unittest.TestCase):
             status, result = desk.handle(change)
             self.assertEqual(status, 200)
             self.assertNotEqual(start["version"], result["version"])
-            initial.send.assert_called_with(
+            initial.snapshot.assert_called_with(
                 {"op": "restart", "seed": 2, "mode": "quantile"}
             )
             self.assertEqual(desk.handle(change)[0], 409)
@@ -85,11 +108,11 @@ class BridgeTests(unittest.TestCase):
                 switch(mode="sampled")
             with self.assertRaises(ValueError):
                 switch(op="restart")
-            initial.send.return_value = {"error": "rejected"}
+            initial.snapshot.side_effect = RuntimeError("rejected")
             with self.assertRaises(RuntimeError):
                 switch(seed=3)
             replacement = spawn.return_value = unittest.mock.Mock()
-            replacement.send.side_effect = RuntimeError("missing data")
+            replacement.snapshot.side_effect = RuntimeError("missing data")
             with self.assertRaises(RuntimeError):
                 switch(code="v")
             replacement.close.assert_called_once()
@@ -99,7 +122,7 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(desk.scenario, player.Scenario("p", 2, "quantile"))
 
             fresh = spawn.return_value = unittest.mock.Mock()
-            fresh.send.return_value = {"warm": []}
+            fresh.snapshot.return_value = b'{"warm":[]}\n'
             self.assertEqual(switch(code="v")[0], 200)
             initial.close.assert_called_once()
             self.assertIs(desk.worker, fresh)
