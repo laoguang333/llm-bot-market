@@ -5,7 +5,7 @@
 Windows 双击项目根目录的 [启动模拟盘.cmd](../启动模拟盘.cmd)。已有服务时会打开当前局。也可在仓库根目录运行以下命令。
 
 ```powershell
-python -B tools/neural/player.py --open
+python -B -m tools.trading_world play --open
 ```
 
 启动器会检查并构建 release 版本。默认地址为 [http://127.0.0.1:8765/](http://127.0.0.1:8765/)。如果端口被其他程序占用，以启动窗口显示的地址为准。保留启动窗口，游戏结束后用页面右上角电源按钮退出，或在启动窗口按 Ctrl+C。
@@ -43,10 +43,12 @@ python -B tools/neural/player.py --open
 
 ## 运行条件和验证
 
+项目入口见[运行与架构](trading-world-engine.md)。旧命令 `python -B tools/neural/player.py --open` 仍可使用。
+
 需要 Python 3.11 或更新版本、Rust 工具链、仓库内模型和本地 `runs/retail-cohorts/book` 历史库。当前工作区已备好。若在新机器上运行，按[四周期实验的复现步骤](retail-cohorts/results.md#如何复现)准备历史库。运行页面本身仅依赖 Python 标准库及仓库内资源。已有最新构建可添加 `--no-build`，独立启动另一局可指定不同的 `--port`。
 
 ```powershell
-python -B tools/neural/player.py --code p --seed 111001 --mode parent --open
+python -B -m tools.trading_world play --code p --seed 111001 --mode parent --open
 ```
 
 `parent` 继承父案例的成交量节奏，`quantile` 保留时点并做量级分位校正，`rolling` 使用连续时段。三个方案均走同一套四周期检索和分组执行逻辑，使用相同的玩家操作方式。

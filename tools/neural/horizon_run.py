@@ -5,113 +5,46 @@ import gzip
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from acceptance_run import BIN, CODES, OUT, ROOT
-from retail_run import windows_build_budget
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.build_release import windows_build_budget
+from tools.trading_world.scenario import (
+    BIN,
+    CODES,
+    DOSE,
+    FUNDING,
+    MODELS,
+    ROOT,
+    SCALE,
+    spec,
+)
 
 try:
     from orjson import loads
 except ImportError:
     from json import loads
 
+__all__ = [
+    "BIN",
+    "CODES",
+    "ROOT",
+    "SCALE",
+    "launch",
+    "loads",
+    "parse",
+    "spec",
+    "verify",
+    "windows_build_budget",
+]
+
 ARMS = ["short", "multi", "retail", "maker", "private"]
 RETRIEVAL = ("retrieval", "retrieval_random")
 EXECUTIONS = ("original", "capped", "recover", "eager", "tasks")
-SCALE = json.loads((OUT / "scale.json").read_text("utf8"))
-
-
-def spec(code, arm, seed, side, args):
-    s = SCALE[code]
-    # One quarter of the old population, rounded to an integral cohort. Do
-    # not subtract a test trader's future volume from its counterparties.
-    retail = (
-        0
-        if arm in ("short", "multi")
-        else 4000 * max(1, round(s["population"] / 16000))
-    )
-    size = s["doses"][args.dose - 1]
-    return {
-        "seed": seed,
-        "short": arm == "short",
-        "retail": retail,
-        "makers": 2 if arm in ("maker", "private") else 0,
-        "private": arm == "private",
-        "background_bps": round(10000 * (1 - retail / s["population"])),
-        "direction": side,
-        "dose": size,
-        "capital": round(size * 5 * 1000 * args.funding),
-        "warm": args.warm,
-        "audit": args.audit,
-        "idle_only": args.idle_only,
-        **({"frontload": True} if args.frontload else {}),
-        **({"policy": args.policy} if getattr(args, "policy", None) else {}),
-        **({"plan_detail": True} if getattr(args, "plan_detail", False) else {}),
-        **(
-            {"timed_pct": args.timed_pct}
-            if getattr(args, "timed_pct", None) is not None
-            else {}
-        ),
-        **({"execution": args.execution} if getattr(args, "execution", None) else {}),
-        **(
-            {"clock_weights": args.clock_weights}
-            if getattr(args, "clock_weights", None)
-            else {}
-        ),
-        **(
-            {"volume_clock": args.volume_clock}
-            if getattr(args, "volume_clock", None)
-            else {}
-        ),
-        **({"rephase": True} if getattr(args, "rephase", False) else {}),
-        **({"burst_pct": args.burst_pct} if getattr(args, "burst_pct", None) else {}),
-        **({"excess_only": True} if getattr(args, "excess_only", False) else {}),
-        **(
-            {"deadline_ticks": args.deadline_ticks}
-            if getattr(args, "deadline_ticks", None)
-            else {}
-        ),
-        **(
-            {"supply_pct": args.supply_pct}
-            if getattr(args, "supply_pct", None) is not None
-            else {}
-        ),
-        **(
-            {"display_pct": args.display_pct}
-            if getattr(args, "display_pct", None) is not None
-            else {}
-        ),
-        **({"history": args.history} if getattr(args, "history", None) else {}),
-        **({"coupling": args.coupling} if getattr(args, "coupling", None) else {}),
-        **({"shock": args.shock} if getattr(args, "shock", None) else {}),
-        **(
-            {"participation": args.participation}
-            if getattr(args, "participation", None)
-            else {}
-        ),
-        **(
-            {"retail_activity": True} if getattr(args, "retail_activity", False) else {}
-        ),
-        **(
-            {"activity_response": args.activity_response}
-            if getattr(args, "activity_response", None)
-            else {}
-        ),
-        **({"paired": True} if getattr(args, "paired", False) else {}),
-        **(
-            {"quote_floor": args.quote_floor}
-            if getattr(args, "quote_floor", None) is not None
-            else {}
-        ),
-        **(
-            {"live_quotes": args.live_quotes}
-            if getattr(args, "live_quotes", None) is not None
-            else {}
-        ),
-    }
 
 
 def verify(w):
@@ -320,14 +253,14 @@ def parse(argv=None):
         action="store_true",
         help="Record the frozen release schedules and tier fills for ladder replay",
     )
-    p.add_argument("--dose", type=int, choices=[1, 2], default=1)
+    p.add_argument("--dose", type=int, choices=[1, 2], default=DOSE)
     p.add_argument("--warm", type=int, default=180)
-    p.add_argument("--funding", type=float, default=1.05)
+    p.add_argument("--funding", type=float, default=FUNDING)
     p.add_argument("--seed", type=int, default=97001)
     p.add_argument("--count", type=int, default=8)
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--binary", type=Path, default=BIN)
-    p.add_argument("--models", type=Path, default=ROOT / "models")
+    p.add_argument("--models", type=Path, default=MODELS)
     p.add_argument(
         "--cases", type=Path, help="Case library generated by retrieval_book.py"
     )

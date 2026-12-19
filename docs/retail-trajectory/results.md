@@ -377,4 +377,4 @@ python -B tools/neural/horizon_run.py runs/retail-trajectory/custom --codes p --
 | 五轮大单，固定参与复核 | 108001 | 100 | 109.7 |
 | 五轮大单，新版复核 | 109001 | 100 | 254.4 |
 
-[索引生成](../../tools/neural/trajectory_book.py) · [检索与续用](../../crates/market/src/bin/retail/horizons/trajectory.rs) · [订单执行](../../crates/market/src/bin/retail/horizons/ladder_execution.rs) · [计划独立评分](../../tools/neural/trajectory_score.py) · [实验入口](../../tools/neural/trajectory_run.py) · [逐次审计](../../tools/neural/trajectory_audit.py) · [压力统计](../../tools/neural/trajectory_impact.py)
+[索引生成](../../tools/neural/trajectory_book.py) · [检索与续用](../../crates/market/src/bin/retail/world/plans/background/retrieval/trajectory.rs) · [订单执行](../../crates/market/src/bin/retail/world/plans/background/execution.rs) · [计划独立评分](../../tools/neural/trajectory_score.py) · [实验入口](../../tools/neural/trajectory_run.py) · [逐次审计](../../tools/neural/trajectory_audit.py) · [压力统计](../../tools/neural/trajectory_impact.py)

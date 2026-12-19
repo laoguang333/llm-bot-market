@@ -1,7 +1,6 @@
 //! Re-rank distinct dates by past-only MACD. The only OHLCV label used at
 //! selection time is the previous plan's, once its simulated candle has closed.
 use super::*;
-#[path = "cohort_search.rs"]
 mod cohort;
 pub use cohort::Coupling;
 pub(super) use cohort::Scope;

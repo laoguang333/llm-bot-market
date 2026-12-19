@@ -2,7 +2,7 @@
 
 **[亲自下单](docs/player.md)**　Windows 双击根目录的 [启动模拟盘.cmd](启动模拟盘.cmd)，或运行 `python -B tools/neural/player.py --open`。开局暂停，买卖直接进入四周期市场的订单簿。可以跟同一起点的无玩家行情比较，也可以从同一盘口重来。
 
-## 交易世界要研究什么
+## Tier 0 · 期货交易世界
 
 **让玩家在模拟市场里发掘和验证操盘手法。** 当前期货交易世界（`retail-lab`）围绕三种角色设计。
 
@@ -14,9 +14,21 @@
 
 [交易世界设计与分层验证](docs/trading-world.md) · [市场回放](docs/retail-cohorts/index.html) · [玩家介入前后对照](docs/retail-cohorts/index.html#view-impact)
 
-## 实验与场景
+### 维护与复验
+
+[运行与架构](docs/trading-world-engine.md) · [场景参数](tools/trading_world/scenario.py) · [市场时钟](crates/market/src/bin/retail/world/clock.rs) · [玩家说明](docs/player.md)
+
+```powershell
+python -B -m tools.trading_world play --open
+python -B -m tools.trading_world check
+```
+
+### 当前实验
 
 [四周期交易实验](docs/retail-cohorts/index.html)比较独立检索、逐层筛选、同一段历史和偏离后重搜。[案例检索](docs/retail-cohorts/index.html#view-search)能并排查看 120 根量价与 MACD。[玩家冲击](docs/retail-cohorts/index.html#view-impact)和[执行与评分](docs/retail-cohorts/index.html#view-tasks)从同一盘口回放，能查到每一笔限时任务的成交价。[连续放量](docs/retail-cohorts/index.html#view-stability)可追到每半小时选中的历史合约，比较父案例原量、分位校正和实际成交。共同放量时段只影响需求，价格由订单簿撮合。[实验报告与复现命令](docs/retail-cohorts/results.md)
+
+<details>
+<summary>历次期货实验与研究报告</summary>
 
 [四周期检索与盘口回放](docs/retail-trajectory/index.html)可比较旧版、新版与真实市场，也可以在[同一盘口切换买卖冲击](docs/retail-trajectory/index.html#case)。每组按自己的 120 根已收盘 K 线和 MACD 重搜案例，提前决定四项买卖预算。玩家订单直接参与撮合。[大单反馈](docs/retail-trajectory/index.html#feedback)可以分开看更新起价、重新检索和跳过一轮带来的差异。[实验报告](docs/retail-trajectory/results.md)分别检验计划、成交与最终走势。
 
@@ -62,6 +74,10 @@
 
 [期货神经网络交易世界](docs/neural-futures.md)用 PVC、聚乙烯、聚丙烯、棕榈油、沥青五个品种的一档 Tick 分别训练。每个市场有 4,000 个带独立持仓决策层的账户，可用 `python tools/neural/pair.py p 1267` 在 CPU 上复跑一对大户建仓与静默对照。附训练参数、样本外偏差和下单节奏实验。
 
+</details>
+
+## 其他场景与历史研究
+
 [大资金进出与波幅实验](docs/liquidity-lab.md)使用独立的 `liquidity-lab` 单股市场。4,000 名散户与一个大户在同一盘口交易，比较建仓、出货、静默对照和全市场限幅。三轮共 24,192 局，附价格路径、成交比例、排队敏感性和复现命令。默认市场与原有 bot 不变。
 
 斗兽装备世界 v16 有 4,000 名同资起步的参赛者，每季 4,800 tick。五种基础装各有三个专职做市商。每人都可以同时挂出同一品种的买价和卖价，一张即时买单可以从多个卖家收齐材料。成交后下一 tick 即可升级或参赛。每桌八人、历时四 tick，场上玩家原先挂出的订单仍可成交。同等条件下，常规上位胜率为 65%，鼠对象为 75%。克制、装备等级、风向和押金折算为战力分，最终胜率限制在 5%–95%。进四强后主动撤可收回本人押金的 80%，进决赛后撤可收回 95%。赛事发现金和基础装，升级消耗同款基础装。风向每 48 tick 轮换，限时装备锁级并免磨损，从打造起 144 tick 后整件销毁。赛末按现金和可交易库存的可售价值排名，另计皇冠。[玩法与运行方法](docs/beast-market.md) · [撤退实账与新旧 bot 对照](docs/beast-cashout-v15.md) · [做市与 20 件订单的实验](docs/beast-dealers-v14.md)
@@ -100,7 +116,7 @@
 
 [大龙价格与局长调查](docs/dragon-duration.md)比较 1 万、2 万、4 万 ticks，并用相同世界的有龙／仅候选成长对照研究分红、价格倍数、流动性和全市场收益；实验配置独立保存，默认局长保持 1 万 ticks。
 
-## 快速开始
+## 股票市场快速开始
 
 强势股候选 [Osprey](docs/osprey-v2.md) 已实现为 `osprey`：在 Kestrel 执行与风控上加入股息和价格趋势确认、持仓容忍及回撤退出。现已作为普通账户加入 v17；原版保留为 `osprey_v1`，[旧报告](docs/osprey.md)的结论仍只属于旧版和 v14。
 
@@ -135,6 +151,8 @@ python tools/swift_debugger.py serve --run runs/swift-debug --open
 
 | 路径 | 内容 |
 |---|---|
+| [四周期交易世界](crates/market/src/bin/retail/world) | 期货市场时钟、背景计划、玩家和对照实验 |
+| [交易世界工具](tools/trading_world) · [模拟盘页面](tools/player) | 场景、开局、测试、性能基准与本机界面 |
 | `crates/bot-api` | bot 与引擎之间的全部类型：`Rules`、`Observation`、`Action`、`Bot` trait |
 | `crates/market` | 撮合、调度、结算、世界生成、计分与报告 |
 | `crates/bots` | 内置 bot：基础对照、估值策略，以及 `swift.rs` 中只读价格和成交的策略 |

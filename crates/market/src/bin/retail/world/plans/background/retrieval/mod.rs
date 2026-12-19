@@ -1,9 +1,7 @@
 //! Read-only L1 history. The search only sees feature keys and dates, never labels.
 use super::*;
 use ladder_model::{Example, WARM};
-#[path = "cohort_archive.rs"]
 mod archive;
-#[path = "trajectory.rs"]
 mod trajectory;
 pub(in super::super::super) use trajectory::{Coupling, HistoryMode};
 pub(super) use trajectory::{Cursor, Decision};

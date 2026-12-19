@@ -1,7 +1,7 @@
 //! Demand-driven, local player session. No wall clock and no lookahead.
 //! Account zero is the external seat already used by the pressure tests.
 use super::*;
-use plans::ladder::{Agents, Cases};
+use plans::background::{Agents, Cases};
 
 const END: usize = 480 * 120;
 const BAR: usize = 20; // half-second slots per ten-second candle

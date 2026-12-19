@@ -1,3 +1,4 @@
+use super::clock::{boundary, live_fraction, reaction_rate};
 use super::*;
 
 pub(super) fn job() -> Job {
@@ -132,10 +133,7 @@ fn funded_round_trip_obeys_margin_and_pays_both_sides() {
 fn idle_reproduces_both_replays_and_audit_is_observational() -> Result<()> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models");
     let code = "p";
-    let mut m = Model::load(&dir.join("retail-v5"), code)?;
-    m.lines = Some(lines::Network::load(&dir.join("retail-lines"), code)?);
-    m.flow = Some(flow::Weights::load(&dir.join("retail-flow"), code, m.unit)?);
-    let act = Activity::load(&dir.join("retail-v3"), code)?;
+    let (m, act) = load_models(&dir, code)?;
     let law = Law::load(&dir.join("retail-horizons"), code)?;
     let j = Job {
         retail: N,

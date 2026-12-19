@@ -1,5 +1,13 @@
 # 项目工作规则
 
+## Tier 0 · 期货交易世界
+
+四周期期货模拟（`retail-lab`）是本仓库最高优先级的维护对象。优先保证玩家能开局、交易、退出、同局重来，批量实验可用同一市场复验。股票与斗兽场景保留各自的入口和规则。
+
+- 从 [运行与架构](docs/trading-world-engine.md) 进入。市场时钟见 `crates/market/src/bin/retail/world/`，场景参数见 `tools/trading_world/scenario.py`。手动盘和实验共用市场规则与撮合，保持历史命令和报告可复现。
+- 调整交易世界后运行 `python -B -m tools.trading_world check`。涉及行情生成、分支或账户时，用 `--audit` 复验成交和无玩家路径。高成本审计只在显式开启时执行。
+- 性能改动用 `python -B -m tools.trading_world bench` 比较 release 版本。保留真实决策频率、四周期独立收线、盘中已定计划和账户私有状态。纯性能改动应能复现同场景的输出。
+
 ## 交易世界的设计目标
 
 当前期货模拟（`retail-lab`）的最终目标，是让玩家在一个会对交易作出反应的市场里，**发掘和验证操盘手法**。后续开发按以下三种角色理解，详见[交易世界设计](docs/trading-world.md)。

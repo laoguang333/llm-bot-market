@@ -1,7 +1,6 @@
 //! Streaming counterpart of memory_features.py. Only a native close advances the clock.
 use super::*;
 use network::{draw, Layer};
-#[path = "outlook.rs"]
 mod outlook;
 
 const WARM: usize = 156;

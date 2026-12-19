@@ -1,17 +1,13 @@
 //! Four independent finite plans. All policy sampling ends at each native close.
 use super::*;
 use rand::seq::SliceRandom;
-#[path = "ladder.rs"]
-pub(super) mod ladder;
-#[path = "plan_model.rs"]
+pub(super) mod background;
 mod plan_model;
 use plan_model::Candle;
-#[path = "memory.rs"]
 mod memory;
 use memory::Context;
 pub(super) use memory::{Learned, Policy};
 #[cfg(test)]
-#[path = "plan_tests.rs"]
 mod tests;
 pub(super) use plan_model::Models;
 
@@ -69,10 +65,10 @@ pub(super) struct Progress {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     trend: Vec<[u16; 12]>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    ladder: Option<Box<ladder::Detail>>,
+    ladder: Option<Box<background::Detail>>,
     // Closed-plan utility, by clock and objective. Separate from tape quality.
     #[serde(skip_serializing_if = "Option::is_none")]
-    outcomes: Option<Box<ladder::Outcomes>>,
+    outcomes: Option<Box<background::Outcomes>>,
     // The first two roles can also rest under timed execution.
     #[serde(skip_serializing_if = "Option::is_none")]
     timed_maker: Option<[[i64; 2]; 4]>,

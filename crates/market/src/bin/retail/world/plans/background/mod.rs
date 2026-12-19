@@ -1,24 +1,16 @@
 //! One finite, two-sided cohort on each clock. A Draw plus its anchor and
 //! immutable model library determines the whole plan on all paired branches.
 use super::*;
-#[path = "cohort_calendar.rs"]
 mod calendar;
 pub(in super::super) use calendar::VolumeClock;
-#[path = "ladder_diagnostics.rs"]
 mod diagnostics;
-#[path = "ladder_execution.rs"]
 mod execution;
-#[path = "cohort_tasks.rs"]
 mod tasks;
 pub(super) use tasks::Outcomes;
-#[path = "cohort_matrix.rs"]
 mod matrix;
 pub(in super::super) use matrix::matrix;
-#[path = "ladder_model.rs"]
 mod ladder_model;
-#[path = "retrieval.rs"]
 mod retrieval;
-#[path = "ladder_schedule.rs"]
 mod schedule;
 use execution::Execution;
 pub(in super::super) use ladder_model::Models;
@@ -26,7 +18,6 @@ use ladder_model::Window;
 pub(in super::super) use retrieval::{Cases, Coupling, HistoryMode};
 use schedule::Schedule;
 #[cfg(test)]
-#[path = "ladder_tests.rs"]
 mod tests;
 
 /// One rule for all four clocks, fixed before the first order.

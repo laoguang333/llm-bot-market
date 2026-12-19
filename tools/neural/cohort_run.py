@@ -17,18 +17,9 @@ from cohort_score import MODES
 from horizon_run import CODES, ROOT, windows_build_budget
 from trajectory_run import run
 
+from tools.trading_world import scenario
+
 HOME = ROOT / "docs/retail-cohorts"
-BASE = [
-    "--history",
-    "follow",
-    "--participation",
-    "relative",
-    "--live-quotes",
-    100,
-    "--quote-floor",
-    50,
-]
-CONTROL = "free"
 PRIMARY = "rolling"
 DEFAULT = [20, 25, 20, 15]
 EQUAL = [25, 25, 25, 25]
@@ -36,16 +27,12 @@ FAST = [40, 30, 20, 10]
 SLOW = [10, 20, 30, 40]
 
 
-def variant(coupling, execution="recover", pct=None, weights=None, response=4):
-    return [
-        *BASE,
-        "--execution",
-        execution,
-        *(["--coupling", coupling] if coupling != CONTROL else []),
-        *(["--activity-response", response] if response else []),
-        *(["--timed-pct", pct] if pct is not None else []),
-        *(["--clock-weights", *weights] if weights else []),
-    ]
+def variant(*args, **kwargs):
+    return scenario.flags(scenario.variant(*args, **kwargs))
+
+
+def sessions(*args, **kwargs):
+    return scenario.flags(scenario.sessions(*args, **kwargs))
 
 
 def screen():
@@ -81,7 +68,7 @@ def simulate(args, variants, n, seed, *extra, codes=None, live=False):
             "--cases",
             args.book,
             "--warm",
-            4680,
+            scenario.WARM_MINUTES,
             "--arms",
             "private",
             "--workers",
@@ -208,35 +195,6 @@ def volume_profiles():
     return methods
 
 
-def sessions(
-    clock="rolling",
-    pct=None,
-    pace=True,
-    mode="adaptive",
-    response=4,
-    weights=None,
-    timed=15,
-    execution="tasks",
-    supply=None,
-    extra=False,
-    ticks=None,
-    display=None,
-):
-    return [
-        *variant(
-            mode, execution, timed if execution == "tasks" else None, weights, response
-        ),
-        "--volume-clock",
-        clock,
-        *(["--burst-pct", pct] if pct else []),
-        *(["--excess-only"] if extra else []),
-        *(["--supply-pct", supply] if supply is not None else []),
-        *(["--deadline-ticks", ticks] if ticks else []),
-        *(["--display-pct", display] if display is not None else []),
-        *(["--rephase"] if pace else []),
-    ]
-
-
 def burst_trials():
     return {
         **{
@@ -303,7 +261,7 @@ def fixed_trials():
 def trials():
     # The fixed-response pair is deliberately separate. Reusing a prefix
     # built under a different activity rule would change the initial book.
-    chosen = sessions(pct=150, extra=True)
+    chosen = scenario.flags(scenario.preset("rolling"))
     return {
         **base_trials(),
         "mixed": sessions(pct=100),
@@ -325,7 +283,7 @@ def linked_trials():
     # Use the same initial market, primary and period as in the main study.
     # Sampled and matched draw from identical blocks, with identical offsets.
     return {
-        "parent": sessions("parent", 150, extra=True),
+        "parent": scenario.flags(scenario.preset("parent")),
         "sampled": sessions("sampled", 150, extra=True),
         "matched": sessions("matched", 150, extra=True),
         "strong_parent": sessions("parent", 200, extra=True),
@@ -339,7 +297,7 @@ def rank_trials():
     # Hold the retrieval and execution rules fixed. Only transform the
     # size used for excess participation. Future selections may respond.
     return {
-        "quantile": sessions("quantile", 150, extra=True),
+        "quantile": scenario.flags(scenario.preset("quantile")),
         "quantile200": sessions("quantile", 200, extra=True),
     }
 

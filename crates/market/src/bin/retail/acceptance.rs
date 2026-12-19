@@ -4,23 +4,10 @@ use serde_json::{json, Value};
 
 impl<'a> Simulation<'a> {
     pub(super) fn fork(&self) -> Self {
-        let mut w = self.w.branch();
-        w.audit();
-        w.measured = Some(AcceptanceFlow::default());
-        Self {
-            w,
-            model: self.model,
-            activity: self.activity,
-            config: self.config,
-            prices: self.prices.clone(),
-            flow: self.flow.clone(),
-            signals: self.signals.clone(),
-            noise: self.noise.clone(),
-            queue: self.queue.clone(),
-            stats: Stats::default(),
-            samples: vec![],
-            elapsed: self.elapsed,
-        }
+        let mut sim = self.branch();
+        sim.w.audit();
+        sim.w.measured = Some(AcceptanceFlow::default());
+        sim
     }
 }
 const PERIOD: usize = 50;

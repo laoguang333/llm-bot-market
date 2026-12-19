@@ -121,7 +121,7 @@
 
 ## 放回四周期市场，问题出在哪里
 
-[历史计划策略](../../crates/market/src/bin/retail/horizons/retrieval.rs)和直接续接共用“从八例中选一例”的思路。由于执行还需要买卖方向、盘口和挂单量，这里改用 2026 年 1–9 月的一档快照。10 秒、1 分钟、5 分钟、30 分钟各自只在收线时取一次历史案例。每个品种周期最多均匀抽取 16,384 个训练窗口，合计 281,610 份。日期、合约、毫秒时间、样本行号、原始量价和计划关联保留在本机案例库。
+[历史计划策略](../../crates/market/src/bin/retail/world/plans/background/retrieval/mod.rs)和直接续接共用“从八例中选一例”的思路。由于执行还需要买卖方向、盘口和挂单量，这里改用 2026 年 1–9 月的一档快照。10 秒、1 分钟、5 分钟、30 分钟各自只在收线时取一次历史案例。每个品种周期最多均匀抽取 16,384 个训练窗口，合计 281,610 份。日期、合约、毫秒时间、样本行号、原始量价和计划关联保留在本机案例库。
 
 为使短周期查询可用，使用近似检索。把原有 120 根量价与 MACD 历史压成 24 项，覆盖不同跨度的量、振幅、位移、收盘位置、连续方向和 MACD。仅用入库的已收线特征分组。先查两个最近的聚类，再按距离取 8 个不同交易日，不足时查全库。这里的名次是搜索范围内名次。Python 和 Rust 用相同的量化、排序与固定样例核验。冷启动未满 156 根时随机取历史计划。正式观察前预热 4,680 分钟。
 
@@ -198,4 +198,4 @@ python tools/neural/ladder_report.py runs/ladder-eval-ladder runs/retail-retriev
 python tools/neural/historical_paths.py
 ```
 
-最后两步复用旧版 `runs/ladder-eval-ladder`，缺少时用同样的正式参数另跑一次 `--policy ladder`。检索与执行代码分别见[案例索引](../../tools/neural/retrieval_book.py)、[计划评分](../../tools/neural/retrieval_score.py)、[运行时搜索](../../crates/market/src/bin/retail/horizons/retrieval.rs)和[用例测试](../../tools/neural/test_retrieval.py)。
+最后两步复用旧版 `runs/ladder-eval-ladder`，缺少时用同样的正式参数另跑一次 `--policy ladder`。检索与执行代码分别见[案例索引](../../tools/neural/retrieval_book.py)、[计划评分](../../tools/neural/retrieval_score.py)、[运行时搜索](../../crates/market/src/bin/retail/world/plans/background/retrieval/mod.rs)和[用例测试](../../tools/neural/test_retrieval.py)。

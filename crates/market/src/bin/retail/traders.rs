@@ -1,5 +1,5 @@
-//! v5: closed OHLCV, last trade and private state only. The policy never sees
-//! depth or quotes. Only a separate, opt-in maker cohort observes the inside market.
+//! Ordinary traders and market makers shared by the Tier 0 clock and older experiments.
+//! Only the separate maker cohort observes the inside market.
 use super::*;
 use panel::{Allocation, Opinions, Panel};
 use serde_json::json;
@@ -12,8 +12,6 @@ mod acceptance;
 mod distribution;
 #[path = "flow.rs"]
 mod flow;
-#[path = "horizons.rs"]
-pub(super) mod horizons;
 #[path = "intent.rs"]
 mod intent;
 #[path = "lines.rs"]
@@ -28,7 +26,7 @@ const PREFIX: usize = 104 * 30 * 60;
 const WARM: usize = 3300;
 
 #[derive(Deserialize)]
-struct Model {
+pub(super) struct Model {
     code: String,
     unit: f32,
     macd: [u32; 3],
@@ -46,7 +44,7 @@ struct Model {
     flow: Option<flow::Weights>,
 }
 impl Model {
-    fn load(dir: &Path, code: &str) -> Result<Self> {
+    pub(super) fn load(dir: &Path, code: &str) -> Result<Self> {
         let mut m: Self = serde_json::from_slice(&fs::read(dir.join(format!("{code}.json")))?)?;
         ensure!(
             m.code == code
@@ -249,9 +247,9 @@ enum PulseStudy {
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Job5 {
+pub(super) struct Job5 {
     seed: u64,
-    population: usize,
+    pub(super) population: usize,
     minutes: usize,
     mixed: bool,
     market_pct: u32,
@@ -306,7 +304,7 @@ impl Job5 {
             _ => None,
         }
     }
-    fn validate(self) -> Result<()> {
+    pub(super) fn validate(self) -> Result<()> {
         ensure!(
             self.flow().is_none()
                 || (self.line_quotes == Some(quotes::Style::ChartProtected)
@@ -405,11 +403,11 @@ struct Example {
     x: [f32; 10],
     prob: [f32; 3],
 }
-struct Simulation<'a> {
-    w: World,
+pub(super) struct Simulation<'a> {
+    pub(super) w: World,
     model: &'a Model,
     activity: &'a Activity,
-    config: Job5,
+    pub(super) config: Job5,
     prices: Vec<intent::PriceMemo>,
     flow: Option<Box<flow::State>>,
     signals: Signals,
@@ -417,10 +415,85 @@ struct Simulation<'a> {
     queue: VecDeque<(usize, u64)>,
     stats: Stats,
     samples: Vec<Example>,
-    elapsed: usize,
+    pub(super) elapsed: usize,
 }
+// The four-clock driver owns scheduling. Account-specific signals, budgets,
+// quotes and RNG state stay here and are never shared between branches.
+pub(super) fn load_models(root: &Path, code: &str) -> Result<(Model, Activity)> {
+    ensure!(
+        matches!(code, "v" | "l" | "pp" | "p" | "bu"),
+        "unsupported product"
+    );
+    let mut m = Model::load(&root.join("retail-v5"), code)?;
+    m.lines = Some(lines::Network::load(&root.join("retail-lines"), code)?);
+    m.flow = Some(flow::Weights::load(
+        &root.join("retail-flow"),
+        code,
+        m.unit,
+    )?);
+    let activity = Activity::load(&root.join("retail-v3"), code)?;
+    Ok((m, activity))
+}
+
+impl Simulation<'_> {
+    pub(super) fn branch(&self) -> Self {
+        let w = self.w.branch();
+        Self {
+            w,
+            model: self.model,
+            activity: self.activity,
+            config: self.config,
+            prices: self.prices.clone(),
+            flow: self.flow.clone(),
+            signals: self.signals.clone(),
+            noise: self.noise.clone(),
+            queue: self.queue.clone(),
+            stats: Stats::default(),
+            samples: vec![],
+            elapsed: self.elapsed,
+        }
+    }
+
+    pub(super) fn calibrated_rate(&mut self, recent: &[Bar]) -> usize {
+        let shock = self.noise.gen::<u8>() as usize;
+        self.activity.rate(recent, Mode::Calibrated, shock)
+    }
+
+    pub(super) fn unit(&self) -> f32 {
+        self.model.unit
+    }
+
+    pub(super) fn prepare_signals(&mut self) {
+        self.signals
+            .update(self.model, &self.w.history, self.config);
+    }
+
+    pub(super) fn set_live_fraction(&mut self, pct: u32) {
+        let Some(PulseStudy::Resilience { resilience }) = &mut self.config.acceptance else {
+            unreachable!("validated retail mix")
+        };
+        resilience.live_pct = pct;
+    }
+
+    pub(super) fn maker_groups(&self) -> usize {
+        self.flow.as_ref().map_or(0, |f| f.groups())
+    }
+
+    pub(super) fn quote_group(&mut self, group: usize) {
+        self.flow
+            .as_mut()
+            .unwrap()
+            .quote(&mut self.w, self.model, group);
+    }
+}
+
 impl<'a> Simulation<'a> {
-    fn new(model: &'a Model, activity: &'a Activity, config: Job5, prefix: &[Bar]) -> Self {
+    pub(super) fn new(
+        model: &'a Model,
+        activity: &'a Activity,
+        config: Job5,
+        prefix: &[Bar],
+    ) -> Self {
         let mut w = World::new(config.seed);
         let flow = config
             .flow()
@@ -474,7 +547,7 @@ impl<'a> Simulation<'a> {
         }
     }
 
-    fn decide(&mut self, now: usize) {
+    pub(super) fn decide(&mut self, now: usize) {
         let w = &mut self.w;
         let m = self.model;
         w.clock += 1;
@@ -776,7 +849,7 @@ impl<'a> Simulation<'a> {
             }
         }
     }
-    fn expire(&mut self, now: usize) {
+    pub(super) fn expire(&mut self, now: usize) {
         while self.queue.front().is_some_and(|&(at, _)| at <= now) {
             let (_, id) = self.queue.pop_front().unwrap();
             self.stats.expired += self.w.book.cancel(id);

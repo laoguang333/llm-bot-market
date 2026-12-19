@@ -4,13 +4,55 @@ import gzip
 import http.client
 import json
 import os
+import sys
 import threading
 import unittest
+from pathlib import Path
 
-import player
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.trading_world import player
 
 
 class BridgeTests(unittest.TestCase):
+    def test_live_presets_match_batch_jobs(self):
+        import horizon_run
+
+        from tools.trading_world import scenario
+
+        for mode in scenario.MODES:
+            args = horizon_run.parse(
+                [
+                    "unused",
+                    "--plans",
+                    "--cases",
+                    str(player.BOOK),
+                    "--warm",
+                    "4680",
+                    "--arms",
+                    "private",
+                    "--idle-only",
+                    "--policy",
+                    "retrieval",
+                    *map(str, scenario.flags(scenario.preset(mode))),
+                ]
+            )
+            for code in scenario.CODES:
+                scene = player.Scenario(code, 111001, mode)
+                self.assertEqual(
+                    scene.job(), horizon_run.spec(code, "private", scene.seed, 1, args)
+                )
+                self.assertEqual(scene.job(audit=True), {**scene.job(), "audit": True})
+
+    def test_zero_percent_is_not_an_omitted_default(self):
+        from tools.trading_world import scenario
+
+        flags = scenario.flags(
+            scenario.sessions("parent", timed=0, supply=0, display=0)
+        )
+        for name in ("--timed-pct", "--supply-pct", "--display-pct"):
+            self.assertEqual(flags[flags.index(name) + 1], 0)
+        self.assertNotIn("--excess-only", flags)
+
     def test_reject_invalid_scenarios(self):
         for values in [
             {"code": "../p"},
@@ -105,7 +147,7 @@ def minutes(bars):
 class SimulationTests(unittest.TestCase):
     def test_against_complete_archives(self):
         if os.name == "nt":
-            player.lab.windows_build_budget()
+            player.windows_build_budget()
         for code, mode in [
             ("p", "parent"),
             ("v", "quantile"),
@@ -125,7 +167,7 @@ class SimulationTests(unittest.TestCase):
                     archive = json.load(f)
                 self.assertEqual(scene.job(), archive["job"])
                 expected = [row["bar"] for row in archive["idle"]]
-                worker = player.Worker(player.lab.BIN, scene)
+                worker = player.Worker(player.BIN, scene)
                 try:
                     self.simulate(worker.send, scene, expected)
                 finally:
