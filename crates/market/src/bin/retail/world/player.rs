@@ -509,6 +509,10 @@ pub(crate) fn run(root: &Path, code: &str, dir: &Path) -> Result<()> {
         let base = Market::warm(&m, &activity, job, bg, &mut warm)?;
         Ok((base, warm))
     };
+    // Keep only pristine openings. Active games always trade on a fork,
+    // so returning to a recent seed cannot resurrect a position or order.
+    const PREVIOUS_OPENINGS: usize = 3;
+    let mut previous: VecDeque<(Historical<'_>, Chart)> = VecDeque::new();
     let (mut base, mut warm) = prepare(j)?;
     let mut game = Game::new(&base);
     println!("{}", game.snapshot(Cursor::default(), Some(&warm))?);
@@ -521,8 +525,8 @@ pub(crate) fn run(root: &Path, code: &str, dir: &Path) -> Result<()> {
                 game.snapshot(Cursor::default(), Some(&warm))?
             }
             Ok(Command::Restart { seed, mode }) => {
-                // A worker owns exactly one product. Only this product's
-                // immutable library can survive a seed change.
+                // A worker owns exactly one product and one fixed job
+                // template. Only seed and volume clock can change here.
                 if !(1..=i32::MAX as u64).contains(&seed)
                     || !matches!(
                         mode,
@@ -537,9 +541,19 @@ pub(crate) fn run(root: &Path, code: &str, dir: &Path) -> Result<()> {
                         volume_clock: Some(mode),
                         ..base.job
                     };
-                    if job != base.job
-                        && (seed != base.job.seed || !base.try_configure_opening(&cases, job)?)
-                    {
+                    if seed != base.job.seed {
+                        let (next, chart) =
+                            match previous.iter().position(|(m, _)| m.job.seed == seed) {
+                                Some(i) => previous.remove(i).unwrap(),
+                                None => prepare(job)?,
+                            };
+                        previous.push_front((
+                            std::mem::replace(&mut base, next),
+                            std::mem::replace(&mut warm, chart),
+                        ));
+                        previous.truncate(PREVIOUS_OPENINGS);
+                    }
+                    if job != base.job && !base.try_configure_opening(&cases, job)? {
                         (base, warm) = prepare(job)?;
                     }
                     game = Game::new(&base);

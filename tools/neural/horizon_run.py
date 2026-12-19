@@ -8,11 +8,12 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from itertools import chain
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.build_release import windows_build_budget
+from tools.trading_world.batches import dispatch
 from tools.trading_world.scenario import (
     BIN,
     CODES,
@@ -174,7 +175,9 @@ def requested_trials(code, arm, seed, sides, options):
 def run_batch(batch):
     # One process per batch so a large, read-only case index can be reused.
     # Each line creates one world. An optional group shares only the warm-up.
-    code, _, _, _, options = batch[0]
+    batch = iter(batch)
+    first = next(batch)
+    code, _, _, _, options = first
     args = options[0]
     cmd = [
         str(args.binary),
@@ -190,7 +193,7 @@ def run_batch(batch):
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err
         ) as proc,
     ):
-        for c, arm, seed, sides, _ in batch:
+        for c, arm, seed, sides, _ in chain((first,), batch):
             assert c == code
             trials = requested_trials(code, arm, seed, sides, options)
             requests = [job for _, job in trials]
@@ -524,14 +527,9 @@ def launch(options, *, share_directions=False):
         for group in sides
     ]
     start = time.monotonic()
-    batches = []
-    for c in a.codes:
-        group = [j for j in jobs if j[0] == c]
-        splits = min(len(group), (n + len(a.codes) - 1) // len(a.codes))
-        batches.extend(group[i::splits] for i in range(splits))
-    with ThreadPoolExecutor(n) as pool:
-        for f in [pool.submit(run_batch, b) for b in batches]:
-            f.result()
+    # On ties, start the products with more ordinary traders first.
+    jobs.sort(key=lambda job: -SCALE[job[0]]["population"])
+    dispatch(jobs, n, run_batch)
     seconds = time.monotonic() - start
     count = sum(len(s) for _, _, _, s, _ in jobs)
     for option in options:

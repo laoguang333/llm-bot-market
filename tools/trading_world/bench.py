@@ -83,6 +83,74 @@ def parse(reply):
     return state
 
 
+def measure_reuse(binary, scene, independent):
+    """Compare production restart and grouping to independent warm-ups.
+
+    Only the candidate needs to speak "restart" or accept mixed directions.
+    The reference can be an older binary or the very same release build.
+    """
+    seconds, signatures = {}, {}
+    mode = MODES[(MODES.index(scene.mode) + 1) % len(MODES)]
+    other_seed = scene.seed % (2**31 - 1) + 1
+    visits = [
+        ("switch", Scenario(scene.code, scene.seed, mode)),
+        ("new_seed", Scenario(scene.code, other_seed, mode)),
+        ("return", scene),
+    ]
+    with worker(binary, "player", scene) as (_, request):
+        opening = request(scene.job())
+        limit = parse(opening[0])["last"] + 50
+        order = request({"op": "order", "signed": 500, "limit": limit, "rest": False})
+        if not parse(order[0])["account"]["traded"]:
+            raise ValueError("switch test did not open a position")
+
+        def check_opening(name, start, reply, send):
+            # Time the opening only. Hash its next 30 minutes as well to
+            # catch stale policy or account state invisible at first quote.
+            seconds[name] = perf_counter() - start
+            if (reply == opening) != (name != "new_seed"):
+                raise ValueError(f"unexpected opening after {name}")
+            digest = hashlib.sha256(reply[0])
+            for i in range(1, 4):
+                line = send({"op": "advance", "steps": 1200})[0]
+                if parse(line)["step"] != 1200 * i:
+                    raise ValueError("invalid clock after restart")
+                digest.update(line)
+            signatures[name] = digest.hexdigest()
+
+        for name, target in visits:
+            start = perf_counter()
+            if independent:
+                with worker(binary, "player", target) as (_, fresh):
+                    check_opening(name, start, fresh(target.job()), fresh)
+            else:
+                reply = request(
+                    {"op": "restart", "seed": target.seed, "mode": target.mode}
+                )
+                check_opening(name, start, reply, request)
+
+    jobs = [dict(scene.job(), shock=500, direction=side) for side in (1, -1)]
+    start = perf_counter()
+    with worker(binary, "plans", scene) as (_, request):
+        rows = (
+            [request(job)[0] for job in jobs]
+            if independent
+            else request(jobs, len(jobs))
+        )
+        directions = perf_counter() - start
+        for job, row in zip(jobs, rows, strict=True):
+            result = parse(row)
+            if (
+                result["job"] != job
+                or len(result["idle"]) != 480
+                or len(result["shock"]) != 120
+            ):
+                raise ValueError("incomplete impulse experiment")
+    seconds["directions"] = directions
+    signatures["directions"] = hashlib.sha256(b"".join(rows)).hexdigest()
+    return {"seconds": seconds, "sha256": signatures, "peak_mib": None}
+
+
 def measure(binary, scene, suite):
     seconds = {}
     signatures = {}
@@ -161,13 +229,22 @@ def measure(binary, scene, suite):
 
 
 def compare(reference, trial):
-    if reference["sha256"] != trial["sha256"]:
-        changed = [
-            name
-            for name, value in trial["sha256"].items()
-            if reference["sha256"].get(name) != value
-        ]
+    before, after = reference["sha256"], trial["sha256"]
+    if before != after:
+        changed = sorted(
+            key
+            for key in before.keys() | after.keys()
+            if before.get(key) != after.get(key)
+        )
         raise ValueError(f"protocol output changed in {changed}")
+
+
+def saved_signatures(report, scene):
+    """A reference may be a full --out report or just its per-scene digests."""
+    for group in report["results"]:
+        if group["scene"] == asdict(scene):
+            return group["sha256"]
+    raise ValueError(f"no reference for {scene}")
 
 
 def main(argv=None):
@@ -177,17 +254,39 @@ def main(argv=None):
     parser.add_argument("--codes", nargs="+", choices=CODES, default=["p"])
     parser.add_argument("--mode", choices=MODES, default=Scenario.mode)
     parser.add_argument("--seed", type=int, default=Scenario.seed)
-    parser.add_argument("--suite", choices=["desk", "batch", "both"], default="both")
+    parser.add_argument(
+        "--suite",
+        choices=["desk", "batch", "both", "reuse"],
+        default="both",
+        help="both runs desk and batch. reuse compares fresh warm-ups (baseline) to restart and paired directions (candidate)",
+    )
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--out", type=Path)
+    parser.add_argument(
+        "--reference",
+        type=Path,
+        help="Verify all requested responses against a saved report",
+    )
     args = parser.parse_args(argv)
     if args.repeat < 1 or len(set(args.codes)) != len(args.codes):
         parser.error("need a positive repeat count and distinct products")
+    if args.suite == "reuse" and args.baseline is None:
+        args.baseline = args.binary
     if os.name == "nt":
         windows_build_budget()
     builds = {"candidate": args.binary.resolve()}
     if args.baseline:
         builds = {"baseline": args.baseline.resolve(), **builds}
+    for path in builds.values():
+        if not path.is_file():
+            parser.error(
+                f"missing release binary {path}. Build with cargo build --release -p market --bin retail-lab"
+            )
+    saved = None
+    if args.reference:
+        if args.out and args.out.resolve() == args.reference.resolve():
+            parser.error("choose a different output path to preserve the reference")
+        saved = json.loads(args.reference.read_text(encoding="utf8"))
     report = {
         "platform": platform.platform(),
         "cpu": platform.processor(),
@@ -206,19 +305,34 @@ def main(argv=None):
     for code in args.codes:
         scene = Scenario(code, args.seed, args.mode)
         reference = None
+        expected = saved_signatures(saved, scene) if saved is not None else None
         runs = []
         for i in range(args.repeat):
             order = list(builds.items())
             if i % 2:
                 order.reverse()
             for name, binary in order:
-                sample = measure(binary, scene, args.suite)
+                sample = (
+                    measure_reuse(binary, scene, independent=name == "baseline")
+                    if args.suite == "reuse"
+                    else measure(binary, scene, args.suite)
+                )
                 if reference is None:
                     reference = sample
+                    if expected is not None:
+                        # A full report can also verify a desk-only or batch-only run.
+                        wanted = {k: expected.get(k) for k in sample["sha256"]}
+                        compare({"sha256": wanted}, sample)
                 compare(reference, sample)
                 metrics = {k: round(v, 4) for k, v in sample["seconds"].items()}
                 print(code, i + 1, name, metrics, sample["peak_mib"], flush=True)
-                runs.append({"build": name, **sample})
+                runs.append(
+                    {
+                        "build": name,
+                        "seconds": sample["seconds"],
+                        "peak_mib": sample["peak_mib"],
+                    }
+                )
         stats = {}
         for name in builds:
             group = [x for x in runs if x["build"] == name]
@@ -229,7 +343,12 @@ def main(argv=None):
                 stats[name]["peak_mib"] = median(x["peak_mib"] for x in group)
         print(code, "median", stats, flush=True)
         report["results"].append(
-            {"scene": asdict(scene), "runs": runs, "median": stats}
+            {
+                "scene": asdict(scene),
+                "sha256": reference["sha256"],
+                "runs": runs,
+                "median": stats,
+            }
         )
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

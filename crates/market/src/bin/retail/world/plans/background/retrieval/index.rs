@@ -64,12 +64,9 @@ impl Index {
         }
     }
 
-    pub(super) fn find<const N: usize>(
-        &self,
-        centers: &[Key],
-        roots: &[usize],
-        key: &Key,
-    ) -> [Hit; N] {
+    // Results index the compact, strictly ordered root list. Callers
+    // translate to archive rows only after reading the matching curves.
+    pub(super) fn roots<const N: usize>(&self, centers: &[Key], key: &Key) -> [Hit; N] {
         const { assert!(N >= K) };
         let mut two = [(i32::MAX, usize::MAX); 2];
         for (i, c) in centers.iter().enumerate() {
@@ -106,7 +103,7 @@ impl Index {
             let slot = value as u16;
             *hit = (
                 (value >> 32) as i32,
-                roots[usize::from(root)],
+                usize::from(root),
                 self.dates[usize::from(slot)],
             );
         }
@@ -177,7 +174,6 @@ mod tests {
 
     fn compare<const N: usize>(points: &[(usize, i32, Key)], query: Key) -> Result<()> {
         let centers = [[0; D], [1; D], [7; D], [-3; D]];
-        let roots: Vec<_> = (0..points.len()).map(|i| 17 * i + 9).collect();
         let index = Index::build(centers.len(), points.iter().copied())?;
         let mut order: Vec<_> = (0..centers.len()).collect();
         order.sort_by_key(|&i| (distance(&centers[i], &query), i));
@@ -188,11 +184,11 @@ mod tests {
             }
             for (i, &(b, day, x)) in points.iter().enumerate() {
                 if b == bucket {
-                    insert(&mut expected, (distance(&x, &query), roots[i], day));
+                    insert(&mut expected, (distance(&x, &query), i, day));
                 }
             }
         }
-        assert_eq!(index.find(&centers, &roots, &query), expected);
+        assert_eq!(index.roots(&centers, &query), expected);
         Ok(())
     }
 

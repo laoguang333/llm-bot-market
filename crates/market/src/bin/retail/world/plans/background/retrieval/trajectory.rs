@@ -18,7 +18,7 @@ const WIDTH: usize = 24;
 const MAX_CHAIN: usize = 4;
 const SAMPLES: usize = 120;
 const BYTES: usize = 3 * SAMPLES;
-type Curve = [u8; BYTES];
+pub(super) type Curve = [u8; BYTES];
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -160,6 +160,12 @@ impl Head {
             "bad trajectory book {}",
             path.display()
         );
+        // Most curve reads are of the small coarse index. Keep its curves
+        // adjacent in root order, so reranking does not scatter 24 lookups
+        // across the whole training file. Linked children and continuations
+        // still use the original archive, addressed by physical row.
+        let curves = self.curves.as_chunks::<BYTES>().0;
+        self.root_curves = self.root_ids.iter().map(|&i| curves[i]).collect();
         // v3 row ids are the physical indices. Only JSON books provide
         // externally assigned ids which can have duplicates.
         let mut seen = std::collections::HashSet::new();
@@ -197,13 +203,14 @@ impl Head {
 
     fn rerank(&self, key: &Key, q: &Curve, mode: HistoryMode, rank: usize) -> ([Hit; WIDTH], i32) {
         // find has already enforced unique dates. Only scores change.
-        let mut best = self.find::<WIDTH>(key);
+        let mut best = self.index.roots::<WIDTH>(&self.centers, key);
         let mut original = 0;
         for (r, hit) in best.iter_mut().enumerate() {
             if hit.1 == usize::MAX {
                 break;
             }
-            let m = self.macd2(q, hit.1);
+            let m = curve_distance(q, &self.root_curves[hit.1]);
+            hit.1 = self.root_ids[hit.1];
             if r == rank {
                 original = m;
             }

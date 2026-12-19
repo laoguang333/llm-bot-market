@@ -85,6 +85,8 @@ struct Head {
     #[serde(skip)]
     curves: Vec<u8>,
     #[serde(skip)]
+    root_curves: Vec<trajectory::Curve>,
+    #[serde(skip)]
     roots: usize,
 }
 
@@ -150,7 +152,13 @@ impl Head {
     }
 
     fn find<const N: usize>(&self, key: &Key) -> [Hit; N] {
-        self.index.find(&self.centers, &self.root_ids, key)
+        self.index.roots(&self.centers, key).map(|(d, root, date)| {
+            if root == usize::MAX {
+                EMPTY
+            } else {
+                (d, self.root_ids[root], date)
+            }
+        })
     }
 
     fn prepare(&mut self, length: usize, code: &str, version: usize) -> Result<()> {

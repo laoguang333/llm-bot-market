@@ -232,9 +232,68 @@ def minutes(bars):
     "requires release, local case library and lab runs",
 )
 class SimulationTests(unittest.TestCase):
-    def test_against_complete_archives(self):
+    @classmethod
+    def setUpClass(cls):
         if os.name == "nt":
             player.windows_build_budget()
+
+    def test_shared_openings_match_four_independent_impulse_experiments(self):
+        from tools.neural import horizon_run
+        from tools.trading_world import scenario
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        modes = ("parent", "quantile")
+
+        def trial(group, mode):
+            args = [
+                root / group / mode,
+                "--plans",
+                "--policy",
+                "retrieval",
+                "--arms",
+                "private",
+                "--warm",
+                scenario.WARM_MINUTES,
+                "--workers",
+                1,
+                "--codes",
+                "p",
+                "--count",
+                1,
+                "--seed",
+                111001,
+                "--idle-only",
+                "--audit",
+                "--side",
+                1,
+                -1,
+                "--shock",
+                500,
+                "--cases",
+                player.BOOK,
+                *scenario.flags(scenario.preset(mode)),
+            ]
+            return horizon_run.parse(list(map(str, args)))
+
+        horizon_run.launch(
+            [trial("shared", mode) for mode in modes], share_directions=True
+        )
+        for mode in modes:
+            horizon_run.launch([trial("independent", mode)])
+            shared = root / "shared" / mode
+            manifest = json.loads((shared / "run.json").read_bytes())
+            self.assertEqual(manifest["jobs"], 2)
+            self.assertEqual(manifest["shared_directions"], [1, -1])
+            for side in ("+1", "-1"):
+                name = f"p-private-111001-{side}.json.gz"
+                original = (root / "independent" / mode / name).read_bytes()
+                actual = (shared / name).read_bytes()
+                self.assertTrue(
+                    gzip.decompress(original) == gzip.decompress(actual),
+                    f"{mode} {side} does not match its independent impulse experiment",
+                )
+
+    def test_against_complete_archives(self):
         for code, mode in [
             ("p", "parent"),
             ("v", "quantile"),
@@ -390,6 +449,16 @@ class SimulationTests(unittest.TestCase):
             self.assertTrue(different == send({"op": "reset"}))
         finally:
             other.close()
+
+        # A previous seed may now be resident. Change its mode on return.
+        self.assertTrue(start == restart(111001, "quantile"))
+        send({"op": "order", "signed": 500, "limit": start["last"] + 50, "rest": False})
+        self.assertTrue(different == restart(111002, "rolling"))
+        self.assertTrue(start == restart(111001, "parent"))
+        state = send({"op": "advance", "steps": 1200})
+        expected = self.archive(player.Scenario())
+        self.assertEqual(list(minutes(state["live"])), expected[:10])
+        self.assertEqual(state["account"]["position"], 0)
 
     def check_late_fork(self, send):
         # Force a first order on either side of ten-second, minute and
