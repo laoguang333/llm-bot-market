@@ -15,7 +15,9 @@ impl PackedRow<'_> {
     }
 
     fn key(&self) -> Key {
-        std::array::from_fn(|j| self.word(11 + j))
+        // An out-of-range word must still fail validation (e.g. 65536
+        // cannot truncate to a valid zero key).
+        std::array::from_fn(|j| i16::try_from(self.word(11 + j)).unwrap_or(i16::MAX))
     }
 
     fn plan(&self, buf: &mut Example) {
@@ -24,7 +26,7 @@ impl PackedRow<'_> {
         buf.layers = std::array::from_fn(|j| self.int(59 + j));
         buf.profile.clear();
         buf.profile
-            .extend(self.0[83 * 4..].chunks_exact(8).map(|pair| {
+            .extend(self.0[83 * 4..].as_chunks::<8>().0.iter().map(|pair| {
                 let v = PackedRow(pair);
                 [v.int(0), v.int(1)]
             }));
@@ -328,6 +330,7 @@ mod tests {
             (7, 19),
             (8, 0),
             (11, 385),
+            (11, 65536),
             (35, -1),
             (59, 7),
             (90, 0),

@@ -276,23 +276,47 @@ impl StockMarket {
         &mut self,
         side: Side,
         limit: Option<Price>,
-        mut qty: Qty,
+        qty: Qty,
         taker: u32,
         tick: Tick,
         cap: &mut dyn FnMut(Price, Qty) -> Qty,
     ) -> Vec<MakerFill> {
         let mut fills = Vec::new();
+        self.take_into(side, limit, qty, taker, tick, cap, &mut fills);
+        fills
+    }
+
+    /// Same matching and tape as take, reusing a caller-owned settlement
+    /// buffer. A non-marketable order also clears the previous result.
+    #[allow(clippy::too_many_arguments)]
+    pub fn take_into(
+        &mut self,
+        side: Side,
+        limit: Option<Price>,
+        mut qty: Qty,
+        taker: u32,
+        tick: Tick,
+        mut cap: impl FnMut(Price, Qty) -> Qty,
+        fills: &mut Vec<MakerFill>,
+    ) {
+        fills.clear();
+        let opposite = side.opposite();
         while qty > 0 {
-            let Some(best) = self.best(side.opposite()) else {
-                break;
+            // Walk to the best price once. The same entry gives us the FIFO
+            // queue and can remove a depleted level without another lookup.
+            let levels = self.side_mut(opposite);
+            let entry = match opposite {
+                Side::Buy => levels.last_entry(),
+                Side::Sell => levels.first_entry(),
             };
+            let Some(mut level) = entry else { break };
+            let best = *level.key();
             if let Some(l) = limit {
                 if (side == Side::Buy && best > l) || (side == Side::Sell && best < l) {
                     break;
                 }
             }
-            let book = self.side_mut(side.opposite());
-            let q = book.get_mut(&best).unwrap();
+            let q = level.get_mut();
             let count = q.orders.len();
             let maker = q.orders.front_mut().unwrap();
             debug_assert_ne!(maker.account, taker, "self-cross rule violated");
@@ -317,14 +341,13 @@ impl StockMarket {
             if maker.qty == 0 {
                 let done = q.orders.pop_front().unwrap();
                 if q.orders.is_empty() {
-                    book.remove(&best);
+                    level.remove();
                 }
                 self.index.remove(&done.id);
             }
-            self.update_depth(side.opposite(), best, level_qty, count);
+            self.update_depth(opposite, best, level_qty, count);
             self.record(tick, best, n, side, taker, maker_account);
         }
-        fills
     }
 
     pub fn mark_tick(&self) -> Tick {
@@ -381,6 +404,23 @@ impl StockMarket {
             taker,
             maker,
         });
+        // With a single-tick window the first fill on a newer tick
+        // replaces all previous volume. Same-tick or late fills still use
+        // the regular path, including their effect on last and mark.
+        if self.buckets.len() == 1 && tick > self.latest_tick {
+            let notional = price * qty;
+            self.latest_tick = tick;
+            self.last = price;
+            self.mark = price;
+            self.mark_notional = notional;
+            self.mark_qty = qty;
+            self.buckets[0] = MarkBucket {
+                tick,
+                notional,
+                qty,
+            };
+            return;
+        }
         self.advance_to(tick);
         self.last = price;
         let w = self.buckets.len();
@@ -415,6 +455,65 @@ impl StockMarket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reusable_settlement_preserves_price_time_cap_and_empty_results() {
+        for mut book in [
+            StockMarket::new(100, 1),
+            StockMarket::with_depth_cache(100, 1, 2),
+            StockMarket::with_range_depth(100, 1),
+        ] {
+            for (id, price, qty) in [(1, 103, 3), (2, 101, 2), (3, 101, 4), (4, 102, 1)] {
+                book.add(Resting {
+                    id,
+                    account: id as u32,
+                    side: Side::Sell,
+                    price,
+                    qty,
+                    reserve_per_share: 0,
+                });
+            }
+            let mut fills = Vec::with_capacity(8);
+            let mut available = 5;
+            book.take_into(
+                Side::Buy,
+                None,
+                9,
+                0,
+                3,
+                |_, qty| {
+                    let n = qty.min(available);
+                    available -= n;
+                    n
+                },
+                &mut fills,
+            );
+            assert_eq!(
+                fills.iter().map(|f| (f.id, f.qty)).collect::<Vec<_>>(),
+                [(2, 2), (3, 3)]
+            );
+            assert_eq!(book.price_levels(Side::Sell).next(), Some((101, 1, 1)));
+            book.take_into(Side::Buy, Some(100), 2, 0, 4, |_, q| q, &mut fills);
+            assert!(fills.is_empty());
+            assert_eq!(book.mark_tick(), 3);
+            book.take_into(Side::Buy, Some(102), 5, 0, 5, |_, q| q, &mut fills);
+            assert_eq!(
+                fills.iter().map(|f| (f.id, f.qty)).collect::<Vec<_>>(),
+                [(3, 1), (4, 1)]
+            );
+            assert_eq!(fills.capacity(), 8);
+            assert_eq!(
+                book.tape.iter().map(|f| f.maker).collect::<Vec<_>>(),
+                [2, 3, 3, 4]
+            );
+            assert_eq!((book.last, book.mark, book.mark_tick()), (102, 101, 5));
+            assert_eq!(book.best(Side::Sell), Some(103));
+            assert_eq!(book.range_depth(Side::Sell, 102), [(3, 1), (0, 0)]);
+            assert_eq!(book.cancel(3), 0);
+            assert_eq!(book.cancel(1), 3);
+            assert!(book.best(Side::Sell).is_none());
+        }
+    }
 
     #[test]
     fn rolling_mark_matches_timestamp_map_with_silence_and_late_trades() {

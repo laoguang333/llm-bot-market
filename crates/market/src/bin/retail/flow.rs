@@ -161,15 +161,34 @@ fn adjust(prob: [f32; 3], u: f32, sampled: i64, pos: i64, delta: f32) -> Option<
     None
 }
 
-fn exposure(a: &Account, h: &[Bar], unit: f32) -> [f32; 9] {
+/// All customers see the same completed closes. Precompute the best long
+/// and short excursion (in ticks) for each possible age, once per minute.
+/// No private cost, entry time, quantity, or decision enters this table.
+#[derive(Clone, Default)]
+struct Excursions([[i64; 2]; 17]);
+
+impl Excursions {
+    fn update(&mut self, history: &[Bar]) {
+        let px = history.last().unwrap().c;
+        let mut best = [0_i64; 2];
+        for (row, bar) in self.0.iter_mut().zip(history.iter().rev()) {
+            best = [best[0].max(bar.c - px), best[1].max(px - bar.c)];
+            *row = best;
+        }
+    }
+
+    fn best(&self, side: i64, age: usize) -> i64 {
+        self.0[age.min(16)][usize::from(side < 0)]
+    }
+}
+
+fn exposure(a: &Account, h: &[Bar], unit: f32, excursions: &Excursions) -> [f32; 9] {
     let last = h.len() - 1;
     let age = (last + 1 - a.entered).min(16);
     let side = a.pos.signum() as f32;
     let px = h[last].c;
     let pnl = a.pnl(px) / unit;
-    let best = h[a.entered.max(last.saturating_sub(16))..]
-        .iter()
-        .fold(0_f32, |top, b| top.max(side * (b.c - px) as f32 / unit));
+    let best = excursions.best(a.pos, last - a.entered) as f32 / unit;
     let back = if last + 1 - a.entered <= 16 {
         best.max(-pnl)
     } else {
@@ -221,6 +240,7 @@ pub(super) struct State {
     pub(super) suppress: Suppress,
     pub(super) pause_entries: bool,
     budgets: Vec<Allowance>,
+    excursions: Excursions,
     held: Vec<usize>,
     noise: ChaCha8Rng,
     pub(super) clipped: i64,
@@ -233,6 +253,7 @@ impl State {
             plan,
             suppress: Suppress::Neither,
             pause_entries: false,
+            excursions: Excursions::default(),
             budgets: if plan.budget_pct > 0 {
                 vec![Allowance::default(); config.population + 1]
             } else {
@@ -242,6 +263,12 @@ impl State {
             noise: ChaCha8Rng::seed_from_u64(config.seed ^ 0xab8a91bd2a0d9111),
             clipped: 0,
             paused: 0,
+        }
+    }
+
+    pub(super) fn prepare_exits(&mut self, history: &[Bar]) {
+        if self.plan.has_response() {
+            self.excursions.update(history);
         }
     }
 
@@ -283,7 +310,7 @@ impl State {
         {
             return None;
         }
-        let x = exposure(a, h, m.unit);
+        let x = exposure(a, h, m.unit, &self.excursions);
         if x[5] > 0. && self.suppress.matches(i, a.pos) {
             return None;
         }
@@ -409,7 +436,7 @@ impl State {
 
 impl Spillover {
     pub(crate) fn treated(i: usize) -> bool {
-        bucket(i, 102167) % 2 == 0
+        bucket(i, 102167).is_multiple_of(2)
     }
 }
 
@@ -514,6 +541,27 @@ mod tests {
     }
 
     #[test]
+    fn shared_excursions_match_each_personal_lookback() {
+        let mut table = Excursions::default();
+        let bars: Vec<_> = (0..80).map(|i| Bar::new(START + i * 37 % 53)).collect();
+        for end in 1..=bars.len() {
+            let h = &bars[..end];
+            table.update(h);
+            let last = end - 1;
+            for entry in 0..end {
+                for side in [-1, 1] {
+                    let expected = h[entry.max(last.saturating_sub(16))..]
+                        .iter()
+                        .map(|b| side * (b.c - h[last].c))
+                        .max()
+                        .unwrap();
+                    assert_eq!(table.best(side, last - entry), expected);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn python_fixtures_l1_cost_and_giveback() {
         let dir = Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -530,7 +578,9 @@ mod tests {
                 ..Default::default()
             };
             let history = [80, 0, 6, 5, 4].map(|d| Bar::new(START + side * d));
-            let x = exposure(&a, &history, 4.);
+            let mut table = Excursions::default();
+            table.update(&history);
+            let x = exposure(&a, &history, 4., &table);
             assert_eq!(x[1], 0.125);
             assert_eq!(x[3], 3. / 16.);
             assert_eq!(x[4], 1. / 6.);

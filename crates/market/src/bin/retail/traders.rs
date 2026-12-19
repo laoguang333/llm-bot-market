@@ -466,6 +466,9 @@ impl Simulation<'_> {
     pub(super) fn prepare_signals(&mut self) {
         self.signals
             .update(self.model, &self.w.history, self.config);
+        if let Some(state) = &mut self.flow {
+            state.prepare_exits(&self.w.history);
+        }
     }
 
     pub(super) fn set_live_fraction(&mut self, pct: u32) {
@@ -875,8 +878,7 @@ impl<'a> Simulation<'a> {
         ) * n
             / N;
         self.w.rng.set_word_pos((t * RATE * 4 * 6 * n / N) as u128);
-        self.signals
-            .update(self.model, &self.w.history, self.config);
+        self.prepare_signals();
         self.w.bar = Bar::new(self.w.book.last);
         let start = self.w.a[0].pos;
         let mut next_phase = 1;

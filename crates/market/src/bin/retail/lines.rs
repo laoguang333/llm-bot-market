@@ -35,7 +35,7 @@ pub(super) struct Network {
     groups: Vec<Group>,
 }
 struct Group {
-    encoder: Vec<[f32; INPUT]>,
+    encoder: Vec<[f32; HIDDEN]>,
     bias: [f32; HIDDEN],
     policy: Vec<[[f32; HIDDEN + 1]; 3]>,
 }
@@ -80,10 +80,16 @@ impl Network {
         let mut chunks = values.into_iter();
         for _ in 0..GROUPS {
             let mut next = || chunks.next().unwrap();
+            // Transpose once on load. Each input then updates 12 independent
+            // neurons at once, preserving the exact order of every dot product.
+            let mut encoder = vec![[0.; HIDDEN]; INPUT];
+            for j in 0..HIDDEN {
+                for weights in &mut encoder {
+                    weights[j] = next();
+                }
+            }
             model.groups.push(Group {
-                encoder: (0..HIDDEN)
-                    .map(|_| std::array::from_fn(|_| next()))
-                    .collect(),
+                encoder,
                 bias: std::array::from_fn(|_| next()),
                 policy: (0..HEADS)
                     .map(|_| std::array::from_fn(|_| std::array::from_fn(|_| next())))
@@ -210,7 +216,7 @@ impl State {
             let anchor = sum as f64 / period as f64;
             let mut x = [0f64; INPUT];
             let mut right = end;
-            for (bin, &width) in x.chunks_exact_mut(2).zip(&model.widths) {
+            for (bin, &width) in x.as_chunks_mut::<2>().0.iter_mut().zip(&model.widths) {
                 let left = right - width;
                 bin[0] = ((self.closes[right] - self.closes[left]) as f64 / width as f64 - anchor)
                     * orientation;
@@ -225,13 +231,13 @@ impl State {
                 .max(1e-9);
             let input = x.map(|v| (v / (scale + v.abs())) as f32);
             let group = &model.groups[g];
-            for (j, row) in group.encoder.iter().enumerate() {
-                let v = row
-                    .iter()
-                    .zip(&input)
-                    .fold(group.bias[j], |a, (w, x)| a + w * x);
-                self.hidden[g][j] = v.tanh();
+            let mut hidden = group.bias;
+            for (weights, &value) in group.encoder.iter().zip(&input) {
+                for (sum, &weight) in hidden.iter_mut().zip(weights) {
+                    *sum += weight * value;
+                }
             }
+            self.hidden[g] = hidden.map(f32::tanh);
         }
     }
 }

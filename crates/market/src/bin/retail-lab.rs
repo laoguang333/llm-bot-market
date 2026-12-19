@@ -23,7 +23,7 @@ mod study;
 mod traders;
 use anyhow::{ensure, Result};
 use bot_api::Side::*;
-use market::book::{Resting, StockMarket};
+use market::book::{MakerFill, Resting, StockMarket};
 use net::Brain;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -241,6 +241,7 @@ struct ReleaseFlow {
 struct World {
     measured: Option<AcceptanceFlow>,
     book: StockMarket,
+    fills: Vec<MakerFill>,
     a: Vec<Account>,
     history: Vec<Bar>,
     bar: Bar,

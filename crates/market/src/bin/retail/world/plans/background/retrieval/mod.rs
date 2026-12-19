@@ -8,8 +8,8 @@ pub(super) use trajectory::{Cursor, Decision};
 
 const D: usize = 24;
 const K: usize = 8;
-const CAP: i32 = 384;
-type Key = [i32; D];
+const CAP: i16 = 384;
+type Key = [i16; D];
 type Hit = (i32, usize, i32); // squared distance, stable case index, date
 const EMPTY: Hit = (i32::MAX, usize::MAX, -1);
 
@@ -125,9 +125,26 @@ fn project(x: &[f32; 176]) -> [f64; D] {
     ]
 }
 
+// Every quantized coordinate is close to zero. In the binade [2^52,2^53)
+// adjacent f64s are one unit apart, so a single addition rounds to the
+// nearest integer (ties to even) even on targets without a rounding opcode.
+// Clamp first to keep both signs inside that interval. No fast-math flags.
+#[inline]
+fn quantize(value: f64, limit: i16) -> f64 {
+    const BIAS: f64 = 1.5 * (1u64 << 52) as f64;
+    let cap = f64::from(limit);
+    (value.clamp(-cap, cap) + BIAS) - BIAS
+}
+
 fn distance(a: &Key, b: &Key) -> i32 {
-    // Inputs are bounded. Even 24 * (2 * 384)^2 fits i32.
-    a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum()
+    // A difference fits i16. Widen before squaring (24 * 768^2 fits i32).
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| {
+            let d = i32::from(x - y);
+            d * d
+        })
+        .sum()
 }
 
 fn insert<const N: usize>(best: &mut [Hit; N], hit: Hit) {
@@ -148,11 +165,7 @@ fn insert<const N: usize>(best: &mut [Hit; N], hit: Hit) {
 impl Head {
     fn key(&self, x: &[f32; 176]) -> Key {
         let y = project(x);
-        std::array::from_fn(|j| {
-            ((y[j] - self.center[j]) * self.multiplier[j])
-                .round_ties_even()
-                .clamp(-384., 384.) as i32
-        })
+        std::array::from_fn(|j| quantize((y[j] - self.center[j]) * self.multiplier[j], CAP) as i16)
     }
 
     fn find<const N: usize>(&self, key: &Key) -> [Hit; N] {
@@ -466,6 +479,22 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn bounded_rounding_preserves_every_halfway_case_and_both_neighbors() {
+        for limit in [120, CAP] {
+            for n in -limit - 1..=limit {
+                let tie = f64::from(n) + 0.5;
+                for x in [tie.next_down(), tie, tie.next_up(), f64::from(n)] {
+                    let cap = f64::from(limit);
+                    assert_eq!(quantize(x, limit), x.round_ties_even().clamp(-cap, cap));
+                }
+            }
+            assert_eq!(quantize(f64::INFINITY, limit), f64::from(limit));
+            assert_eq!(quantize(f64::NEG_INFINITY, limit), -f64::from(limit));
+        }
+        assert_eq!(distance(&[CAP; D], &[-CAP; D]), 24 * 768 * 768);
     }
 
     #[test]

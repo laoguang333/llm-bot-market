@@ -5,6 +5,7 @@ impl World {
     pub(super) fn new(seed: u64) -> Self {
         Self {
             measured: None,
+            fills: Vec::new(),
             book: StockMarket::new(START, 1),
             a: vec![Account::default(); N + 1],
             history: vec![Bar::new(START)],
@@ -34,6 +35,7 @@ impl World {
         history.extend_from_slice(&self.history);
         Self {
             measured: None,
+            fills: Vec::new(),
             book,
             a: self.a.clone(),
             history,
@@ -103,14 +105,16 @@ impl World {
         let mut left = n.abs();
         let before_order = self.a[i].pos;
         let mut prior = self.book.last;
-        for f in self.book.take(
+        self.book.take_into(
             side,
             Some(limit),
             left,
             i as u32,
             self.clock as u32,
-            &mut |_, q| q,
-        ) {
+            |_, q| q,
+            &mut self.fills,
+        );
+        for f in &self.fills {
             let maker = f.account as usize;
             assert_ne!(maker, i);
             if let Some(flow) = &mut self.measured {

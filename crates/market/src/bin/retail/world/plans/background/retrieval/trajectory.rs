@@ -82,20 +82,27 @@ fn encode(lines: &[[f32; 3]; SAMPLES]) -> Curve {
         }
     }
     let scale = scale.map(|s| (s / SAMPLES as f64).sqrt().max(1.));
-    std::array::from_fn(|i| {
-        let value = f64::from(lines[i / 3][i % 3]) * 24. / scale[i % 3];
-        (128. + value.round_ties_even().clamp(-120., 120.)) as u8
-    })
+    let mut curve = [0; BYTES];
+    for (dst, point) in curve.as_chunks_mut::<3>().0.iter_mut().zip(lines) {
+        for j in 0..3 {
+            let value = f64::from(point[j]) * 24. / scale[j];
+            dst[j] = (128. + quantize(value, 120)) as u8;
+        }
+    }
+    curve
 }
 
-fn curve_distance(a: &Curve, b: &[u8]) -> i32 {
-    a.iter()
-        .zip(b)
-        .map(|(&x, &y)| {
-            let d = i32::from(x) - i32::from(y);
-            d * d
-        })
-        .sum()
+fn curve_distance(a: &Curve, b: &Curve) -> i32 {
+    // Independent integer sums let LLVM vectorize without changing the metric.
+    const { assert!(BYTES.is_multiple_of(8)) };
+    let mut sums = [0; 8];
+    for (xs, ys) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0) {
+        for j in 0..8 {
+            let d = i32::from(i16::from(xs[j]) - i16::from(ys[j]));
+            sums[j] += d * d;
+        }
+    }
+    sums.iter().sum()
 }
 
 fn total(compact: i32, curve: i32, mode: HistoryMode) -> i32 {
@@ -185,23 +192,24 @@ impl Head {
     }
 
     fn macd2(&self, q: &Curve, i: usize) -> i32 {
-        curve_distance(q, &self.curves[i * BYTES..(i + 1) * BYTES])
+        curve_distance(q, &self.curves.as_chunks::<BYTES>().0[i])
     }
 
     fn rerank(&self, key: &Key, q: &Curve, mode: HistoryMode, rank: usize) -> ([Hit; WIDTH], i32) {
-        let shortlist = self.find::<WIDTH>(key);
-        let mut best = [EMPTY; WIDTH];
+        // find has already enforced unique dates. Only scores change.
+        let mut best = self.find::<WIDTH>(key);
         let mut original = 0;
-        for (r, (d, i, day)) in shortlist.into_iter().enumerate() {
-            if i == usize::MAX {
+        for (r, hit) in best.iter_mut().enumerate() {
+            if hit.1 == usize::MAX {
                 break;
             }
-            let m = self.macd2(q, i);
+            let m = self.macd2(q, hit.1);
             if r == rank {
                 original = m;
             }
-            insert(&mut best, (total(d, m, mode), i, day));
+            hit.0 = total(hit.0, m, mode);
         }
+        best.sort_unstable();
         (best, original)
     }
 
@@ -314,6 +322,46 @@ mod tests {
         a.reverse();
         assert!(curve_distance(&v, &encode(&a)) > 0);
         assert_eq!(curve_distance(&v, &v), 0);
+    }
+
+    #[test]
+    fn optimized_curves_match_scalar_reference_for_mixed_scales() {
+        let mut rng = ChaCha8Rng::seed_from_u64(24917);
+        for _ in 0..64 {
+            let lines: [[f32; 3]; SAMPLES] = std::array::from_fn(|_| {
+                [
+                    rng.gen_range(-1.0..1.0),
+                    rng.gen_range(-1000.0..1000.0),
+                    rng.gen_range(-70000.0..70000.0),
+                ]
+            });
+            let actual = encode(&lines);
+            for j in 0..3 {
+                let ss = lines
+                    .iter()
+                    .map(|p| f64::from(p[j]) * f64::from(p[j]))
+                    .sum::<f64>();
+                let norm = (ss / SAMPLES as f64).sqrt().max(1.);
+                for i in 0..SAMPLES {
+                    let v = f64::from(lines[i][j]) * 24. / norm;
+                    assert_eq!(
+                        actual[3 * i + j],
+                        (128. + v.round_ties_even().clamp(-120., 120.)) as u8
+                    );
+                }
+            }
+            let other: Curve = std::array::from_fn(|_| rng.gen());
+            let expected = actual
+                .iter()
+                .zip(other)
+                .map(|(&x, y)| (i32::from(x) - i32::from(y)).pow(2))
+                .sum::<i32>();
+            assert_eq!(curve_distance(&actual, &other), expected);
+        }
+        assert_eq!(
+            curve_distance(&[0; BYTES], &[255; BYTES]),
+            BYTES as i32 * 255 * 255
+        );
     }
 
     #[test]
