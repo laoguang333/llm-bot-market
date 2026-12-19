@@ -2,7 +2,9 @@
 
 **[亲自下单](docs/player.md)**　Windows 双击根目录的 [启动模拟盘.cmd](启动模拟盘.cmd)，或运行 `python -B -m tools.trading_world play --open`。开局暂停，买卖直接进入四周期市场的订单簿。可以跟同一起点的无玩家行情比较，也可以从同一盘口重来。
 
-**[试用供需曲线版](启动供需曲线模拟盘.cmd)**　也可以在「新开一局 → 背景执行」里切换。同一种子可以从相同盘口比较。四个周期按价格、时间和实际成交量决定剩余买卖意愿。见[交互回放](docs/retail-curves/index.html)和[五品种实验](docs/retail-curves/results.md)。
+**[试用供需曲线版](启动供需曲线模拟盘.cmd)**　也可以在「新开一局 → 背景执行」里切换。同品种、同种子和相同行为账户设置可从相同盘口比较。四个周期按价格、时间和实际成交量决定剩余买卖意愿。见[交互回放](docs/retail-curves/index.html)和[五品种实验](docs/retail-curves/results.md)。
+
+**[观察韭菜 bot 和操盘 bot](启动行为模拟盘.cmd)**　启动后点「跑到收局」看扣费后的结果，再点「行为复盘」看实际成交。想自己试，可在「新开一局 → 玩家席位」选「亲自下单」。[七种手法、远价随机对照与收线效应](docs/retail-behavior/index.html) · [实验记录](docs/retail-behavior/results.md)
 
 ## Tier 0 · 期货交易世界
 

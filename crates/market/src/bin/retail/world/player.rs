@@ -3,8 +3,25 @@
 use super::*;
 use plans::background::{Agents, Cases, Rule, VolumeClock};
 
+pub(crate) mod experiment;
 #[cfg(test)]
 mod liquidity;
+mod operator;
+use operator::{Auto, Operator, Roles};
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Opening {
+    Plain(Job),
+    WithRoles(SeatSetup),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SeatSetup {
+    job: Job,
+    roles: Roles,
+}
 
 const END: usize = 480 * 120;
 const BAR: usize = 20; // half-second slots per ten-second candle
@@ -15,10 +32,13 @@ const MAX_ADVANCE: usize = 10 * 120;
 enum Command {
     State,
     Reset,
+    Finish,
     Restart {
         seed: u64,
         mode: VolumeClock,
         execution: Option<Rule>,
+        #[serde(default)]
+        roles: Roles,
     },
     Advance {
         steps: usize,
@@ -46,8 +66,10 @@ enum Status {
 }
 
 // Wire fields stay in the same order as the original JSON maps.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Ticket {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tag: Option<&'static str>,
     at: usize,
     filled: i64,
     limit: i64,
@@ -58,7 +80,7 @@ struct Ticket {
     value: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Fill {
     at: usize,
     id: usize,
@@ -92,7 +114,7 @@ impl Participant for Chart {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Player {
     chart: Chart,
     orders: Vec<Ticket>,
@@ -161,6 +183,7 @@ impl Player {
             );
         }
         self.orders.push(Ticket {
+            tag: None,
             at: step + 1,
             signed,
             limit,
@@ -308,7 +331,17 @@ impl<'a> Branch<'a> {
         }
     }
 
-    fn drive(&mut self, mut start: usize, end: usize, actor: &mut impl Participant) -> Result<()> {
+    fn drive(&mut self, start: usize, end: usize, actor: &mut impl Participant) -> Result<()> {
+        self.drive_priced(start, end, actor, &mut ())
+    }
+
+    fn drive_priced(
+        &mut self,
+        mut start: usize,
+        end: usize,
+        actor: &mut impl Participant,
+        quotes: &mut impl clock::QuoteClock,
+    ) -> Result<()> {
         while start < end {
             let minute = start / 120;
             let offset = minute * 120;
@@ -317,7 +350,8 @@ impl<'a> Branch<'a> {
                 .get_or_insert_with(|| self.market.begin_minute(minute, offset));
             debug_assert_eq!(offset + state.half, start);
             let stop = (end - offset).min(120);
-            self.market.advance(state, stop, actor, &mut Stream::Live)?;
+            self.market
+                .advance(state, stop, actor, &mut Stream::Live, quotes)?;
             if stop == 120 {
                 self.market.close_minute(self.minute.take().unwrap())?;
             }
@@ -343,6 +377,7 @@ struct Game<'a> {
     live: Branch<'a>,
     control: Option<Box<Control<'a>>>,
     player: Player,
+    operator: Option<Operator>,
     step: usize,
 }
 
@@ -351,6 +386,10 @@ struct Game<'a> {
 #[derive(Serialize)]
 struct Snapshot<'a> {
     account: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bot: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crowd: Option<Value>,
     asks: Vec<(i64, i64, usize)>,
     bar_from: usize,
     baseline: i64,
@@ -369,9 +408,15 @@ struct Snapshot<'a> {
 }
 
 impl<'a> Game<'a> {
-    fn new(base: &Historical<'a>) -> Self {
+    fn new(base: &Historical<'a>, roles: Roles) -> Self {
+        debug_assert_eq!(base.crowd.is_some(), roles.crowd);
+        let live = Branch::new(base);
+        let w = &base.s.w;
+        let unit = base.s.unit();
+        let operator = Operator::new(roles.operator, base.job, unit, w.book.last);
         Self {
-            live: Branch::new(base),
+            live,
+            operator,
             control: None,
             player: Player {
                 retail: base.job.retail,
@@ -395,7 +440,18 @@ impl<'a> Game<'a> {
         let w = &mut self.live.market.s.w;
         let j = self.live.market.job;
         ensure!(self.step < END, "本局已结束，请选择重来或新局");
+        ensure!(
+            self.operator.is_none() || matches!(cmd, Command::Advance { .. } | Command::Finish),
+            "操盘 bot 正在使用本局账户。请新开手动局再下单"
+        );
         match cmd {
+            Command::Finish => {
+                ensure!(
+                    self.operator.is_some() || (w.a[0].pos == 0 && self.player.open().is_none()),
+                    "手动盘请先平仓并撤销挂单，再快进收局"
+                );
+                Ok(END - self.step)
+            }
             Command::Advance { steps } => {
                 ensure!((1..=MAX_ADVANCE).contains(&steps), "每次最多推进 10 分钟");
                 Ok(steps.min(END - self.step))
@@ -422,28 +478,59 @@ impl<'a> Game<'a> {
         }
     }
 
+    fn drive_live(&mut self, end: usize, horizon: usize) -> Result<()> {
+        self.drive_live_with(end, horizon, &mut ())
+    }
+
+    fn drive_live_with(
+        &mut self,
+        end: usize,
+        horizon: usize,
+        quotes: &mut impl clock::QuoteClock,
+    ) -> Result<()> {
+        if let Some(bot) = &mut self.operator {
+            let job = self.live.market.job;
+            self.live.drive_priced(
+                self.step,
+                end,
+                &mut Auto {
+                    player: &mut self.player,
+                    bot,
+                    job,
+                    end: horizon,
+                },
+                quotes,
+            )?;
+        } else {
+            self.live
+                .drive_priced(self.step, end, &mut self.player, quotes)?;
+        }
+        if end == horizon && self.player.open().is_some() {
+            self.player
+                .cancel(&mut self.live.market.s.w, end, Status::Expired)?;
+        }
+        self.step = end;
+        Ok(())
+    }
+
     fn advance(&mut self, steps: usize) -> Result<()> {
         let end = self.step + steps;
         // A queued ticket is still private to Player until the next slot.
         // Split before the first such slot, even if the order never fills.
         // From then on the control has independent queues, accounts and RNGs.
-        if self.control.is_none() && !self.player.orders.is_empty() {
+        if self.control.is_none() && (self.operator.is_some() || !self.player.orders.is_empty()) {
             self.control = Some(Box::new(Control {
                 branch: self.live.fork(),
                 chart: self.player.chart.clone(),
             }));
         }
-        self.live.drive(self.step, end, &mut self.player)?;
+        let start = self.step;
+        self.drive_live(end, END)?;
         if let Some(control) = &mut self.control {
-            control.branch.drive(self.step, end, &mut control.chart)?;
-        }
-        self.step = end;
-        let w = &mut self.live.market.s.w;
-        if end == END && self.player.open().is_some() {
-            self.player.cancel(w, end, Status::Expired)?;
+            control.branch.drive(start, end, &mut control.chart)?;
         }
         if self.live.market.job.audit {
-            w.audit();
+            self.audit_account()?;
             if let Some(control) = &self.control {
                 control.branch.market.s.w.audit();
                 ensure!(
@@ -453,26 +540,44 @@ impl<'a> Game<'a> {
             } else {
                 ensure!(self.player.orders.is_empty(), "missing player fork");
             }
-            let ledger: i64 = self.player.fills.iter().map(|e| e.signed * e.price).sum();
-            ensure!(
-                self.player.position == w.a[0].pos && ledger == w.a[0].ledger,
-                "player fills disagree with clearing"
-            );
-            let outstanding: i64 = w
-                .book
-                .resting_orders()
-                .filter(|o| o.account == 0)
-                .map(|o| o.qty)
-                .sum();
-            ensure!(
-                self.player.open().map_or(0, |o| o.signed.abs() - o.filled) == outstanding,
-                "player queue mismatch"
-            );
-            ensure!(
-                self.player.chart.candles.len() == end.div_ceil(BAR),
-                "chart cursor mismatch"
-            );
         }
+        Ok(())
+    }
+
+    fn audit_account(&self) -> Result<()> {
+        let w = &self.live.market.s.w;
+        w.audit();
+        if let Some(crowd) = &self.live.market.crowd {
+            crowd.audit(w)?;
+        }
+        let end = self.step;
+        let ledger: i64 = self.player.fills.iter().map(|e| e.signed * e.price).sum();
+        ensure!(
+            self.player.position == w.a[0].pos
+                && ledger == w.a[0].ledger
+                && self.player.traded
+                    == self
+                        .player
+                        .fills
+                        .iter()
+                        .map(|e| e.signed.abs())
+                        .sum::<i64>(),
+            "player fills disagree with clearing"
+        );
+        let outstanding: i64 = w
+            .book
+            .resting_orders()
+            .filter(|o| o.account == 0)
+            .map(|o| o.qty)
+            .sum();
+        ensure!(
+            self.player.open().map_or(0, |o| o.signed.abs() - o.filled) == outstanding,
+            "player queue mismatch"
+        );
+        ensure!(
+            self.player.chart.candles.len() == end.div_ceil(BAR),
+            "chart cursor mismatch"
+        );
         Ok(())
     }
 
@@ -483,8 +588,25 @@ impl<'a> Game<'a> {
             Some(c) => (c.branch.market.s.w.book.last, &c.chart),
             None => (w.book.last, &p.chart),
         };
+        // Never reveal private crowd motives during play.
+        let crowd = self
+            .live
+            .market
+            .crowd
+            .as_ref()
+            .filter(|_| self.step == END)
+            .map(|c| {
+                let live = c.report(w);
+                let idle = self.control.as_ref().and_then(|b| {
+                    let market = &b.branch.market;
+                    market.crowd.as_ref().map(|c| c.report(&market.s.w))
+                });
+                json!({"live":live,"idle":idle.as_ref().unwrap_or(&live)})
+            });
         Ok(serde_json::to_string(&Snapshot {
             account: p.account(w, self.live.market.job),
+            bot: self.operator.as_ref().map(Operator::status),
+            crowd,
             asks: w.book.price_levels(Sell).take(10).collect(),
             bar_from: from.bar,
             baseline,
@@ -507,42 +629,47 @@ impl<'a> Game<'a> {
 /// invalid user input as recoverable, but never continue a failed simulation.
 pub(crate) fn run(root: &Path, code: &str, dir: &Path) -> Result<()> {
     let mut lines = io::stdin().lock().lines();
-    let j: Job = serde_json::from_str(
+    let opening: Opening = serde_json::from_str(
         &lines
             .next()
             .ok_or_else(|| anyhow::anyhow!("missing player job"))??,
     )?;
+    let (j, mut roles) = match opening {
+        Opening::Plain(job) => (job, Roles::default()),
+        Opening::WithRoles(s) => (s.job, s.roles),
+    };
     ensure!(
         j.warm >= 4680 && j.warm.is_multiple_of(30) && j.retail >= N && !j.paired,
         "invalid player job"
     );
     let (m, activity) = load_models(root, code)?;
     let cases = Cases::load(dir, code)?;
-    let prepare = |job| -> Result<_> {
+    let prepare = |job, crowd| -> Result<_> {
         let bg = Agents::historical(&cases, job)?;
         let mut warm = Chart::default();
-        let base = Market::warm(&m, &activity, job, bg, &mut warm)?;
+        let base = Market::warm_accounts(&m, &activity, job, bg, &mut warm, crowd)?;
         Ok((base, warm))
     };
     // Keep only pristine openings. Active games always trade on a fork,
     // so returning to a recent seed cannot resurrect a position or order.
     const PREVIOUS_OPENINGS: usize = 3;
     let mut previous: VecDeque<(Historical<'_>, Chart)> = VecDeque::new();
-    let (mut base, mut warm) = prepare(j)?;
-    let mut game = Game::new(&base);
+    let (mut base, mut warm) = prepare(j, roles.crowd)?;
+    let mut game = Game::new(&base, roles);
     println!("{}", game.snapshot(Cursor::default(), Some(&warm))?);
     for line in lines {
         let line = line?;
         let reply = match serde_json::from_str::<Command>(&line) {
             Ok(Command::State) => game.snapshot(Cursor::default(), Some(&warm))?,
             Ok(Command::Reset) => {
-                game = Game::new(&base);
+                game = Game::new(&base, roles);
                 game.snapshot(Cursor::default(), Some(&warm))?
             }
             Ok(Command::Restart {
                 seed,
                 mode,
                 execution,
+                roles: next_roles,
             }) => {
                 // Old clients omit execution and keep the worker's current rule.
                 // Desk presets share the complete Recover warm-up; no live
@@ -566,12 +693,16 @@ pub(crate) fn run(root: &Path, code: &str, dir: &Path) -> Result<()> {
                         execution: execution.or(base.job.execution),
                         ..base.job
                     };
-                    if seed != base.job.seed {
-                        let (next, chart) =
-                            match previous.iter().position(|(m, _)| m.job.seed == seed) {
-                                Some(i) => previous.remove(i).unwrap(),
-                                None => prepare(job)?,
-                            };
+                    // Crowd members must trade throughout warm-up. A
+                    // matching seed alone cannot identify an opening.
+                    let same = |m: &Historical<'_>| {
+                        m.job.seed == seed && m.crowd.is_some() == next_roles.crowd
+                    };
+                    if !same(&base) {
+                        let (next, chart) = match previous.iter().position(|(m, _)| same(m)) {
+                            Some(i) => previous.remove(i).unwrap(),
+                            None => prepare(job, next_roles.crowd)?,
+                        };
                         previous.push_front((
                             std::mem::replace(&mut base, next),
                             std::mem::replace(&mut warm, chart),
@@ -579,9 +710,10 @@ pub(crate) fn run(root: &Path, code: &str, dir: &Path) -> Result<()> {
                         previous.truncate(PREVIOUS_OPENINGS);
                     }
                     if job != base.job && !base.try_configure_opening(&cases, job)? {
-                        (base, warm) = prepare(job)?;
+                        (base, warm) = prepare(job, next_roles.crowd)?;
                     }
-                    game = Game::new(&base);
+                    roles = next_roles;
+                    game = Game::new(&base, roles);
                     game.snapshot(Cursor::default(), Some(&warm))?
                 }
             }

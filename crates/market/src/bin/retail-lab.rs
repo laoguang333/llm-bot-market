@@ -8,6 +8,9 @@ use std::path::Path;
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     match args.as_slice() {
+        [_, cmd, root, code, book] if cmd == "behavior" => {
+            world::player::experiment::run(Path::new(root), code, Path::new(book))
+        }
         [_, cmd, root, code, book] if cmd == "player" => {
             world::player::run(Path::new(root), code, Path::new(book))
         }
@@ -16,6 +19,9 @@ fn main() -> Result<()> {
         }
         [_, cmd, root, code] if matches!(cmd.as_str(), "plans" | "horizons") => {
             world::run(Path::new(root), code, cmd == "plans", None)
+        }
+        [_, cmd, ..] if cmd == "behavior" => {
+            bail!("usage: retail-lab behavior MODEL_DIR PRODUCT CASE_DIR")
         }
         [_, cmd, ..] if cmd == "player" => {
             bail!("usage: retail-lab player MODEL_DIR PRODUCT CASE_DIR")

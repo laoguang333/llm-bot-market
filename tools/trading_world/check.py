@@ -44,9 +44,11 @@ def main(argv=None):
         "unittest",
         "tools.trading_world.test_player",
         "tools.trading_world.test_bench",
+        "tools.trading_world.test_behavior",
     )
     if args.research:
         run("node", "--test", "tools/trading_world/liquidity/curves.test.js")
+        run("node", "--test", "docs/retail-behavior/report.test.js")
         for key in ["OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"]:
             env[key] = "1"
         env["PYTHONPATH"] = os.pathsep.join(

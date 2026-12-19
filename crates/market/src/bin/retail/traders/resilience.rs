@@ -29,6 +29,10 @@ pub(super) fn bucket(account: usize, salt: u32) -> u32 {
     x ^ (x >> 16)
 }
 
+pub(super) fn live_bucket(i: usize, pct: u32) -> bool {
+    pct > 0 && bucket(i, 17) % 100 < pct
+}
+
 impl Settings {
     pub(super) fn validate(self) -> Result<()> {
         if let Some(plan) = self.flow {
@@ -53,7 +57,7 @@ impl Settings {
     }
 
     pub(super) fn live(self, i: usize) -> bool {
-        self.live_pct > 0 && bucket(i, 17) % 100 < self.live_pct
+        live_bucket(i, self.live_pct)
     }
 
     pub(super) fn uses_gap(self) -> bool {

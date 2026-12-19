@@ -6,6 +6,7 @@
 
 - 从 [运行与架构](docs/trading-world-engine.md) 进入。市场时钟见 `crates/market/src/bin/retail/world/`，场景参数见 `tools/trading_world/scenario.py`。手动盘和实验共用市场规则与撮合，保持历史命令和报告可复现。
 - 调整交易世界后运行 `python -B -m tools.trading_world check`。涉及行情生成、分支或账户时，用 `--audit` 复验成交和无玩家路径。高成本审计只在显式开启时执行。
+- [行为模拟盘](docs/player.md#观察韭菜-bot-和操盘-bot)支持手动与自动玩家。[行为实验](docs/retail-behavior/results.md)包含同仓对照、收线与普通账户报价研究。开局复用要匹配行为账户开关，操盘策略只看公开行情与自身账户。
 - 性能改动用 `python -B -m tools.trading_world bench` 比较 release 版本。保留真实决策频率、四周期独立收线、盘中已定计划和账户私有状态。纯性能改动应能复现同场景的输出。
 
 ## 交易世界的设计目标

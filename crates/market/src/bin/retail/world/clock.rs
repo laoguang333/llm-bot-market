@@ -56,6 +56,17 @@ pub(super) fn live_fraction(lo: u32, hi: u32, unit: i64, open: i64, older: i64, 
     hi - ((i64::from(hi - lo) * weight + band / 2) / band) as u32
 }
 
+// Offline clock interventions are separated from every participant. The
+// normal market uses a zero-sized implementation, with no reference buffer,
+// per-order flag, dynamic dispatch or additional clock in a live game.
+pub(super) trait QuoteClock {
+    fn observe(&mut self, _at: usize, _before: i64, _after: i64) {}
+    fn reference(&self, _id: usize) -> Option<(i64, u32)> {
+        None
+    }
+}
+impl QuoteClock for () {}
+
 // The order at j * 60_000 / rate belongs to [half * 500, (half + 1) * 500).
 // Rounding down here can expire orders before an earlier decision is made.
 pub(super) fn boundary(half: usize, rate: usize) -> usize {
@@ -77,6 +88,14 @@ pub(super) struct Minute {
     group: usize,
     groups: usize,
     row: Row,
+}
+
+impl Minute {
+    // An offline counterfactual can pin the ordinary limit-order reference
+    // between two slots without touching earlier decisions or expiries.
+    pub(super) fn pin_quotes(&mut self) {
+        self.reference = None;
+    }
 }
 
 impl Participant for Pilot {
@@ -101,13 +120,44 @@ impl<'a, B: Background> Market<'a, B> {
         bg: B,
         participant: &mut impl Participant,
     ) -> Result<Self> {
+        Self::warm_accounts(m, act, j, bg, participant, false)
+    }
+
+    pub(super) fn warm_accounts(
+        m: &'a Model,
+        act: &'a Activity,
+        j: Job,
+        bg: B,
+        participant: &mut impl Participant,
+        crowd: bool,
+    ) -> Result<Self> {
         let mut s = Simulation::new(m, act, j.config()?, &[]);
         let top = bg.setup(&mut s.w);
-        let mut sim = Self { s, bg, job: j, top };
+        let mut sim = Self {
+            s,
+            bg,
+            job: j,
+            top,
+            crowd: None,
+        };
+        if crowd {
+            sim.attach_crowd();
+        }
         // Warming still processes every event and audit. No caller consumes
         // the several thousand research rows generated before time zero.
         sim.minutes(0, j.warm, participant, Stream::Live, |_| {})?;
+        if let Some(crowd) = &mut sim.crowd {
+            crowd.begin_session(&sim.s.w);
+        }
         Ok(sim)
+    }
+    pub(super) fn attach_crowd(&mut self) {
+        self.crowd = Some(Box::new(behavior::Crowd::new(
+            &self.s.w,
+            self.job.retail,
+            self.s.unit(),
+            self.job.audit,
+        )));
     }
     pub(super) fn fork(&self) -> Self {
         Self {
@@ -115,6 +165,7 @@ impl<'a, B: Background> Market<'a, B> {
             bg: self.bg.clone(),
             job: self.job,
             top: self.top,
+            crowd: self.crowd.clone(),
         }
     }
     pub(super) fn play(
@@ -145,7 +196,7 @@ impl<'a, B: Background> Market<'a, B> {
         }
         for minute in start..start + minutes {
             let mut state = self.begin_minute(minute, (minute - start) * 120);
-            self.advance(&mut state, 120, pilot, &mut source)?;
+            self.advance(&mut state, 120, pilot, &mut source, &mut ())?;
             emit(self.close_minute(state)?);
         }
         pilot.finish(&self.s.w);
@@ -218,6 +269,7 @@ impl<'a, B: Background> Market<'a, B> {
         end_half: usize,
         pilot: &mut impl Participant,
         source: &mut Stream<B::Record>,
+        quotes: &mut impl QuoteClock,
     ) -> Result<()> {
         debug_assert!(state.half < end_half && end_half <= 120);
         let s = &mut self.s;
@@ -227,6 +279,8 @@ impl<'a, B: Background> Market<'a, B> {
         for half in state.half..end_half {
             let step = t * 120 + half;
             let at = state.offset + half;
+            let before = s.w.book.last;
+            pilot.prepare(&mut s.w, state.minute * 120 + half)?;
             let vol = s.w.bar.v;
             if let Some((power, typical)) = state.response {
                 if half % 20 == 0 {
@@ -251,6 +305,7 @@ impl<'a, B: Background> Market<'a, B> {
                 group = 0;
             }
             pilot.submit(&mut s.w, state.minute, half);
+            quotes.observe(state.minute * 120 + half, before, s.w.book.last);
             if let Some((lo, hi, unit, older)) = state.reference {
                 s.set_live_fraction(live_fraction(lo, hi, unit, s.w.bar.o, older, s.w.book.last));
             }
@@ -260,7 +315,15 @@ impl<'a, B: Background> Market<'a, B> {
             for j in boundary(half, rate)..boundary(half + 1, rate) {
                 let now = t * 60000 + j * 60000 / rate;
                 s.expire::<false>(now);
-                s.decide::<false>(now);
+                if let Some(crowd) = &mut self.crowd {
+                    s.decide_with::<false>(
+                        now,
+                        |w, id, draw| crowd.decide(w, id, draw),
+                        |id| quotes.reference(id),
+                    );
+                } else {
+                    s.decide_with::<false>(now, |_, _, _| None, |id| quotes.reference(id));
+                }
                 // Several maker groups can share a slot on a quiet tape.
                 while group < groups && j == base + (2 * group + 1) * span / (2 * groups) {
                     s.quote_group(group);
@@ -309,6 +372,9 @@ impl<'a, B: Background> Market<'a, B> {
                 }
             }
             self.bg.observe(w, row, step, end, (w.bar.v - vol, last))?;
+            if let Some(crowd) = &mut self.crowd {
+                crowd.observe(w);
+            }
             pilot.observe(w, state.minute * 120 + half);
             w.book.tape.clear();
         }
@@ -342,6 +408,9 @@ impl<'a, B: Background> Market<'a, B> {
         }
         if self.job.audit {
             w.audit();
+            if let Some(crowd) = &self.crowd {
+                crowd.audit(w)?;
+            }
             let ordinary: i64 = w.a[1..=s.config.population].iter().map(|a| a.pos).sum();
             ensure!(
                 ordinary + row.scalper_pos + row.background_pos.iter().sum::<i64>() + w.a[0].pos

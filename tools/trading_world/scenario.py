@@ -18,6 +18,17 @@ SCALE = json.loads((ROOT / "docs/retail-acceptance/scale.json").read_text("utf8"
 CODES = tuple(SCALE)
 MODES = ("parent", "quantile", "rolling")
 EXECUTIONS = ("tasks", "curve")
+OPERATORS = (
+    "manual",
+    "random",
+    "wait",
+    "push",
+    "follow",
+    "fade",
+    "ambush",
+    "nudge",
+    "far_random",
+)
 WARM_MINUTES = 30 * 156
 FUNDING = 1.05
 DOSE = 1
@@ -148,14 +159,27 @@ class Scenario:
     seed: int = 111001
     mode: str = "parent"
     execution: str = "tasks"
+    crowd: bool = False
+    operator: str = "manual"
 
     def __post_init__(self):
         if self.code not in CODES or self.mode not in MODES:
             raise ValueError("未知的品种或成交量方案")
         if self.execution not in EXECUTIONS:
             raise ValueError("未知的背景执行方案")
+        if type(self.crowd) is not bool or self.operator not in OPERATORS:
+            raise ValueError("未知的账户或操盘方案")
         if type(self.seed) is not int or not 1 <= self.seed <= 2**31 - 1:
             raise ValueError("种子须为 1 到 2147483647 的整数")
+
+    def roles(self):
+        if self.crowd or self.operator != "manual":
+            return {"roles": {"crowd": self.crowd, "operator": self.operator}}
+        return {}
+
+    def opening(self, audit=False):
+        job = self.job(audit)
+        return {"job": job, **self.roles()} if self.roles() else job
 
     def job(self, audit=False):
         args = SimpleNamespace(

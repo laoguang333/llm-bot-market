@@ -8,12 +8,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "command",
-        choices=["play", "check", "bench"],
-        help="play opens the local desk, check validates the world, bench compares release binaries",
+        choices=["play", "check", "bench", "behavior"],
+        help="play opens the local desk, check validates the world, bench compares release binaries, behavior runs the operator study",
     )
     args = parser.parse_args(sys.argv[1:2])
     if args.command == "play":
         from .player import main as run
+    elif args.command == "behavior":
+        from .behavior import main as run
     elif args.command == "check":
         from .check import main as run
     else:

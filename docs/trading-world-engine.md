@@ -1,6 +1,6 @@
 # 交易世界的运行与架构
 
-[Tier 0 设计](trading-world.md) · [玩家手册](player.md) · [供需曲线实验](retail-curves/results.md) · [大单冲击与补单研究](retail-liquidity/results.md) · [性能实测](trading-world-performance.md) · [四周期实验](retail-cohorts/results.md)
+[Tier 0 设计](trading-world.md) · [玩家手册](player.md) · [行为与收线实验](retail-behavior/results.md) · [供需曲线实验](retail-curves/results.md) · [大单冲击与补单研究](retail-liquidity/results.md) · [性能实测](trading-world-performance.md) · [四周期实验](retail-cohorts/results.md)
 
 这里维护期货交易世界。玩家要能亲自试一种手法，研究脚本要能在同样的市场条件下复验它。股票对抗和斗兽仍有各自的程序与规则。
 
@@ -12,6 +12,8 @@
 |---|---|
 | 开局 | `python -B -m tools.trading_world play --open` |
 | 供需曲线实验 | `python -B -m tools.trading_world play --execution curve --port 0 --open` 或 [独立启动器](../启动供需曲线模拟盘.cmd) |
+| 行为模拟盘 | `python -B -m tools.trading_world play --execution curve --crowd --operator ambush --port 0 --open` 或 [独立启动器](../启动行为模拟盘.cmd) |
+| 同仓对照实验 | `python -B -m tools.trading_world behavior --codes p --seed 111001 --pairs 12 --out target/behavior-p`，每种角色组合独立撮合 |
 | 基础检查 | `python -B -m tools.trading_world check`，运行订单簿、市场、玩家桥接与图表测试，需要 Node.js |
 | 行情与账本复验 | `python -B -m tools.trading_world check --audit`，构建 release 并检查五个品种 |
 | 研究脚本 | `python -B -m tools.trading_world check --research`，另测特征、检索、计划、执行与评分，需安装研究依赖 |
@@ -32,19 +34,26 @@
 | 位置 | 责任 |
 |---|---|
 | [本机服务](../tools/trading_world/player.py) · [页面](../tools/player) | 校验场景和页面版本，向 Rust 提交命令，显示账户、盘口与已发生的行情。旧入口 `tools/neural/player.py` 仍可用。 |
-| [Rust 入口](../crates/market/src/bin/retail-lab.rs) · [配置](../crates/market/src/bin/retail/world/config.rs) | 分发 `player`、`plans`、`horizons` 和历史命令，在建局前检查参数及其组合。 |
+| [Rust 入口](../crates/market/src/bin/retail-lab.rs) · [配置](../crates/market/src/bin/retail/world/config.rs) | 分发 `player`、`behavior`、`plans`、`horizons` 和历史命令，在建局前检查参数及其组合。 |
 | [市场时钟](../crates/market/src/bin/retail/world/clock.rs) | 唯一的半秒推进顺序。负责订单到期、普通交易者决策、做市组轮换和收线。批量跑整分钟，手动盘能停在分钟内。 |
 | [背景计划](../crates/market/src/bin/retail/world/plans/background) | [检索](../crates/market/src/bin/retail/world/plans/background/retrieval)选择历史案例，[日历](../crates/market/src/bin/retail/world/plans/background/calendar.rs)提供成交量节奏，[计划](../crates/market/src/bin/retail/world/plans/background/schedule.rs)冻结额度与价界，[执行](../crates/market/src/bin/retail/world/plans/background/execution.rs)处理子单和排队，[任务](../crates/market/src/bin/retail/world/plans/background/tasks.rs)结算履约与价格。 |
-| [交易者](../crates/market/src/bin/retail/traders/mod.rs) · [决策](../crates/market/src/bin/retail/traders/decision.rs) · [账户行为与做市](../crates/market/src/bin/retail/traders/flow.rs) | 普通交易者和做市组的决策、个人状态与到期队列。新行为要能解释哪类账户在什么条件下开仓、平仓或停止。完整韭菜 bot 体系仍待建设。 |
+| [交易者](../crates/market/src/bin/retail/traders/mod.rs) · [决策](../crates/market/src/bin/retail/traders/decision.rs) · [账户行为与做市](../crates/market/src/bin/retail/traders/flow.rs) | 普通交易者和做市组的决策、个人状态与到期队列。新行为要能解释哪类账户在什么条件下开仓、平仓或停止。开启[行为账户](../crates/market/src/bin/retail/world/behavior)后，部分席位使用自己的成本和延迟信号，复用原有撤单和到期队列。 |
 | [玩家](../crates/market/src/bin/retail/world/player.rs) · [实验](../crates/market/src/bin/retail/world/experiments.rs) | 玩家和实验交易员共用 0 号席位。实验可从相同起点更换操作与背景策略。 |
+| [操盘 bot](../crates/market/src/bin/retail/world/player/operator.rs) · [离线对照](../crates/market/src/bin/retail/world/player/experiment.rs) | 自动玩家共用手动盘的委托入口。定时压力实验、报价错峰和同仓分支只用于研究。 |
 | [账户与行情](../crates/market/src/bin/retail/mod.rs) · [撮合](../crates/market/src/book.rs) · [结算](../crates/market/src/bin/retail/clearing.rs) | 按价格、时间优先撮合，逐笔记录双方持仓和账本。实际成交带是玩家成交、行情和计划履约的共同依据。 |
 
 ## 一笔订单怎样影响市场
 
 1. 开局预热 4,680 分钟。每个周期只读自己已收线的历史。10 秒、1 分、5 分、30 分四组独立运作，在同一时刻需要重搜时先定大周期候选，再处理子周期。历史案例提供意愿和执行节奏。
-2. 每半秒先处理到期与背景计划，再提交玩家或实验交易员的指令，随后按原有时刻处理普通交易者和做市组。执行器可在预设条件内撤挂、等待、追价。盘中冲击不能改写本周期已定的计划。
+2. 每半秒先给自动玩家处理上一时隙后的观察与撤单机会。随后处理到期与背景计划，再提交玩家或实验交易员的指令，随后按原有时刻处理普通交易者和做市组。执行器可在预设条件内撤挂、等待、追价。盘中冲击不能改写本周期已定的计划。
 3. 撮合生成成交。背景组和玩家在本时隙结束前各自读取同一份成交带。图表使用实成交手数，普通交易者的历史成交量另按人口规模归一化。每个周期收线后才能用新行情决定续用或更换案例。
-4. 盘中暂停保留未完成的分钟、委托队列、随机数位置与任务进度。第一笔有效委托提交前才复制市场和未完成的分钟。随后对照路径独立推进，不接收玩家指令。比较时按同一模拟时间看两条路径，区分未实现收益、实际退出和净收益。
+4. 盘中暂停保留未完成的分钟、委托队列、随机数位置与任务进度。手动盘在第一笔有效委托前复制市场和未完成的分钟。自动盘从第一步就分出无玩家对照。随后对照路径独立推进，不接收玩家指令。比较时按同一模拟时间看两条路径，区分未实现收益、实际退出和净收益。
+
+## 行为账户与玩家席位
+
+`Scenario.opening()` 在基础任务外传递 `crowd` 和 `operator`。旧手动场景保留原始任务格式。行为账户在预热的第一步就参与市场，进入可玩时段时只清空本局统计。仓位、成本、手续费、冷却、观察历史和未完成的订单都要继承。更换行为开关会换开局。品种、种子与开关相同时，更换玩家席位使用同一份预热状态。
+
+自动与手动玩家互斥。策略只能获得自己的仓位及均价、公开最优报价和滚动信号。决策时刻由独立随机序列控制。最后两分钟只允许自动玩家减仓。期末有余仓时，报告盯市和余量，不能计入已退出收益。账户动机统计只在收局后返回。专门的 `--audit` 模式才会独立重放行为账户账本、校验触发条件并收集审计样本。
 
 ## 检索怎样减少重复计算
 
@@ -55,7 +64,7 @@
 ## 开局可以复用到哪里
 
 - 同一品种的只读案例库随工作进程保留。同局重来从原始开局分出市场。同种子切换量能方案或背景执行规则保留预热期的窗口、收线位置和随机序列，丢弃旧局的玩家操作。
-- 每个品种另存最近三个种子的原始开局。若没有命中或开局配置不相容，按新参数重新预热。
+- 每个品种另存最近三个种子与行为账户开关组合的原始开局。若没有命中或开局配置不相容，按新参数重新预热。
 - 本机服务最多保留两个品种的工作进程。换品种时先准备新开局，再将原品种重置并留待复用。返回时按请求的种子和量能方案重开。若空闲进程已退出，重新加载该品种。缓存里没有玩家的盘中状态。
 - [批量分支](../crates/market/src/bin/retail/world/plans/background/matrix.rs)只允许共享完全相容的预热期。4,680 分钟处四周期同时收线，预热时干预席位一直空闲，正反向冲击才可以复用同一开局。修改普通交易者配置、种子、预热长度等条件会阻止共享。
 - [实验脚本](../tools/neural/cohort_run.py)按可共享条件分组，Rust 逐项复核，随后各组独立生成计划和成交。每个方向仍然单独出文件。传入 `--separate` 可逐个方案、逐个方向重新预热，用于验证共享结果。

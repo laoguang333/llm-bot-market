@@ -242,8 +242,13 @@ def compare(reference, trial):
 def saved_signatures(report, scene):
     """A reference may be a full --out report or just its per-scene digests."""
     for group in report["results"]:
-        # Reports written before execution was selectable used the task rule.
-        if {"execution": "tasks", **group["scene"]} == asdict(scene):
+        # Missing switches in archived reports always mean the original desk.
+        if {
+            "execution": "tasks",
+            "crowd": False,
+            "operator": "manual",
+            **group["scene"],
+        } == asdict(scene):
             return group["sha256"]
     raise ValueError(f"no reference for {scene}")
 

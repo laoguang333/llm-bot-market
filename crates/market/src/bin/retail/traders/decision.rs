@@ -6,6 +6,18 @@ impl Simulation<'_> {
     // diagnostics. The four-clock simulation has its own per-minute report
     // and audits. Both paths keep the same orders, expiry queue, and RNG.
     pub(in crate::retail) fn decide<const DIAGNOSTICS: bool>(&mut self, now: usize) {
+        self.decide_with::<DIAGNOSTICS>(now, |_, _, _| None, |_| None);
+    }
+
+    // Take over an existing opportunity only after the usual cancellation
+    // and settlement. None = ordinary policy, Some = replacement, with the
+    // flag indicating whether it left an order on the shared expiry queue.
+    pub(in crate::retail) fn decide_with<const DIAGNOSTICS: bool>(
+        &mut self,
+        now: usize,
+        replace: impl FnOnce(&mut World, usize, [u32; 6]) -> Option<bool>,
+        reference: impl FnOnce(usize) -> Option<(i64, u32)>,
+    ) {
         let w = &mut self.w;
         let m = self.model;
         w.clock += 1;
@@ -25,6 +37,14 @@ impl Simulation<'_> {
         if let Some(state) = &mut self.flow {
             state.settle(i, pos);
         }
+        if let Some(resting) = replace(w, i, r) {
+            if resting {
+                self.queue
+                    .push_back((now + self.config.life_seconds * 1000, w.seq));
+            }
+            return;
+        }
+        let a = &mut w.a[i];
         let cap = ((40000 + last * pos - a.ledger) / (last / 10).max(1)).clamp(0, 36);
         if pos.abs() > cap {
             // Diagnostic branch only. Over-limit shorts remain barred from taking risk.
@@ -258,7 +278,15 @@ impl Simulation<'_> {
         } else {
             let live = self.config.quote_at_live_trade
                 || matches!(self.config.acceptance, Some(PulseStudy::Resilience { resilience }) if resilience.live(i));
-            let anchor = if m.lines.is_some() && !live {
+            let anchor = if let Some((close, pct)) = reference(i) {
+                // Offline quote timing study. Keep the same stable live
+                // bucket as the ordinary rule and replace only its inputs.
+                if resilience::live_bucket(i, pct) {
+                    last
+                } else {
+                    close
+                }
+            } else if m.lines.is_some() && !live {
                 self.signals.lines[phase].last_close()
             } else {
                 last

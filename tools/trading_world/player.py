@@ -17,7 +17,17 @@ from pathlib import Path
 
 from tools.build_release import windows_build_budget
 
-from .scenario import BIN, BOOK, CODES, EXECUTIONS, MODELS, MODES, ROOT, Scenario
+from .scenario import (
+    BIN,
+    BOOK,
+    CODES,
+    EXECUTIONS,
+    MODELS,
+    MODES,
+    OPERATORS,
+    ROOT,
+    Scenario,
+)
 
 UI = ROOT / "tools/player"
 HOST = "127.0.0.1"
@@ -126,7 +136,7 @@ class Desk:
 
         worker = Worker(self.binary, scenario)
         try:
-            return worker, worker.snapshot(scenario.job(self.audit))
+            return worker, worker.snapshot(scenario.opening(self.audit))
         except Exception:
             worker.close()
             raise
@@ -137,6 +147,7 @@ class Desk:
             "seed": scenario.seed,
             "mode": scenario.mode,
             "execution": scenario.execution,
+            **scenario.roles(),
         }
         if self.worker and self.scenario.code == scenario.code:
             state = self.worker.snapshot(restart)
@@ -181,12 +192,14 @@ class Desk:
                         cmd.get("seed"),
                         cmd.get("mode"),
                         cmd.get("execution", self.scenario.execution),
+                        cmd.get("crowd", self.scenario.crowd),
+                        cmd.get("operator", self.scenario.operator),
                     )
                     state = self._start(scene)
                 elif cmd.get("op") == "reset":
                     state = self.worker.snapshot(cmd)
                     self.version = secrets.token_hex(12)
-                elif cmd.get("op") in ("advance", "order", "close", "cancel"):
+                elif cmd.get("op") in ("advance", "order", "close", "cancel", "finish"):
                     state = self.worker.send(cmd)
                     if "error" in state:
                         return 422, state
@@ -330,6 +343,10 @@ def main(argv=None):
     parser.add_argument("--execution", choices=EXECUTIONS, default=Scenario.execution)
     parser.add_argument("--seed", type=int, default=Scenario.seed)
     parser.add_argument(
+        "--crowd", action="store_true", help="Enable behavioral accounts"
+    )
+    parser.add_argument("--operator", choices=OPERATORS, default=Scenario.operator)
+    parser.add_argument(
         "--open", action="store_true", help="Open the local desk in your browser"
     )
     parser.add_argument(
@@ -341,7 +358,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("invalid port")
-    scene = Scenario(args.code, args.seed, args.mode, args.execution)
+    scene = Scenario(
+        args.code, args.seed, args.mode, args.execution, args.crowd, args.operator
+    )
     if args.port and already_running(args.port):
         url = f"http://{HOST}:{args.port}/"
         print("模拟盘已在运行", url)

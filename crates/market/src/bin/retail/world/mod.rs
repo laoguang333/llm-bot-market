@@ -16,6 +16,7 @@ use std::{
     path::Path,
 };
 
+mod behavior;
 mod clock;
 mod config;
 mod experiments;
@@ -41,6 +42,7 @@ struct Market<'a, B> {
     bg: B,
     job: Job,
     top: Inside,
+    crowd: Option<Box<behavior::Crowd>>,
 }
 #[derive(Clone, Default, Serialize)]
 struct Row {
@@ -74,6 +76,10 @@ enum Stream<'a, R> {
     Relative(&'a [R]),
 }
 trait Participant {
+    // Between slots, before expiry, background submission or a new fill.
+    fn prepare(&mut self, _w: &mut World, _step: usize) -> Result<()> {
+        Ok(())
+    }
     fn submit(&mut self, _w: &mut World, _minute: usize, _half: usize) {}
     fn observe(&mut self, _w: &World, _step: usize) {}
     fn finish(&mut self, _w: &World) {}

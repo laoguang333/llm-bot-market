@@ -92,12 +92,27 @@
     </section>
     <aside class="box">
       <div class="book">
-        <div class="heading"><h2>五档盘口</h2><span class="muted">点选价格挂单</span><span id="spread"></span></div>
+        <div class="heading"><h2>五档盘口</h2><span class="muted" id="book-hint">点选价格挂单</span><span id="spread"></span></div>
         <div class="level titles"><span>档位</span><span>价格</span><span>手数</span><span title="从同侧一档到该价位的可见总挂量，包含自己的挂单">累计</span></div>
         <div id="asks"></div>
         <div id="bids"></div>
       </div>
-      <div class="ticket">
+      <div class="ticket" id="auto-ticket" hidden>
+        <div class="heading"><h2 id="bot-name"></h2><span id="bot-stage"></span></div>
+        <p id="bot-rule"></p>
+        <div class="bot-score">
+          <div>已平回合净收益<b id="bot-net"></b></div>
+          <div>盈利 / 已平回合<b id="bot-rounds"></b></div>
+          <div>最大回撤<b id="bot-drawdown"></b></div>
+          <div>最近委托<b id="bot-last"></b></div>
+        </div>
+        <p id="bot-note" role="status"></p>
+        <div class="actions" id="bot-buttons">
+          <button data-step="1200">+10 分</button>
+          <button id="finish" class="primary">跑到收局</button>
+        </div>
+      </div>
+      <div class="ticket" id="manual-ticket">
         <div class="heading"><h2>下单</h2><span class="muted">提交后推进 0.5 秒</span></div>
         <div class="segmented" id="type" role="group" aria-label="委托方式">
           <button data-rest="0" aria-pressed="true" title="立即成交，剩余撤销">对手价 IOC</button>
@@ -149,7 +164,10 @@
           <button data-tab="fills" aria-pressed="false">成交 <span id="fill-count">0</span></button>
           <button data-tab="wallet" aria-pressed="false">账户明细</button>
         </div>
-        <button id="export" title="下载本局全部委托、逐笔成交及两条 10 秒行情">导出本局 ↓</button>
+        <div id="report-actions">
+          <button id="review" hidden>行为复盘</button>
+          <button id="export" title="下载本局全部委托、逐笔成交及两条 10 秒行情">导出本局 ↓</button>
+        </div>
       </div>
       <div id="log"></div>
     </section>
@@ -178,21 +196,62 @@
         <option value="curve">实验 · 供需曲线</option>
       </select>
     </label>
+    <label>普通交易者
+      <select id="crowd">
+        <option value="off">原有账户规则</option>
+        <option value="on">20% 账户使用韭菜 bot</option>
+      </select>
+    </label>
+    <label>玩家席位
+      <select id="operator">
+        <option value="manual">亲自下单</option>
+        <option value="ambush">操盘 bot · 远价承接</option>
+        <option value="nudge">操盘 bot · 承接后小推</option>
+        <option value="fade">操盘 bot · 一档承接</option>
+        <option value="wait">操盘 bot · 建仓等待</option>
+        <option value="push">操盘 bot · 建仓试推</option>
+        <option value="follow">操盘 bot · 顺势追单</option>
+        <option value="random">操盘 bot · 一档随机</option>
+        <option value="far_random">操盘 bot · 远价随机</option>
+      </select>
+    </label>
     <label for="seed">开局种子</label>
     <div class="seed-field"><input id="seed" type="number" required min="1" max="2147483647"><button id="random" type="button">随机</button></div>
-    <p>同品种、同种子的两种执行方案共用开局盘口。供需曲线为实验版。开局会清空记录，需要留存时请先导出。</p>
+    <p>固定品种、种子和行为账户设置，切换操盘方式可复用开局。韭菜 bot 从预热期就参与交易，开关会改变开局盘口。开局会清空记录，请先导出需要留存的内容。</p>
     <footer><button type="button" data-dismiss>取消</button><button class="primary">开始新局</button></footer>
   </form>
+</dialog>
+<dialog id="recap" aria-labelledby="review-title">
+  <h2 id="review-title">韭菜 bot · 收局复盘</h2>
+  <p id="review-intro"></p>
+  <div class="recap-table"><table>
+    <thead><tr><th>行为来源</th><th>本局买入</th><th>本局卖出</th><th>净买量变化</th><th>与玩家成交</th></tr></thead>
+    <tbody id="behavior-rows"></tbody>
+  </table></div>
+  <p>单位为手。净买量变化等于本局买卖差减去无玩家盘的买卖差。亏损止损中，买入是空头回补，卖出是多头离场。成交按下单时的动机归类。直接与玩家成交的数量已计入本局买卖。两条路径会逐渐分化，整局差值包含后续行情的连锁变化。</p>
+  <p id="review-summary"></p>
+  <details id="receipts" hidden>
+    <summary>查看行为账户成交样本</summary>
+    <p>审计模式按下单动机、方向各取一个主动成交样本，优先展示与玩家直接成交的记录。时间可定位到本局 K 线。</p>
+    <label for="receipt-select">账户与委托</label>
+    <select id="receipt-select"></select>
+    <p id="receipt-detail" aria-live="polite"></p>
+    <button id="receipt-locate">定位这笔成交</button>
+  </details>
+  <footer><button class="primary" data-dismiss>返回复盘图</button></footer>
 </dialog>
 <dialog id="guide">
   <h2>在同一个盘口做实验</h2>
   <p>开局暂停，左侧负时间表示开局前。按空格开始或暂停，也可以逐步推进。滚轮缩放，拖动回看，点「最新」恢复跟随。切换周期保留右端观察时点。点委托或成交时间可暂停并定位到所在 K 线，回看时下单仍按最新盘口。</p>
   <h3>比较两种背景执行</h3>
-  <p>在「新开一局」里保留品种、成交量方案和种子，切换背景执行。供需曲线把部分挂量分到更远的价位。价格越有利，愿意成交的量越大。连续成交会暂时减少展示量。每个周期独立收线后才更新计划。盘口「累计」从同侧一档加到该价位，包含自己的挂单。撮合前报价还会变化。</p>
+  <p>在「新开一局」里保留品种、成交量方案、行为账户设置和种子，切换背景执行。供需曲线把部分挂量分到更远的价位。价格越有利，愿意成交的量越大。连续成交会暂时减少展示量。每个周期独立收线后才更新计划。盘口「累计」从同侧一档加到该价位，包含自己的挂单。撮合前报价还会变化。</p>
+  <h3>韭菜 bot 与操盘 bot</h3>
+  <p>可让五分之一的普通账户根据自己的持仓、成本和延迟行情做决定。开局可选择亲自下单，也可把同一席位交给操盘 bot。两类 bot 都没有收线倒计时。收局后点「行为复盘」对照无玩家盘，查看追涨、回补、止盈等实际成交。</p>
+  <p>操盘 bot 的一回合从开仓到全部平仓，按实际成交扣双边费用。最后两分钟只允许退出。点「跑到收局」会一次撮合完剩余行情。手动盘开启行为账户后可在空仓且无挂单时点「快进复盘」。</p>
   <h3>先试一笔，再看能否退出</h3>
   <p>可以先买 50 手，推进 10 秒后观察与无玩家盘的价差，再点平仓。两边从同一盘口分开，另一边没有你的订单。价差表示两条路径的差异，最后能赚多少要看实际退出成交和费用。</p>
   <p><b>对手价 IOC</b> 按点击时的卖一加滑点买入，或买一减滑点卖出。未成交部分立即撤回。<b>限价挂单</b> 可以点盘口填价，余量排队到成交、撤单或收局。每次委托推进半秒，背景组先行动，成交价和数量可能变化。每次只能挂一笔。</p>
-  <p>买卖先抵销反向仓位，超过部分会反向开仓。平仓按 IOC 和所选滑点尝试退出全部仓位，未成交需再操作。每手单边收 0.5 点，保证金约为成交价的 10%。资金不足仅允许减仓，不自动强平。资金单位为模拟点，非人民币。</p>
+  <p>买卖先抵销反向仓位，超过部分会反向开仓。平仓按 IOC 和所选滑点尝试退出全部仓位，未成交需再操作。每手单边收 0.5 点，保证金约为成交价的 10%。手动盘资金不足仅允许减仓，不自动强平。资金单位为模拟点，非人民币。</p>
   <h3>图表与记录</h3>
   <p>每局 8 小时，收局撤余单，未平仓按最新价估值。红涨绿跌，金色虚线是无玩家盘的收盘价。三角表示实际买卖成交，蓝线为持仓均价。每根 K 线按起始时刻标记，未结束的 K 线仅含已经发生的成交。MACD 基于所选周期的收盘价，参数为 12、26、9。</p>
   <p>自动推进仅在当前页面可见时运行。刷新可重新同步，多个页面共享一局。结束本地服务后本局消失，导出可保留交易和行情记录。</p>

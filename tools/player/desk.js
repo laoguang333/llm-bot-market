@@ -6,6 +6,19 @@
   const modes = {parent:"继承父案例量", quantile:"父案例量分位校正", rolling:"连续时段"};
   const executionNames = {tasks:"分组任务", curve:"供需曲线"};
   const roles = {background:"背景组", retail:"普通交易者", maker:"做市组"};
+  const botRules = {
+    ambush:["远价承接","急涨急跌时在更远的价位等待。只在真实成交后挂反向单，争取赚取回摆。"],
+    nudge:["承接后小推","同样等待远价成交。接到至少 12 手后，尝试两次各 3 手的同向主动单。"],
+    fade:["一档承接","遇到快速单边行情，在反方向的一档排队，等待价格回摆。"],
+    wait:["建仓等待","顺着行情排队建仓。成交至少 18 手后等待五次观察机会，再尝试退出。"],
+    push:["建仓试推","顺势排队建仓。成交至少 18 手后尝试五次各 24 手的主动单，再尝试退出。"],
+    follow:["顺势追单","发现量价信号就主动追单，然后挂反向单退出。"],
+    random:["一档随机","出现同一量价信号后随机选方向，在一档排队建仓，作为对照。"],
+    far_random:["远价随机","出现同一量价信号后随机选方向。沿用远价承接的距离和退出规则。"]
+  };
+  const phases = {scan:"观察",build:"建仓",test:"观察反应",offer:"挂单退出",exit:"主动退出",pause:"等待"};
+  const actions = {reserve:"远价埋单",build:"排队建仓",push:"试推",nudge:"小推",follow:"追单",
+    offer:"挂单退出",exit:"主动退出",finish:"收局减仓",margin:"保证金减仓"};
   const {direction, clock, signed} = Tape;
   const number = new Intl.NumberFormat("en-US", {maximumFractionDigits:2});
   const fmt = n => number.format(Math.abs(n) < 0.005 ? 0 : n);
@@ -107,7 +120,8 @@
       }
       if (data.stopped) {
         blocked = true;
-        const launcher = scene?.execution === "curve" ? "启动供需曲线模拟盘.cmd" : "启动模拟盘.cmd";
+        const launcher = scene?.crowd ? "启动行为模拟盘.cmd" :
+          scene?.execution === "curve" ? "启动供需曲线模拟盘.cmd" : "启动模拟盘.cmd";
         loading(true,"本地服务已结束","下次可以双击项目根目录的「" + launcher + "」重新开始。");
         $("loading").querySelector(".loader").hidden = true;
         return;
@@ -198,6 +212,11 @@
       set(id+"-price",px>0 ? (side===1?"≤ ":"≥ ")+px:"暂无报价");
     }
     $("export").disabled = busy;
+    $("finish").disabled = disabled;
+    $("review").hidden = !scene.crowd || (!!state.bot && !ended());
+    $("review").disabled = busy || blocked || (!ended() && (!!pos || !!pending));
+    $("review").title = ended() ? "对照无玩家盘，查看行为成交" : "平仓并撤单后可快进到收局";
+    set("review", ended() ? "行为复盘" : "快进复盘");
     $("cancel").disabled = disabled || !pending;
     set("cancel",pending?"撤单 " + fmt(Math.abs(pending.signed) - pending.filled) + " 手":"撤单");
     $("close").disabled = disabled || !!pending || !pos || !capPrice(-Math.sign(pos),false);
@@ -232,7 +251,7 @@
         for (let i = 0; i < 5; i++) {
           const b = document.createElement("button");
           b.innerHTML = "<span></span><span></span><span></span><span></span>";
-          b.onclick = () => { setRest(true,Number(b.dataset.px)); };
+          b.onclick = () => { if (!state.bot) setRest(true,Number(b.dataset.px)); };
           list.appendChild(b);
         }
       }
@@ -248,7 +267,9 @@
         button.style.setProperty("--size",(qty*100/max).toFixed(1)+"%");
         button.dataset.px = px;
         button.disabled = !level || ended();
-        button.title = level ? n + " 笔委托，累计 " + fmt(totals[i]) + " 手，点击填入限价 " + px : "无委托";
+        button.setAttribute("aria-disabled", String(button.disabled || !!state.bot));
+        button.title = level ? n + " 笔委托，累计 " + fmt(totals[i]) + " 手" +
+          (state.bot ? "" : "，点击填入限价 " + px) : "无委托";
         title.textContent = (side>0?"买":"卖") + (i+1) + (own?" · 我":"");
         price.textContent = px ?? "—";
         size.textContent = level ? fmt(qty) : "—";
@@ -278,7 +299,8 @@
     const data = state[tab];
     if (!data.length) {
       log.innerHTML = '<div class="empty"><strong>' + (orders?"本局暂无委托":"本局暂无成交") +
-        '</strong>' + (orders ? "点「买入」或「卖出」试一笔，推进 10 秒看看价差。" :
+        '</strong>' + (state.bot ? "开始播放或向前推进，查看操盘 bot 的委托与成交。" :
+          orders ? "点「买入」或「卖出」试一笔，推进 10 秒看看价差。" :
           "挂单排队期间，可以在委托页查看未成交的手数。") + '</div>';
       return;
     }
@@ -294,7 +316,8 @@
       if (orders) {
         const status = item.status;
         const part = item.filled > 0 && item.filled < Math.abs(item.signed);
-        html += '<td class="text">' + (item.rest?"限价":"IOC") + '</td><td>' + item.limit +
+        const tag = actions[item.tag] ? actions[item.tag] + " · " : "";
+        html += '<td class="text">' + tag + (item.rest?"限价":"IOC") + '</td><td>' + item.limit +
           '</td><td>' + fmt(item.filled) + ' / ' + fmt(Math.abs(item.signed)) + '</td><td>' +
           (item.filled ? fmtPrice(item.value / item.filled) : "—") + '</td><td class="text ' +
           (status==="open"?"gold":"") + '">' + (part?"部分成交 · ":"") + statusNames[status] + '</td>';
@@ -309,11 +332,98 @@
     log.innerHTML = html + '</tbody></table>';
   }
 
+  function operatorPanel() {
+    const bot = state.bot, a = state.account;
+    $("manual-ticket").hidden = !!bot;
+    $("auto-ticket").hidden = !bot;
+    set("book-hint", bot ? "含本方挂单" : "点选价格挂单");
+    if (!bot) return;
+    const [name,rule] = botRules[scene.operator];
+    const order = state.orders.at(-1);
+    set("bot-name","操盘 bot · " + name);
+    set("bot-rule",rule);
+    set("bot-stage",ended() ? (a.position ? "未平完" : "已收局") : phases[bot.stage]);
+    set("bot-net",money(bot.closed_net));
+    signColor("bot-net",bot.closed_net);
+    set("bot-rounds",fmt(bot.wins)+" / "+fmt(bot.rounds));
+    set("bot-drawdown",fmt(a.drawdown));
+    set("bot-last",actions[order?.tag] || "尚无委托");
+    $("bot-buttons").hidden = ended();
+    let note = "按空格播放，可暂停逐步观察。最后两分钟只减仓。";
+    if (order) {
+      note = (order.signed > 0 ? "买入 " : "卖出 ") + fmt(order.filled) + " / " +
+        fmt(Math.abs(order.signed)) + " 手 · " + statusNames[order.status] + " · 限价 " + order.limit;
+    }
+    if (ended()) {
+      note = a.position ? "仍持有 " + fmt(Math.abs(a.position)) + " 手，浮盈未计入已平回合。" :
+        (a.traded ? "已平仓，净收益已扣双边手续费。" : "本局未成交。");
+      if (state.crowd) note += " 点「行为复盘」查看对照。";
+    }
+    if (bot.margin_call) note += " 已触发保证金减仓。";
+    if (bot.rejected) note += " 拒单 " + fmt(bot.rejected) + " 笔。";
+    set("bot-note",note);
+  }
+
+  function receiptSamples(examples) {
+    // Only an explicitly audited, finished game has these records.
+    const details = $("receipts"), select = $("receipt-select");
+    details.hidden = !examples?.length;
+    if (details.hidden) return;
+    const rows = [...examples].sort((a,b) => a.at-b.at);
+    const names = {
+      chase:["追涨","追跌"], stop:["空头止损","多头止损"], bank:["空头止盈","多头止盈"],
+      margin:["空头强平","多头强平"], rotate:["空头减仓","多头减仓"], quote:["试挂买入","试挂卖出"]
+    };
+    const reason = e => names[e.reason][e.filled > 0 ? 0 : 1];
+    select.replaceChildren(...rows.map((e,i) => new Option(clock(e.at,true) + "　" +
+      reason(e) + "　账户 " + e.account + (e.player_lots ? "　与玩家成交 " + e.player_lots + " 手" : ""),i)));
+    const first = rows.findIndex(e => e.player_lots && e.reason === "stop");
+    select.selectedIndex = first < 0 ? 0 : first;
+    select.onchange = () => {
+      const e = rows[select.selectedIndex];
+      const inventory = e.before ? "原持有 " + Math.abs(e.before) + " 手" +
+        (e.before > 0 ? "多单" : "空单") + "，成本 " + fmtPrice(e.cost) : "原为空仓";
+      const signal = "观察到的 23 秒涨跌为 " + money(e.swing) + " 跳，信号延迟 " + fmt(e.lag/2) + " 秒。";
+      set("receipt-detail", inventory + "，决策时最新价 " + e.mark + "。" + signal +
+        "本次" + (e.filled > 0 ? "买入" : "卖出") + Math.abs(e.filled) + " 手，均价 " +
+        fmtPrice(e.price) + "，其中 " + e.player_lots + " 手与玩家成交。" +
+        (e.after ? "剩余 " + Math.abs(e.after) + " 手" + (e.after > 0 ? "多单。" : "空单。") : "已空仓。"));
+      $("receipt-locate").onclick = () => {
+        $("recap").close();
+        chart.locate(e.at);
+      };
+    };
+    select.onchange();
+  }
+
+  function review() {
+    const {live,idle} = state.crowd;
+    set("review-intro", "共 " + fmt(live.accounts) + " 个行为账户，" + fmt(live.active) +
+      " 个有成交。下表按行为账户的买卖方向统计。");
+    const labels = {chase:"追涨 / 追跌",stop:"亏损止损",bank:"止盈",margin:"保证金强平",
+      rotate:"到期减仓",quote:"试挂时成交",passive:"挂单被动成交"};
+    $("behavior-rows").innerHTML = Object.entries(labels).map(([key,label]) => {
+      const [buy,sell] = live.fills[key], [ib,is] = idle.fills[key];
+      const net = (buy-sell) - (ib-is);
+      const [directBuy,directSell] = live.against_player[key];
+      return '<tr><td class="text">'+label+'</td><td>'+fmt(buy)+'</td><td>'+fmt(sell)+
+        '</td><td class="'+direction(net)+'">'+money(net)+'</td><td>'+fmt(directBuy+directSell)+'</td></tr>';
+    }).join("");
+    set("review-summary", "行为账户合计盯市盈亏为 " + money(live.net_mark) +
+      " 点，无玩家盘为 " + money(idle.net_mark) + " 点，差额 " + money(live.net_mark - idle.net_mark) +
+      " 点。已扣本局手续费，含未平仓部分。本局 " + fmt(live.positive_mark) +
+      " 个账户盯市盈利，仍持仓合计 " + fmt(live.gross_inventory) + " 手（多空绝对值相加）。");
+    receiptSamples(live.examples);
+    $("recap").showModal();
+  }
+
   function render() {
     const s = state, a = s.account, pos = a.position;
     const initial = s.warm.at(-1)[3];
     const delta = s.last-initial;
-    set("scene", (executionNames[scene.execution] || "分组任务") + "　·　" + modes[scene.mode] + "　·　种子 " + scene.seed);
+    set("scene", [executionNames[scene.execution] || "分组任务", modes[scene.mode],
+      scene.crowd ? "韭菜 bot 20%" : "", "种子 " + scene.seed].filter(Boolean).join(" · "));
+    operatorPanel();
     set("product",names[scene.code]);
     set("symbol",scene.code.toUpperCase() + "  ·  模拟");
     set("last",s.last);
@@ -378,6 +488,11 @@
     d.querySelector("h2").textContent = op === "reset" ? "从同一盘口重来？" : "结束本地服务？";
     d.querySelector("p").textContent = (op === "reset" ? "重来后种子与初始盘口不变。" :
       "所有页面都会断开连接。") + "当前记录将被清空，需要留存时请先导出。";
+    if (op === "finish") {
+      d.querySelector("h2").textContent = "快进到收局？";
+      d.querySelector("p").textContent = (state.bot ? "操盘 bot 将继续按原规则交易。" : "你的账户将保持空仓。") +
+        "撮合完成后可回看全部行情与成交，无法退回当前时点。";
+    }
     $("confirm-ok").onclick = () => { d.close(); manual({op}); };
     d.showModal();
   }
@@ -391,11 +506,13 @@
         events:"at = end of half-second fill slot, signed > 0 for buy",fee:0.5},
       start:state.warm.at(-1)[3],step:state.step,account:state.account,
       orders:state.orders,fills:state.fills,live:state.live,idle:state.idle,
+      bot:state.bot,crowd:state.crowd,
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(info)], {type:"application/json"}));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "player-" + scene.code + "-" + scene.seed + "-" + scene.mode + "-" + (scene.execution || "tasks") + "-" + state.step + ".json";
+    const suffix = (scene.crowd ? "-crowd" : "") + (state.bot ? "-" + scene.operator : "");
+    a.download = "player-" + scene.code + "-" + scene.seed + "-" + scene.mode + "-" + (scene.execution || "tasks") + suffix + "-" + state.step + ".json";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
@@ -429,6 +546,8 @@
   $("sell").onclick = () => place(-1);
   $("cancel").onclick = () => manual({op:"cancel"});
   $("close").onclick = () => manual({op:"close",limit:capPrice(-Math.sign(state.account.position),false)});
+  $("finish").onclick = () => confirmAction("finish");
+  $("review").onclick = () => state.crowd ? review() : confirmAction("finish");
   $("retry").onclick = () => confirmAction("reset");
   $("stop").onclick = () => confirmAction("stop");
   $("help").onclick = () => { pause(); $("guide").showModal(); };
@@ -438,6 +557,8 @@
     $("mode").value = scene.mode;
     $("execution").value = scene.execution || "tasks";
     $("execution").disabled = !scene.execution;
+    $("crowd").value = scene.crowd ? "on" : "off";
+    $("operator").value = scene.operator || "manual";
     $("seed").value = scene.seed;
     $("settings").showModal();
   };
@@ -445,7 +566,8 @@
   $("config").onsubmit = e => {
     e.preventDefault();
     $("settings").close();
-    manual({op:"new",code:$("code").value,seed:+$("seed").value,mode:$("mode").value,execution:$("execution").value});
+    manual({op:"new",code:$("code").value,seed:+$("seed").value,mode:$("mode").value,
+      execution:$("execution").value, crowd:$("crowd").value === "on", operator:$("operator").value});
   };
   $("sync").onclick = $("reconnect").onclick = connect;
   $("dismiss").onclick = () => { $("error").hidden = true; };

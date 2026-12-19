@@ -322,3 +322,49 @@ footer { justify-content:flex-end; gap:8px; margin-top:20px }
   .workspace { grid-template-rows:480px auto 190px }
 }
 @media (prefers-reduced-motion:reduce) { .loader { animation:none } }
+
+/* The automatic seat occupies the same space as the manual ticket. */
+#auto-ticket { align-content:start; gap:14px; padding-top:16px }
+#bot-stage { color:var(--blue); border:1px solid #36536e; border-radius:5px; padding:2px 7px; font-size:12px }
+#auto-ticket p { color:var(--muted); font-size:13px; line-height:1.65 }
+#bot-note { min-height:3.3em }
+.bot-score { display:grid; grid-template-columns:1fr 1fr; gap:14px 12px; border-block:1px solid var(--line); padding:14px 0; color:var(--muted); font-size:12px }
+.bot-score b { display:block; font:16px var(--nums); color:var(--fg); margin-top:5px }
+#report-actions { display:flex; align-items:center; gap:10px }
+#review { color:var(--blue); background:#1a3045; height:26px; font-size:12px; padding-inline:8px }
+#recap { width:min(640px,94vw); max-height:94vh }
+#receipts { margin-top:16px; border-top:1px solid var(--line); padding-top:12px }
+#receipts summary { color:var(--blue); cursor:pointer; font-size:13px }
+#receipt-locate { margin-top:10px; font-size:13px }
+#receipts label { font-size:12px }
+.recap-table { overflow:auto; margin:14px 0 }
+.recap-table th,.recap-table td { padding:7px 10px }
+#settings { max-height:94vh }
+#settings label:first-child { margin-top:8px }
+#settings label { margin-top:10px; font-size:13px }
+#settings select { margin-top:3px; height:34px }
+#settings footer { margin-top:12px }
+#settings p { line-height:1.5 }
+.book button[aria-disabled=true] { cursor:default }
+@media (max-height:850px),(max-width:1300px) {
+  #auto-ticket { padding-top:10px; gap:9px }
+  .bot-score { gap:9px; padding:9px 0 }
+}
+@media (max-width:700px) {
+  #auto-ticket .heading { flex-wrap:wrap }
+  #auto-ticket p,#bot-stage { font-size:11px }
+  .bot-score { font-size:10px; gap:8px 3px }
+  .bot-score b { font-size:13px }
+  #report-actions { gap:4px }
+  #review,#export { font-size:11px; padding-inline:3px }
+  #recap { padding:16px }
+  #auto-ticket h2 { font-size:13px }
+  .recap-table th,.recap-table td { padding:5px 7px }
+}
+@media (max-width:490px) {
+  .log-head { flex-wrap:wrap }
+  #report-actions { margin-left:auto }
+  #tabs { gap:6px }
+  #tabs span { display:none }
+  #tabs button { font-size:11px }
+}
