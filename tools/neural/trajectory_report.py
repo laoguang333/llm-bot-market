@@ -14,7 +14,7 @@ from historical import ROOT, windows_build_budget
 from historical_report import path_score, unpack, write
 from horizon_run import verify
 from ladder_report import activity, average, corr10, loads
-from plan_stats import inventory, waves
+from plan_stats import inventory, taker_fills, waves
 from shape_compare import features, quant
 
 HOME = ROOT / "docs/retail-trajectory"
@@ -76,7 +76,7 @@ def ratios(a):
 
 
 def summarize(rows):
-    o, h, l, c, _ = bars = np.array([r["bar"] for r in rows]).T
+    o, h, l, c, volume = bars = np.array([r["bar"] for r in rows]).T
     assert np.array_equal(c[:-1], o[1:])
     _, opened, filled, _, left = inventory(rows)
     assert not left[-1].any()
@@ -103,7 +103,8 @@ def summarize(rows):
         assert (launches >= fills).all()
         clocks.append(execution(launches, fills))
     inside = filled[:, :, :2].sum()
-    pressure = filled[:, :, 0].sum(1) - filled[:, :, 1].sum(1)
+    aggressive = taker_fills(rows, filled)
+    pressure = aggressive[:, :, 0].sum(1) - aggressive[:, :, 1].sum(1)
     signed = np.sign(pressure) * (c - o)
     total = np.sum(clocks, axis=0)
     desired = opened[:, 1, 0] - opened[:, 1, 1]
@@ -122,6 +123,8 @@ def summarize(rows):
         ),
         **activity(rows),
         "fast_fill": float(inside / opened[:, :, :2].sum()),
+        "aggressive_fill": float(aggressive.sum() / opened[:, :, :2].sum()),
+        "deadline_resting": float((inside - aggressive.sum()) / opened[:, :, :2].sum()),
         "slow_fill": float(total[4] / total[3]),
         "ac10": corr10(np.diff([*anchors, c[-1]])),
         "spread": counts[1] / max(1, counts[0]),
@@ -132,6 +135,18 @@ def summarize(rows):
         "max_minute": int((h - l).max()),
         "one_minute_flip": ratios(clocks[1])["reversed"],
     }
+    # Allocation weights apply before per-clock turnover adjustment.
+    # Attribute market turnover to precisely one side (the taker).
+    issued = opened[:, :, :2].sum(axis=(0, 2))
+    takers = aggressive.sum(axis=(0, 2))
+    market_lots = int(volume.sum())
+    assert int(takers.sum()) <= market_lots
+    for i, label in enumerate(TIMES):
+        out[f"deadline_share_{label}"] = float(issued[i] / max(1, issued.sum()))
+        out[f"taker_share_{label}"] = float(takers[i] / max(1, market_lots))
+    out["taker_share_others"] = float(
+        (market_lots - takers.sum()) / max(1, market_lots)
+    )
     if "retail_decisions" in rows[0]:
         decisions = np.array([r["retail_decisions"] for r in rows])
         out["retail_decisions"] = float(decisions.mean())
@@ -182,13 +197,24 @@ def reference():
     }
 
 
+def volume_spikes(v):
+    """Expansion relative to the preceding 15 minutes in the same hour."""
+    frames = np.lib.stride_tricks.sliding_window_view(v, 16, axis=1)
+    median = np.median(frames[:, :, :15], axis=2)
+    return frames[:, :, 15] >= 3 * np.maximum(1, median)
+
+
 def unique_summary(z, ref):
     m = path_score(z, ref)
     o, h, l, c, v = z.transpose(2, 0, 1)
     m["same_direction"] = float(directions(o, c))
     m["range_p95"] = float(np.quantile(h - l, 0.95))
     m["move_p95"] = float(np.quantile(abs(c - o), 0.95))
+    m["mean_volume"] = float(v.mean())
     m["volume_p95"] = float(np.quantile(v, 0.95))
+    m["volume_p99"] = float(np.quantile(v, 0.99))
+    m["above_real_p99"] = float(np.mean(v >= np.quantile(ref[:, :, 4], 0.99)))
+    m["spikes"] = float(volume_spikes(v).mean())
     m["no_trades"] = float((v == 0).mean())
     m.update({f"distance_{k}": v for k, v in m.pop("distance").items()})
     return m
@@ -217,9 +243,13 @@ def bootstrap(z, ref, individual, draws):
     out = {
         "distance_all": (err / goal.std(0)).mean((0, 2)),
         "body": means(f[:, 0]),
+        "return_ac": means(f[:, 3]),
+        "mean_volume": means(z[:, :, 4]),
         "volume_cv": means(f[:, 9]),
         "volume_ac": means(f[:, 10]),
         "volume_range": means(f[:, 11]),
+        "above_real_p99": means(z[:, :, 4] >= np.quantile(ref[:, :, 4], 0.99)),
+        "spikes": means(volume_spikes(z[:, :, 4])),
         "double_rising": means(
             (np.diff(tri(z[:, :, 4]), axis=2) > 0).all(2)
             & (z[:, 2:, 4] >= 2 * z[:, :-2, 4])
@@ -230,9 +260,12 @@ def bootstrap(z, ref, individual, draws):
     }
     for k in [
         "fast_fill",
+        "aggressive_fill",
+        "deadline_resting",
         "one_minute_flip",
         "one_minute_net_fraction",
         "one_minute_return_match",
+        "retail_decisions",
         "spread",
         "ac10",
         "impact",

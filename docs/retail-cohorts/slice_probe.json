@@ -1,0 +1,2916 @@
+{
+  "probe-slice25": {
+    "pairs": 20,
+    "filled_pairs": 20,
+    "sent": 10000,
+    "traded": 4974,
+    "checks": 86800,
+    "times": {
+      "10s": {
+        "n": 28800,
+        "continued": 0,
+        "same_parent": 15122,
+        "reopen": 13681,
+        "out_of_band": 0,
+        "changed": {
+          "changed_search": 20,
+          "changed_case": 20,
+          "changed_budget": 20,
+          "changed_input": 20,
+          "changed_early": 20
+        },
+        "impact": 5.75
+      },
+      "1m": {
+        "n": 4800,
+        "continued": 0,
+        "same_parent": 2914,
+        "reopen": 1888,
+        "out_of_band": 0,
+        "changed": {
+          "changed_search": 18,
+          "changed_case": 12,
+          "changed_budget": 20,
+          "changed_input": 20,
+          "changed_early": 20
+        },
+        "impact": 2.85
+      },
+      "5m": {
+        "n": 960,
+        "continued": 0,
+        "same_parent": 567,
+        "reopen": 393,
+        "out_of_band": 0,
+        "changed": {
+          "changed_search": 20,
+          "changed_case": 14,
+          "changed_budget": 20,
+          "changed_input": 20,
+          "changed_early": 20
+        },
+        "impact": -0.05
+      },
+      "30m": {
+        "n": 160,
+        "continued": 21,
+        "same_parent": 0,
+        "reopen": 0,
+        "out_of_band": 0,
+        "changed": {
+          "changed_search": 16,
+          "changed_case": 16,
+          "changed_budget": 19,
+          "changed_input": 20,
+          "changed_early": 0
+        },
+        "impact": -1.55
+      }
+    },
+    "flow": {
+      "10s": {
+        "lots_per_minute": 573.5979166666667,
+        "cv": 0.7977342435739303,
+        "rising": 0.17176724137931038,
+        "double_rising": 0.0894396551724138
+      },
+      "1m": {
+        "lots_per_minute": 667.6849999999998,
+        "cv": 0.7939927857723107,
+        "rising": 0.16982758620689659,
+        "double_rising": 0.08642241379310345
+      },
+      "5m": {
+        "lots_per_minute": 514.56875,
+        "cv": 0.7866151081089502,
+        "rising": 0.17133620689655168,
+        "double_rising": 0.08793103448275862
+      },
+      "30m": {
+        "lots_per_minute": 368.6816666666667,
+        "cv": 0.8086692270373567,
+        "rising": 0.18168103448275863,
+        "double_rising": 0.09116379310344827
+      },
+      "due": {
+        "lots_per_minute": 2124.5333333333338,
+        "cv": 0.7463811546722545,
+        "rising": 0.16939655172413795,
+        "double_rising": 0.07349137931034483
+      },
+      "printed": {
+        "lots_per_minute": 1657.60875,
+        "cv": 0.6478093716876039,
+        "rising": 0.16939655172413795,
+        "double_rising": 0.05969827586206896
+      },
+      "other_printed": {
+        "lots_per_minute": 626.3116666666667,
+        "cv": 0.8618194374882421,
+        "rising": 0.17758620689655172,
+        "double_rising": 0.1394396551724138
+      },
+      "due_plus_other": {
+        "lots_per_minute": 2750.8450000000003,
+        "cv": 0.7013601931977519,
+        "rising": 0.177801724137931,
+        "double_rising": 0.09331896551724136
+      },
+      "tape": {
+        "lots_per_minute": 2283.920416666667,
+        "cv": 0.622831874416534,
+        "rising": 0.17176724137931035,
+        "double_rising": 0.08663793103448277
+      }
+    },
+    "transfer": {
+      "bu": {
+        "all": {
+          "n": 960,
+          "reference": 1743.45625,
+          "adjusted": 2566.509375,
+          "local": 1746.2947916666667,
+          "clock_due": [
+            540.5447916666667,
+            623.83125,
+            470.59583333333336,
+            359.43958333333336
+          ],
+          "due": 1994.4114583333335,
+          "taking": 1512.453125,
+          "other": 367.48541666666665,
+          "volume": 1879.9385416666667,
+          "expired": 300.76145833333334,
+          "current_taking": 1500.171875,
+          "current_making": 177.56979166666667,
+          "later_taking": 12.28125,
+          "later_making": 3.627083333333333,
+          "earlier_taking": 12.28125
+        },
+        "hot": {
+          "n": 10,
+          "reference": 11873.1,
+          "adjusted": 26941.0,
+          "local": 1788.6,
+          "clock_due": [
+            3636.1,
+            3848.4,
+            3267.1,
+            2502.0
+          ],
+          "due": 13253.6,
+          "taking": 8485.6,
+          "other": 745.9,
+          "volume": 9231.5,
+          "expired": 3363.4,
+          "current_taking": 8449.5,
+          "current_making": 1311.3,
+          "later_taking": 97.8,
+          "later_making": 31.6,
+          "earlier_taking": 36.1
+        },
+        "correlation_due": 0.932845803206396,
+        "correlation_taking": 0.9268209062453991,
+        "correlation_volume": 0.9008941590638615
+      },
+      "l": {
+        "all": {
+          "n": 960,
+          "reference": 2260.282291666667,
+          "adjusted": 3127.21875,
+          "local": 1812.5302083333333,
+          "clock_due": [
+            556.6947916666667,
+            645.653125,
+            505.33229166666666,
+            345.7760416666667
+          ],
+          "due": 2053.45625,
+          "taking": 1625.3645833333333,
+          "other": 530.040625,
+          "volume": 2155.405208333333,
+          "expired": 249.93020833333333,
+          "current_taking": 1613.8416666666667,
+          "current_making": 171.94166666666666,
+          "later_taking": 11.522916666666667,
+          "later_making": 6.219791666666667,
+          "earlier_taking": 11.522916666666667
+        },
+        "hot": {
+          "n": 10,
+          "reference": 13443.8,
+          "adjusted": 29904.7,
+          "local": 1876.7,
+          "clock_due": [
+            3702.6,
+            4031.2,
+            3535.2,
+            2476.5
+          ],
+          "due": 13745.5,
+          "taking": 9740.7,
+          "other": 993.6,
+          "volume": 10734.3,
+          "expired": 2689.2,
+          "current_taking": 9686.4,
+          "current_making": 1281.3,
+          "later_taking": 71.0,
+          "later_making": 17.6,
+          "earlier_taking": 54.3
+        },
+        "correlation_due": 0.921739218308159,
+        "correlation_taking": 0.9227932462868792,
+        "correlation_volume": 0.8696353412407949
+      },
+      "p": {
+        "all": {
+          "n": 960,
+          "reference": 1559.025,
+          "adjusted": 2021.425,
+          "local": 1860.3770833333333,
+          "clock_due": [
+            426.46979166666665,
+            509.57916666666665,
+            407.8041666666667,
+            311.559375
+          ],
+          "due": 1655.4125,
+          "taking": 1305.671875,
+          "other": 551.871875,
+          "volume": 1857.54375,
+          "expired": 207.15208333333334,
+          "current_taking": 1296.009375,
+          "current_making": 136.75729166666667,
+          "later_taking": 9.6625,
+          "later_making": 5.83125,
+          "earlier_taking": 9.6625
+        },
+        "hot": {
+          "n": 10,
+          "reference": 9917.4,
+          "adjusted": 21460.6,
+          "local": 2279.8,
+          "clock_due": [
+            2937.0,
+            3246.5,
+            2513.8,
+            1852.0
+          ],
+          "due": 10549.3,
+          "taking": 7208.7,
+          "other": 1382.3,
+          "volume": 8591.0,
+          "expired": 2344.1,
+          "current_taking": 7176.9,
+          "current_making": 961.1,
+          "later_taking": 36.2,
+          "later_making": 31.0,
+          "earlier_taking": 31.8
+        },
+        "correlation_due": 0.8294561756034244,
+        "correlation_taking": 0.8355922622586741,
+        "correlation_volume": 0.7276064174573172
+      },
+      "pp": {
+        "all": {
+          "n": 960,
+          "reference": 2601.7291666666665,
+          "adjusted": 3577.733333333333,
+          "local": 2085.4510416666667,
+          "clock_due": [
+            658.1864583333333,
+            770.8552083333333,
+            591.5729166666666,
+            419.4791666666667
+          ],
+          "due": 2440.09375,
+          "taking": 1830.0208333333333,
+          "other": 721.328125,
+          "volume": 2551.3489583333335,
+          "expired": 390.31041666666664,
+          "current_taking": 1811.5604166666667,
+          "current_making": 213.77083333333334,
+          "later_taking": 18.460416666666667,
+          "later_making": 5.991666666666666,
+          "earlier_taking": 18.460416666666667
+        },
+        "hot": {
+          "n": 10,
+          "reference": 15804.8,
+          "adjusted": 35114.1,
+          "local": 2270.8,
+          "clock_due": [
+            4593.2,
+            5225.2,
+            4079.7,
+            3192.5
+          ],
+          "due": 17090.6,
+          "taking": 10388.0,
+          "other": 1311.4,
+          "volume": 11699.4,
+          "expired": 5005.7,
+          "current_taking": 10252.5,
+          "current_making": 1615.1,
+          "later_taking": 203.2,
+          "later_making": 14.1,
+          "earlier_taking": 135.5
+        },
+        "correlation_due": 0.9247666197426551,
+        "correlation_taking": 0.9234454506134601,
+        "correlation_volume": 0.858595667403774
+      },
+      "v": {
+        "all": {
+          "n": 960,
+          "reference": 3026.075,
+          "adjusted": 3480.235416666667,
+          "local": 3213.5979166666666,
+          "clock_due": [
+            686.09375,
+            788.50625,
+            597.5385416666667,
+            407.15416666666664
+          ],
+          "due": 2479.2927083333334,
+          "taking": 2014.5333333333333,
+          "other": 960.8322916666667,
+          "volume": 2975.365625,
+          "expired": 263.31458333333336,
+          "current_taking": 2001.5385416666666,
+          "current_making": 189.27395833333333,
+          "later_taking": 12.994791666666666,
+          "later_making": 12.170833333333333,
+          "earlier_taking": 12.994791666666666
+        },
+        "hot": {
+          "n": 10,
+          "reference": 16741.4,
+          "adjusted": 33636.7,
+          "local": 3485.9,
+          "clock_due": [
+            4359.1,
+            4665.5,
+            3618.2,
+            2658.6
+          ],
+          "due": 15301.4,
+          "taking": 11127.9,
+          "other": 2169.6,
+          "volume": 13297.5,
+          "expired": 2766.6,
+          "current_taking": 11118.5,
+          "current_making": 1308.4,
+          "later_taking": 61.6,
+          "later_making": 46.3,
+          "earlier_taking": 9.4
+        },
+        "correlation_due": 0.7049388318268904,
+        "correlation_taking": 0.709152136468859,
+        "correlation_volume": 0.6049576432847257
+      }
+    },
+    "details": [
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 2,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 64,
+            "reopen": 32,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 291,
+            "reopen": 189,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1519,
+            "reopen": 1361,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 17,
+            "reopen": 7,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 84,
+            "reopen": 36,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 375,
+            "reopen": 345,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 1,
+            "volume_difference": 503,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 1,
+            "volume_difference": 739,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 240
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 3,
+            "volume_difference": 843,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 900
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 2,
+            "volume_difference": 26810,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "end",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 500,
+        "requested": 500,
+        "case": [
+          "v",
+          112001,
+          1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 2,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 64,
+            "reopen": 32,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 291,
+            "reopen": 189,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1519,
+            "reopen": 1361,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 17,
+            "reopen": 7,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 77,
+            "reopen": 43,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 347,
+            "reopen": 373,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 3,
+            "volume_difference": 487,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 5,
+            "volume_difference": 2800,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 6,
+            "volume_difference": 3143,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 7,
+            "volume_difference": 15380,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "end",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 489,
+        "requested": 500,
+        "case": [
+          "v",
+          112001,
+          -1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 4,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 54,
+            "reopen": 42,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 273,
+            "reopen": 207,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1584,
+            "reopen": 1297,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 0,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 10,
+            "reopen": 14,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 67,
+            "reopen": 53,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 410,
+            "reopen": 311,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 16,
+            "volume_difference": 363,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 11,
+            "volume_difference": 2901,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 8,
+            "volume_difference": 4698,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 5,
+            "volume_difference": 9144,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "end",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 417,
+        "requested": 500,
+        "case": [
+          "v",
+          112002,
+          1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 4,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 54,
+            "reopen": 42,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 273,
+            "reopen": 207,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1584,
+            "reopen": 1297,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 0,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 12,
+            "reopen": 12,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 66,
+            "reopen": 54,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 364,
+            "reopen": 357,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 5,
+            "volume_difference": 303,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 2,
+            "volume_difference": 1842,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 0,
+            "volume_difference": 2120,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 34,
+            "volume_difference": -809,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "change",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 414,
+        "requested": 500,
+        "case": [
+          "v",
+          112002,
+          -1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 3,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 50,
+            "reopen": 46,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 305,
+            "reopen": 175,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1529,
+            "reopen": 1352,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 17,
+            "reopen": 7,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 92,
+            "reopen": 28,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 414,
+            "reopen": 307,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 12,
+            "volume_difference": 189,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 8,
+            "volume_difference": -71,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 8,
+            "volume_difference": 1064,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 600
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 16,
+            "volume_difference": -7063,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "end",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 164,
+        "requested": 500,
+        "case": [
+          "l",
+          112001,
+          1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 3,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 50,
+            "reopen": 46,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 305,
+            "reopen": 175,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1529,
+            "reopen": 1352,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 20,
+            "reopen": 4,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 91,
+            "reopen": 29,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 399,
+            "reopen": 322,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": -1,
+            "volume_difference": 45,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 0,
+            "volume_difference": 109,
+            "changed_input": true,
+            "changed_search": false,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 180
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": -22,
+            "volume_difference": 1800,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 600
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": -16,
+            "volume_difference": -8592,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "end",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 116,
+        "requested": 500,
+        "case": [
+          "l",
+          112001,
+          -1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 50,
+            "reopen": 46,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 265,
+            "reopen": 215,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1499,
+            "reopen": 1381,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 13,
+            "reopen": 11,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 77,
+            "reopen": 43,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 349,
+            "reopen": 371,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 8,
+            "volume_difference": 184,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 0,
+            "volume_difference": 486,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 0,
+            "volume_difference": 329,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 0,
+            "volume_difference": 990,
+            "changed_input": true,
+            "changed_search": false,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": true,
+            "stopped_following": false,
+            "reason": "continue",
+            "changed_early": false,
+            "seconds": null
+          }
+        },
+        "filled": 155,
+        "requested": 500,
+        "case": [
+          "l",
+          112002,
+          1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 50,
+            "reopen": 46,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 265,
+            "reopen": 215,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1499,
+            "reopen": 1381,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 14,
+            "reopen": 10,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 85,
+            "reopen": 35,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 394,
+            "reopen": 326,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 5,
+            "volume_difference": 103,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": -1,
+            "volume_difference": 556,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": -2,
+            "volume_difference": 572,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 0,
+            "volume_difference": -109,
+            "changed_input": true,
+            "changed_search": false,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": true,
+            "stopped_following": false,
+            "reason": "continue",
+            "changed_early": false,
+            "seconds": null
+          }
+        },
+        "filled": 149,
+        "requested": 500,
+        "case": [
+          "l",
+          112002,
+          -1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 2,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 48,
+            "reopen": 48,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 317,
+            "reopen": 163,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1514,
+            "reopen": 1366,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 0,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 16,
+            "reopen": 8,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 98,
+            "reopen": 22,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 430,
+            "reopen": 290,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 3,
+            "volume_difference": 161,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": -1,
+            "volume_difference": 603,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 120
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": -1,
+            "volume_difference": 559,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 1500
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 17,
+            "volume_difference": 10059,
+            "changed_input": true,
+            "changed_search": false,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "volume",
+            "changed_early": false,
+            "seconds": null
+          }
+        },
+        "filled": 158,
+        "requested": 500,
+        "case": [
+          "pp",
+          112001,
+          1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 2,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 48,
+            "reopen": 48,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 317,
+            "reopen": 163,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1514,
+            "reopen": 1366,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 0,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 12,
+            "reopen": 12,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 84,
+            "reopen": 36,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 389,
+            "reopen": 331,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 11,
+            "volume_difference": 116,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 10,
+            "volume_difference": 1303,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 120
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 0,
+            "volume_difference": 906,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 1500
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": -24,
+            "volume_difference": 6318,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "volume",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 163,
+        "requested": 500,
+        "case": [
+          "pp",
+          112001,
+          -1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 2,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 71,
+            "reopen": 25,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 312,
+            "reopen": 168,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1499,
+            "reopen": 1381,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 0,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 20,
+            "reopen": 4,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 81,
+            "reopen": 39,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 392,
+            "reopen": 330,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 7,
+            "volume_difference": 83,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 13,
+            "volume_difference": 1059,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": -3,
+            "volume_difference": 3298,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 1200
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 2,
+            "volume_difference": 3317,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "end",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 122,
+        "requested": 500,
+        "case": [
+          "pp",
+          112002,
+          1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 2,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 71,
+            "reopen": 25,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 312,
+            "reopen": 168,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1499,
+            "reopen": 1381,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 0,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 16,
+            "reopen": 8,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 80,
+            "reopen": 40,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 388,
+            "reopen": 332,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 2,
+            "volume_difference": 7,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 0,
+            "volume_difference": 495,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 240
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 13,
+            "volume_difference": -891,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": -6,
+            "volume_difference": -6353,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "end",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 145,
+        "requested": 500,
+        "case": [
+          "pp",
+          112002,
+          -1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 2,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 56,
+            "reopen": 40,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 270,
+            "reopen": 210,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1403,
+            "reopen": 1477,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 0,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 11,
+            "reopen": 13,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 71,
+            "reopen": 49,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 348,
+            "reopen": 372,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 6,
+            "volume_difference": 497,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 11,
+            "volume_difference": 1755,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 9,
+            "volume_difference": 1223,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": -29,
+            "volume_difference": -43,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "volume",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 500,
+        "requested": 500,
+        "case": [
+          "p",
+          112001,
+          1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 2,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 56,
+            "reopen": 40,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 270,
+            "reopen": 210,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1403,
+            "reopen": 1477,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 0,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 11,
+            "reopen": 13,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 67,
+            "reopen": 53,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 339,
+            "reopen": 381,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 7,
+            "volume_difference": 452,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 0,
+            "volume_difference": 1928,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": -11,
+            "volume_difference": 3051,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 7,
+            "volume_difference": 265,
+            "changed_input": true,
+            "changed_search": false,
+            "changed_case": false,
+            "changed_budget": false,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "volume",
+            "changed_early": false,
+            "seconds": null
+          }
+        },
+        "filled": 473,
+        "requested": 500,
+        "case": [
+          "p",
+          112001,
+          -1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 3,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 58,
+            "reopen": 38,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 307,
+            "reopen": 175,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1613,
+            "reopen": 1267,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 8,
+            "reopen": 16,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 72,
+            "reopen": 48,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 381,
+            "reopen": 339,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 5,
+            "volume_difference": 30,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": -9,
+            "volume_difference": 560,
+            "changed_input": true,
+            "changed_search": false,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 0,
+            "volume_difference": -1233,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 3,
+            "volume_difference": -5557,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "change",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 149,
+        "requested": 500,
+        "case": [
+          "p",
+          112002,
+          1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 3,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 58,
+            "reopen": 38,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 307,
+            "reopen": 175,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1613,
+            "reopen": 1267,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 6,
+            "reopen": 18,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 65,
+            "reopen": 55,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 358,
+            "reopen": 362,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 8,
+            "volume_difference": 95,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 4,
+            "volume_difference": 600,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": false,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 180
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": -16,
+            "volume_difference": 2307,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": -40,
+            "volume_difference": 1755,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "volume",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 137,
+        "requested": 500,
+        "case": [
+          "p",
+          112002,
+          -1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 59,
+            "reopen": 37,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 309,
+            "reopen": 171,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1485,
+            "reopen": 1395,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 2,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 16,
+            "reopen": 8,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 83,
+            "reopen": 37,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 411,
+            "reopen": 309,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 2,
+            "volume_difference": 126,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 7,
+            "volume_difference": 479,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 12,
+            "volume_difference": 259,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": -29,
+            "volume_difference": -5498,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "continue",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 179,
+        "requested": 500,
+        "case": [
+          "bu",
+          112001,
+          1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 59,
+            "reopen": 37,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 309,
+            "reopen": 171,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1485,
+            "reopen": 1395,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 15,
+            "reopen": 9,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 86,
+            "reopen": 34,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 421,
+            "reopen": 299,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 6,
+            "volume_difference": 146,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": 1,
+            "volume_difference": 447,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": -9,
+            "volume_difference": 291,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": 67,
+            "volume_difference": -5905,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "change",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 196,
+        "requested": 500,
+        "case": [
+          "bu",
+          112001,
+          -1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 57,
+            "reopen": 39,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 265,
+            "reopen": 215,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1477,
+            "reopen": 1404,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 0,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 14,
+            "reopen": 10,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 62,
+            "reopen": 58,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 307,
+            "reopen": 413,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 4,
+            "volume_difference": -22,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": -2,
+            "volume_difference": 51,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": -21,
+            "volume_difference": 873,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": -12,
+            "volume_difference": 2358,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "end",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 134,
+        "requested": 500,
+        "case": [
+          "bu",
+          112002,
+          1
+        ]
+      },
+      {
+        "idle": {
+          "30m": {
+            "n": 16,
+            "continued": 1,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 96,
+            "continued": 0,
+            "same_parent": 57,
+            "reopen": 39,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 480,
+            "continued": 0,
+            "same_parent": 265,
+            "reopen": 215,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 2880,
+            "continued": 0,
+            "same_parent": 1477,
+            "reopen": 1404,
+            "out_of_band": 0
+          }
+        },
+        "shock": {
+          "30m": {
+            "n": 4,
+            "continued": 0,
+            "same_parent": 0,
+            "reopen": 0,
+            "out_of_band": 0
+          },
+          "5m": {
+            "n": 24,
+            "continued": 0,
+            "same_parent": 14,
+            "reopen": 10,
+            "out_of_band": 0
+          },
+          "1m": {
+            "n": 120,
+            "continued": 0,
+            "same_parent": 68,
+            "reopen": 52,
+            "out_of_band": 0
+          },
+          "10s": {
+            "n": 720,
+            "continued": 0,
+            "same_parent": 302,
+            "reopen": 418,
+            "out_of_band": 0
+          }
+        },
+        "change": {
+          "10s": {
+            "after_seconds": 10,
+            "observed_impact": 5,
+            "volume_difference": 119,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 10
+          },
+          "1m": {
+            "after_seconds": 60,
+            "observed_impact": -3,
+            "volume_difference": -140,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "reopen",
+            "changed_early": true,
+            "seconds": 60
+          },
+          "5m": {
+            "after_seconds": 300,
+            "observed_impact": 25,
+            "volume_difference": -431,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "shared",
+            "changed_early": true,
+            "seconds": 300
+          },
+          "30m": {
+            "after_seconds": 1800,
+            "observed_impact": -35,
+            "volume_difference": 4264,
+            "changed_input": true,
+            "changed_search": true,
+            "changed_case": true,
+            "changed_budget": true,
+            "would_continue": false,
+            "stopped_following": false,
+            "reason": "end",
+            "changed_early": false,
+            "seconds": 1800
+          }
+        },
+        "filled": 214,
+        "requested": 500,
+        "case": [
+          "bu",
+          112002,
+          -1
+        ]
+      }
+    ]
+  }
+}

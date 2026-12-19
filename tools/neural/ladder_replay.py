@@ -91,11 +91,23 @@ def reconstruct(rows):
                 assert (minute * 6 + slot + 1) % BARS[i] == 0
                 assert min(left, inside, outside) >= 0
                 deadline_losses[i][side] += max(0, left - inside)
-            assert deadline_losses == [r[:2] for r in expired]
+            if "outcomes" in tr:
+                assert not audit["deadlines"]
+            else:
+                assert deadline_losses == [r[:2] for r in expired]
             for j, name in enumerate(("high", "low"), 1):
                 point = audit[name]
                 assert (point[1] if point else row["bar"][0]) == row["bar"][j]
     return histories
+
+
+def allocation(job):
+    share = job["background_bps"]
+    raw = job.get("clock_weights", [20, 25, 20, 15])
+    total = sum(raw)
+    weights = [(share * n + total // 2) // total for n in raw[:3]]
+    weights.append(share - sum(weights))
+    return weights
 
 
 def audit_branches(w):
@@ -104,14 +116,22 @@ def audit_branches(w):
     def check(rows):
         plans = reconstruct(rows)
         job = w["job"]
+        if job.get("execution") in ("eager", "tasks"):
+            for row in rows:
+                assert all(
+                    p["terms"]["timed_pct"] == job.get("timed_pct", 25)
+                    and p["chase"] == [1, job.get("deadline_ticks", 1)]
+                    for p in row["plans"]["ladder"]["schedules"]
+                )
+            from cohort_ledger import audit_tasks
+
+            audit_tasks(rows)
         if job.get("policy") not in ("retrieval", "retrieval_random"):
             return
-        share = job["background_bps"]
-        weights = [(share * n + 40) // 80 for n in (20, 25, 20)]
-        weights.append(share - sum(weights))
+        weights = allocation(job)
         for clock, (history, bps) in enumerate(zip(plans, weights, strict=True)):
             previous = None
-            for p in history:
+            for t, p in enumerate(history):
                 case = p["source"]
                 assert 20260101 <= case["day"] < 20261001
                 assert 0 <= case["ms"] < 86400000
@@ -121,18 +141,62 @@ def audit_branches(w):
                     search = case["search"]
                     carry = search["reason"] == "continue"
                     assert 1 <= search["fresh_rank"] <= 8
-                    assert case["rank"] == (0 if carry else search["fresh_rank"])
+                    restricted = search["reason"] in ("nested", "shared")
+                    assert case["rank"] == (
+                        0 if carry or restricted else search["fresh_rank"]
+                    )
+                    if job.get("coupling") not in (None, "volume") and clock < 3:
+                        link = search["link"]
+                        n = BARS[clock + 1] // BARS[clock]
+                        parent = plans[clock + 1][t // n]["source"]
+                        assert (
+                            link["offset"] == t % n
+                            and link["parent_row"] == parent["row"]
+                        )
+                        assert 1 <= link["options"] <= (8, 16, 24)[clock]
+                        if link["via"] is None:
+                            assert (
+                                job["coupling"] in ("flex", "adaptive")
+                                and search["reason"] == "reopen"
+                            )
+                            assert link["best2"] > search["cutoff2"] or (
+                                job["coupling"] == "adaptive"
+                                and link["deviation"] in ("change", "range", "volume")
+                            )
+                        else:
+                            assert restricted or carry
+                            assert link["best2"] <= case["distance2"]
+                            assert (link["via"] == parent["row"]) == (
+                                link["aligned_row"] == case["row"]
+                            )
+                            if job["coupling"] in ("shared", "adaptive"):
+                                assert (
+                                    link["options"] == 1
+                                    and link["via"] == parent["row"]
+                                )
+                                assert search["reason"] == "shared"
+                            if link["via"] == parent["row"]:
+                                assert (
+                                    parent["day"] == case["day"]
+                                    and parent["contract"] == case["contract"]
+                                )
+                                assert (
+                                    case["ms"] - parent["ms"]
+                                ) % 86400000 == t % n * 10000 * BARS[clock]
+                    else:
+                        assert not restricted and "link" not in search
                     assert 1 <= search["age"] <= 4 and (search["age"] > 1) == carry
                     assert case["distance2"] == search["compact2"] + (
                         0 if job["history"] == "chain" else search["macd2"] // 8
                     )
-                    assert case["distance2"] <= search["cutoff2"]
-                    if not carry:
+                    if not restricted or job.get("coupling") in ("flex", "adaptive"):
+                        assert case["distance2"] <= search["cutoff2"]
+                    if not (carry or restricted):
                         assert (
                             search["fresh_row"] == case["row"]
                             and search["fresh2"] == case["distance2"]
                         )
-                    elif previous:
+                    elif carry and previous:
                         assert previous["search"]["age"] + 1 == search["age"]
                         assert (
                             previous["day"] == case["day"]
@@ -149,10 +213,50 @@ def audit_branches(w):
                     assert case["rank"] == 0 and case["distance2"] is None
                 assert ("participation_bps" in case) == bool(job.get("participation"))
                 factor = case.get("participation_bps", 10000)
-                assert 4000 <= factor <= 25000
-                effective = (bps * factor + 5000) // 10000
+                if job.get("volume_clock"):
+                    target = case["session"]
+                    units = case["ohlcv"][4] * (6 if clock == 0 else 1)
+                    own = target["local_bps"]
+                    adjusted = target.get("adjusted", target["volume"])
+                    assert (
+                        target["volume"]
+                        <= adjusted
+                        <= target["volume"] * (1 + job.get("burst_pct", 0) / 100)
+                        + 0.5 * max(1, BARS[clock] // 6)
+                    )
+                    mix = (
+                        (own * units + 30000 * adjusted + 2 * units) // (4 * units)
+                        if units
+                        else own
+                    )
+                    if job.get("excess_only") and units:
+                        mix = (
+                            own
+                            + ((adjusted - target["volume"]) * 10000 + units // 2)
+                            // units
+                        )
+                    assert factor == min(
+                        240000 if job.get("burst_pct") else 80000, max(2500, mix)
+                    )
+                elif job.get("coupling") == "volume":
+                    row, volume, anchor_bps = case["search"]["activity"]
+                    assert (
+                        row >= 0
+                        and volume >= 0
+                        and 5000 <= anchor_bps <= 20000
+                        and 2500 <= factor <= 40000
+                    )
+                else:
+                    assert 4000 <= factor <= 25000
+                slow = factor
+                if job.get("volume_clock"):
+                    pct = job.get("supply_pct", 100)
+                    slow = (pct * factor + (100 - pct) * own + 50) // 100
+                    assert slow == target.get("passive_bps", factor)
+                effective = [(bps * x + 5000) // 10000 for x in (factor, slow)]
                 assert [
-                    (a * effective + 5000) // 10000 for a in case["proxy"]
+                    (a * effective[j // 2] + 5000) // 10000
+                    for j, a in enumerate(case["proxy"])
                 ] == roles(p["amounts"])
 
     check(w["idle"])
@@ -179,6 +283,9 @@ def audit_branches(w):
                 else:
                     assert new.keys() == old.keys()
                     for name in old:
+                        if name == "terms":
+                            assert new[name] == {**old[name], "anchor": a[2]}
+                            continue
                         if name not in ("prices", "limit"):
                             assert new[name] == old[name]
                             continue

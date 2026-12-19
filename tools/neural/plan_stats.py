@@ -6,6 +6,12 @@ STARTS = (60, 110, 160, 210, 260)
 BARS = (1, 6, 30, 180)  # 10-second blocks
 
 
+def taker_fills(rows, fills):
+    makers = np.array([r["plans"].get("timed_maker", [[0, 0]] * 4) for r in rows])
+    assert (makers >= 0).all() and (makers <= fills[:, :, :2]).all()
+    return fills[:, :, :2] - makers
+
+
 def inventory(rows):
     # The first slot is decided before the test account trades. Keep incomplete
     # longer instructions when the pulse begins inside a native candle.
@@ -32,7 +38,7 @@ def inventory(rows):
     for i, h in enumerate(BARS):
         assert not left[(np.arange(n) + 1) * 6 % h == 0, i].any()
     assert np.array_equal(
-        fills[:, :, :2].sum(2), np.asarray([r["flow"][:4] for r in rows])
+        taker_fills(rows, fills).sum(2), np.asarray([r["flow"][:4] for r in rows])
     )
     assert np.array_equal(
         opened[:, :, :2].sum((1, 2)), np.asarray([r["requested"] for r in rows])

@@ -214,8 +214,12 @@ fn frozen_calendar_conserves_even_small_and_one_sided_budgets() -> Result<()> {
             draw.atr20 = 200;
             draw.amount = [cap, cap - 1, 3 * cap, 2 * cap];
             let e = models.example(i, &draw);
-            let p = Schedule::new(&draw, e, START, length, 10000, false);
-            let near = Schedule::new(&draw, e, START, length, 10000, true);
+            let p = Schedule::new(&draw, e, START, length, [10000; 3], false);
+            let near = Schedule::new(&draw, e, START, length, [10000; 3], true);
+            let mut small = Schedule::new(&draw, e, START, length, [10000, 10000, 2500], false);
+            assert!((0..2).all(|j| small.display[j] >= 1 && small.display[j] <= p.display[j]));
+            small.display = p.display;
+            assert_eq!(small, p);
             assert_eq!(p.total, draw.amount);
             assert_eq!(p.slow, near.slow);
             assert_eq!(p.release, near.release);
@@ -535,5 +539,139 @@ fn ignore_own_queue_when_finding_the_real_best_price() -> Result<()> {
     assert_eq!(w.a[seat].pos, 0);
     assert_eq!(w.book.last, START + 3);
     w.audit();
+    Ok(())
+}
+
+#[test]
+fn timed_maker_partial_and_expired_lots_are_not_rebought() -> Result<()> {
+    let models = models()?;
+    let mut a = Agents::new(&models, job())?;
+    a.rule = Rule::Tasks;
+    let mut w = world(&a);
+    let top = a.setup(&mut w);
+    let mut row = Row {
+        plans: Some(Box::default()),
+        ..Default::default()
+    };
+    let mut p = Schedule {
+        total: [12, 0, 0, 0],
+        limit: [START + 3, START - 3],
+        display: [8, 8],
+        radius20: 80,
+        ioc: vec![[0, 0, 8], [11, 0, 12], [18, 0, 12]],
+        ..Default::default()
+    };
+    p.execution(Rule::Tasks, 80);
+    p.objectives(0, START, 25);
+    a.plan[0] = Execution::start(&w, 0, p.clone());
+    a.plan[0].rule = a.rule;
+    for time in 0..20 {
+        match time {
+            1 => w.submit(1, -1, START, false, Reason::Normal), // Earlier actor hits the timed bid.
+            2 => w.submit(2, -4, START + 1, true, Reason::Normal),
+            10 => w.submit(3, -20, START + 2, true, Reason::Normal),
+            _ => {}
+        }
+        a.plan[0].act(&mut w, 0, time, false);
+        a.observe(&mut w, &mut row, time, top, (0, 0))?;
+        w.book.tape.clear();
+        assert_eq!(a.plan[0].schedule, p);
+        if time == 10 {
+            assert_eq!(a.plan[0].filled[0], 5);
+        } // Two missed lots stay expired.
+        w.audit();
+    }
+    let trace = row.plans.unwrap();
+    assert_eq!(trace.expired[0], [2, 0, 0, 0]);
+    assert_eq!(trace.fills[0], [10, 0, 0, 0]);
+    let scores = trace.outcomes.unwrap();
+    assert_eq!(scores[0][0], [9, 7, 0, -10, 14]);
+    assert_eq!(scores[0][1], [3, 2, 1, -4, 0]);
+    assert_eq!(w.a[execution::seat(&w, 0, 6)].order, 0);
+    Ok(())
+}
+
+#[test]
+fn deadline_ioc_cannot_trade_with_the_groups_own_timed_quote() -> Result<()> {
+    let models = models()?;
+    let mut a = Agents::new(&models, job())?;
+    a.rule = Rule::Tasks;
+    let mut w = world(&a);
+    let top = a.setup(&mut w);
+    let mut row = Row {
+        plans: Some(Box::default()),
+        ..Default::default()
+    };
+    let mut p = Schedule {
+        total: [4, 4, 0, 0],
+        limit: [START + 2, START - 2],
+        display: [10, 10],
+        radius20: 80,
+        ioc: vec![[0, 1, 4], [1, 0, 4], [18, 1, 4], [19, 0, 4]],
+        ..Default::default()
+    };
+    p.execution(Rule::Tasks, 80);
+    p.objectives(0, START, 25);
+    a.plan[0] = Execution::start(&w, 0, p);
+    a.plan[0].rule = a.rule;
+    for time in 0..20 {
+        if time == 1 {
+            w.submit(2, -2, START + 1, true, Reason::Normal);
+        }
+        a.plan[0].act(&mut w, 0, time, false);
+        for trade in &w.book.tape {
+            assert_eq!(trade.maker, 2);
+        }
+        a.observe(&mut w, &mut row, time, top, (0, 0))?;
+        w.book.tape.clear();
+    }
+    assert_eq!(a.plan[0].filled, [2, 0, 0, 0]);
+    assert!(w.book.resting_orders().next().is_none());
+    w.audit();
+    Ok(())
+}
+
+#[test]
+fn last_chance_can_reach_farther_but_never_violates_the_original_price() -> Result<()> {
+    let models = models()?;
+    for pct in [0, 100] {
+        for (side, sign) in SIGNS.into_iter().enumerate() {
+            let mut a = Agents::new(&models, job())?;
+            a.rule = Rule::Tasks;
+            let mut w = world(&a);
+            let top = a.setup(&mut w);
+            let mut row = Row {
+                plans: Some(Box::default()),
+                ..Default::default()
+            };
+            let mut p = Schedule {
+                total: [0; 4],
+                limit: [START + 3, START - 3],
+                display: [4, 4],
+                radius20: 80,
+                ioc: vec![[0, side as i64, 4], [18, side as i64, 4]],
+                ..Default::default()
+            };
+            p.total[side] = 4;
+            p.execution(Rule::Tasks, 0);
+            p.chase = Some([1, 8]);
+            p.objectives(0, START, pct);
+            a.plan[0] = Execution::start(&w, 0, p.clone());
+            a.plan[0].rule = a.rule;
+            w.submit(1, -2 * sign, START + sign * 3, true, Reason::Normal);
+            w.submit(2, -2 * sign, START + sign * 4, true, Reason::Normal);
+            let eligible = if pct == 0 { 9 } else { 18 };
+            for time in 0..20 {
+                a.plan[0].act(&mut w, 0, time, false);
+                a.observe(&mut w, &mut row, time, top, (0, 0))?;
+                w.book.tape.clear();
+                assert_eq!(a.plan[0].schedule, p);
+                assert_eq!(a.plan[0].filled[side], if time < eligible { 0 } else { 2 });
+                w.audit();
+            }
+            assert_eq!(w.a[2].pos, 0);
+            assert_eq!(row.plans.unwrap().expired[0][side], 2);
+        }
+    }
     Ok(())
 }

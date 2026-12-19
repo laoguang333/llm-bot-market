@@ -1,10 +1,19 @@
 //! One finite, two-sided cohort on each clock. A Draw plus its anchor and
 //! immutable model library determines the whole plan on all paired branches.
 use super::*;
+#[path = "cohort_calendar.rs"]
+mod calendar;
+pub(in super::super) use calendar::VolumeClock;
 #[path = "ladder_diagnostics.rs"]
 mod diagnostics;
 #[path = "ladder_execution.rs"]
 mod execution;
+#[path = "cohort_tasks.rs"]
+mod tasks;
+pub(super) use tasks::Outcomes;
+#[path = "cohort_matrix.rs"]
+mod matrix;
+pub(in super::super) use matrix::matrix;
 #[path = "ladder_model.rs"]
 mod ladder_model;
 #[path = "retrieval.rs"]
@@ -14,7 +23,7 @@ mod schedule;
 use execution::Execution;
 pub(in super::super) use ladder_model::Models;
 use ladder_model::Window;
-pub(in super::super) use retrieval::{Cases, HistoryMode};
+pub(in super::super) use retrieval::{Cases, Coupling, HistoryMode};
 use schedule::Schedule;
 #[cfg(test)]
 #[path = "ladder_tests.rs"]
@@ -28,6 +37,13 @@ pub(in super::super) enum Rule {
     Original,
     Capped,
     Recover,
+    Eager,
+    Tasks,
+}
+impl Rule {
+    pub(in super::super) fn tasks(self) -> bool {
+        matches!(self, Self::Tasks | Self::Eager)
+    }
 }
 
 /// A participation change recruits more or fewer members on both sides
@@ -43,6 +59,7 @@ pub(in super::super) enum Participation {
 struct Search {
     random: bool,
     history: Option<HistoryMode>,
+    coupling: Option<Coupling>,
     participation: Option<Participation>,
 }
 
@@ -58,6 +75,7 @@ struct Draw {
     amount: [i64; 4],
     signal: [f32; 4],
     search: Option<retrieval::Decision>,
+    session: Option<calendar::Target>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -77,7 +95,11 @@ pub(super) struct Detail {
     closed: Vec<Vec<([i64; 5], [f32; 3])>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     audit: Option<diagnostics::Audit>,
-    // Ten-second slot x clock x [IOC buy, IOC sell, six passive legs].
+    // Audit fills [half-second, clock, objective, side, lots, price].
+    // Negative lots identify a passive fill. Only the audit populates this.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    task_fills: Vec<[i64; 6]>,
+    // Ten-second slot x clock x [deadline buy, deadline sell, six optional legs].
     by_slot: [[[i64; 8]; 4]; 6],
 }
 
@@ -92,12 +114,18 @@ pub(in super::super) struct Agents<'a> {
     models: Library<'a>,
     windows: [Window; 4],
     cursors: [retrieval::Cursor; 4],
+    calendar: Option<calendar::Calendar>,
+    rephase: bool,
+    display_pct: Option<u8>,
     candles: [Candle; 4],
     plan: [Execution; 4],
     rng: [ChaCha8Rng; 4],
     bps: [i64; 4],
+    warm_bps: [i64; 4],
     near: bool,
     rule: Rule,
+    timed_pct: u8,
+    deadline_ticks: u8,
     retail: usize,
     audit: bool,
     detail_from: usize,
@@ -114,18 +142,30 @@ impl<'a> Agents<'a> {
     pub(in super::super) fn historical(cases: &'a Cases, job: Job) -> Result<Self> {
         ensure!(
             job.history.is_some() == cases.extended(),
-            "history mode requires a v2 book and vice versa"
+            "history mode requires a v2 or v3 book and vice versa"
+        );
+        ensure!(
+            (job.coupling.is_none() && job.volume_clock.is_none()) || cases.linked(),
+            "cross-clock searches require a linked v3 archive"
+        );
+        ensure!(
+            job.volume_clock.is_none() || cases.sessions.is_some(),
+            "prepare the session archive first"
         );
         ensure!(
             job.policy.is_some_and(Policy::retrieval),
             "expected retrieval policy"
         );
+        if job.volume_clock == Some(VolumeClock::Quantile) {
+            cases.prepare_quantiles();
+        }
         Self::create(
             Library::Historical(
                 cases,
                 Search {
                     random: job.policy == Some(Policy::RetrievalRandom),
                     history: job.history,
+                    coupling: job.coupling,
                     participation: job.participation,
                 },
             ),
@@ -143,20 +183,39 @@ impl<'a> Agents<'a> {
         Ok(Self {
             models,
             bps,
+            warm_bps: shares(Job {
+                clock_weights: None,
+                ..job
+            })?,
             windows: Default::default(),
             cursors: Default::default(),
+            calendar: job.volume_clock.map(|clock| {
+                calendar::Calendar::new(
+                    clock,
+                    job.seed,
+                    job.burst_pct.unwrap_or(0),
+                    job.excess_only,
+                    job.supply_pct.unwrap_or(100),
+                )
+            }),
+            rephase: job.rephase,
+            display_pct: job.display_pct,
             candles: std::array::from_fn(|_| Candle::new(START)),
             plan: Default::default(),
             rng: std::array::from_fn(|i| {
                 ChaCha8Rng::seed_from_u64(job.seed ^ 0x7584be31b41797d1 ^ ((i as u64) << 32))
             }),
             near: job.policy == Some(Policy::LadderNear),
-            rule: if job.paired {
+            rule: if job.paired && job.execution.is_some_and(Rule::tasks) {
+                Rule::Eager
+            } else if job.paired {
                 Rule::Original
             } else {
                 job.execution.unwrap_or_default()
             },
             retail: job.retail,
+            timed_pct: job.timed_pct.unwrap_or(25),
+            deadline_ticks: job.deadline_ticks.unwrap_or(1),
             audit: job.audit,
             detail_from: if job.plan_detail {
                 job.warm * 120
@@ -180,8 +239,14 @@ impl<'a> Agents<'a> {
         if let Stream::Frozen(tape) = source {
             batch.anchor = tape[at / 20].anchor;
         }
-        let mut requested = 0;
-        for (i, length) in LENGTH.into_iter().enumerate() {
+        let warm = self.windows[3].count < ladder_model::WARM;
+        let sessions = match self.models {
+            Library::Historical(m, _) if self.calendar.is_some() && !warm => m.sessions.as_ref(),
+            _ => None,
+        };
+        // Freeze parent pools before child searches. Independent clocks use
+        // separate RNGs. Keep the execution and trace order unchanged.
+        for (i, length) in LENGTH.into_iter().enumerate().rev() {
             if !step.is_multiple_of(length) {
                 continue;
             }
@@ -198,25 +263,66 @@ impl<'a> Agents<'a> {
                             &self.windows,
                             &mut self.rng[i],
                             search,
-                            &mut self.cursors[i],
+                            &mut self.cursors,
+                            step,
                         ),
                     };
+                    if let (Some(book), Library::Historical(cases, _)) = (sessions, self.models) {
+                        let calendar = self.calendar.as_mut().unwrap();
+                        if i == 3 {
+                            let row = batch.draws[i].index;
+                            calendar.begin(book, row, || cases.parent_minutes(row));
+                        }
+                        calendar.apply(book, i, step / 120 % 30, &mut batch.draws[i]);
+                    }
                 }
+            }
+        }
+        let mut requested = 0;
+        let bps = if warm { self.warm_bps } else { self.bps };
+        for (i, length) in LENGTH.into_iter().enumerate() {
+            if !step.is_multiple_of(length) {
+                continue;
             }
             let draw = &batch.draws[i];
             let example = match self.models {
                 Library::Neural(m) => m.example(i, draw),
                 Library::Historical(m, _) => m.example(i, draw),
             };
+            let active = draw.participation_bps.unwrap_or(10000);
+            let passive = draw.session.map_or(active, |s| s.passive_bps);
+            // Additional patient demand may arrive in smaller displayed
+            // slices. The total eligible amount and hard limits do not move.
+            let display = match (draw.session, self.display_pct) {
+                (Some(target), Some(pct)) => target.display_scale(active, pct),
+                _ => passive,
+            };
             let mut p = Schedule::new(
                 draw,
                 example,
                 batch.anchor,
                 length,
-                (self.bps[i] * draw.participation_bps.unwrap_or(10000) + 5000) / 10000,
+                [active, passive, display].map(|factor| (bps[i] * factor + 5000) / 10000),
                 self.near,
             );
-            p.execution(self.rule, example.atr20);
+            if self.rephase {
+                if let (Some(target), Library::Historical(cases, _)) = (draw.session, self.models) {
+                    target.rephase(sessions.unwrap(), i, &mut p, |row| {
+                        cases.parent_minutes(row)
+                    });
+                }
+            }
+            // All variants start the trial from the same warmed book.
+            let rule = if self.rule.tasks() && warm {
+                Rule::Recover
+            } else {
+                self.rule
+            };
+            p.execution(rule, example.atr20);
+            if rule.tasks() {
+                p.chase = Some([1, i64::from(self.deadline_ticks)]);
+                p.objectives(i, batch.anchor, self.timed_pct);
+            }
             let mut start = [0; 11];
             start[..3].copy_from_slice(&[i as i64, (step % 120 / 20) as i64, batch.anchor]);
             start[3..7].copy_from_slice(&p.total);
@@ -240,7 +346,7 @@ impl<'a> Agents<'a> {
             }
             requested += p.total[0] + p.total[1];
             self.plan[i] = Execution::start(w, i, p);
-            self.plan[i].rule = self.rule;
+            self.plan[i].rule = rule;
         }
         if let Stream::Save(tape) = source {
             tape.push(batch);
@@ -256,7 +362,8 @@ impl Background for Agents<'_> {
 
     fn setup(&self, w: &mut World) -> Inside {
         // Four IOC seats, then three independent bid/ask pairs per cohort.
-        w.a.resize(w.population + 1 + 4 + 4 * 6, Account::default());
+        let extra = if self.rule.tasks() { 8 } else { 0 };
+        w.a.resize(w.population + 1 + 4 + 4 * 6 + extra, Account::default());
         Inside {
             bid: START,
             ask: START + 1,
@@ -280,7 +387,11 @@ impl Background for Agents<'_> {
         for n in 0..4 {
             let i = (step + n) % 4;
             let time = step % LENGTH[i];
-            if self.audit && step >= self.detail_from && time >= LENGTH[i] - 2 {
+            if self.audit
+                && step >= self.detail_from
+                && time >= LENGTH[i] - 2
+                && !self.plan[i].rule.tasks()
+            {
                 let detail = row.plans.as_mut().unwrap().ladder.as_mut().unwrap();
                 detail.audit.get_or_insert_with(Default::default).deadline(
                     w,
@@ -311,7 +422,7 @@ impl Background for Agents<'_> {
         }
         let first = w.population + 1;
         let slot = step % 120 / 20;
-        for trade in &w.book.tape {
+        for (idx, trade) in w.book.tape.iter().enumerate() {
             let side = usize::from(trade.aggressor == Sell);
             let taker = trade.taker as usize;
             let maker = trade.maker as usize;
@@ -324,7 +435,30 @@ impl Background for Agents<'_> {
                         "unexpected aggressor or price outside frozen limit"
                     );
                 }
-                self.plan[i].filled[side] += trade.qty;
+                let p = &mut self.plan[i];
+                if p.rule.tasks() {
+                    let task = p.taker_task(idx, side, trade.qty);
+                    p.score(task, side, trade.qty, trade.price);
+                    if self.audit {
+                        if task == 1 {
+                            ensure!(
+                                SIGNS[side] * (trade.price - p.schedule.prices[side]) <= 0,
+                                "timed limit"
+                            );
+                        }
+                        if let Some(d) = &mut trace.ladder {
+                            d.task_fills.push([
+                                (step % 120) as i64,
+                                i as i64,
+                                task as i64,
+                                side as i64,
+                                trade.qty,
+                                trade.price,
+                            ]);
+                        }
+                    }
+                }
+                p.filled[side] += trade.qty;
                 trace.fills[i][side] += trade.qty;
                 if let Some(d) = &mut trace.ladder {
                     d.by_slot[slot][i][side] += trade.qty;
@@ -335,23 +469,51 @@ impl Background for Agents<'_> {
                     ensure!(maker >= first + 4, "resting IOC");
                 }
                 let seat = maker - first - 4;
-                let i = seat / 6;
-                let leg = seat % 6;
-                let role = 2 + leg % 2;
+                let (i, leg) = if seat < 24 {
+                    (seat / 6, seat % 6)
+                } else {
+                    ((seat - 24) / 2, 6 + seat % 2)
+                };
+                let s = leg % 2;
+                let timed = leg >= 6;
+                if timed {
+                    trace.timed_maker.get_or_insert_with(Default::default)[i][s] += trade.qty;
+                }
+                let role = if timed { s } else { 2 + s };
                 if self.audit {
                     ensure!(
                         taker != first + i && leg % 2 != side,
                         "self trade or wrong passive side"
                     );
                     ensure!(
-                        SIGNS[leg % 2] * (trade.price - self.plan[i].schedule.prices[leg]) <= 0,
+                        SIGNS[s]
+                            * (trade.price
+                                - self.plan[i].schedule.prices[if timed { s } else { leg }])
+                            <= 0,
                         "passive price outside frozen limit"
                     );
                 }
-                self.plan[i].filled[role] += trade.qty;
+                let p = &mut self.plan[i];
+                if p.rule.tasks() {
+                    let task = if timed { 1 } else { 2 + leg / 2 };
+                    p.score(task, s, -trade.qty, trade.price);
+                    if self.audit {
+                        if let Some(d) = &mut trace.ladder {
+                            d.task_fills.push([
+                                (step % 120) as i64,
+                                i as i64,
+                                task as i64,
+                                s as i64,
+                                -trade.qty,
+                                trade.price,
+                            ]);
+                        }
+                    }
+                }
+                p.filled[role] += trade.qty;
                 trace.fills[i][role] += trade.qty;
                 if let Some(d) = &mut trace.ladder {
-                    d.by_slot[slot][i][2 + leg] += trade.qty;
+                    d.by_slot[slot][i][if timed { s } else { 2 + leg }] += trade.qty;
                 }
             }
             for bar in &mut self.candles {
@@ -363,8 +525,11 @@ impl Background for Agents<'_> {
             if self.audit {
                 p.audit(w, i, step % length)?;
             }
+            if p.rule.tasks() {
+                p.settle(w, i, step % length, trace);
+            }
             if (step + 1).is_multiple_of(length) {
-                for j in 0..6 {
+                for j in 0..if p.rule.tasks() { 8 } else { 6 } {
                     p.cancel(w, i, j);
                 }
                 for r in 0..4 {

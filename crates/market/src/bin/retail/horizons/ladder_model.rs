@@ -128,7 +128,7 @@ pub(super) struct Example {
     pub(super) layers: [i64; 24],
     pub(super) profile: Vec<[i64; 2]>,
     pub(super) atr20: i64,
-    residual: [f32; 4],
+    pub(super) residual: [f32; 4],
 }
 
 impl Example {

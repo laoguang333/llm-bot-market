@@ -2,7 +2,21 @@
 use super::*;
 
 pub(super) fn seat(w: &World, i: usize, leg: usize) -> usize {
-    w.population + 1 + 4 + i * 6 + leg
+    w.population
+        + 1
+        + 4
+        + if leg < 6 {
+            i * 6 + leg
+        } else {
+            24 + i * 2 + leg - 6
+        }
+}
+
+pub(super) struct Cross {
+    pub(super) side: usize,
+    pub(super) want: i64,
+    pub(super) hard: i64,
+    pub(super) sweep: bool,
 }
 
 #[derive(Clone, Default)]
@@ -10,18 +24,26 @@ pub(super) struct Execution {
     pub(super) rule: Rule,
     pub(super) schedule: Schedule,
     pub(super) filled: [i64; 4],
-    pub(super) quote: [Quote; 6],
-    open_pos: [i64; 6],
+    pub(super) quote: [Quote; 8],
+    open_pos: [i64; 8],
+    pub(super) tasks: tasks::State,
     eligible: [i64; 6],
     pub(super) next: usize,
-    released: [i64; 2],
+    pub(super) released: [i64; 2],
 }
 
 impl Execution {
     pub(super) fn start(w: &World, i: usize, schedule: Schedule) -> Self {
+        let open_pos = std::array::from_fn(|j| {
+            if j < 6 || schedule.terms.is_some() {
+                w.a[seat(w, i, j)].pos
+            } else {
+                0
+            }
+        });
         Self {
             schedule,
-            open_pos: std::array::from_fn(|j| w.a[seat(w, i, j)].pos),
+            open_pos,
             ..Default::default()
         }
     }
@@ -59,9 +81,27 @@ impl Execution {
     }
 
     fn take(&mut self, w: &mut World, i: usize, s: usize, want: i64, time: usize) {
-        let sign = SIGNS[s];
-        let hard = self.limit(w.book.last, i, s, time);
         let other = 1 - s;
+        let hard = self.limit(w.book.last, i, s, time);
+        let request = Cross {
+            side: s,
+            want,
+            hard,
+            sweep: time >= LENGTH[i] - 2,
+        };
+        self.cross(w, i, request, [other, other + 2, other + 4]);
+    }
+
+    // Count the actual outstanding quantity of *every* opposite maker seat,
+    // including any order belonging to a patient deadline task.
+    fn cross<const N: usize>(&mut self, w: &mut World, i: usize, request: Cross, legs: [usize; N]) {
+        let Cross {
+            side: s,
+            want,
+            hard,
+            sweep,
+        } = request;
+        let sign = SIGNS[s];
         let side = if s == 0 { Sell } else { Buy };
         let Some(best) = w.book.best(side) else {
             return;
@@ -72,14 +112,7 @@ impl Execution {
         // Reserve the last two half-seconds for the final catch-up attempts.
         // Before then each IOC can hit just the best available external price.
         // Never turn the group's opposite resting quantity into a trade.
-        let bound = |px| {
-            if time >= LENGTH[i] - 2 {
-                hard
-            } else {
-                px
-            }
-        };
-        let legs = [other, other + 2, other + 4];
+        let bound = |px| if sweep { hard } else { px };
         let limit = if legs
             .iter()
             .any(|&j| self.quote[j].until > 0 && sign * (hard - self.quote[j].price) >= 0)
@@ -137,6 +170,11 @@ impl Execution {
         );
     }
 
+    pub(super) fn task_cross(&mut self, w: &mut World, i: usize, request: Cross) {
+        let other = 1 - request.side;
+        self.cross(w, i, request, [other, other + 2, other + 4, other + 6]);
+    }
+
     pub(super) fn act(&mut self, w: &mut World, i: usize, time: usize, near: bool) {
         if self.filled == self.schedule.total {
             return;
@@ -163,7 +201,9 @@ impl Execution {
         } else {
             None
         };
-        if let Some(s) = side {
+        if self.rule.tasks() {
+            self.pursue(w, i, time, scheduled.map(|r| r[1] as usize));
+        } else if let Some(s) = side {
             let want = self.released[s] - self.filled[s];
             if want > 0 {
                 self.take(w, i, s, want, time);
@@ -239,6 +279,9 @@ impl Execution {
                 "passive release {i}/{j}"
             );
             passive[j % 2] += used;
+        }
+        if self.rule.tasks() {
+            self.audit_tasks(w, i)?;
         }
         for (s, &qty) in passive.iter().enumerate() {
             let due = p.ioc[..self.next]

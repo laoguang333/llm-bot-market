@@ -20,7 +20,7 @@ except ImportError:
 
 ARMS = ["short", "multi", "retail", "maker", "private"]
 RETRIEVAL = ("retrieval", "retrieval_random")
-EXECUTIONS = ("original", "capped", "recover")
+EXECUTIONS = ("original", "capped", "recover", "eager", "tasks")
 SCALE = json.loads((OUT / "scale.json").read_text("utf8"))
 
 
@@ -50,8 +50,42 @@ def spec(code, arm, seed, side, args):
         **({"frontload": True} if args.frontload else {}),
         **({"policy": args.policy} if getattr(args, "policy", None) else {}),
         **({"plan_detail": True} if getattr(args, "plan_detail", False) else {}),
+        **(
+            {"timed_pct": args.timed_pct}
+            if getattr(args, "timed_pct", None) is not None
+            else {}
+        ),
         **({"execution": args.execution} if getattr(args, "execution", None) else {}),
+        **(
+            {"clock_weights": args.clock_weights}
+            if getattr(args, "clock_weights", None)
+            else {}
+        ),
+        **(
+            {"volume_clock": args.volume_clock}
+            if getattr(args, "volume_clock", None)
+            else {}
+        ),
+        **({"rephase": True} if getattr(args, "rephase", False) else {}),
+        **({"burst_pct": args.burst_pct} if getattr(args, "burst_pct", None) else {}),
+        **({"excess_only": True} if getattr(args, "excess_only", False) else {}),
+        **(
+            {"deadline_ticks": args.deadline_ticks}
+            if getattr(args, "deadline_ticks", None)
+            else {}
+        ),
+        **(
+            {"supply_pct": args.supply_pct}
+            if getattr(args, "supply_pct", None) is not None
+            else {}
+        ),
+        **(
+            {"display_pct": args.display_pct}
+            if getattr(args, "display_pct", None) is not None
+            else {}
+        ),
         **({"history": args.history} if getattr(args, "history", None) else {}),
+        **({"coupling": args.coupling} if getattr(args, "coupling", None) else {}),
         **({"shock": args.shock} if getattr(args, "shock", None) else {}),
         **(
             {"participation": args.participation}
@@ -202,8 +236,9 @@ def verify(w):
 
 def run_batch(batch):
     # One process per batch so a large, read-only case index can be reused.
-    # Every line still creates a fresh World, state and independent RNG streams.
-    code, _, _, _, args = batch[0]
+    # Each line creates one world. An optional group shares only the warm-up.
+    code, _, _, _, options = batch[0]
+    args = options[0]
     cmd = [
         str(args.binary),
         "plans" if args.plans else "horizons",
@@ -220,30 +255,32 @@ def run_batch(batch):
     ):
         for c, arm, seed, side, _ in batch:
             assert c == code
-            job = spec(code, arm, seed, side, args)
-            proc.stdin.write((json.dumps(job) + "\n").encode())
+            requests = [spec(code, arm, seed, side, option) for option in options]
+            request = requests[0] if len(requests) == 1 else requests
+            proc.stdin.write((json.dumps(request) + "\n").encode())
             proc.stdin.flush()
-            line = proc.stdout.readline()
-            if not line:
-                err.seek(0)
-                raise RuntimeError(
-                    f"{code} {arm} {seed} {side}: {err.read().decode(errors='replace')}"
+            for option, job in zip(options, requests, strict=True):
+                line = proc.stdout.readline()
+                if not line:
+                    err.seek(0)
+                    raise RuntimeError(
+                        f"{code} {arm} {seed} {side}: {err.read().decode(errors='replace')}"
+                    )
+                w = loads(line)
+                assert w["job"] == job
+                verify(w)
+                name = f"{code}-{arm}-{seed}-{side:+d}.json.gz"
+                (option.dest / name).write_bytes(
+                    gzip.compress(line, compresslevel=2, mtime=0)
                 )
-            w = loads(line)
-            assert w["job"] == job
-            verify(w)
-            name = f"{code}-{arm}-{seed}-{side:+d}.json.gz"
-            (args.dest / name).write_bytes(
-                gzip.compress(line, compresslevel=2, mtime=0)
-            )
-            del w, line
+                del w, line
         proc.stdin.close()
         if proc.wait():
             err.seek(0)
             raise RuntimeError(f"{code}: {err.read().decode(errors='replace')}")
 
 
-def main():
+def parse(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("dest", type=Path)
     p.add_argument("--codes", nargs="+", choices=CODES, default=CODES)
@@ -307,6 +344,11 @@ def main():
         help="Add a paired ten-second trader impulse in lots at 60:00",
     )
     p.add_argument(
+        "--coupling",
+        choices=("shared", "nested", "flex", "adaptive", "volume"),
+        help="Use one episode (shared), fall back on divergence (adaptive), or rerank parent dates (nested, flex), or share volume only (volume)",
+    )
+    p.add_argument(
         "--history",
         choices=("curve", "chain", "follow"),
         help="120-bar MACD re-ranking, conditional continuation, or both",
@@ -333,6 +375,53 @@ def main():
         help="Share of ordinary retail accounts pricing limits from the latest print (0..100)",
     )
     p.add_argument(
+        "--volume-clock",
+        choices=("aligned", "rolling", "parent", "quantile", "sampled", "matched"),
+        help="Use session volume, the selected 30m case or its train-only quantile mapping",
+    )
+    p.add_argument(
+        "--excess-only",
+        action="store_true",
+        help="Keep local activity and add only the excess over twice the training median",
+    )
+    p.add_argument(
+        "--display-pct",
+        type=int,
+        help="Override the activity response of each displayed slice alone (0..100)",
+    )
+    p.add_argument(
+        "--supply-pct",
+        type=int,
+        help="Share of the common activity change transmitted to optional orders and displays (0..100)",
+    )
+    p.add_argument(
+        "--burst-pct",
+        type=int,
+        help="Extra percentage on the portion above the training minute median (1..200)",
+    )
+    p.add_argument(
+        "--rephase",
+        action="store_true",
+        help="Align 5m/30m release timing with the common activity profile",
+    )
+    p.add_argument(
+        "--clock-weights",
+        nargs=4,
+        type=int,
+        metavar=("10s", "1m", "5m", "30m"),
+        help="Relative weights within the fixed background share",
+    )
+    p.add_argument(
+        "--deadline-ticks",
+        type=int,
+        help="Last-chance crossing distance, still inside the absolute task cap (1..32)",
+    )
+    p.add_argument(
+        "--timed-pct",
+        type=int,
+        help="Percentage of deadline lots assigned to the longer mandate (default 25)",
+    )
+    p.add_argument(
         "--execution",
         choices=EXECUTIONS,
         help="Opt-in execution experiment, the same rule on all four clocks",
@@ -342,30 +431,80 @@ def main():
         action="store_true",
         help="Replay identical historical draws and compare closed-loop execution on the same warm book",
     )
-    a = p.parse_args()
+    a = p.parse_args(argv)
+    if a.volume_clock and (a.participation != "relative" or a.coupling == "volume"):
+        p.error(
+            "--volume-clock needs relative participation and cannot be combined with --coupling volume"
+        )
+    if a.excess_only and not a.burst_pct:
+        p.error("--excess-only requires --burst-pct")
+    if a.display_pct is not None and (
+        not a.volume_clock or not 0 <= a.display_pct <= 100
+    ):
+        p.error("--display-pct requires --volume-clock and a percentage in 0..100")
+    if a.supply_pct is not None and (
+        not a.volume_clock or not 0 <= a.supply_pct <= 100
+    ):
+        p.error("--supply-pct requires --volume-clock and a percentage in 0..100")
+    if a.burst_pct is not None and (not a.volume_clock or not 1 <= a.burst_pct <= 200):
+        p.error("--burst-pct requires --volume-clock and a percentage in 1..200")
+    if a.rephase and not a.volume_clock:
+        p.error("--rephase requires --volume-clock")
+    if a.clock_weights and (
+        a.policy != "retrieval" or not all(0 < n < 65536 for n in a.clock_weights)
+    ):
+        p.error("--clock-weights needs retrieval and four positive 16-bit integers")
+    if a.deadline_ticks is not None and (
+        a.execution not in ("eager", "tasks") or not 1 <= a.deadline_ticks <= 32
+    ):
+        p.error("--deadline-ticks requires tasks or eager and 1..32")
+    if a.timed_pct is not None and (
+        a.execution not in ("tasks", "eager") or not 0 <= a.timed_pct <= 100
+    ):
+        p.error("--timed-pct requires tasks or eager and 0..100")
     if a.execution and a.policy != "retrieval":
         p.error("--execution requires --policy retrieval")
+    if a.coupling == "volume" and a.participation != "relative":
+        p.error("--coupling volume requires --participation relative")
+    if a.coupling and a.history not in ("follow", "curve"):
+        p.error("--coupling requires --history follow or curve")
     if a.history and a.policy != "retrieval":
         p.error("--history requires --policy retrieval")
     if a.participation and a.policy != "retrieval":
         p.error("--participation requires --policy retrieval")
     if a.participation == "relative" and not a.history:
-        p.error("relative participation needs a v2 library and --history")
+        p.error("relative participation needs --history")
     if a.shock is not None and (
         a.policy != "retrieval" or not 1 <= a.shock <= 100000 or a.paired
     ):
         p.error("--shock needs retrieval without --paired and 1..100000 lots")
+    if a.paired and a.execution == "eager":
+        p.error("use --execution tasks --paired for an eager control")
     if a.paired and not (a.execution and a.idle_only):
         p.error("--paired requires --execution and --idle-only")
     ladder = a.policy in ("ladder", "ladder_near", *RETRIEVAL)
     if a.policy in RETRIEVAL:
         a.cases = a.cases or ROOT / (
-            "runs/retail-trajectory/book" if a.history else "runs/retail-retrieval/book"
+            "runs/retail-cohorts/book"
+            if a.coupling or a.volume_clock
+            else "runs/retail-trajectory/book"
+            if a.history
+            else "runs/retail-retrieval/book"
         )
+        if a.volume_clock and any(
+            not (a.cases / f"{c}.sessions.json").is_file() for c in a.codes
+        ):
+            p.error("missing activity profiles, run tools/neural/cohort_sessions.py")
         if any(not (a.cases / f"{code}.json").is_file() for code in a.codes):
             p.error(
                 "missing historical case library, run tools/neural/"
-                + ("trajectory_book.py" if a.history else "retrieval_book.py")
+                + (
+                    "cohort_book.py"
+                    if a.coupling or a.volume_clock
+                    else "trajectory_book.py"
+                    if a.history
+                    else "retrieval_book.py"
+                )
             )
     elif a.cases:
         p.error("--cases requires a retrieval policy")
@@ -407,9 +546,36 @@ def main():
         or any(len(set(v)) != len(v) for v in [a.codes, a.arms, a.side])
     ):
         p.error("invalid or duplicate jobs")
-    a.dest.mkdir(exist_ok=True, parents=True)
+    a.workers = n
+    return a
+
+
+def launch(options):
+    a = options[0]
+    n = a.workers
+    if len({x.dest.resolve() for x in options}) != len(options):
+        raise ValueError("each variant needs a separate destination")
+    for option in options:
+        if any(
+            getattr(option, k) != getattr(a, k)
+            for k in (
+                "seed",
+                "count",
+                "codes",
+                "arms",
+                "side",
+                "models",
+                "binary",
+                "cases",
+                "workers",
+                "plans",
+                "policy",
+            )
+        ):
+            raise ValueError("incompatible comparison settings")
+        option.dest.mkdir(exist_ok=True, parents=True)
     jobs = [
-        (c, arm, k, s, a)
+        (c, arm, k, s, options)
         for k in range(a.seed, a.seed + a.count)
         for c in a.codes
         for arm in a.arms
@@ -424,16 +590,32 @@ def main():
     with ThreadPoolExecutor(n) as pool:
         for f in [pool.submit(run_batch, b) for b in batches]:
             f.result()
-    manifest = {
-        **vars(a),
-        "workers": n,
-        "seconds": time.monotonic() - start,
-        "jobs": len(jobs),
-    }
-    (a.dest / "run.json").write_text(
-        json.dumps(manifest, default=str, indent=2), "utf8"
+    seconds = time.monotonic() - start
+    for option in options:
+        manifest = {**vars(option), "seconds": seconds, "jobs": len(jobs)}
+        if len(options) > 1:
+            manifest["shared_trial_seconds"] = True
+            manifest["shared_prefix_with"] = [
+                x.dest.name for x in options if x != option
+            ]
+        (option.dest / "run.json").write_text(
+            json.dumps(manifest, default=str, indent=2), "utf8"
+        )
+    print(
+        len(jobs),
+        "markets x",
+        len(options),
+        "variants",
+        n,
+        "workers",
+        round(seconds, 2),
+        "seconds",
+        flush=True,
     )
-    print(len(jobs), "markets", n, "workers", round(manifest["seconds"], 2), "seconds")
+
+
+def main():
+    launch([parse()])
 
 
 if __name__ == "__main__":

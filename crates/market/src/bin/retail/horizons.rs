@@ -41,6 +41,24 @@ struct Job {
     plan_detail: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     execution: Option<plans::ladder::Rule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    timed_pct: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deadline_ticks: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    clock_weights: Option<[u16; 4]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    volume_clock: Option<plans::ladder::VolumeClock>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rephase: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    burst_pct: Option<u16>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    excess_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    supply_pct: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    display_pct: Option<u8>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     paired: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -49,6 +67,8 @@ struct Job {
     quote_floor: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     history: Option<plans::ladder::HistoryMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    coupling: Option<plans::ladder::Coupling>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shock: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -59,7 +79,56 @@ struct Job {
     activity_response: Option<u32>,
 }
 impl Job {
+    fn old_pair(self) -> bool {
+        self.paired && !self.execution.is_some_and(plans::ladder::Rule::tasks)
+    }
     fn config(self) -> Result<Job5> {
+        ensure!(
+            self.volume_clock.is_none()
+                || (self.participation == Some(plans::ladder::Participation::Relative)
+                    && self.coupling != Some(plans::ladder::Coupling::Volume)),
+            "new activity tape requires local relative scale"
+        );
+        ensure!(
+            !self.rephase || self.volume_clock.is_some(),
+            "rephasing needs a volume clock"
+        );
+        ensure!(
+            self.burst_pct
+                .is_none_or(|p| (1..=200).contains(&p) && self.volume_clock.is_some()),
+            "extra demand needs a volume clock and a percentage from 1 to 200"
+        );
+        ensure!(
+            !self.excess_only || self.burst_pct.is_some(),
+            "excess-only needs an active burst scale"
+        );
+        ensure!(
+            self.display_pct
+                .is_none_or(|v| v <= 100 && self.volume_clock.is_some()),
+            "display response requires a market clock and a percentage in 0..100"
+        );
+        ensure!(
+            self.supply_pct
+                .is_none_or(|v| v <= 100 && self.volume_clock.is_some()),
+            "supply response requires a volume clock and 0..=100"
+        );
+        ensure!(
+            self.clock_weights.is_none_or(
+                |v| v.iter().all(|&n| n > 0) && self.policy == Some(plans::Policy::Retrieval)
+            ),
+            "positive clock weights require retrieval"
+        );
+        ensure!(
+            self.deadline_ticks
+                .is_none_or(|v| (1..=32).contains(&v)
+                    && self.execution.is_some_and(plans::ladder::Rule::tasks)),
+            "deadline ticks need task execution and must be in 1..=32"
+        );
+        ensure!(
+            self.timed_pct
+                .is_none_or(|v| v <= 100 && self.execution.is_some_and(plans::ladder::Rule::tasks)),
+            "timed share needs task execution and must be in 0..=100"
+        );
         ensure!(
             self.quote_floor
                 .is_none_or(|low| self.live_quotes.is_some_and(|high| low <= high)),
@@ -77,13 +146,26 @@ impl Job {
             "retail activity requires mixed retrieval with ordinary participants"
         );
         ensure!(
+            self.coupling.is_none()
+                || matches!(
+                    self.history,
+                    Some(plans::ladder::HistoryMode::Curve | plans::ladder::HistoryMode::Follow)
+                ),
+            "coupled retrieval needs a MACD history"
+        );
+        ensure!(
+            self.coupling != Some(plans::ladder::Coupling::Volume)
+                || self.participation == Some(plans::ladder::Participation::Relative),
+            "a shared activity profile needs relative participation"
+        );
+        ensure!(
             self.participation.is_none() || self.policy == Some(plans::Policy::Retrieval),
             "participation is a retrieval experiment"
         );
         ensure!(
             self.participation != Some(plans::ladder::Participation::Relative)
                 || self.history.is_some(),
-            "relative participation requires a v2 history mode"
+            "relative participation requires a history mode"
         );
         ensure!(
             self.shock.is_none_or(|lots| (1..=100_000).contains(&lots)
@@ -95,6 +177,10 @@ impl Job {
             (self.execution.is_none() && self.history.is_none())
                 || self.policy == Some(plans::Policy::Retrieval),
             "history and execution experiments require the retrieval policy"
+        );
+        ensure!(
+            !self.paired || self.execution != Some(plans::ladder::Rule::Eager),
+            "use --paired with tasks for an eager control"
         );
         ensure!(
             !self.paired || (self.idle_only && self.execution.is_some()),
@@ -131,7 +217,7 @@ impl Job {
               "budget_pct":if self.private {100}else{0},
               "exit":if self.private {"behavioral"}else{"off"}}}});
         }
-        if let Some(pct) = self.live_quotes.filter(|_| !self.paired) {
+        if let Some(pct) = self.live_quotes.filter(|_| !self.old_pair()) {
             p["acceptance"]["resilience"]["live_pct"] = json!(pct);
         }
         let cfg: Job5 = serde_json::from_value(p)?;
@@ -459,7 +545,7 @@ impl<'a, B: Background> Market<'a, B> {
                 .job
                 .quote_floor
                 .zip(self.job.live_quotes)
-                .filter(|_| !self.job.paired)
+                .filter(|_| !self.job.old_pair())
                 .map(|(lo, hi)| {
                     let older = s.w.history.iter().rev().nth(3).map_or(s.w.bar.o, |b| b.c);
                     (lo, hi, s.model.unit.round() as i64, older)
@@ -710,7 +796,20 @@ pub(crate) fn run(
         let mut ladder = None;
         let mut cases = None;
         for line in io::stdin().lock().lines() {
-            let job: Job = serde_json::from_str(&line?)?;
+            let line = line?;
+            // Optional array request. The Python comparison runner groups
+            // only trials that have exactly the same warm-up conditions.
+            if line.trim_start().starts_with('[') {
+                let batch: Vec<Job> = serde_json::from_str(&line)?;
+                if cases.is_none() {
+                    let path =
+                        case_dir.ok_or_else(|| anyhow::anyhow!("matrix needs a case directory"))?;
+                    cases = Some(plans::ladder::Cases::load(path, code)?);
+                }
+                plans::ladder::matrix(&m, &activity, cases.as_ref().unwrap(), &batch)?;
+                continue;
+            }
+            let job: Job = serde_json::from_str(&line)?;
             if job.policy.is_some_and(plans::Policy::ladder) {
                 let bg = if job.policy.is_some_and(plans::Policy::retrieval) {
                     if cases.is_none() {

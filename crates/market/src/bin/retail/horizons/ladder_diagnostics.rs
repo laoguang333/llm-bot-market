@@ -67,6 +67,8 @@ impl Audit {
             let seat = account - w.population - 1;
             if seat < 4 {
                 seat as i64
+            } else if seat >= 28 {
+                10
             } else {
                 7 + ((seat - 4) % 6 / 2) as i64
             }

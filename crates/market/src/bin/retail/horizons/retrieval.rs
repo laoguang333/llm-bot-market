@@ -1,9 +1,11 @@
 //! Read-only L1 history. The search only sees feature keys and dates, never labels.
 use super::*;
 use ladder_model::{Example, WARM};
+#[path = "cohort_archive.rs"]
+mod archive;
 #[path = "trajectory.rs"]
 mod trajectory;
-pub(in super::super::super) use trajectory::HistoryMode;
+pub(in super::super::super) use trajectory::{Coupling, HistoryMode};
 pub(super) use trajectory::{Cursor, Decision};
 
 const D: usize = 24;
@@ -37,6 +39,8 @@ pub(super) struct Origin {
     search: Option<Decision>,
     #[serde(skip_serializing_if = "Option::is_none")]
     participation_bps: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session: Option<calendar::Target>,
 }
 
 #[derive(Deserialize)]
@@ -59,8 +63,16 @@ struct Head {
     multiplier: [f64; D],
     centers: Vec<Key>,
     labels: Vec<usize>,
+    #[serde(default)]
     keys: Vec<Key>,
+    #[serde(default)]
     cases: Vec<Case>,
+    #[serde(default)]
+    root_ids: Vec<usize>,
+    #[serde(default)]
+    count: usize,
+    #[serde(skip)]
+    children: Vec<[usize; 6]>,
     checks: [Check; 4],
     #[serde(skip)]
     buckets: Vec<Vec<Point>>,
@@ -173,13 +185,14 @@ impl Head {
         best
     }
 
-    fn prepare(&mut self, length: usize, code: &str, extended: bool) -> Result<()> {
+    fn prepare(&mut self, length: usize, code: &str, version: usize) -> Result<()> {
+        let extended = version >= 2;
         self.roots = self.labels.len();
         ensure!(
             self.seconds == length / 2
                 && (K..=16384).contains(&self.roots)
-                && (self.roots..=self.roots * if extended { 4 } else { 1 })
-                    .contains(&self.cases.len())
+                && self.cases.len() >= self.roots
+                && (version == 3 || self.cases.len() <= self.roots * if extended { 4 } else { 1 })
                 && (2..=128).contains(&self.centers.len())
                 && self.keys.len() == self.cases.len()
                 && self.labels.iter().all(|&i| i < self.centers.len())
@@ -195,6 +208,19 @@ impl Head {
         );
         self.buckets = (0..self.centers.len()).map(|_| Vec::new()).collect();
         let mut dates = std::collections::BTreeSet::new();
+        if version < 3 {
+            ensure!(
+                self.root_ids.is_empty() && self.count == 0,
+                "unexpected row map"
+            );
+            self.root_ids.extend(0..self.roots);
+        }
+        ensure!(
+            self.root_ids.len() == self.roots
+                && self.root_ids.windows(2).all(|v| v[0] < v[1])
+                && self.root_ids[self.roots - 1] < self.cases.len(),
+            "invalid root map"
+        );
         for (i, e) in self.cases.iter().enumerate() {
             let [o, h, l, c, v] = e.ohlcv;
             let raw = &e.plan.raw;
@@ -214,11 +240,11 @@ impl Head {
                     && (0..4).map(|k| raw[k * 4] + raw[k * 4 + 1]).sum::<i64>() == v,
                 "invalid source case {i} on {length} clock"
             );
-            if i >= self.roots {
-                continue;
-            }
+        }
+        for (&i, &bucket) in self.root_ids.iter().zip(&self.labels) {
+            let e = &self.cases[i];
             dates.insert(e.day);
-            self.buckets[self.labels[i]].push(Point {
+            self.buckets[bucket].push(Point {
                 index: i,
                 day: e.day,
                 key: self.keys[i],
@@ -247,6 +273,8 @@ pub(in super::super::super) struct Cases {
     version: usize,
     split: i32,
     heads: [Head; 4],
+    #[serde(skip)]
+    pub(super) sessions: Option<calendar::Sessions>,
 }
 
 impl Cases {
@@ -254,26 +282,56 @@ impl Cases {
         let mut m: Self = serde_json::from_slice(&fs::read(dir.join(format!("{code}.json")))?)?;
         ensure!(
             m.code == code
-                && (1..=2).contains(&m.version)
+                && (1..=3).contains(&m.version)
                 && m.split == 20261001
                 && m.snapshot == "causal-main-20261108-v1",
             "wrong case library"
         );
-        for (head, len) in m.heads.iter_mut().zip(LENGTH) {
-            head.prepare(len, code, m.version == 2)?;
-            if m.version == 2 {
+        for (i, head) in m.heads.iter_mut().enumerate() {
+            if m.version == 3 {
+                head.read_rows(dir, code, i)?;
+            }
+            head.prepare(LENGTH[i], code, m.version)?;
+            if m.version >= 2 {
                 head.load_curves(dir, code)?;
             }
+        }
+        if m.version == 3 {
+            m.connect()?;
+            m.sessions = calendar::Sessions::read(dir, code)?;
         }
         Ok(m)
     }
 
+    pub(super) fn linked(&self) -> bool {
+        self.version == 3
+    }
+
     pub(super) fn extended(&self) -> bool {
-        self.version == 2
+        self.version >= 2
     }
 
     pub(super) fn example(&self, i: usize, draw: &Draw) -> &Example {
         &self.heads[i].cases[draw.index].plan
+    }
+
+    // No simulation paths or selected cases enter the fitted scale.
+    pub(super) fn prepare_quantiles(&self) {
+        self.sessions.as_ref().unwrap().calibrate(|| {
+            (0..self.heads[3].cases.len())
+                .flat_map(|row| self.parent_minutes(row))
+                .collect()
+        });
+    }
+
+    // Preserve the actual order of the thirty one-minute prints without
+    // importing their prices. Only a committed row may supply a live profile.
+    pub(super) fn parent_minutes(&self, row: usize) -> [i64; 30] {
+        let five = self.heads[3].children[row];
+        std::array::from_fn(|t| {
+            let minute = self.heads[2].children[five[t / 5]][t % 5];
+            self.heads[1].cases[minute].ohlcv[4]
+        })
     }
 
     pub(super) fn origin(&self, i: usize, draw: &Draw) -> Origin {
@@ -289,6 +347,7 @@ impl Cases {
             distance2: (draw.group > 0 || draw.search.is_some()).then_some(draw.distance2),
             search: draw.search,
             participation_bps: draw.participation_bps,
+            session: draw.session,
         }
     }
 
@@ -298,7 +357,8 @@ impl Cases {
         windows: &[Window; 4],
         rng: &mut ChaCha8Rng,
         search: Search,
-        cursor: &mut Cursor,
+        cursors: &mut [Cursor; 4],
+        step: usize,
     ) -> Draw {
         // One packet per clock as in the network branch, including prehistory.
         let (bits, seed): (u32, u64) = rng.gen();
@@ -306,7 +366,7 @@ impl Cases {
         let head = &self.heads[i];
         let mut pick = Draw {
             seed,
-            index: ((u64::from(bits) * head.roots as u64) >> 32) as usize,
+            index: head.root_ids[((u64::from(bits) * head.roots as u64) >> 32) as usize],
             ..Default::default()
         };
         if w.count >= WARM {
@@ -315,13 +375,45 @@ impl Cases {
                 let rank = bits as usize % K;
                 let key = head.key(&x);
                 if let Some(mode) = search.history {
-                    head.choose(&key, w, rank, mode, cursor, &mut pick);
+                    // Give all variants the identical 156-half-hour warm-up.
+                    let coupling = search.coupling.filter(|_| windows[3].count >= WARM);
+                    let linked = coupling.filter(|&c| c != Coupling::Volume);
+                    let scope = linked.and_then(|policy| {
+                        let parent = self.heads.get(i + 1)?;
+                        let offset = (step % LENGTH[i + 1]) / LENGTH[i];
+                        trajectory::Scope::new(policy, parent, &cursors[i + 1], offset)
+                    });
+                    let query = trajectory::Query {
+                        key: &key,
+                        w,
+                        rank,
+                        mode,
+                        scope,
+                        linked: linked.is_some(),
+                    };
+                    head.choose(query, &mut cursors[i], &mut pick);
                     if search.participation == Some(Participation::Relative) {
-                        pick.participation_bps = Some(trajectory::relative_scale(
-                            &key,
-                            &head.keys[pick.index],
-                            head.turnover,
-                        ));
+                        let mut scale =
+                            trajectory::relative_scale(&key, &head.keys[pick.index], head.turnover);
+                        if coupling == Some(Coupling::Volume) {
+                            let (row, bps) = if i == 3 {
+                                (pick.index, scale)
+                            } else {
+                                let (parent, bps) = cursors[i + 1].activity;
+                                let offset = (step % LENGTH[i + 1]) / LENGTH[i];
+                                (self.heads[i + 1].children[parent][offset], bps)
+                            };
+                            cursors[i].activity = (row, bps);
+                            let v = head.cases[row].ohlcv[4];
+                            scale = trajectory::activity_scale(
+                                scale,
+                                head.cases[pick.index].ohlcv[4],
+                                v,
+                                bps,
+                            );
+                            pick.search.as_mut().unwrap().activity = Some([row as i64, v, bps]);
+                        }
+                        pick.participation_bps = Some(scale);
                     }
                 } else {
                     let (d, index, _) = head.find::<K>(&key)[rank];

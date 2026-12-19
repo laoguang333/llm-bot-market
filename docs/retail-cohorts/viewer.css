@@ -1,0 +1,120 @@
+:root {
+  --paper:#f3f5f5; --card:#fff; --ink:#172e36; --muted:#576970; --hair:#dce4e5;
+  --ever:#096359; --tint:#e6f4ef; --red:#ca534b; --blue:#375ea0; --amber:#a45a13;
+  font:14px/1.55 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  color:var(--ink); background:var(--paper); font-variant-numeric:tabular-nums;
+}
+* {box-sizing:border-box}
+body, h1, h2, p {margin:0}
+body {min-width:320px}
+[hidden]{display:none!important}
+button, select {font:inherit; color:inherit; border:1px solid var(--hair); background:var(--card); border-radius:7px; padding:6px 11px; cursor:pointer; line-height:1.55}
+button:hover, select:hover {color:var(--ever); background:#f4faf7; border-color:#97bbb2}
+button:disabled {color:#9aabae; background:#fafafa; cursor:default}
+a {color:var(--ever); font-size:13px; white-space:nowrap; text-decoration:none}
+a:hover {text-decoration:underline}
+:focus-visible {outline:2px solid #427dce; outline-offset:2px}
+label {display:flex; align-items:center; gap:7px; color:var(--muted); font-size:13px}
+input {accent-color:var(--ever); margin:0}
+select {color:var(--ink); max-width:100%; height:35px}
+.wrap {width:min(1420px,95%); margin:auto}
+header {background:var(--card); border-bottom:1px solid var(--hair)}
+h1, h2 {font-size:18px; letter-spacing:.02em; font-weight:650; line-height:1.5}
+h1 {display:flex; align-items:center; gap:11px; font-size:19px; padding:13px 0}
+.bar,.seg,.title, nav {display:flex; align-items:center; gap:12px; flex-wrap:wrap}
+header .bar,.controls,.title {justify-content:space-between}
+nav {gap:16px; align-self:stretch}
+nav button {border:0; border-radius:0; padding:5px 8px; color:var(--muted); height:100%; border-bottom:3px solid transparent}
+nav button[aria-pressed=true] {color:var(--ever); font-weight:650; border-color:var(--ever)}
+.seg {gap:0; flex-wrap:nowrap; white-space:nowrap; background:var(--card); border-radius:8px; box-shadow:inset 0 0 0 1px var(--hair); overflow:auto; max-width:100%}
+.seg button {border-color:transparent; background:none; font-size:13px; border-radius:0}
+.seg button:first-child {border-radius:8px 0 0 8px}
+.seg button:last-child {border-radius:0 8px 8px 0}
+.seg button:hover {background:var(--tint)}
+.seg button:focus-visible {outline-offset:-3px}
+.seg [aria-pressed=true],.seg [aria-pressed=true]:hover {color:white; background:var(--ever)}
+#hours button {font:20px/1.1 "Segoe UI",sans-serif; padding:5px 10px 6px}
+#hour {font-size:13px; padding:0 6px}
+.controls {padding:20px 0 16px}
+.small,.foot,footer {color:var(--muted); font-size:13px}
+.small {display:block; margin-top:4px}
+.metrics {display:grid; grid-template-columns:repeat(5,1fr); gap:14px; margin-bottom:16px}
+.metrics>div,.box {border-radius:12px; border:1px solid var(--hair); background:var(--card)}
+.metrics>div {padding:13px 17px; display:grid; gap:1px; color:var(--muted); font-size:13px}
+.metrics b {font:600 25px/1.4 "Segoe UI",sans-serif; color:var(--ink); letter-spacing:-.02em}
+.metrics b.main {color:var(--ever)}
+.metrics span {font-size:12px}
+.box {margin-bottom:17px; overflow:hidden}
+.title {padding:18px 22px 13px}
+.title button {font-size:13px}
+.pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px}
+.pair>div+div {border-left:1px solid var(--hair)}
+.chart-title {font-size:14px; font-weight:600; margin:0 22px 4px; display:flex; justify-content:space-between; flex-wrap:wrap; align-items:center; gap:4px}
+.chart-title span {color:var(--muted); font-weight:400; font-size:12px}
+.chart {height:335px; width:100%; padding:0 6px}
+.candles {height:clamp(335px,43vh,510px)}
+.tall {height:390px}
+.foot {border-top:1px solid #eaf0f0; padding:13px 21px 15px; line-height:1.85}
+.foot em {color:var(--ever); font-style:normal; font-weight:600}
+.scroll {overflow:auto; width:100%}
+table {border-collapse:collapse; white-space:nowrap; width:100%; text-align:right; font-size:13px}
+th,td {padding:11px 14px; border-top:1px solid #e7eded}
+th {font-weight:500; color:var(--muted); background:#f8fafa}
+td:first-child,th:first-child {text-align:left; padding-left:22px; position:sticky; left:0; background:var(--card); border-right:1px solid #edf1f1}
+th:first-child {background:#f8fafa}
+td:last-child,th:last-child {padding-right:22px}
+td:first-child {font-weight:600}
+td button {display:block; font-size:13px; font-weight:600; line-height:1.4; padding:0; border:0; background:transparent; width:100%; text-align:left}
+td button:hover {text-decoration:underline}
+tr.picked td {background:var(--tint); color:var(--ever)}
+tr[data-id] {cursor:pointer}
+tr[data-id]:hover td {background:#f0f8f5}
+tr.truth td {background:#f4f7fb; color:#314e78}
+.sub {font-size:12px; color:var(--muted)}
+.pos {color:var(--red)} .neg {color:var(--ever)}
+.detail {padding:2px 22px 12px; display:flex; flex-wrap:wrap; gap:6px 24px}
+.detail span {color:var(--muted); font-size:13px}
+.detail b {margin-left:5px; color:var(--ink)}
+footer {text-align:center; padding:12px 0 28px; font-size:12px}
+@media(max-width:1050px){
+  .wrap {width:96%}
+  .controls {gap:10px}
+  .metrics {gap:8px}
+  .metrics>div {padding:11px}
+  .bar {gap:9px}
+  h1 {font-size:17px}
+  nav {gap:2px}
+  .title {padding:15px}
+  .chart-title {margin:0 14px}
+}
+@media(max-width:790px){
+  .pair {grid-template-columns:1fr}
+  .pair>div+div {border-left:0; border-top:1px solid var(--hair); padding-top:12px}
+  .wrap {width:calc(100% - 24px)}
+  header .bar {gap:0}
+  nav {order:3; width:100%; justify-content:space-between}
+  nav button {font-size:13px; padding:8px 2px}
+  .controls {padding:12px 0}
+  .metrics {grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:10px}
+  .metrics>div {font-size:12px; padding:9px 8px}
+  .metrics b {font-size:20px}
+  .metrics span {font-size:11px}
+  .metrics>div:nth-child(n+4) {display:none}
+  .seg button {padding:6px 8px}
+  .title,.foot {padding:13px}
+  h2 {font-size:16px}
+  select, .title button, label {font-size:12px}
+  select {max-width:185px}
+  .title .bar {gap:12px}
+  .chart,.candles {height:300px; padding:0}
+  .tall {height:350px}
+  th,td {padding:9px}
+  td:first-child,th:first-child {padding-left:12px}
+  .small,.foot {font-size:12px}
+}
+
+summary {padding:10px 22px; background:#eef5f3; color:var(--ever); cursor:pointer}
+#events {max-height:350px; overflow:auto}
+
+#elapsed {width:clamp(140px,20vw,270px);cursor:pointer}
+#when {min-width:61px;color:var(--ever);font-weight:600}

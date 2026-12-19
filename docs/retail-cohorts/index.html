@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>四周期交易实验 · 模拟市场</title>
+  <link rel="stylesheet" href="viewer.css">
+  <script defer src="../../tools/debugger/vendor/echarts-5.6.0.min.js"></script>
+  <script defer src="study.js"></script>
+  <script defer src="viewer.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <h1><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#155f55"/><path d="M9 9v15m7-19v19m7-13v16" stroke="#ceebcc" stroke-width="1.3"/><path d="M9 12v8m7-11v8m7-3v8" stroke="white" stroke-width="4"/></svg>四周期交易实验</h1>
+      <nav id="nav" aria-label="实验视图">
+        <button data-tab="market">行情对照</button>
+        <button data-tab="search">案例检索</button>
+        <button data-tab="impact">玩家冲击</button>
+        <button data-tab="tasks">执行与评分</button>
+        <button data-tab="stability">连续放量</button>
+      </nav>
+      <a href="results.html">实验报告 ↗</a>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="bar controls" id="shared-controls">
+      <div class="seg" id="products" role="group" aria-label="品种"></div>
+      <div id="model-controls" class="bar">
+        <label>方案 <select id="model"></select></label>
+        <label>对照 <select id="ref"></select></label>
+        <div class="seg" id="hours" role="group" aria-label="连续八小时">
+          <button id="prev" aria-label="前一小时">‹</button><span id="hour"></span><button id="next" aria-label="后一小时">›</button>
+        </div>
+      </div>
+      <div id="case-controls" class="bar" hidden>
+        <label id="route-label">回放方案 <select id="route"></select></label>
+        <span class="small" id="case-info"></span>
+        <div id="direction" class="seg" role="group" aria-label="玩家方向">
+          <button data-side="buy">玩家买入</button>
+          <button data-side="sell">玩家卖出</button>
+        </div>
+      </div>
+    </div>
+    <noscript>请开启 JavaScript 后查看本地实验记录。</noscript>
+    <section id="market" class="panel">
+      <div id="metrics" class="metrics"></div>
+      <div class="box">
+        <div class="title">
+          <div><h2>一分钟 K 线与成交量</h2><span class="small" id="caption"></span></div>
+          <div class="bar"><label><input type="checkbox" id="lock" checked> 统一纵轴</label><button id="another">换一段真实行情</button></div>
+        </div>
+        <div class="pair">
+          <div><div id="title-left" class="chart-title"></div><div class="chart candles" id="left"></div></div>
+          <div><div id="title-right" class="chart-title"></div><div class="chart candles" id="right"></div></div>
+        </div>
+        <div class="foot" id="method"></div>
+      </div>
+      <div class="box">
+        <div class="title">
+          <div><h2>各方案的市场表现</h2><span class="small" id="sample-size"></span></div>
+          <label>比较范围 <select id="breakdown">
+            <option value="main">关键方案</option><option value="cases">检索方式</option>
+            <option value="schedules">放量来源</option><option value="tasks">执行与周期权重</option>
+            <option value="display">盘口展示量</option><option value="all">全部方案</option>
+          </select></label>
+          <div class="bar"><a href="study.json">主实验 ↗</a><a href="linked.json">参考量对照 ↗</a><a href="display.json">盘口对照 ↗</a><a href="quantile.json">分位校正 ↗</a></div>
+        </div>
+        <div id="comparison"></div>
+        <p class="foot">选中一行切换上方方案。强同向三连要求三根收盘变化同号，实体总长至少是振幅总和的一半。连续放量要求逐根放大，第三根至少是第一根的两倍。极端量按各品种的真实分钟量第 99 百分位划线。综合距离比较每小时的形态分布，越低越接近样本。</p>
+      </div>
+      <div class="box">
+        <div class="title">
+          <div><h2>各周期实际贡献了多少成交量？</h2><span class="small">仅改变四个周期的初始权重，其余设置相同。表内均为全样本数据。</span></div>
+          <div id="portion" class="seg"><button data-part="taker">市场主动成交占比</button><button data-part="deadline">四组任务量占比</button></div>
+        </div>
+        <div id="weight-table"></div>
+        <p class="foot" id="weight-foot"></p>
+      </div>
+      <div class="box">
+        <div class="title">
+          <div><h2>选中的历史在放量，模拟市场跟上了吗？</h2><span id="source-caption" class="small"></span></div>
+          <div class="bar"><label>追踪方案 <select id="source-mode"></select></label>
+          <label>统计区间 <select id="source-clock"><option value="minute">全部折算到分钟</option><option value="native">各自原周期</option></select></label></div>
+        </div>
+        <div id="source-table"></div>
+        <p class="foot" id="source-note"></p>
+      </div>
+      <div class="box">
+        <div class="title">
+          <div><h2>成交量从哪里来</h2><span id="origin" class="small"></span></div>
+          <div class="bar">
+            <label>日程回放 <select id="flow-model"></select></label>
+            <label>观察时段 <select id="flow-hour"></select></label>
+          </div>
+        </div>
+        <div class="chart" id="flow"></div>
+        <div id="origin-table"></div>
+        <p id="flow-note" class="foot"></p>
+      </div>
+    </section>
+    <section id="search" class="panel" hidden>
+      <div class="box">
+        <div class="title">
+          <div><h2>限定小周期的搜索范围，效果如何？</h2><span id="hold-caption" class="small"></span></div>
+          <a href="holdout.json">检索明细 ↗</a>
+        </div>
+        <div id="holdout"></div>
+        <p class="foot">各行使用相同的已收盘输入和随机名次。分值评价历史案例分配后的交易量与真实样本代理目标的差距，越小越好。分数不含外加的活跃时段或下单策略。区间是相对独立检索、按历史日期配对抽样的 95% 区间。</p>
+      </div>
+      <div class="box">
+        <div class="title">
+          <div><h2>实际检索的 K 线与 MACD</h2><span class="small" id="macd-info"></span></div>
+          <div class="bar"><select id="case-mode" aria-label="回放检索方式"></select><div class="seg clock"></div><select id="phase" aria-label="计划时点"><option value="1">冲击后首次重搜</option><option value="0">冲击前已定计划</option></select></div>
+        </div>
+        <div id="case-meta"></div>
+        <p id="selection-note" class="foot"></p>
+        <div class="title">
+          <h2>价格与成交量</h2>
+          <div class="bar"><label><input id="following" type="checkbox" checked> 标出后续一根</label>
+            <label>显示 <select id="history-length"><option value="24">24 根</option><option value="60" selected>60 根</option><option value="120">120 根</option></select></label>
+          </div>
+        </div>
+        <div class="pair">
+          <div><div id="title-sim" class="chart-title"></div><div class="chart candles" id="sim"></div></div>
+          <div><div id="title-source" class="chart-title"></div><div class="chart candles" id="source"></div></div>
+        </div>
+        <p class="foot" id="after-note"></p>
+        <div class="title"><h2>全部 120 根的 MACD 比较</h2></div>
+        <div id="signature" class="chart tall"></div>
+        <p class="foot">DIF、DEA 与柱值分别按 120 根的均方根归一化，使用一跳下限。两幅图展示用于计算距离的量化值。选择历史案例后才会读取它的下一根 K 线和交易量。实际价格由市场撮合形成。</p>
+      </div>
+    </section>
+    <section id="impact" class="panel" hidden>
+      <div class="box">
+        <div class="title">
+          <div><h2>同一盘口，玩家的一笔订单能改变什么？</h2><span id="pulse-caption" class="small"></span></div>
+          <div class="seg" id="scale"><button data-min="1">首分钟</button><button data-min="5">5 分钟</button><button data-min="30">30 分钟</button></div>
+        </div>
+        <div id="pulse" class="chart tall"></div>
+        <div id="reaction"></div>
+        <p class="foot">每个群体沿用本根已定的任务。表格只比较各自下一次收线后选中的案例和预算，编号在同一品种与周期内有效。价格变化可能使同一份历史案例产生不同的下单量。</p>
+      </div>
+      <div class="box">
+        <div class="title">
+          <div><h2>不同检索方式的响应</h2><span class="small" id="pulse-sample"></span></div>
+          <div class="bar"><a href="probe.json">冲击记录 ↗</a><a href="parent_probe.json">继承参考量 ↗</a><a href="slice_probe.json">分批展示 ↗</a><a href="rank_probe.json">分位校正 ↗</a></div>
+        </div>
+        <div id="switches"></div>
+        <p class="foot">只统计玩家实际成交的冲击。每个周期独立统计下一次收线的结果。与无玩家路径相比，换例指选中不同的历史案例，改量指四项买卖预算中至少一项发生变化。两项可同时发生，沿用同一案例也可能改量。</p>
+      </div>
+    </section>
+    <section id="tasks" class="panel" hidden>
+      <div class="box">
+        <div class="title">
+          <div><h2>首分钟的同一份执行计划</h2><span id="ledger-info" class="small"></span></div>
+          <div class="seg" id="task-side"><button data-trade="0">买入任务</button><button data-trade="1">卖出任务</button></div>
+        </div>
+        <div id="ledger"></div>
+        <div class="chart" id="timeline"></div>
+        <p class="foot" id="ledger-note"></p>
+        <details id="details"><summary id="trade-caption"></summary><div id="events"></div></details>
+      </div>
+      <div class="box">
+        <div class="title">
+          <div><h2>这一分钟里，什么价格还有人愿意买卖？</h2><span id="capacity-info" class="small"></span></div>
+          <label>经过时间
+            <input id="elapsed" type="range" min="1" max="120" value="30" step="1">
+            <output id="when" for="elapsed"></output>
+          </label>
+        </div>
+        <div class="chart" id="capacity"></div>
+        <p class="foot">拖动时间查看同一份计划剩余的买卖意愿。每个价格点把已释放、未成交、未到期且愿意接受该价格的任务相加。虚线为无玩家对照。这里计算的是计划价格边界内的数量上限，实际盘口只会显示其中一部分，执行组也可能继续等待。</p>
+      </div>
+      <div class="box">
+        <div class="title">
+          <div><h2>先等更好的价格，值得吗？</h2><span class="small" id="matched-caption"></span></div>
+          <a href="execution.json">评分明细 ↗</a>
+        </div>
+        <div id="matched"></div>
+        <p class="foot">同一批任务只改变限时组的下单方式，所有组共用一个盘口。买得便宜、卖得贵可得分，期限内未完成的数量按对应让价上限扣分。可选任务按自身保留价评分，不成交不扣分。不同组的目标不同，宜横向比较同一行。</p>
+      </div>
+    </section>
+    <section id="stability" class="panel" hidden>
+      <div class="bar controls">
+        <div><h2>复盘一场连续放量的 PVC 市场</h2><span class="small" id="tail-caption"></span></div>
+        <div class="bar">
+          <label>观察区间 <select id="block"></select></label>
+          <label>对照路径 <select id="tail-control"></select></label>
+        </div>
+      </div>
+      <div class="metrics" id="tail-summary"></div>
+      <div class="box">
+        <div class="title">
+          <div><h2>按父案例放量时点执行，超额参与 200%</h2><span class="small">从复验中事后挑选的极端场次。案例只提供交易意愿，价格来自撮合。下方的均量均按每分钟计算。</span></div>
+          <a href="stability.json">逐段记录 ↗</a>
+        </div>
+        <div class="chart candles" id="tail-chart"></div>
+        <p class="foot" id="tail-note"></p>
+      </div>
+      <div class="box">
+        <div class="title"><h2>30 分钟组连续选中了哪些历史案例？</h2><a href="rank_check.json">新种子复验 ↗</a></div>
+        <div id="tail-blocks"></div>
+        <p class="foot">同一交易日的不同窗口可能重叠。每行对照均量来自另一条独立成交的市场路径，原始量与校正量则都来自上图这条路径。这个例子说明少数市场可能集中贡献大部分极端成交，仍需结合五个品种的全部样本判断。</p>
+      </div>
+    </section>
+    <footer>本地离线实验 · 所有价格均以最小跳动为单位 · 所有成交量均为手数</footer>
+  </main>
+</body>
+</html>

@@ -23,10 +23,13 @@ fn shares(job: Job) -> Result<[i64; 4]> {
         !job.short && job.warm.is_multiple_of(30),
         "plans requires four clocks and a whole number of warmup half hours"
     );
+    let weights = job.clock_weights.map_or(WEIGHTS, |v| v.map(i64::from));
+    ensure!(weights.iter().all(|&x| x > 0), "need all four clocks");
+    let sum = weights.iter().sum::<i64>();
     let mut used = 0;
     let bps = std::array::from_fn(|i| {
         let n = if i < 3 {
-            (i64::from(job.background_bps) * WEIGHTS[i] + 40) / 80
+            (i64::from(job.background_bps) * weights[i] + sum / 2) / sum
         } else {
             i64::from(job.background_bps) - used
         };
@@ -67,6 +70,12 @@ pub(super) struct Progress {
     trend: Vec<[u16; 12]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ladder: Option<Box<ladder::Detail>>,
+    // Closed-plan utility, by clock and objective. Separate from tape quality.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outcomes: Option<Box<ladder::Outcomes>>,
+    // The first two roles can also rest under timed execution.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timed_maker: Option<[[i64; 2]; 4]>,
     fills: [[i64; 4]; 4],
     expired: [[i64; 4]; 4],
     // Half seconds spent fully filled before the next close, by clock.

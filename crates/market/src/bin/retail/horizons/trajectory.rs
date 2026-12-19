@@ -1,6 +1,19 @@
 //! Re-rank distinct dates by past-only MACD. The only OHLCV label used at
 //! selection time is the previous plan's, once its simulated candle has closed.
 use super::*;
+#[path = "cohort_search.rs"]
+mod cohort;
+pub use cohort::Coupling;
+pub(super) use cohort::Scope;
+
+pub(super) struct Query<'a> {
+    pub key: &'a Key,
+    pub w: &'a Window,
+    pub rank: usize,
+    pub mode: HistoryMode,
+    pub scope: Option<Scope<'a>>,
+    pub linked: bool,
+}
 
 const WIDTH: usize = 24;
 const MAX_CHAIN: usize = 4;
@@ -21,6 +34,8 @@ pub struct Cursor {
     index: usize,
     age: usize,
     atr20: i64,
+    pool: cohort::Pool,
+    pub(super) activity: (usize, i64),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
@@ -35,6 +50,9 @@ enum Reason {
     Volume,
     Distance,
     Continue,
+    Shared,
+    Nested,
+    Reopen,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -48,6 +66,11 @@ pub struct Decision {
     fresh_rank: usize,
     fresh2: i32,
     cutoff2: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link: Option<cohort::Link>,
+    // Source row, gross volume and the scale frozen at the 30m boundary.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) activity: Option<[i64; 3]>,
 }
 
 fn encode(lines: &[[f32; 3]; SAMPLES]) -> Curve {
@@ -92,6 +115,15 @@ pub(super) fn relative_scale(now: &Key, past: &Key, beta: [f64; 3]) -> i64 {
         .map(|i| f64::from(now[i] - past[i]) * beta[i])
         .sum::<f64>();
     (change.exp().clamp(0.5, 2.) * 10_000.).round() as i64
+}
+
+// Share the intensity of a historical episode without sharing its side,
+// price, execution calendar or MACD selection. Compute only after ranking.
+pub(super) fn activity_scale(bps: i64, local: i64, common: i64, anchor: i64) -> i64 {
+    if local == 0 {
+        return bps;
+    }
+    ((bps * local + 3 * common * anchor + 2 * local) / (4 * local)).clamp(2500, 40_000)
 }
 
 fn divergence(last: [i64; 3], previous: [i64; 5], atr20: i64) -> Option<Reason> {
@@ -146,8 +178,7 @@ impl Head {
             let curve = encode(check.lines.as_slice().try_into()?);
             let (hits, _) = self.rerank(&key, &curve, HistoryMode::Curve, 0);
             ensure!(
-                hits.map(|h| h.1).as_slice() == check.ranked
-                    && hits.map(|h| h.0).as_slice() == check.cost,
+                hits.map(|h| h.1)[..K] == check.ranked && hits.map(|h| h.0)[..K] == check.cost,
                 "trajectory mismatch at {} seconds",
                 self.seconds
             );
@@ -159,9 +190,9 @@ impl Head {
         curve_distance(q, &self.curves[i * BYTES..(i + 1) * BYTES])
     }
 
-    fn rerank(&self, key: &Key, q: &Curve, mode: HistoryMode, rank: usize) -> ([Hit; K], i32) {
+    fn rerank(&self, key: &Key, q: &Curve, mode: HistoryMode, rank: usize) -> ([Hit; WIDTH], i32) {
         let shortlist = self.find::<WIDTH>(key);
-        let mut best = [EMPTY; K];
+        let mut best = [EMPTY; WIDTH];
         let mut original = 0;
         for (r, (d, i, day)) in shortlist.into_iter().enumerate() {
             if i == usize::MAX {
@@ -176,22 +207,22 @@ impl Head {
         (best, original)
     }
 
-    pub(super) fn choose(
-        &self,
-        key: &Key,
-        w: &Window,
-        rank: usize,
-        mode: HistoryMode,
-        cursor: &mut Cursor,
-        pick: &mut Draw,
-    ) {
+    pub(super) fn choose(&self, query: Query<'_>, cursor: &mut Cursor, pick: &mut Draw) {
+        let Query {
+            key,
+            w,
+            rank,
+            mode,
+            scope,
+            linked,
+        } = query;
         // Always query the newly closed history, even when following an episode.
         let q = encode(&w.lines());
         let (hits, baseline_macd2) = self.rerank(key, &q, mode, rank);
         let (fresh2, fresh, _) = hits[rank];
         let cutoff2 = hits[K - 1].0 * 2;
         let mut index = fresh;
-        let reason = if mode == HistoryMode::Curve {
+        let mut reason = if mode == HistoryMode::Curve {
             Reason::Fresh
         } else if cursor.age == 0 {
             Reason::Start
@@ -209,12 +240,36 @@ impl Head {
         } else {
             Reason::End
         };
+        let mut link = None;
+        let mut pool = cohort::Pool::default();
+        if linked {
+            let mut choices = hits;
+            if let Some(scope) = scope {
+                let local = scope.candidates(self, key, &q, mode, w.last(), cursor.atr20);
+                let result =
+                    local.choose(rank, cutoff2, (reason == Reason::Continue).then_some(index));
+                if let Some((row, why)) = result {
+                    choices = local.hits;
+                    index = row;
+                    reason = why;
+                } else {
+                    index = fresh;
+                    reason = Reason::Reopen;
+                }
+                link = Some(local.describe(index, reason));
+            }
+            pool = cohort::Pool::new(self, index, &choices);
+        }
         let follows = reason == Reason::Continue;
         let age = if follows { cursor.age + 1 } else { 1 };
         let compact2 = distance(key, &self.keys[index]);
         let macd2 = self.macd2(&q, index);
         pick.index = index;
-        pick.group = if follows { 0 } else { rank + 1 };
+        pick.group = if matches!(reason, Reason::Shared | Reason::Nested | Reason::Continue) {
+            0
+        } else {
+            rank + 1
+        };
         pick.distance2 = total(compact2, macd2, mode);
         pick.search = Some(Decision {
             reason,
@@ -226,11 +281,15 @@ impl Head {
             fresh_rank: rank + 1,
             fresh2,
             cutoff2,
+            link,
+            activity: None,
         });
         *cursor = Cursor {
             index,
             age,
             atr20: w.atr20.max(20),
+            pool,
+            activity: (0, 0),
         };
     }
 }

@@ -1,5 +1,7 @@
 # llm-bot-market
 
+[四周期交易实验](docs/retail-cohorts/index.html)比较独立检索、逐层筛选、同一段历史和偏离后重搜。[案例检索](docs/retail-cohorts/index.html#view-search)能并排查看 120 根量价与 MACD。[玩家冲击](docs/retail-cohorts/index.html#view-impact)和[执行与评分](docs/retail-cohorts/index.html#view-tasks)从同一盘口回放，能查到每一笔限时任务的成交价。[连续放量](docs/retail-cohorts/index.html#view-stability)可追到每半小时选中的历史合约，比较父案例原量、分位校正和实际成交。共同放量时段只影响需求，价格由订单簿撮合。[实验报告与复现命令](docs/retail-cohorts/results.md)
+
 [四周期检索与盘口回放](docs/retail-trajectory/index.html)可比较旧版、新版与真实市场，也可以在[同一盘口切换买卖冲击](docs/retail-trajectory/index.html#case)。每组按自己的 120 根已收盘 K 线和 MACD 重搜案例，提前决定四项买卖预算。玩家订单直接参与撮合。[大单反馈](docs/retail-trajectory/index.html#feedback)可以分开看更新起价、重新检索和跳过一轮带来的差异。[实验报告](docs/retail-trajectory/results.md)分别检验计划、成交与最终走势。
 
 [历史相似 K 线检索](docs/retail-retrieval/index.html)按已收线的量价和 MACD 找 8 个历史案例，整段接入其中一天的真实后续，可逐根核对来源。[试验报告](docs/retail-retrieval/results.md)分开比较直接接续、转成四周期订单后的撮合，以及早年留出的复核结果。

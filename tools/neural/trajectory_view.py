@@ -163,6 +163,15 @@ def candles(px, lines, outcome):
 def first_minute(rows, tape, records, job):
     """One joint minute from three forks. Never attribute both sides of a trade."""
     active = np.array(rows[60]["plans"]["ladder"]["by_slot"])[:, :, :2].sum(2)
+    if "outcomes" in rows[60]["plans"]:
+        if not (job.get("audit") and job.get("plan_detail")):
+            return None
+        for half, clock, task, _, qty, _ in rows[60]["plans"]["ladder"].get(
+            "task_fills", []
+        ):
+            if task == 1 and qty < 0:
+                active[half // 20, clock] += qty
+        assert (active >= 0).all()
     start = HISTORY + 360
     raw = tape[start : start + 6]
     lots = abs(rows[60]["whale"])

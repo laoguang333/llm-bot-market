@@ -24,6 +24,8 @@ pub(super) struct Schedule {
     pub(super) peg: Option<[i64; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) chase: Option<[i64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) terms: Option<tasks::Terms>,
 }
 
 // Split even tiny integer budgets without rounding away the last lots.
@@ -59,7 +61,7 @@ impl Schedule {
         // At most one tick through the latest trade, including the deadline.
         self.chase = Some([1, 1]);
         let delta = self.total[0] - self.total[1];
-        if rule == Rule::Recover && delta != 0 {
+        if (rule == Rule::Recover || rule.tasks()) && delta != 0 {
             // Only the larger side has a reserve. Execution::limit locks it
             // whenever that side's fill fraction is at least the other's.
             let s = usize::from(delta < 0);
@@ -74,11 +76,13 @@ impl Schedule {
         e: &Example,
         anchor: i64,
         length: usize,
-        bps: i64,
+        bps: [i64; 3],
         near: bool,
     ) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(draw.seed);
-        let scaled = |v| (v * bps + 5000) / 10000;
+        // Independent response of compulsory lots, optional lots and
+        // the size of a single visible slice. All are fixed at entry.
+        let scaled = |v, group: usize| (v * bps[group] + 5000) / 10000;
         // A thin book can push the rolling range far outside the observed
         // regime. Do not widen the ladder indefinitely after a single sweep.
         let atr20 = draw.atr20.min(2 * e.atr20);
@@ -87,7 +91,7 @@ impl Schedule {
         let mut p = Self {
             atr20: draw.atr20,
             radius20: atr20,
-            total: draw.amount.map(scaled),
+            total: std::array::from_fn(|j| scaled(draw.amount[j], j / 2)),
             first_side: rng.gen_range(0..2),
             ..Default::default()
         };
@@ -100,7 +104,7 @@ impl Schedule {
             // tolerance with it would amplify the last bar's price shock.
             p.limit[s] = (anchor + sign * raw[16 + source]).max(1);
             let cap = raw[18 + source].clamp(1 - middle, middle);
-            p.display[s] = scaled(raw[20 + source]).max(1);
+            p.display[s] = scaled(raw[20 + source], 2).max(1);
             for (level, offset) in [cap, -middle, -far].into_iter().enumerate() {
                 p.prices[2 * level + s] = (anchor + sign * if near { cap } else { offset }).max(1);
             }
