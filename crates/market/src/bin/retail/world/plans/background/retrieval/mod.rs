@@ -2,6 +2,7 @@
 use super::*;
 use ladder_model::{Example, WARM};
 mod archive;
+mod index;
 mod trajectory;
 pub(in super::super::super) use trajectory::{Coupling, HistoryMode};
 pub(super) use trajectory::{Cursor, Decision};
@@ -76,7 +77,7 @@ struct Head {
     children: Vec<[u32; 6]>,
     checks: [Check; 4],
     #[serde(skip)]
-    buckets: Vec<Vec<Point>>,
+    index: index::Index,
     #[serde(default)]
     next: Vec<Option<usize>>,
     #[serde(default)]
@@ -85,12 +86,6 @@ struct Head {
     curves: Vec<u8>,
     #[serde(skip)]
     roots: usize,
-}
-
-struct Point {
-    index: usize,
-    day: i32,
-    key: Key,
 }
 
 fn project(x: &[f32; 176]) -> [f64; D] {
@@ -148,21 +143,6 @@ fn distance(a: &Key, b: &Key) -> i32 {
         .sum()
 }
 
-fn insert<const N: usize>(best: &mut [Hit; N], hit: Hit) {
-    if hit >= best[N - 1] {
-        return;
-    }
-    let slot = best
-        .iter()
-        .position(|&(_, _, d)| d == hit.2)
-        .unwrap_or(N - 1);
-    if hit < best[slot] {
-        let p = best[..slot].partition_point(|&h| h < hit);
-        best.copy_within(p..slot, p + 1);
-        best[p] = hit;
-    }
-}
-
 impl Head {
     fn key(&self, x: &[f32; 176]) -> Key {
         let y = project(x);
@@ -170,33 +150,7 @@ impl Head {
     }
 
     fn find<const N: usize>(&self, key: &Key) -> [Hit; N] {
-        let mut two = [(i32::MAX, usize::MAX); 2];
-        for (i, c) in self.centers.iter().enumerate() {
-            let candidate = (distance(c, key), i);
-            if candidate < two[0] {
-                two = [candidate, two[0]];
-            } else if candidate < two[1] {
-                two[1] = candidate;
-            }
-        }
-        let mut best = [EMPTY; N];
-        let scan = |b: &[Point], best: &mut [Hit; N]| {
-            for p in b {
-                let d = distance(key, &p.key);
-                if d <= best[N - 1].0 {
-                    insert(best, (d, p.index, p.day));
-                }
-            }
-        };
-        for (_, i) in two {
-            scan(&self.buckets[i], &mut best);
-        }
-        if best[K - 1] == EMPTY {
-            for b in &self.buckets {
-                scan(b, &mut best);
-            }
-        }
-        best
+        self.index.find(&self.centers, &self.root_ids, key)
     }
 
     fn prepare(&mut self, length: usize, code: &str, version: usize) -> Result<()> {
@@ -219,8 +173,6 @@ impl Head {
                     .all(|x| (-CAP..=CAP).contains(x)),
             "invalid retrieval index"
         );
-        self.buckets = (0..self.centers.len()).map(|_| Vec::new()).collect();
-        let mut dates = std::collections::BTreeSet::new();
         if version < 3 {
             ensure!(
                 self.root_ids.is_empty() && self.count == 0,
@@ -235,13 +187,13 @@ impl Head {
             "invalid root map"
         );
         self.validate_sources(length, code)?;
-        for (&i, &bucket) in self.root_ids.iter().zip(&self.labels) {
-            let day = self.source(i).day;
-            let key = self.stored_key(i);
-            dates.insert(day);
-            self.buckets[bucket].push(Point { index: i, day, key });
-        }
-        ensure!(dates.len() >= K, "not enough prior dates");
+        self.index = index::Index::build(
+            self.centers.len(),
+            self.root_ids
+                .iter()
+                .zip(&self.labels)
+                .map(|(&i, &bucket)| (bucket, self.source(i).day, self.stored_key(i))),
+        )?;
         if !extended {
             self.keys = Vec::new();
         }
@@ -440,47 +392,6 @@ impl Cases {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn unique_dates_replaced_in_order_and_ties_break_by_row() {
-        let points = [
-            (8, 3, 3),
-            (6, 4, 3),
-            (2, 1, 5),
-            (1, 9, 7),
-            (2, 0, 5),
-            (3, 2, 3),
-            (3, 6, 6),
-            (22, 7, 9),
-            (14, 11, 4),
-            (9, 12, 8),
-            (18, 8, 1),
-            (0, 16, 10),
-            (11, 10, 2),
-        ];
-        for reverse in [false, true] {
-            let mut top = [EMPTY; K];
-            for i in 0..points.len() {
-                insert(
-                    &mut top,
-                    points[if reverse { points.len() - i - 1 } else { i }],
-                );
-            }
-            assert_eq!(
-                top,
-                [
-                    (0, 16, 10),
-                    (1, 9, 7),
-                    (2, 0, 5),
-                    (3, 2, 3),
-                    (3, 6, 6),
-                    (9, 12, 8),
-                    (11, 10, 2),
-                    (14, 11, 4)
-                ]
-            );
-        }
-    }
 
     #[test]
     fn bounded_rounding_preserves_every_halfway_case_and_both_neighbors() {
