@@ -1,6 +1,6 @@
 # 交易世界的运行与架构
 
-[Tier 0 设计](trading-world.md) · [玩家手册](player.md) · [性能实测](trading-world-performance.md) · [四周期实验](retail-cohorts/results.md)
+[Tier 0 设计](trading-world.md) · [玩家手册](player.md) · [大单冲击与补单研究](retail-liquidity/results.md) · [性能实测](trading-world-performance.md) · [四周期实验](retail-cohorts/results.md)
 
 这里维护期货交易世界。玩家要能亲自试一种手法，研究脚本要能在同样的市场条件下复验它。股票对抗和斗兽仍有各自的程序与规则。
 

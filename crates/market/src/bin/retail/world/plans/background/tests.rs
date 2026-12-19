@@ -1,5 +1,30 @@
 use super::*;
 
+impl Agents<'_> {
+    /// Change only the next passive submission after the player's fill.
+    /// Price, calendar, aggressive orders and other seats are untouched.
+    /// A new plan always starts with a clean schedule.
+    pub(in crate::retail::world) fn delay_depleted(
+        &mut self,
+        w: &World,
+        step: usize,
+        hit: &[bool; 32],
+        slots: usize,
+    ) -> usize {
+        let mut count = 0;
+        for (i, p) in self.plan.iter_mut().enumerate() {
+            for leg in 0..8 {
+                let idx = execution::seat(w, i, leg) - w.population - 5;
+                if hit[idx] && p.used(w, i, leg) >= p.quote[leg].until {
+                    p.resume_at[leg] = step % LENGTH[i] + slots;
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+}
+
 fn job() -> Job {
     Job {
         warm: 4680,

@@ -3,6 +3,9 @@
 use super::*;
 use plans::background::{Agents, Cases, VolumeClock};
 
+#[cfg(test)]
+mod liquidity;
+
 const END: usize = 480 * 120;
 const BAR: usize = 20; // half-second slots per ten-second candle
 const MAX_ADVANCE: usize = 10 * 120;

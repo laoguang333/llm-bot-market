@@ -178,6 +178,10 @@ impl Execution {
         if eager || left <= 0 {
             return;
         }
+        #[cfg(test)]
+        if time < self.resume_at[leg] && self.used(w, i, leg) >= self.quote[leg].until {
+            return;
+        }
         let bound = w.book.best(other).map_or(w.book.last, |px| px - sign);
         let px = inside(s, inside(s, bound, w.book.last), cap);
         let filled = self.used(w, i, leg);

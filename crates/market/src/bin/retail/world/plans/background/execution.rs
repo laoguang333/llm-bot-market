@@ -30,6 +30,9 @@ pub(super) struct Execution {
     eligible: [i64; 6],
     pub(super) next: usize,
     pub(super) released: [i64; 2],
+    // A research fork can delay just the displayed slices it exhausted.
+    #[cfg(test)]
+    pub(super) resume_at: [usize; 8],
 }
 
 impl Execution {
@@ -220,6 +223,10 @@ impl Execution {
             }
             let used = self.used(w, i, leg);
             let posted = used < self.quote[leg].until;
+            #[cfg(test)]
+            if !posted && time < self.resume_at[leg] {
+                continue;
+            }
             let peg = self.schedule.peg.map(|offsets| offsets[leg / 2]);
             if (posted && peg.is_none()) || used >= self.eligible[leg] {
                 continue;
