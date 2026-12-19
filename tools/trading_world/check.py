@@ -37,7 +37,7 @@ def main(argv=None):
     if args.audit:
         run("cargo", "build", "--release", *rust, "--bin", "retail-lab")
         env["RETAIL_PLAYER_AUDIT"] = "1"
-    run(sys.executable, "-B", "tools/neural/test_player.py")
+    run(sys.executable, "-B", "-m", "unittest", "tools.trading_world.test_player")
     if args.research:
         for key in ["OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"]:
             env[key] = "1"

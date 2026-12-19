@@ -1,6 +1,45 @@
 //! Standalone v2 experiment and original retail clock.
 use super::*;
 
+/// Older lab and research commands retain their original positional arguments.
+pub(crate) fn run(args: &[String]) -> Result<()> {
+    if args.len() == 6 && args[1] == "panel-bench" {
+        return panel::benchmark(
+            Path::new(&args[2]),
+            &args[3],
+            args[4].parse()?,
+            Path::new(&args[5]),
+        );
+    }
+    if (matches!(args.len(), 5 | 6) && args[4] == "macd")
+        || (args.len() == 6 && args[4] == "two-lines")
+    {
+        return traders::run(
+            Path::new(&args[1]),
+            &args[2],
+            Path::new(&args[3]),
+            args.get(5).filter(|_| args[4] == "macd").map(Path::new),
+            args.get(5)
+                .filter(|_| args[4] == "two-lines")
+                .map(Path::new),
+        );
+    }
+    if args.len() == 5 {
+        return study::research(Path::new(&args[1]), &args[2], Path::new(&args[3]), &args[4]);
+    }
+    if args.len() == 4 {
+        return study::run(Path::new(&args[1]), &args[2], Path::new(&args[3]));
+    }
+    ensure!(args.len() == 3, "usage: retail-lab MODEL_DIR PRODUCT");
+    let brain = Brain::load(Path::new(&args[1]), &args[2])?;
+    for line in io::stdin().lock().lines() {
+        let job: Job = serde_json::from_str(&line?)?;
+        ensure!(job.protection <= 100, "invalid stop coverage");
+        println!("{}", serde_json::to_string(&simulate(&brain, job))?);
+    }
+    Ok(())
+}
+
 impl World {
     fn retail(&mut self, brain: &Brain, job: Job, forecast: [f32; 4]) {
         if self.grid_expiry == self.clock {

@@ -32,9 +32,9 @@
 | [Rust 入口](../crates/market/src/bin/retail-lab.rs) · [配置](../crates/market/src/bin/retail/world/config.rs) | 分发 `player`、`plans`、`horizons` 和历史命令，在建局前检查参数及其组合。 |
 | [市场时钟](../crates/market/src/bin/retail/world/clock.rs) | 唯一的半秒推进顺序。负责订单到期、普通交易者决策、做市组轮换和收线。批量跑整分钟，手动盘能停在分钟内。 |
 | [背景计划](../crates/market/src/bin/retail/world/plans/background) | [检索](../crates/market/src/bin/retail/world/plans/background/retrieval)选择历史案例，[日历](../crates/market/src/bin/retail/world/plans/background/calendar.rs)提供成交量节奏，[计划](../crates/market/src/bin/retail/world/plans/background/schedule.rs)冻结额度与价界，[执行](../crates/market/src/bin/retail/world/plans/background/execution.rs)处理子单和排队，[任务](../crates/market/src/bin/retail/world/plans/background/tasks.rs)结算履约与价格。 |
-| [交易者](../crates/market/src/bin/retail/traders.rs) · [账户行为与做市](../crates/market/src/bin/retail/flow.rs) | 普通交易者和做市组的决策、个人状态与到期队列。新行为要能解释哪类账户在什么条件下开仓、平仓或停止。完整韭菜 bot 体系仍待建设。 |
+| [交易者](../crates/market/src/bin/retail/traders/mod.rs) · [决策](../crates/market/src/bin/retail/traders/decision.rs) · [账户行为与做市](../crates/market/src/bin/retail/traders/flow.rs) | 普通交易者和做市组的决策、个人状态与到期队列。新行为要能解释哪类账户在什么条件下开仓、平仓或停止。完整韭菜 bot 体系仍待建设。 |
 | [玩家](../crates/market/src/bin/retail/world/player.rs) · [实验](../crates/market/src/bin/retail/world/experiments.rs) | 玩家和实验交易员共用 0 号席位。实验可从相同起点更换操作与背景策略。 |
-| [撮合](../crates/market/src/book.rs) · [结算](../crates/market/src/bin/retail/clearing.rs) | 按价格、时间优先撮合，逐笔记录双方持仓和账本。实际成交带是玩家成交、行情和计划履约的共同依据。 |
+| [账户与行情](../crates/market/src/bin/retail/mod.rs) · [撮合](../crates/market/src/book.rs) · [结算](../crates/market/src/bin/retail/clearing.rs) | 按价格、时间优先撮合，逐笔记录双方持仓和账本。实际成交带是玩家成交、行情和计划履约的共同依据。 |
 
 ## 一笔订单怎样影响市场
 
