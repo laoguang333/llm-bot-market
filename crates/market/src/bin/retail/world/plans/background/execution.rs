@@ -1,15 +1,45 @@
 //! Mutable accounting is separate from the frozen schedule. No model or RNG.
 use super::*;
 
-pub(super) fn seat(w: &World, i: usize, leg: usize) -> usize {
-    w.population
-        + 1
-        + 4
-        + if leg < 6 {
-            i * 6 + leg
-        } else {
-            24 + i * 2 + leg - 6
+// Preserve legacy account numbers. Each extra pair is a plane of four
+// clocks, with two physical seats per clock. Each seat trades one side.
+pub(super) const MAX_LEGS: usize = 10;
+#[cfg(test)]
+pub(in crate::retail::world) const MAKER_SEATS: usize = 4 * MAX_LEGS;
+
+impl Rule {
+    pub(super) fn seats(self) -> usize {
+        match self {
+            Self::Curve => MAX_LEGS,
+            Self::Tasks | Self::Eager => 8,
+            _ => 6,
         }
+    }
+}
+
+pub(super) fn seat(w: &World, i: usize, leg: usize) -> usize {
+    let offset = if leg < 6 {
+        i * 6 + leg
+    } else {
+        24 + (leg - 6) / 2 * 8 + i * 2 + leg % 2
+    };
+    w.population + 5 + offset
+}
+
+pub(super) fn owner(offset: usize) -> (usize, usize) {
+    if offset < 24 {
+        (offset / 6, offset % 6)
+    } else {
+        (offset % 8 / 2, 6 + (offset - 24) / 8 * 2 + offset % 2)
+    }
+}
+
+pub(super) fn mandate(leg: usize) -> usize {
+    if leg >= 8 {
+        leg - 8
+    } else {
+        leg
+    }
 }
 
 pub(super) struct Cross {
@@ -24,21 +54,22 @@ pub(super) struct Execution {
     pub(super) rule: Rule,
     pub(super) schedule: Schedule,
     pub(super) filled: [i64; 4],
-    pub(super) quote: [Quote; 8],
-    open_pos: [i64; 8],
+    pub(super) quote: [Quote; MAX_LEGS],
+    open_pos: [i64; MAX_LEGS],
+    pub(super) recovery: curve::Recovery,
     pub(super) tasks: tasks::State,
     eligible: [i64; 6],
     pub(super) next: usize,
     pub(super) released: [i64; 2],
     // A research fork can delay just the displayed slices it exhausted.
     #[cfg(test)]
-    pub(super) resume_at: [usize; 8],
+    pub(super) resume_at: [usize; MAX_LEGS],
 }
 
 impl Execution {
     pub(super) fn start(w: &World, i: usize, schedule: Schedule) -> Self {
         let open_pos = std::array::from_fn(|j| {
-            if j < 6 || schedule.terms.is_some() {
+            if j < 6 || (j < 8 && schedule.terms.is_some()) || schedule.curve.is_some() {
                 w.a[seat(w, i, j)].pos
             } else {
                 0
@@ -175,7 +206,16 @@ impl Execution {
 
     pub(super) fn task_cross(&mut self, w: &mut World, i: usize, request: Cross) {
         let other = 1 - request.side;
-        self.cross(w, i, request, [other, other + 2, other + 4, other + 6]);
+        if self.rule == Rule::Curve {
+            self.cross(
+                w,
+                i,
+                request,
+                [other, other + 2, other + 4, other + 6, other + 8],
+            );
+        } else {
+            self.cross(w, i, request, [other, other + 2, other + 4, other + 6]);
+        }
     }
 
     pub(super) fn act(&mut self, w: &mut World, i: usize, time: usize, near: bool) {
@@ -213,6 +253,15 @@ impl Execution {
             }
         }
         let q = time / (LENGTH[i] / 4);
+        if self.rule == Rule::Curve {
+            for leg in 0..6 {
+                if time == self.schedule.release[q][leg] {
+                    self.eligible[leg] += self.schedule.slow[q][leg];
+                }
+            }
+            self.offer_curve(w, i, time, self.eligible);
+            return;
+        }
         for j in 0..6 {
             let leg = j ^ self.schedule.first_side;
             if time == self.schedule.release[q][leg] {
@@ -275,17 +324,22 @@ impl Execution {
         let p = &self.schedule;
         let mut passive = [0; 2];
         for j in 0..6 {
-            let used = self.used(w, i, j);
             let due = (0..4)
                 .filter(|&k| p.release[k][j] <= time)
                 .map(|k| p.slow[k][j])
                 .sum::<i64>();
-            let posted = (self.quote[j].until - used).max(0);
-            ensure!(
-                used >= 0 && used + posted <= due && posted <= p.display[j % 2],
-                "passive release {i}/{j}"
-            );
-            passive[j % 2] += used;
+            ensure!(due == self.eligible[j], "wrong release {i}/{j}");
+            if let Some(curve) = &p.curve {
+                passive[j % 2] += self.audit_curve(w, i, time, j, due, curve)?;
+            } else {
+                let used = self.used(w, i, j);
+                let posted = (self.quote[j].until - used).max(0);
+                ensure!(
+                    used >= 0 && used + posted <= due && posted <= p.display[j % 2],
+                    "passive release {i}/{j}"
+                );
+                passive[j % 2] += used;
+            }
         }
         if self.rule.tasks() {
             self.audit_tasks(w, i)?;

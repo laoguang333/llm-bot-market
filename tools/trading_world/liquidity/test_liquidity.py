@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 from .__main__ import FOLLOW, starts
+from .curves import pair_indices
 from .impact import ci
 from .natural import follow_quotes
 from .phase import analyze
@@ -78,6 +79,19 @@ class PairingTests(unittest.TestCase):
             self.assertEqual(times[0], 0)
             self.assertEqual(len(set(times)), count + 1)
             self.assertLessEqual(max(times) + max(FOLLOW), 480 * 120)
+
+    def test_curve_comparison_excludes_pilots_and_aligns_missing_sides(self):
+        names = ["seed", "start", "side"]
+        a = np.array(
+            [(1, 10, 1), (2, 10, -1), (2, 10, 1), (2, 20, -1)],
+            dtype=[(k, int) for k in names],
+        )
+        b = a[[3, 0, 1]]
+        self.assertEqual(pair_indices(a, b, 1), ([1, 3], [2, 0]))
+        with self.assertRaises(ValueError):
+            pair_indices(a, b, 2)
+        with self.assertRaises(AssertionError):
+            pair_indices(a, b[[0, 0]], 0)
 
     def test_cluster_resampling_preserves_both_directions(self):
         self.assertEqual(ci(np.array([4, -4, 7, -7]), np.array([1, 1, 2, 2])), [0, 0])

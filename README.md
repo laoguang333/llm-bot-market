@@ -2,6 +2,8 @@
 
 **[亲自下单](docs/player.md)**　Windows 双击根目录的 [启动模拟盘.cmd](启动模拟盘.cmd)，或运行 `python -B -m tools.trading_world play --open`。开局暂停，买卖直接进入四周期市场的订单簿。可以跟同一起点的无玩家行情比较，也可以从同一盘口重来。
 
+**[试用供需曲线版](启动供需曲线模拟盘.cmd)**　也可以在「新开一局 → 背景执行」里切换。同一种子可以从相同盘口比较。四个周期按价格、时间和实际成交量决定剩余买卖意愿。见[交互回放](docs/retail-curves/index.html)和[五品种实验](docs/retail-curves/results.md)。
+
 ## Tier 0 · 期货交易世界
 
 **让玩家在模拟市场里发掘和验证操盘手法。** 当前期货交易世界（`retail-lab`）围绕三种角色设计。

@@ -93,7 +93,7 @@
     <aside class="box">
       <div class="book">
         <div class="heading"><h2>五档盘口</h2><span class="muted">点选价格挂单</span><span id="spread"></span></div>
-        <div class="level titles"><span>档位</span><span>价格</span><span>手数</span></div>
+        <div class="level titles"><span>档位</span><span>价格</span><span>手数</span><span title="从同侧一档到该价位的可见总挂量，包含自己的挂单">累计</span></div>
         <div id="asks"></div>
         <div id="bids"></div>
       </div>
@@ -172,15 +172,23 @@
         <option value="rolling">连续时段</option>
       </select>
     </label>
+    <label>背景执行
+      <select id="execution">
+        <option value="tasks">原版 · 分组任务</option>
+        <option value="curve">实验 · 供需曲线</option>
+      </select>
+    </label>
     <label for="seed">开局种子</label>
     <div class="seed-field"><input id="seed" type="number" required min="1" max="2147483647"><button id="random" type="button">随机</button></div>
-    <p>相同品种、方案和种子可以重现起点。开局将清空当前记录，需要留存时请先导出。</p>
+    <p>同品种、同种子的两种执行方案共用开局盘口。供需曲线为实验版。开局会清空记录，需要留存时请先导出。</p>
     <footer><button type="button" data-dismiss>取消</button><button class="primary">开始新局</button></footer>
   </form>
 </dialog>
 <dialog id="guide">
   <h2>在同一个盘口做实验</h2>
   <p>开局暂停，左侧负时间表示开局前。按空格开始或暂停，也可以逐步推进。滚轮缩放，拖动回看，点「最新」恢复跟随。切换周期保留右端观察时点。点委托或成交时间可暂停并定位到所在 K 线，回看时下单仍按最新盘口。</p>
+  <h3>比较两种背景执行</h3>
+  <p>在「新开一局」里保留品种、成交量方案和种子，切换背景执行。供需曲线把部分挂量分到更远的价位。价格越有利，愿意成交的量越大。连续成交会暂时减少展示量。每个周期独立收线后才更新计划。盘口「累计」从同侧一档加到该价位，包含自己的挂单。撮合前报价还会变化。</p>
   <h3>先试一笔，再看能否退出</h3>
   <p>可以先买 50 手，推进 10 秒后观察与无玩家盘的价差，再点平仓。两边从同一盘口分开，另一边没有你的订单。价差表示两条路径的差异，最后能赚多少要看实际退出成交和费用。</p>
   <p><b>对手价 IOC</b> 按点击时的卖一加滑点买入，或买一减滑点卖出。未成交部分立即撤回。<b>限价挂单</b> 可以点盘口填价，余量排队到成交、撤单或收局。每次委托推进半秒，背景组先行动，成交价和数量可能变化。每次只能挂一笔。</p>

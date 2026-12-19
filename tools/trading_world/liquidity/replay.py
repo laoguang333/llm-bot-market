@@ -78,9 +78,11 @@ def main():
         windows_build_budget()
     for code in CODES:
         cfg = json.loads((args.folder / f"{code}.json").read_text("utf8"))
+        if cfg.get("elastic_refill"):
+            raise ValueError("test-only refill arm has no equivalent in the live desk")
         run = cfg["cases"][0]
         job = run["job"]
-        scene = Scenario(code, job["seed"], job["volume_clock"])
+        scene = Scenario(code, job["seed"], job["volume_clock"], job["execution"])
         assert scene.job(job["audit"]) == job
         prefix = args.folder / f"{code}-{scene.seed}"
         with prefix.with_suffix(".csv").open() as f:

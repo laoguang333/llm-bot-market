@@ -67,10 +67,9 @@ impl Audit {
             let seat = account - w.population - 1;
             if seat < 4 {
                 seat as i64
-            } else if seat >= 28 {
-                10
             } else {
-                7 + ((seat - 4) % 6 / 2) as i64
+                let (_, leg) = execution::owner(seat - 4);
+                7 + (execution::mandate(leg) / 2) as i64
             }
         };
         for trade in &w.book.tape {
@@ -91,4 +90,36 @@ impl Audit {
             }
         }
     }
+}
+
+// Scan once per audited slot, after all trades and before expiring the
+// closing plans. Includes queues with no open order (e.g. stale seat ids).
+pub(super) fn curve_queues(w: &World, plans: &[Execution; 4]) -> Result<()> {
+    let mut actual = [[0_i64; execution::MAX_LEGS]; 4];
+    for order in w.book.resting_orders() {
+        let Some(index) = (order.account as usize).checked_sub(w.population + 5) else {
+            continue;
+        };
+        let (i, leg) = execution::owner(index);
+        ensure!(
+            leg < execution::MAX_LEGS
+                && execution::seat(w, i, leg) == order.account as usize
+                && order.id == w.a[order.account as usize].order
+                && (order.side == Buy) == (leg % 2 == 0)
+                && order.price == plans[i].quote[leg].price
+                && actual[i][leg] == 0,
+            "unexpected curve order {}",
+            order.id
+        );
+        actual[i][leg] = order.qty;
+    }
+    for (i, p) in plans.iter().enumerate() {
+        for (leg, &lots) in actual[i].iter().enumerate() {
+            ensure!(
+                lots == (p.quote[leg].until - p.used(w, i, leg)).max(0),
+                "curve queue and account disagree {i}/{leg}"
+            );
+        }
+    }
+    Ok(())
 }

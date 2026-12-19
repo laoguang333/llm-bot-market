@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id);
   const names = {p:"棕榈油", v:"PVC", l:"塑料", pp:"聚丙烯", bu:"沥青"};
   const modes = {parent:"继承父案例量", quantile:"父案例量分位校正", rolling:"连续时段"};
+  const executionNames = {tasks:"分组任务", curve:"供需曲线"};
   const roles = {background:"背景组", retail:"普通交易者", maker:"做市组"};
   const {direction, clock, signed} = Tape;
   const number = new Intl.NumberFormat("en-US", {maximumFractionDigits:2});
@@ -106,7 +107,8 @@
       }
       if (data.stopped) {
         blocked = true;
-        loading(true,"本地服务已结束","下次可以双击项目根目录的「启动模拟盘.cmd」重新开始。");
+        const launcher = scene?.execution === "curve" ? "启动供需曲线模拟盘.cmd" : "启动模拟盘.cmd";
+        loading(true,"本地服务已结束","下次可以双击项目根目录的「" + launcher + "」重新开始。");
         $("loading").querySelector(".loader").hidden = true;
         return;
       }
@@ -229,25 +231,28 @@
       if (!list.children.length) {
         for (let i = 0; i < 5; i++) {
           const b = document.createElement("button");
-          b.innerHTML = "<span></span><span></span><span></span>";
+          b.innerHTML = "<span></span><span></span><span></span><span></span>";
           b.onclick = () => { setRest(true,Number(b.dataset.px)); };
           list.appendChild(b);
         }
       }
+      let sum = 0;
+      const totals = levels.slice(0,5).map(level => (sum += level[1]));
       Array.from(list.children).forEach((button, row) => {
         const i = side > 0 ? row : 4-row;
         const level = levels[i];
         const [px,qty,n] = level || [null,0,0];
         const own = pending && pending.limit === px && Math.sign(pending.signed) === side;
-        const [title,price,size] = button.children;
+        const [title,price,size,total] = button.children;
         button.className = "level " + (side>0?"fall":"rise") + (own?" own":"");
         button.style.setProperty("--size",(qty*100/max).toFixed(1)+"%");
         button.dataset.px = px;
         button.disabled = !level || ended();
-        button.title = level ? n + " 笔委托，点击填入限价 " + px : "无委托";
+        button.title = level ? n + " 笔委托，累计 " + fmt(totals[i]) + " 手，点击填入限价 " + px : "无委托";
         title.textContent = (side>0?"买":"卖") + (i+1) + (own?" · 我":"");
         price.textContent = px ?? "—";
         size.textContent = level ? fmt(qty) : "—";
+        total.textContent = level ? fmt(totals[i]) : "—";
       });
     }
     set("spread", bids.length && asks.length ? "差 " + (asks[0][0]-bids[0][0]) + " 跳" : "单边盘口");
@@ -308,7 +313,7 @@
     const s = state, a = s.account, pos = a.position;
     const initial = s.warm.at(-1)[3];
     const delta = s.last-initial;
-    set("scene","四周期市场　·　" + modes[scene.mode] + "　·　种子 " + scene.seed);
+    set("scene", (executionNames[scene.execution] || "分组任务") + "　·　" + modes[scene.mode] + "　·　种子 " + scene.seed);
     set("product",names[scene.code]);
     set("symbol",scene.code.toUpperCase() + "  ·  模拟");
     set("last",s.last);
@@ -390,7 +395,7 @@
     const url = URL.createObjectURL(new Blob([JSON.stringify(info)], {type:"application/json"}));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "player-" + scene.code + "-" + scene.seed + "-" + scene.mode + "-" + state.step + ".json";
+    a.download = "player-" + scene.code + "-" + scene.seed + "-" + scene.mode + "-" + (scene.execution || "tasks") + "-" + state.step + ".json";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
@@ -431,6 +436,8 @@
     pause();
     $("code").value = scene.code;
     $("mode").value = scene.mode;
+    $("execution").value = scene.execution || "tasks";
+    $("execution").disabled = !scene.execution;
     $("seed").value = scene.seed;
     $("settings").showModal();
   };
@@ -438,7 +445,7 @@
   $("config").onsubmit = e => {
     e.preventDefault();
     $("settings").close();
-    manual({op:"new",code:$("code").value,seed:+$("seed").value,mode:$("mode").value});
+    manual({op:"new",code:$("code").value,seed:+$("seed").value,mode:$("mode").value,execution:$("execution").value});
   };
   $("sync").onclick = $("reconnect").onclick = connect;
   $("dismiss").onclick = () => { $("error").hidden = true; };

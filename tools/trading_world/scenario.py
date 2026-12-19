@@ -17,6 +17,7 @@ BOOK = ROOT / "runs/retail-cohorts/book"
 SCALE = json.loads((ROOT / "docs/retail-acceptance/scale.json").read_text("utf8"))
 CODES = tuple(SCALE)
 MODES = ("parent", "quantile", "rolling")
+EXECUTIONS = ("tasks", "curve")
 WARM_MINUTES = 30 * 156
 FUNDING = 1.05
 DOSE = 1
@@ -110,7 +111,11 @@ def sessions(
 ):
     return {
         **variant(
-            mode, execution, timed if execution == "tasks" else None, weights, response
+            mode,
+            execution,
+            timed if execution in EXECUTIONS else None,
+            weights,
+            response,
         ),
         "volume_clock": clock,
         "burst_pct": pct,
@@ -122,8 +127,8 @@ def sessions(
     }
 
 
-def preset(mode):
-    return sessions(mode, 150, extra=True)
+def preset(mode, execution="tasks"):
+    return sessions(mode, 150, extra=True, execution=execution)
 
 
 def flags(options):
@@ -142,10 +147,13 @@ class Scenario:
     code: str = "p"
     seed: int = 111001
     mode: str = "parent"
+    execution: str = "tasks"
 
     def __post_init__(self):
         if self.code not in CODES or self.mode not in MODES:
             raise ValueError("未知的品种或成交量方案")
+        if self.execution not in EXECUTIONS:
+            raise ValueError("未知的背景执行方案")
         if type(self.seed) is not int or not 1 <= self.seed <= 2**31 - 1:
             raise ValueError("种子须为 1 到 2147483647 的整数")
 
@@ -157,6 +165,6 @@ class Scenario:
             audit=audit,
             idle_only=True,
             policy="retrieval",
-            **preset(self.mode),
+            **preset(self.mode, self.execution),
         )
         return spec(self.code, "private", self.seed, 1, args)

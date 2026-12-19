@@ -5,11 +5,13 @@ import concurrent.futures
 import json
 import os
 import random
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from tools.build_release import windows_build_budget
-from tools.trading_world.scenario import CODES, MODES, ROOT, Scenario
+from tools.trading_world.scenario import CODES, EXECUTIONS, MODES, ROOT, Scenario
 
 TEST = "retail::world::player::liquidity::liquidity_study"
 ARM = [
@@ -117,7 +119,7 @@ def build():
         "--bin",
         "retail-lab",
         "--no-run",
-        "--message-format=json",
+        "--message-format=json-render-diagnostics",
     ]
     build = subprocess.run(
         command,
@@ -138,11 +140,17 @@ def main():
     p.add_argument("out", type=Path)
     p.add_argument("--codes", nargs="+", choices=CODES, default=CODES)
     p.add_argument("--mode", choices=MODES, default="parent")
+    p.add_argument("--execution", choices=EXECUTIONS, default=Scenario.execution)
     p.add_argument("--seed", type=int, default=111001)
     p.add_argument("--seeds", type=int, default=20)
     p.add_argument("--points", type=int, default=24)
     p.add_argument("--workers", type=int, default=5)
     p.add_argument("--audit", action="store_true")
+    p.add_argument(
+        "--elastic-refill",
+        action="store_true",
+        help="Research only: reduce the display delay at favorable trade prices",
+    )
     suite = p.add_mutually_exclusive_group()
     suite.add_argument(
         "--probe",
@@ -159,6 +167,11 @@ def main():
         action="store_true",
         help="Move an order within the same minute while holding the other conditions fixed",
     )
+    suite.add_argument(
+        "--components",
+        action="store_true",
+        help="Compare layers, marginal willingness and refill from the same 30m openings",
+    )
     p.add_argument(
         "--arms", nargs="+", choices=sorted({a["name"] for a in ARM + PROBE})
     )
@@ -167,6 +180,10 @@ def main():
         p.error("use 1..60 times per market and positive seed/worker counts")
     if len(set(args.codes)) != len(args.codes):
         p.error("each product can have only one writer")
+    if args.elastic_refill and (
+        args.execution != "curve" or args.components or args.mechanisms
+    ):
+        p.error("--elastic-refill needs --execution curve without mechanism switches")
     cpus = windows_build_budget() if os.name == "nt" else os.cpu_count() or 1
     binary = build()
     out = args.out.resolve()
@@ -177,7 +194,9 @@ def main():
         for a in (PROBE if args.probe else ARM)
         if not args.arms or a["name"] in args.arms
     ]
-    if args.mechanisms:
+    if args.components and args.execution != "tasks":
+        p.error("--components uses the original tasks world as the shared prefix")
+    if args.mechanisms or args.components:
         arms = [a for a in arms if a["name"] in {"ioc500", "pace500", "pace2000"}]
     if args.phase:
         arms = [
@@ -189,7 +208,7 @@ def main():
     def run(code):
         cases = [
             {
-                "job": Scenario(code, seed, args.mode).job(args.audit),
+                "job": Scenario(code, seed, args.mode, args.execution).job(args.audit),
                 "at": starts(seed, args.points),
             }
             for seed in seeds
@@ -197,6 +216,9 @@ def main():
         if args.mechanisms:
             for case in cases:
                 case["at"] = [t // 120 * 120 for t in case["at"] if t]
+        if args.components:
+            for case in cases:
+                case["at"] = list(range(0, 480 * 120, 30 * 120))
         follow = FOLLOW
         if args.phase:
             for case in cases:
@@ -217,7 +239,9 @@ def main():
                     "cases": cases,
                     "arms": arms,
                     "follow": follow,
-                    "mechanisms": args.mechanisms,
+                    "mechanisms": args.mechanisms or args.components,
+                    "components": args.components,
+                    "elastic_refill": args.elastic_refill,
                 },
                 indent=2,
             )
@@ -234,8 +258,13 @@ def main():
             if not (out / f"{code}-{seed}.jsonl").is_file():
                 raise RuntimeError("test harness did not emit the requested market")
 
-    with concurrent.futures.ThreadPoolExecutor(min(cpus, args.workers)) as pool:
-        list(pool.map(run, args.codes))
+    # Keep a running Windows experiment from locking Cargo's output when a
+    # second version is compiled for comparison.
+    with tempfile.TemporaryDirectory(prefix="retail-liquidity-") as tmp:
+        if os.name == "nt":
+            binary = shutil.copy2(binary, tmp)
+        with concurrent.futures.ThreadPoolExecutor(min(cpus, args.workers)) as pool:
+            list(pool.map(run, args.codes))
 
 
 if __name__ == "__main__":

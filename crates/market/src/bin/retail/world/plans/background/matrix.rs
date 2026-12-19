@@ -10,7 +10,7 @@ fn prefix(job: Job) -> Result<Job> {
             && job.history.is_some()
             && matches!(
                 job.execution,
-                Some(Rule::Recover | Rule::Eager | Rule::Tasks)
+                Some(Rule::Recover | Rule::Eager | Rule::Tasks | Rule::Curve)
             )
             && !job.old_pair(),
         "matrix requires the same complete retrieval prefix"
@@ -66,7 +66,7 @@ impl<'a> Market<'a, Agents<'a>> {
         self.bg = bg;
         self.job = job;
         self.s.config = config;
-        // Only adjusts the unused extra seats for deadline makers.
+        // Only adjusts unused seats for the deadline and reserve quotes.
         self.bg.setup(&mut self.s.w);
         Ok(true)
     }
@@ -125,6 +125,11 @@ mod tests {
             serde_json::to_value(prefix(base)?)?,
             serde_json::to_value(prefix(tasks)?)?
         );
+        let curve = Job {
+            execution: Some(Rule::Curve),
+            ..tasks
+        };
+        assert!(prefix(curve)? == prefix(tasks)?);
         assert_ne!(
             serde_json::to_value(prefix(base)?)?,
             serde_json::to_value(prefix(Job { retail: N, ..tasks })?)?

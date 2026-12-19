@@ -2,6 +2,7 @@
 
 import gzip
 import http.client
+import itertools
 import json
 import os
 import threading
@@ -25,7 +26,7 @@ class BridgeTests(unittest.TestCase):
                 (book / f"{code}.{suffix}").touch()
         presets = []
 
-        for mode in scenario.MODES:
+        for mode, execution in itertools.product(scenario.MODES, scenario.EXECUTIONS):
             args = horizon_run.parse(
                 [
                     "unused",
@@ -39,12 +40,13 @@ class BridgeTests(unittest.TestCase):
                     "--idle-only",
                     "--policy",
                     "retrieval",
-                    *map(str, scenario.flags(scenario.preset(mode))),
+                    *map(str, scenario.flags(scenario.preset(mode, execution))),
                 ]
             )
-            presets.append(args)
+            if execution == "tasks":
+                presets.append(args)
             for code in scenario.CODES:
-                scene = player.Scenario(code, 111001, mode)
+                scene = player.Scenario(code, 111001, mode, execution)
                 self.assertEqual(
                     scene.job(), horizon_run.spec(code, "private", scene.seed, 1, args)
                 )
@@ -93,7 +95,7 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertNotEqual(start["version"], result["version"])
             initial.snapshot.assert_called_with(
-                {"op": "restart", "seed": 2, "mode": "quantile"}
+                {"op": "restart", "seed": 2, "mode": "quantile", "execution": "tasks"}
             )
             self.assertEqual(desk.handle(change)[0], 409)
             self.assertEqual(desk.scenario, player.Scenario("p", 2, "quantile"))
@@ -159,7 +161,7 @@ class BridgeTests(unittest.TestCase):
             change("p", 99, "rolling")
             self.assertIs(desk.worker, p)
             p.snapshot.assert_called_with(
-                {"op": "restart", "seed": 99, "mode": "rolling"}
+                {"op": "restart", "seed": 99, "mode": "rolling", "execution": "tasks"}
             )
             v.snapshot.assert_called_with({"op": "reset"})
             self.assertEqual(spawn.call_count, 2)
@@ -200,6 +202,8 @@ class BridgeTests(unittest.TestCase):
         for values in [
             {"code": "../p"},
             {"mode": "other"},
+            {"execution": "recover"},
+            {"execution": None},
             {"seed": True},
             {"seed": 0},
             {"seed": 2**31},
@@ -322,6 +326,40 @@ class SimulationTests(unittest.TestCase):
         self.assertIs(desk.worker, worker)
         self.assertNotEqual(first["version"], desk.version)
         self.assertEqual(send({"op": "advance", "steps": 1199}), clean)
+
+    def test_curve_switch_reuses_only_the_pretrade_market(self):
+        desk = player.Desk(player.BIN, player.Scenario(), audit=True)
+        self.addCleanup(desk.close)
+
+        def send(op, **kw):
+            cmd = {"op": op, **kw}
+            status, body = desk.handle({"version": desk.version, "cmd": cmd})
+            self.assertEqual(status, 200)
+            if op == "new":
+                self.assertEqual(body["scenario"]["execution"], kw["execution"])
+            return body["state"]
+
+        def switch(execution, code="p"):
+            return send(
+                "new", code=code, seed=111001, mode="parent", execution=execution
+            )
+
+        _, first = desk.handle()
+        opened = first["state"]
+        base = send("advance", steps=1199)
+        self.assertEqual(switch("curve"), opened)
+        curve = send("advance", steps=1199)
+        self.assertNotEqual(base, curve)
+        self.assertEqual(send("reset"), opened)
+        hit = send("order", signed=500, limit=opened["last"] + 50, rest=False)
+        self.assertGreater(hit["account"]["position"], 0)
+        self.assertEqual(send("reset"), opened)
+        self.assertEqual(send("advance", steps=1199), curve)
+        switch("curve", "bu")
+        self.assertEqual(switch("tasks"), opened)
+        self.assertEqual(send("advance", steps=1199), base)
+        self.assertEqual(switch("curve"), opened)
+        self.assertEqual(send("advance", steps=1199), curve)
 
     def test_shared_openings_match_four_independent_impulse_experiments(self):
         from tools.neural import horizon_run

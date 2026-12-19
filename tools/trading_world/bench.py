@@ -8,14 +8,14 @@ import platform
 import subprocess
 import tempfile
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from statistics import median
 from time import perf_counter
 
 from tools.build_release import windows_build_budget
 
-from .scenario import BIN, BOOK, CODES, MODELS, MODES, ROOT, Scenario
+from .scenario import BIN, BOOK, CODES, EXECUTIONS, MODELS, MODES, ROOT, Scenario
 
 
 def peak_mib(proc):
@@ -93,8 +93,8 @@ def measure_reuse(binary, scene, independent):
     mode = MODES[(MODES.index(scene.mode) + 1) % len(MODES)]
     other_seed = scene.seed % (2**31 - 1) + 1
     visits = [
-        ("switch", Scenario(scene.code, scene.seed, mode)),
-        ("new_seed", Scenario(scene.code, other_seed, mode)),
+        ("switch", replace(scene, mode=mode)),
+        ("new_seed", replace(scene, seed=other_seed, mode=mode)),
         ("return", scene),
     ]
     with worker(binary, "player", scene) as (_, request):
@@ -214,7 +214,7 @@ def measure(binary, scene, suite):
         memory = None
 
     if suite in ("batch", "both"):
-        jobs = [Scenario(scene.code, scene.seed, mode).job() for mode in MODES]
+        jobs = [replace(scene, mode=mode).job() for mode in MODES]
         start = perf_counter()
         with worker(binary, "plans", scene) as (proc, request):
             rows = request(jobs, len(jobs))
@@ -242,7 +242,8 @@ def compare(reference, trial):
 def saved_signatures(report, scene):
     """A reference may be a full --out report or just its per-scene digests."""
     for group in report["results"]:
-        if group["scene"] == asdict(scene):
+        # Reports written before execution was selectable used the task rule.
+        if {"execution": "tasks", **group["scene"]} == asdict(scene):
             return group["sha256"]
     raise ValueError(f"no reference for {scene}")
 
@@ -253,6 +254,7 @@ def main(argv=None):
     parser.add_argument("--baseline", type=Path, help="Second release build to compare")
     parser.add_argument("--codes", nargs="+", choices=CODES, default=["p"])
     parser.add_argument("--mode", choices=MODES, default=Scenario.mode)
+    parser.add_argument("--execution", choices=EXECUTIONS, default=Scenario.execution)
     parser.add_argument("--seed", type=int, default=Scenario.seed)
     parser.add_argument(
         "--suite",
@@ -303,7 +305,7 @@ def main(argv=None):
         "results": [],
     }
     for code in args.codes:
-        scene = Scenario(code, args.seed, args.mode)
+        scene = Scenario(code, args.seed, args.mode, args.execution)
         reference = None
         expected = saved_signatures(saved, scene) if saved is not None else None
         runs = []

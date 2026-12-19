@@ -26,6 +26,8 @@ pub(super) struct Schedule {
     pub(super) chase: Option<[i64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) terms: Option<tasks::Terms>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) curve: Option<curve::Curve>,
 }
 
 // Split even tiny integer budgets without rounding away the last lots.

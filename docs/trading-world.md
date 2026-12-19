@@ -46,6 +46,7 @@
 
 ## 目前做到哪里
 
+- **背景执行实验**可选[四周期供需曲线](retail-curves/results.md)。价格、经过时间和真实成交决定还愿意交易多少。近远两档分用同一笔额度，已成交的量不会因等待而恢复。可用[交互回放](retail-curves/index.html)检查每个周期的剩余需求。
 - **背景层**已有[四周期检索、分组执行与成交量实验](retail-cohorts/results.md)，可查看[行情和历史案例](retail-cohorts/index.html#view-search)。
 - **行为层**已有[空头强平与追涨实验](retail-waves/results.md)和[多头亏损平仓实验](retail-distribution/results.md)。这些是分散的行为证据，完整的韭菜 bot 体系仍待建设。
 - **玩家层**已有[手动模拟盘](player.md)。可以亲自下单、撤单、平仓，观察同一起点的无玩家行情，回看成交，或从同一盘口重来。[预设的玩家冲击回放](retail-cohorts/index.html#view-impact)仍可单独查看。系统比较手法还需要跨种子、跨品种复验。

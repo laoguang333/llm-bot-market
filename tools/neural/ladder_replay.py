@@ -34,7 +34,7 @@ def instruction(start, signal, spec, source=None):
     assert due == amounts[:2]
     return {
         **({"source": source} if source is not None else {}),
-        **{k: spec[k] for k in ("peg", "chase") if k in spec},
+        **{k: spec[k] for k in ("peg", "chase", "curve") if k in spec},
         "anchor": anchor,
         "atr": spec["atr20"] / 20,
         "radius": spec["radius20"] / 20,
@@ -116,11 +116,12 @@ def audit_branches(w):
     def check(rows):
         plans = reconstruct(rows)
         job = w["job"]
-        if job.get("execution") in ("eager", "tasks"):
+        if job.get("execution") in ("eager", "tasks", "curve"):
             for row in rows:
                 assert all(
                     p["terms"]["timed_pct"] == job.get("timed_pct", 25)
                     and p["chase"] == [1, job.get("deadline_ticks", 1)]
+                    and ("curve" in p) == (job.get("execution") == "curve")
                     for p in row["plans"]["ladder"]["schedules"]
                 )
             from cohort_ledger import audit_tasks

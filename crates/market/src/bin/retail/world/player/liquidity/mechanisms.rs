@@ -116,7 +116,13 @@ fn simulate(
     Ok(probe.points)
 }
 
-pub(super) fn run(base: &Historical<'_>, at: &[usize], arms: &[Arm], path: &Path) -> Result<()> {
+pub(super) fn run(
+    base: &Historical<'_>,
+    at: &[usize],
+    arms: &[Arm],
+    path: &Path,
+    components: bool,
+) -> Result<()> {
     let mut out = BufWriter::new(fs::File::create(path)?);
     let mut live = Branch::new(base);
     let mut t = 0;
@@ -134,6 +140,42 @@ pub(super) fn run(base: &Historical<'_>, at: &[usize], arms: &[Arm], path: &Path
             for source in [Stream::Relative(&tape), Stream::Frozen(&tape)] {
                 assert_eq!(control, simulate(original, start, None, 1, source)?);
             }
+        }
+        if components {
+            // Use exactly the same pre-trade book and the same draws for
+            // every treatment. No outstanding native plan crosses this point.
+            ensure!(start.is_multiple_of(3600) && original.job.execution == Some(Rule::Tasks));
+            for (name, flat, instant) in [
+                ("base", false, false),
+                ("layers", true, true),
+                ("price_time", false, true),
+                ("recovery", true, false),
+                ("curve", false, false),
+            ] {
+                let mut b = original.fork();
+                if name != "base" {
+                    b.job.execution = Some(Rule::Curve);
+                    b.bg.enable_curve(flat, instant);
+                    b.bg.setup(&mut b.s.w);
+                }
+                let idle = simulate(&b, start, None, 1, Stream::Relative(&tape))?;
+                if b.job.audit && name == "base" {
+                    assert_eq!(control, idle);
+                }
+                for a in arms {
+                    ensure!(!a.rest && !a.fixed && !a.urgent && a.wait == 0);
+                    for sign in [1, -1] {
+                        if opposite(&original.s.w, sign).is_none() {
+                            continue;
+                        }
+                        let actual = simulate(&b, start, Some(a), sign, Stream::Relative(&tape))?;
+                        let line = json!({"arm":a.name,"side":sign,"start":start,"mode":name,"slots":SLOTS,"idle":idle,"actual":actual});
+                        serde_json::to_writer(&mut out, &line)?;
+                        writeln!(out)?;
+                    }
+                }
+            }
+            continue;
         }
         let mut flat = original.fork();
         flat.job.activity_response = None;

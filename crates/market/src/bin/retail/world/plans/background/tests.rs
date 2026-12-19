@@ -1,6 +1,20 @@
 use super::*;
 
 impl Agents<'_> {
+    // The paired experiment switches at a common 30m boundary only.
+    pub(in crate::retail::world) fn enable_curve(&mut self, flat: bool, instant: bool) {
+        self.rule = Rule::Curve;
+        self.curve_control = curve::Control {
+            flat,
+            instant,
+            elastic: false,
+        };
+    }
+
+    pub(in crate::retail::world) fn allow_elastic_refill(&mut self) {
+        self.curve_control.elastic = true;
+    }
+
     /// Change only the next passive submission after the player's fill.
     /// Price, calendar, aggressive orders and other seats are untouched.
     /// A new plan always starts with a clean schedule.
@@ -8,12 +22,12 @@ impl Agents<'_> {
         &mut self,
         w: &World,
         step: usize,
-        hit: &[bool; 32],
+        hit: &[bool; MAKER_SEATS],
         slots: usize,
     ) -> usize {
         let mut count = 0;
         for (i, p) in self.plan.iter_mut().enumerate() {
-            for leg in 0..8 {
+            for leg in 0..p.rule.seats() {
                 let idx = execution::seat(w, i, leg) - w.population - 5;
                 if hit[idx] && p.used(w, i, leg) >= p.quote[leg].until {
                     p.resume_at[leg] = step % LENGTH[i] + slots;
@@ -698,5 +712,80 @@ fn last_chance_can_reach_farther_but_never_violates_the_original_price() -> Resu
             assert_eq!(row.plans.unwrap().expired[0][side], 2);
         }
     }
+    Ok(())
+}
+
+#[test]
+fn finite_curve_keeps_fifo_and_charges_both_queues_to_one_budget() -> Result<()> {
+    use execution::{seat, Cross};
+    let models = models()?;
+    let mut a = Agents::new(&models, job())?;
+    a.rule = Rule::Curve;
+    let mut w = world(&a);
+    let top = a.setup(&mut w);
+    let mut row = Row {
+        plans: Some(Box::default()),
+        ..Default::default()
+    };
+    let mut p = Schedule {
+        total: [0, 0, 100, 100],
+        limit: [START + 5, START - 5],
+        display: [10, 10],
+        radius20: 200,
+        ..Default::default()
+    };
+    p.slow[0] = [100, 100, 0, 0, 0, 0];
+    p.execution(Rule::Curve, 200);
+    p.objectives(0, START, 15);
+    p.curve = Some(curve::Curve::new(0, p.radius20));
+    a.plan[0] = Execution::start(&w, 0, p.clone());
+    a.plan[0].rule = a.rule;
+    let near = seat(&w, 0, 0);
+    let reserve = seat(&w, 0, 8);
+    let mut id = 0;
+    for time in 0..LENGTH[0] {
+        a.plan[0].act(&mut w, 0, time, false);
+        // No other liquidity is present. Even the final sweep must skip
+        // the group's own near and reserve queues in both directions.
+        for s in 0..2 {
+            a.plan[0].task_cross(
+                &mut w,
+                0,
+                Cross {
+                    side: s,
+                    want: 200,
+                    hard: START + 50 * SIGNS[s],
+                    sweep: true,
+                },
+            );
+        }
+        assert!(w.book.tape.is_empty());
+        if time == 0 {
+            id = w.a[near].order;
+            assert_ne!(id, 0);
+            assert_ne!(w.a[reserve].order, 0);
+            assert!(a.plan[0].quote[8].price < a.plan[0].quote[0].price);
+            w.submit(1, -1, START - 50, false, Reason::Normal);
+        } else if time == 1 {
+            assert_eq!(w.a[near].order, id);
+            assert_eq!(a.plan[0].used(&w, 0, 0), 1);
+        } else {
+            w.submit(1, -500, START - 50, false, Reason::Normal);
+        }
+        diagnostics::curve_queues(&w, &a.plan)?;
+        a.observe(&mut w, &mut row, time, top, (0, 0))?;
+        w.book.tape.clear();
+        a.plan[0].audit(&w, 0, time)?;
+        assert_eq!(a.plan[0].schedule, p);
+        assert_eq!(a.plan[0].filled[3], 0);
+    }
+    let bought = a.plan[0].filled[2];
+    let inner = a.plan[0].used(&w, 0, 0);
+    let outer = a.plan[0].used(&w, 0, 8);
+    assert!(inner > 1 && outer > 0 && inner + outer <= 100);
+    assert_eq!(inner + outer, bought);
+    assert_eq!(row.plans.unwrap().expired[0], [0, 0, 100 - bought, 100]);
+    assert!(w.book.resting_orders().next().is_none());
+    w.audit();
     Ok(())
 }

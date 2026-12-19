@@ -1,6 +1,7 @@
 //! Offline measurements for tools.trading_world.liquidity. Compiled only by
 //! cargo test. The player, clock, agents and book are the desk's own.
 use super::*;
+use plans::background::MAKER_SEATS;
 use std::io::{BufWriter, Write};
 
 mod mechanisms;
@@ -15,6 +16,10 @@ struct Study {
     follow: Vec<usize>,
     #[serde(default)]
     mechanisms: bool,
+    #[serde(default)]
+    components: bool,
+    #[serde(default)]
+    elastic_refill: bool,
 }
 
 #[derive(Deserialize)]
@@ -241,7 +246,7 @@ struct Meter<'a> {
     first: Option<First>,
     seq: u64,
     end_of_order: usize,
-    swept: [bool; 32],
+    swept: [bool; MAKER_SEATS],
     start: usize,
     flow: Flow,
     follow: &'a [usize],
@@ -276,7 +281,7 @@ impl Participant for Meter<'_> {
     fn observe(&mut self, w: &World, step: usize) {
         self.player.observe(w, step);
         self.flow.read(w, self.player.retail);
-        self.swept = [false; 32];
+        self.swept = [false; MAKER_SEATS];
         for e in &w.book.tape {
             if e.taker == 0 && e.maker as usize > w.population + 4 {
                 self.swept[e.maker as usize - w.population - 5] = true;
@@ -426,7 +431,7 @@ fn trial(
         first: None,
         seq: 0,
         end_of_order: 0,
-        swept: [false; 32],
+        swept: [false; MAKER_SEATS],
         start,
         flow: Flow::default(),
         follow,
@@ -510,7 +515,11 @@ fn liquidity_study() -> Result<()> {
     let horizon = *cfg.follow.last().unwrap();
     ensure!(cfg.follow.is_sorted() && horizon >= 120);
     for Run { job, at } in cfg.cases {
-        let bg = Agents::historical(&cases, job)?;
+        let mut bg = Agents::historical(&cases, job)?;
+        if cfg.elastic_refill {
+            ensure!(job.execution == Some(Rule::Curve) && !cfg.mechanisms);
+            bg.allow_elastic_refill();
+        }
         let base = Market::build(&model, &activity, job, bg)?;
         let mut live = Branch::new(&base);
         let mut natural = Natural {
@@ -519,7 +528,13 @@ fn liquidity_study() -> Result<()> {
         };
         let name = format!("{}-{}", cfg.code, job.seed);
         if cfg.mechanisms {
-            mechanisms::run(&base, &at, &cfg.arms, &dir.join(format!("{name}.jsonl")))?;
+            mechanisms::run(
+                &base,
+                &at,
+                &cfg.arms,
+                &dir.join(format!("{name}.jsonl")),
+                cfg.components,
+            )?;
             continue;
         }
         let mut out = BufWriter::new(fs::File::create(dir.join(format!("{name}.jsonl")))?);

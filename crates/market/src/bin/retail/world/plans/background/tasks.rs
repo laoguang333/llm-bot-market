@@ -17,7 +17,7 @@ fn urgent(q: i64, pct: u8) -> i64 {
 
 #[derive(Clone, Copy, Serialize, Debug, PartialEq)]
 pub(super) struct Terms {
-    anchor: i64,
+    pub(super) anchor: i64,
     window: usize,
     timed_pct: u8,
     rush_penalty: [i64; 2],

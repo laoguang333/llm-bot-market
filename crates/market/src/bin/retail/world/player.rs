@@ -1,7 +1,7 @@
 //! Demand-driven, local player session. No wall clock and no lookahead.
 //! Account zero is the external seat already used by the pressure tests.
 use super::*;
-use plans::background::{Agents, Cases, VolumeClock};
+use plans::background::{Agents, Cases, Rule, VolumeClock};
 
 #[cfg(test)]
 mod liquidity;
@@ -15,10 +15,22 @@ const MAX_ADVANCE: usize = 10 * 120;
 enum Command {
     State,
     Reset,
-    Restart { seed: u64, mode: VolumeClock },
-    Advance { steps: usize },
-    Order { signed: i64, limit: i64, rest: bool },
-    Close { limit: i64 },
+    Restart {
+        seed: u64,
+        mode: VolumeClock,
+        execution: Option<Rule>,
+    },
+    Advance {
+        steps: usize,
+    },
+    Order {
+        signed: i64,
+        limit: i64,
+        rest: bool,
+    },
+    Close {
+        limit: i64,
+    },
     Cancel,
 }
 
@@ -527,21 +539,31 @@ pub(crate) fn run(root: &Path, code: &str, dir: &Path) -> Result<()> {
                 game = Game::new(&base);
                 game.snapshot(Cursor::default(), Some(&warm))?
             }
-            Ok(Command::Restart { seed, mode }) => {
-                // A worker owns exactly one product and one fixed job
-                // template. Only seed and volume clock can change here.
+            Ok(Command::Restart {
+                seed,
+                mode,
+                execution,
+            }) => {
+                // Old clients omit execution and keep the worker's current rule.
+                // Desk presets share the complete Recover warm-up; no live
+                // state may change the rule partway through an order.
                 if !(1..=i32::MAX as u64).contains(&seed)
                     || !matches!(
                         mode,
                         VolumeClock::Parent | VolumeClock::Rolling | VolumeClock::Quantile
                     )
                     || base.job.volume_clock.is_none()
+                    || execution.is_some_and(|rule| {
+                        !matches!(rule, Rule::Tasks | Rule::Curve)
+                            || !matches!(base.job.execution, Some(Rule::Tasks | Rule::Curve))
+                    })
                 {
                     json!({"error":"无效的新局参数"}).to_string()
                 } else {
                     let job = Job {
                         seed,
                         volume_clock: Some(mode),
+                        execution: execution.or(base.job.execution),
                         ..base.job
                     };
                     if seed != base.job.seed {

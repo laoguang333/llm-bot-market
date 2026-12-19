@@ -3,7 +3,11 @@
 from itertools import groupby, pairwise
 
 import numpy as np
-from plan_stats import BARS
+
+if __package__:
+    from .plan_stats import BARS
+else:
+    from plan_stats import BARS
 
 NAMES = ("short", "timed", "near", "middle", "deep")
 
@@ -14,6 +18,34 @@ def timed(quantity, pct):
 
 def empty():
     return [[0] * 5 for _ in NAMES]
+
+
+def curve_capacity(spec, length, time, leg, due, price):
+    """Cumulative optional lots affordable at price, including earlier fills.
+
+    A separate implementation for the audit and offline inspection. Legs
+    8/9 draw a disjoint part of the near queue, even on tiny releases.
+    """
+    curve = spec["curve"]
+    assert leg in (0, 1, 2, 3, 4, 5, 8, 9) and 0 <= time < length
+    anchor = spec["terms"]["anchor"]
+    sign = 1 - 2 * (leg % 2)
+    cap = spec["prices"][leg % 8]
+    if leg >= 8:
+        cap = sign * min(sign * cap, sign * anchor - curve["distance"])
+    if sign * (price - cap) > 0:
+        return 0
+    reserve = due * curve["reserve_pct"] // 100
+    if leg < 2:
+        due -= reserve
+    elif leg >= 8:
+        due = reserve
+    start, end = curve["start_pct"], curve["end_pct"]
+    pct = start + (end - start) * time // (length - 1)
+    base = (due * pct + 99) // 100
+    edge = min(sign * (anchor - price), sign * (cap - price))
+    width = curve["width"]
+    return base + (due - base) * max(0, min(width, edge)) // width
 
 
 class Ledger:
@@ -31,6 +63,7 @@ class Ledger:
         self.benchmark = [[anchor] * 2 for _ in range(2)]
         self.counts = [[0, 0] for _ in NAMES]
         self.position = [[0, 0] for _ in NAMES]
+        self.physical = [0] * 10
         self.result = empty()
         self.time = -1
         self.next = 0
@@ -68,12 +101,20 @@ class Ledger:
             if time == release:
                 self.counts[2 + leg // 2][leg % 2] += self.spec["slow"][q][leg]
 
-    def record(self, task, side, signed, price):
+    def record(self, task, side, signed, price, reserve=False):
         assert task in range(5) and side in (0, 1) and signed and price > 0
         assert task == 1 or (signed > 0) == (task == 0)
         sign = 1 - 2 * side
         qty = abs(signed)
         assert sign * (price - self.limit[task][side]) <= 0
+        assert not reserve or (task == 2 and "curve" in self.spec)
+        if task >= 2 and "curve" in self.spec:
+            leg = (8 if reserve else 2 * (task - 2)) + side
+            self.physical[leg] += qty
+            due = self.counts[task][side]
+            assert self.physical[leg] <= curve_capacity(
+                self.spec, self.length, self.time, leg, due, price
+            )
         self.position[task][side] += qty
         gone = self.expired[side] if task == 0 else 0
         assert self.position[task][side] + gone <= self.counts[task][side]
@@ -103,7 +144,14 @@ def audit_tasks(rows):
         totals = [empty() for _ in range(4)]
         events = detail.get("task_fills", [])
         assert all(a[0] <= b[0] for a, b in pairwise(events))
-        groups = {at: list(items) for at, items in groupby(events, lambda e: e[0])}
+        reserve = detail.get("reserve_fills", [])
+        assert reserve == sorted(set(reserve))
+        assert all(0 <= index < len(events) for index in reserve)
+        reserve = set(reserve)
+        groups = {
+            at: list(items)
+            for at, items in groupby(enumerate(events), lambda e: e[1][0])
+        }
         assert set(groups) <= set(range(120))
         positions = [[[0] * 8 for _ in range(4)] for _ in range(6)]
         takers = [0] * 4
@@ -117,8 +165,8 @@ def audit_tasks(rows):
                     assert start[:2] == [i, half // 20]
                     states[i] = Ledger(i, spec, start[2])
                 states[i].tick(time)
-            for _, i, k, s, signed, px in groups.get(half, ()):
-                states[i].record(k, s, signed, px)
+            for index, (_, i, k, s, signed, px) in groups.get(half, ()):
+                states[i].record(k, s, signed, px, index in reserve)
                 positions[half // 20][i][s if k < 2 else 2 * (k - 1) + s] += abs(signed)
                 if k == 1 and signed < 0:
                     makers[i][s] += abs(signed)

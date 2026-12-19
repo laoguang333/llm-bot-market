@@ -10,7 +10,7 @@ import numpy as np
 from cohort_audit import conditional
 from cohort_book import children
 from cohort_execution import check_outcomes
-from cohort_ledger import Ledger, attribution, empty, timed
+from cohort_ledger import Ledger, attribution, curve_capacity, empty, timed
 from cohort_match import (
     Observations,
     Picker,
@@ -158,6 +158,36 @@ class CohortTests(unittest.TestCase):
             },
             100,
         )
+
+    def test_curve_audit_rebuilds_the_two_queues_and_walk_away_prices(self):
+        ledger = self.ledger()
+        p = ledger.spec
+        p["curve"] = {
+            "reserve_pct": 25,
+            "start_pct": 50,
+            "end_pct": 100,
+            "width": 4,
+            "distance": 3,
+        }
+        p["slow"][0] = [80, 80, 0, 0, 0, 0]
+        ledger.tick(0)
+        for side, sign in enumerate((1, -1)):
+
+            def capacity(leg, price, time=0, side=side):
+                return curve_capacity(p, 20, time, leg + side, 80, price)
+
+            self.assertEqual(capacity(0, 100), 30)
+            self.assertEqual(capacity(0, 100 - 2 * sign), 45)
+            self.assertEqual(capacity(0, 100 + 3 * sign), 0)
+            self.assertEqual(capacity(0, 100, 19), 60)
+            self.assertEqual(capacity(8, 100 - 2 * sign), 0)
+            self.assertEqual(capacity(8, 100 - 3 * sign), 10)
+            self.assertEqual(capacity(8, 100 - 7 * sign), 20)
+            ledger.record(2, side, -20, 100 - 7 * sign, reserve=True)
+            ledger.record(2, side, -30, 100)
+        # Unused lots on the first queue cannot fund the second one.
+        with self.assertRaises(AssertionError):
+            ledger.record(2, 0, -1, 93, reserve=True)
 
     def test_exhibit_separates_past_from_realized_bar(self):
         base = {"closed": [1, 1, 1, 1, 1], "case": {"row": 4}, "after": [1, 2, 1, 2, 9]}

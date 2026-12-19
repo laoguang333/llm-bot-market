@@ -110,12 +110,17 @@ aside { grid-column:2; grid-row:1/3; display:flex; flex-direction:column }
 .heading { gap:12px; justify-content:space-between; min-height:21px }
 .book .heading .muted { margin-right:auto }
 #spread { font-size:12px; color:var(--blue) }
-.level { display:grid; grid-template-columns:1fr 1.3fr 1fr; width:100%; align-items:center;
+.level { display:grid; grid-template-columns:1fr 1.15fr 1fr 1.15fr; width:100%; align-items:center;
   text-align:right; padding:0 8px; border:0; font:14px var(--nums); height:100%; border-radius:3px }
 button.level { background:linear-gradient(to left,var(--tint) var(--size),transparent var(--size)) }
 button.level.own { outline:1px solid var(--violet); outline-offset:-1px }
 .level span:first-child { text-align:left; color:var(--muted); font:12px "Segoe UI","Microsoft YaHei UI",sans-serif }
-.level span:last-child { color:var(--fg) }
+button.level span:nth-child(3) { color:var(--fg) }
+button.level span:last-child { color:#b4c5d7; font-size:.91em }
+@media (max-width:640px) {
+  .book .level { grid-template-columns:1fr 1.3fr 1fr }
+  .level span:last-child { display:none }
+}
 .level.titles,.titles span:last-child { font:12px "Segoe UI","Microsoft YaHei UI",sans-serif; color:var(--muted) }
 .level.titles { height:24px; margin:4px 0 }
 #bids,#asks { flex:1; display:grid; grid-template-rows:repeat(5,minmax(var(--row),1fr)); gap:1px }

@@ -2,9 +2,12 @@
 //! immutable model library determines the whole plan on all paired branches.
 use super::*;
 mod calendar;
+mod curve;
 pub(in super::super) use calendar::VolumeClock;
 mod diagnostics;
 mod execution;
+#[cfg(test)]
+pub(in super::super) use execution::MAKER_SEATS;
 mod tasks;
 pub(super) use tasks::Outcomes;
 mod matrix;
@@ -30,10 +33,11 @@ pub(in super::super) enum Rule {
     Recover,
     Eager,
     Tasks,
+    Curve,
 }
 impl Rule {
     pub(in super::super) fn tasks(self) -> bool {
-        matches!(self, Self::Tasks | Self::Eager)
+        matches!(self, Self::Tasks | Self::Eager | Self::Curve)
     }
 }
 
@@ -90,6 +94,9 @@ pub(super) struct Detail {
     // Negative lots identify a passive fill. Only the audit populates this.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     task_fills: Vec<[i64; 6]>,
+    // Indices within task_fills that came from the second near queue.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reserve_fills: Vec<usize>,
     // Ten-second slot x clock x [deadline buy, deadline sell, six optional legs].
     by_slot: [[[i64; 8]; 4]; 6],
 }
@@ -117,6 +124,8 @@ pub(in super::super) struct Agents<'a> {
     warm_bps: [i64; 4],
     near: bool,
     rule: Rule,
+    #[cfg(test)]
+    curve_control: curve::Control,
     timed_pct: u8,
     deadline_ticks: u8,
     retail: usize,
@@ -200,7 +209,9 @@ impl<'a> Agents<'a> {
                 ChaCha8Rng::seed_from_u64(job.seed ^ 0x7584be31b41797d1 ^ ((i as u64) << 32))
             }),
             near: job.policy == Some(Policy::LadderNear),
-            rule: if job.paired && job.execution.is_some_and(Rule::tasks) {
+            rule: if job.paired && job.execution == Some(Rule::Curve) {
+                Rule::Tasks
+            } else if job.paired && job.execution.is_some_and(Rule::tasks) {
                 Rule::Eager
             } else if job.paired {
                 Rule::Original
@@ -208,6 +219,8 @@ impl<'a> Agents<'a> {
                 job.execution.unwrap_or_default()
             },
             retail: job.retail,
+            #[cfg(test)]
+            curve_control: Default::default(),
             timed_pct: job.timed_pct.unwrap_or(25),
             deadline_ticks: job.deadline_ticks.unwrap_or(1),
             audit: job.audit,
@@ -316,6 +329,11 @@ impl<'a> Agents<'a> {
             if rule.tasks() {
                 p.chase = Some([1, i64::from(self.deadline_ticks)]);
                 p.objectives(i, batch.anchor, self.timed_pct);
+                if rule == Rule::Curve {
+                    p.curve = Some(curve::Curve::new(i, p.radius20));
+                    #[cfg(test)]
+                    self.curve_control.apply(p.curve.as_mut().unwrap());
+                }
             }
             let mut start = [0; 11];
             start[..3].copy_from_slice(&[i as i64, (step % 120 / 20) as i64, batch.anchor]);
@@ -355,9 +373,11 @@ impl Background for Agents<'_> {
     const PAIR_EACH_WAVE: bool = true;
 
     fn setup(&self, w: &mut World) -> Inside {
-        // Four IOC seats, then three independent bid/ask pairs per cohort.
-        let extra = if self.rule.tasks() { 8 } else { 0 };
-        w.a.resize(w.population + 1 + 4 + 4 * 6 + extra, Account::default());
+        // One IOC account per clock, followed by the independent maker seats.
+        w.a.resize(
+            w.population + 1 + 4 + 4 * self.rule.seats(),
+            Account::default(),
+        );
         Inside {
             bid: START,
             ask: START + 1,
@@ -463,11 +483,9 @@ impl Background for Agents<'_> {
                     ensure!(maker >= first + 4, "resting IOC");
                 }
                 let seat = maker - first - 4;
-                let (i, leg) = if seat < 24 {
-                    (seat / 6, seat % 6)
-                } else {
-                    ((seat - 24) / 2, 6 + seat % 2)
-                };
+                let (i, physical) = execution::owner(seat);
+                // Both near queues are funded and scored against the same mandate.
+                let leg = execution::mandate(physical);
                 let s = leg % 2;
                 let timed = leg >= 6;
                 if timed {
@@ -493,6 +511,9 @@ impl Background for Agents<'_> {
                     p.score(task, s, -trade.qty, trade.price);
                     if self.audit {
                         if let Some(d) = &mut trace.ladder {
+                            if physical >= 8 {
+                                d.reserve_fills.push(d.task_fills.len());
+                            }
                             d.task_fills.push([
                                 (step % 120) as i64,
                                 i as i64,
@@ -514,6 +535,9 @@ impl Background for Agents<'_> {
                 bar.update(trade.price, trade.qty);
             }
         }
+        if self.audit && self.plan[0].rule == Rule::Curve {
+            diagnostics::curve_queues(w, &self.plan)?;
+        }
         for (i, length) in LENGTH.into_iter().enumerate() {
             let p = &mut self.plan[i];
             if self.audit {
@@ -523,7 +547,7 @@ impl Background for Agents<'_> {
                 p.settle(w, i, step % length, trace);
             }
             if (step + 1).is_multiple_of(length) {
-                for j in 0..if p.rule.tasks() { 8 } else { 6 } {
+                for j in 0..p.rule.seats() {
                     p.cancel(w, i, j);
                 }
                 for r in 0..4 {
@@ -550,6 +574,7 @@ pub(in super::super) fn compare(base: &Market<Agents<'_>>) -> Result<Value> {
         .play(0, 480, &mut quiet(), Stream::Save(&mut tape))?;
     let mut changed = base.fork();
     changed.bg.rule = job.execution.unwrap();
+    changed.bg.setup(&mut changed.s.w);
     changed.job.paired = false;
     changed.s.config = changed.job.config()?;
     let matched = changed

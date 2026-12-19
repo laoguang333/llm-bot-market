@@ -17,12 +17,12 @@ from pathlib import Path
 
 from tools.build_release import windows_build_budget
 
-from .scenario import BIN, BOOK, CODES, MODELS, MODES, ROOT, Scenario
+from .scenario import BIN, BOOK, CODES, EXECUTIONS, MODELS, MODES, ROOT, Scenario
 
 UI = ROOT / "tools/player"
 HOST = "127.0.0.1"
 PORT = 8765
-APP = b"retail-lab/player/1"
+APP = b"retail-lab/player/2"
 STATIC = {
     "/": (UI / "index.html", "text/html"),
     "/desk.css": (UI / "desk.css", "text/css"),
@@ -132,7 +132,12 @@ class Desk:
             raise
 
     def _start(self, scenario):
-        restart = {"op": "restart", "seed": scenario.seed, "mode": scenario.mode}
+        restart = {
+            "op": "restart",
+            "seed": scenario.seed,
+            "mode": scenario.mode,
+            "execution": scenario.execution,
+        }
         if self.worker and self.scenario.code == scenario.code:
             state = self.worker.snapshot(restart)
         else:
@@ -171,7 +176,12 @@ class Desk:
                     self.version = None
                     return 200, {"stopped": True}
                 if cmd.get("op") == "new":
-                    scene = Scenario(cmd.get("code"), cmd.get("seed"), cmd.get("mode"))
+                    scene = Scenario(
+                        cmd.get("code"),
+                        cmd.get("seed"),
+                        cmd.get("mode"),
+                        cmd.get("execution", self.scenario.execution),
+                    )
                     state = self._start(scene)
                 elif cmd.get("op") == "reset":
                     state = self.worker.snapshot(cmd)
@@ -317,6 +327,7 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--code", choices=CODES, default=Scenario.code)
     parser.add_argument("--mode", choices=MODES, default=Scenario.mode)
+    parser.add_argument("--execution", choices=EXECUTIONS, default=Scenario.execution)
     parser.add_argument("--seed", type=int, default=Scenario.seed)
     parser.add_argument(
         "--open", action="store_true", help="Open the local desk in your browser"
@@ -330,7 +341,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("invalid port")
-    scene = Scenario(args.code, args.seed, args.mode)
+    scene = Scenario(args.code, args.seed, args.mode, args.execution)
     if args.port and already_running(args.port):
         url = f"http://{HOST}:{args.port}/"
         print("模拟盘已在运行", url)

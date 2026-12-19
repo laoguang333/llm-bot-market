@@ -45,7 +45,7 @@ __all__ = [
 
 ARMS = ["short", "multi", "retail", "maker", "private"]
 RETRIEVAL = ("retrieval", "retrieval_random")
-EXECUTIONS = ("original", "capped", "recover", "eager", "tasks")
+EXECUTIONS = ("original", "capped", "recover", "eager", "tasks", "curve")
 
 
 def verify(w):
@@ -53,8 +53,11 @@ def verify(w):
     if j.get("paired"):
         assert j["idle_only"]
         base = {k: v for k, v in j.items() if k != "paired"}
-        for key in ("reference", "matched"):
-            verify({"job": base, "idle": w[key]})
+        reference = base
+        if j.get("execution") == "curve":
+            reference = {**base, "execution": "tasks"}
+        verify({"job": reference, "idle": w["reference"]})
+        verify({"job": base, "idle": w["matched"]})
         for a, b in zip(w["reference"], w["matched"], strict=True):
             r, s = a["plans"], b["plans"]
             assert r["signals"] == s["signals"]
@@ -62,6 +65,21 @@ def verify(w):
                 assert x[:2] == y[:2] and x[3:7] == y[3:7]
             if j.get("plan_detail") and j["audit"]:
                 assert r["ladder"]["cases"] == s["ladder"]["cases"]
+                if j.get("execution") == "curve":
+                    for p, q in zip(
+                        r["ladder"]["schedules"], s["ladder"]["schedules"], strict=True
+                    ):
+                        for field in (
+                            "total",
+                            "fast",
+                            "slow",
+                            "release",
+                            "display",
+                            "ioc",
+                            "first_side",
+                            "radius20",
+                        ):
+                            assert p[field] == q[field], field
     if j.get("plan_detail") and j["audit"]:
         from ladder_replay import audit_branches
 
@@ -397,13 +415,14 @@ def parse(argv=None):
     ):
         p.error("--clock-weights needs retrieval and four positive 16-bit integers")
     if a.deadline_ticks is not None and (
-        a.execution not in ("eager", "tasks") or not 1 <= a.deadline_ticks <= 32
+        a.execution not in ("eager", "tasks", "curve")
+        or not 1 <= a.deadline_ticks <= 32
     ):
-        p.error("--deadline-ticks requires tasks or eager and 1..32")
+        p.error("--deadline-ticks requires tasks, curve or eager and 1..32")
     if a.timed_pct is not None and (
-        a.execution not in ("tasks", "eager") or not 0 <= a.timed_pct <= 100
+        a.execution not in ("tasks", "eager", "curve") or not 0 <= a.timed_pct <= 100
     ):
-        p.error("--timed-pct requires tasks or eager and 0..100")
+        p.error("--timed-pct requires tasks, curve or eager and 0..100")
     if a.execution and a.policy != "retrieval":
         p.error("--execution requires --policy retrieval")
     if a.coupling == "volume" and a.participation != "relative":

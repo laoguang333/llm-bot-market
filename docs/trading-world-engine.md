@@ -1,6 +1,6 @@
 # 交易世界的运行与架构
 
-[Tier 0 设计](trading-world.md) · [玩家手册](player.md) · [大单冲击与补单研究](retail-liquidity/results.md) · [性能实测](trading-world-performance.md) · [四周期实验](retail-cohorts/results.md)
+[Tier 0 设计](trading-world.md) · [玩家手册](player.md) · [供需曲线实验](retail-curves/results.md) · [大单冲击与补单研究](retail-liquidity/results.md) · [性能实测](trading-world-performance.md) · [四周期实验](retail-cohorts/results.md)
 
 这里维护期货交易世界。玩家要能亲自试一种手法，研究脚本要能在同样的市场条件下复验它。股票对抗和斗兽仍有各自的程序与规则。
 
@@ -11,6 +11,7 @@
 | 任务 | 入口 |
 |---|---|
 | 开局 | `python -B -m tools.trading_world play --open` |
+| 供需曲线实验 | `python -B -m tools.trading_world play --execution curve --port 0 --open` 或 [独立启动器](../启动供需曲线模拟盘.cmd) |
 | 基础检查 | `python -B -m tools.trading_world check`，运行订单簿、市场、玩家桥接与图表测试，需要 Node.js |
 | 行情与账本复验 | `python -B -m tools.trading_world check --audit`，构建 release 并检查五个品种 |
 | 研究脚本 | `python -B -m tools.trading_world check --research`，另测特征、检索、计划、执行与评分，需安装研究依赖 |
@@ -19,7 +20,7 @@
 | 开局与冲击复用 | `python -B -m tools.trading_world bench --suite reuse --codes p --reference docs/trading-world-performance.json`，比较独立预热与复用 |
 | 重建实验 | [数据准备与运行步骤](retail-cohorts/results.md#如何复现)，批量入口保留在 [cohort_run.py](../tools/neural/cohort_run.py) |
 
-[场景配置](../tools/trading_world/scenario.py) 是手动盘和研究脚本的共用入口。默认棕榈油 P、种子 `111001`、`parent` 量能方案。品种规模来自[校准表](retail-acceptance/scale.json)。在这里改参数后，检查同一场景的玩家任务与批量任务是否相同。
+[场景配置](../tools/trading_world/scenario.py) 是手动盘和研究脚本的共用入口。默认棕榈油 P、种子 `111001`、`parent` 量能方案。背景执行默认 `tasks`，可单独切到 `curve`。从[曲线定义与执行](../crates/market/src/bin/retail/world/plans/background/curve.rs)查看各周期按价格、计划时钟、实际成交决定报价的方式。两种规则只在开局前共用预热状态。品种规模来自[校准表](retail-acceptance/scale.json)。在这里改参数后，检查同一场景的玩家任务与批量任务是否相同。
 
 - `models/` 存放已训练模型。模拟时读取模型，不在开局时训练。
 - `runs/retail-cohorts/book/` 存放本机历史索引、训练行、MACD 曲线和时段成交量。按品种加载。v3 在内存中保留二进制行，逐行校验，生成计划时复用解码缓冲区。v1 和 v2 继续从 JSON 读取。已有数据可重复使用。
@@ -53,7 +54,7 @@
 
 ## 开局可以复用到哪里
 
-- 同一品种的只读案例库随工作进程保留。同局重来从原始开局分出市场。同种子切换量能方案保留预热期的窗口、收线位置和随机序列，丢弃旧局的玩家操作。
+- 同一品种的只读案例库随工作进程保留。同局重来从原始开局分出市场。同种子切换量能方案或背景执行规则保留预热期的窗口、收线位置和随机序列，丢弃旧局的玩家操作。
 - 每个品种另存最近三个种子的原始开局。若没有命中或开局配置不相容，按新参数重新预热。
 - 本机服务最多保留两个品种的工作进程。换品种时先准备新开局，再将原品种重置并留待复用。返回时按请求的种子和量能方案重开。若空闲进程已退出，重新加载该品种。缓存里没有玩家的盘中状态。
 - [批量分支](../crates/market/src/bin/retail/world/plans/background/matrix.rs)只允许共享完全相容的预热期。4,680 分钟处四周期同时收线，预热时干预席位一直空闲，正反向冲击才可以复用同一开局。修改普通交易者配置、种子、预热长度等条件会阻止共享。
