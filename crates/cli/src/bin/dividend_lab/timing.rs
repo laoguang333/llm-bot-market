@@ -1,0 +1,123 @@
+use anyhow::{bail, ensure, Result};
+use bots::dividend_lab::activity::{Counts, Execution, Mode, Recorder, Settings};
+use serde_json::{json, Value};
+use std::path::Path;
+
+#[derive(Default)]
+pub struct Options {
+    pub activity: Option<String>,
+    pub execution: Option<String>,
+    pub min: Option<u32>,
+    pub max: Option<u32>,
+    pub clusters: Option<u32>,
+    pub seed: Option<u64>,
+    pub continuous_seats: bool,
+}
+
+impl Options {
+    pub fn settings(&self, seed: u64, ticks: u32, n: usize) -> Result<Settings> {
+        let mode = match self.activity.as_deref().unwrap_or("clustered") {
+            "fixed" => Mode::Fixed,
+            "independent" => Mode::Independent,
+            "clustered" => Mode::Clustered,
+            _ => bail!("--activity must be fixed, independent or clustered"),
+        };
+        let execution = match self.execution.as_deref() {
+            Some("rotate") => Execution::Rotate,
+            Some("follow") => Execution::Follow,
+            None if mode == Mode::Fixed => Execution::Rotate,
+            None => Execution::Follow,
+            _ => bail!("--execution must be rotate or follow"),
+        };
+        let settings = Settings {
+            mode,
+            execution,
+            min_active: self.min.unwrap_or(20),
+            max_active: self.max.unwrap_or(80),
+            clusters: self.clusters.unwrap_or(8),
+            continuous_seats: self.continuous_seats || mode == Mode::Fixed,
+            seed: self.seed.unwrap_or(seed ^ 0xd18e_4dd8_eb01_749b),
+        };
+        settings.validate(ticks, n).map_err(anyhow::Error::msg)?;
+        Ok(settings)
+    }
+}
+
+fn totals(rows: &[Counts], recorder: &Recorder) -> Value {
+    let sum = |f: fn(&Counts) -> u32| rows.iter().map(|v| u64::from(f(v))).sum::<u64>();
+    json!({
+        "planned": recorder.planned(),
+        "active": sum(|r| r.active),
+        "entered": sum(|r| r.entered),
+        "actions": sum(|r| r.actions),
+        "rechecks": sum(|r| r.rechecks),
+        "progressed": sum(|r| r.progressed),
+        "unfilled": sum(|r| r.unfilled),
+        "delayed_fills": sum(|r| r.delayed_fills),
+        "repriced": sum(|r| r.repriced),
+    })
+}
+
+pub fn save(
+    summary: &mut Value,
+    dir: &Path,
+    settings: Settings,
+    ordinary: &Recorder,
+    seats: &Recorder,
+) -> Result<()> {
+    let people = ordinary.finish();
+    let other = seats.finish();
+    let mut timing = json!({
+        "settings":settings, "ordinary":totals(&people,ordinary), "seats":totals(&other,seats)
+    });
+    let groups = summary["groups"].as_object().unwrap();
+    for label in ["ordinary", "seats"] {
+        let select = |key: &str| {
+            groups
+                .iter()
+                .filter(|(name, _)| name.starts_with("learner_") == (label == "ordinary"))
+                .map(|(_, g)| g[key].as_u64().unwrap())
+                .sum::<u64>()
+        };
+        let calls = select("decisions");
+        let rested = select("rested");
+        let skipped = select("skipped");
+        let active = timing[label]["active"].as_u64().unwrap();
+        let planned = timing[label]["planned"].as_u64().unwrap();
+        ensure!(
+            calls + rested + skipped == people.len() as u64 * select("count"),
+            "missing account time"
+        );
+        ensure!(
+            active <= planned && planned - active <= skipped,
+            "incorrect decision budget"
+        );
+        if settings.mode != Mode::Fixed {
+            ensure!(calls == active, "unexpected full decisions outside windows");
+        }
+        timing[label]["callbacks"] = calls.into();
+        timing[label]["rested"] = rested.into();
+        timing[label]["skipped"] = skipped.into();
+    }
+    summary["activity"] = timing;
+    if let Some((account, rows)) = ordinary.take_audit() {
+        std::fs::write(
+            dir.join("session.json"),
+            serde_json::to_vec(&json!({"account":account,"decisions":rows}))?,
+        )?;
+    }
+    // Stream by reference instead of constructing a second JSON tree per tick.
+    #[derive(serde::Serialize)]
+    struct Activity<'a> {
+        ordinary: &'a [Counts],
+        seats: &'a [Counts],
+    }
+    std::fs::write(
+        dir.join("activity.json"),
+        serde_json::to_vec(&Activity {
+            ordinary: &people,
+            seats: &other,
+        })?,
+    )?;
+    Ok(())
+}

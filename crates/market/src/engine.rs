@@ -555,6 +555,11 @@ impl<'a> Shared<'a> {
         } else if skip {
             a.stats.skipped += 1;
             a.skipped_since += 1;
+        } else if a.private.is_some()
+            && crate::dividend_lab::rest(a, tick, &self.marks, frame.as_ref().map(|f| f.panel()))
+        {
+            // A private trading session is closed. Settlement, passive learning
+            // and order delivery still occurred. This is not a lag skip.
         } else {
             self.observation(a, tick, reference, obs);
             observed = true;

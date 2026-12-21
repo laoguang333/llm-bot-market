@@ -2,7 +2,9 @@
 
 这是与四周期期货并列维护的 Tier 0 研究。这里要回答三个问题。持有价值因人而异、还会不断变化，能否持续产生有意义的交易？大部分人的收益突然恶化时，谁会接盘？没有任何持有收益、却知道所有人真实收益的席位，能否把领先的信息变成扣费后可兑现的价差？
 
-**第一轮证据**　[交互图表](dividend-lab/index.html) · [逐局数据摘要](dividend-lab/results.json) · [场景与策略](#场景与对照) · [运行命令](#复现命令)
+**当前默认**　[活跃窗口实验和复现命令](dividend-windows.md) · [十股成交 K 线与账户记录](dividend-lab/index.html)。普通账户和零分红席位会随机成群进入一段连续可交易时间，未完成的交易可以跟进。第一轮使用固定频率，下面的结果和频率说明均按第一轮口径。
+
+**第一轮证据**　[原图表](dividend-lab/first-study.html) · [逐局数据摘要](dividend-lab/results.json) · [场景与策略](#场景与对照) · [运行命令](#复现命令)
 
 ## 旧研究停在了哪里
 
@@ -166,7 +168,7 @@
 
 ```powershell
 cargo build -j 8 --release -p cli --bin dividend-lab
-.\target\release\dividend-lab.exe --out runs/dividend-example --threads 1 --seed 73101
+.\target\release\dividend-lab.exe --out runs/dividend-example --threads 1 --seed 73101 --activity fixed
 python -B tools/dividend_lab.py --plan study --out runs/dividend-study
 python -B tools/dividend_lab.py --plan check --out runs/dividend-check
 python -B tools/dividend_lab.py --plan signals --out runs/dividend-signals

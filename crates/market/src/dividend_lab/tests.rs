@@ -245,6 +245,80 @@ fn authorization_and_private_payments_do_not_depend_on_workers() {
 }
 
 #[test]
+fn live_order_settles_while_its_owner_waits_and_only_oracles_get_the_panel() {
+    struct Probe {
+        id: usize,
+        passive: Arc<Mutex<Vec<(usize, Tick)>>>,
+    }
+    impl Bot for Probe {
+        fn dividend_waiting(&mut self, t: Tick) -> bool {
+            (1..=5).contains(&t) && self.id != 3
+        }
+        fn on_dividend_rest(&mut self, rest: DividendRest<'_>) {
+            assert_eq!(rest.panel.is_some(), matches!(self.id, 0 | 33));
+            assert_eq!(rest.samples.len(), 10);
+            assert_eq!(rest.marks.len(), 10);
+            if self.id == 2 {
+                assert_eq!(rest.samples[0], 50);
+            }
+            self.passive.lock().unwrap().push((self.id, rest.tick));
+        }
+        fn on_tick(&mut self, obs: &Observation) -> Vec<Action> {
+            match (self.id, obs.tick) {
+                (2, 0) => vec![Action::limit(0, bot_api::Side::Sell, 1200, 8)],
+                (3, 2) => vec![Action::ioc(0, bot_api::Side::Buy, 1200, 3)],
+                (3, 4) => vec![Action::ioc(0, bot_api::Side::Buy, 1200, 2)],
+                (2, 6) => {
+                    assert_eq!(obs.skipped, 0);
+                    assert_eq!(obs.account.shares[0], 95);
+                    assert_eq!(obs.open_orders.len(), 1);
+                    assert_eq!(obs.open_orders[0].remaining, 3);
+                    assert_eq!(obs.fills.iter().map(|f| f.qty).sum::<i64>(), 5);
+                    assert!(obs.fills.iter().all(|f| f.maker));
+                    vec![Action::Cancel {
+                        order_id: obs.open_orders[0].order_id,
+                    }]
+                }
+                _ => Vec::new(),
+            }
+        }
+    }
+    let (mut cfg, mut s) = tiny();
+    cfg.ticks = 7;
+    cfg.schedule.threads = 1;
+    s.shocks.clear();
+    s.permanent = 0;
+    s.changing = 0;
+    s.noise = 0;
+    s.centers.fill(50);
+    cfg.dividend_lab = Some(s);
+    let passive = Arc::new(Mutex::new(Vec::new()));
+    let mut lab = Shared::new_dividend_lab(&cfg, 948, &|_, start| {
+        Some(Box::new(Probe {
+            id: start.account_index,
+            passive: passive.clone(),
+        }))
+    })
+    .unwrap();
+    enable_audit(&mut lab).unwrap();
+    lab.run().unwrap();
+    assert_eq!(passive.lock().unwrap().len(), 33 * 5);
+    let a = lab.accounts[2].lock();
+    assert_eq!(a.stats.bot_errors, 0);
+    assert_eq!(a.stats.trades, 2);
+    assert_eq!(a.stats.decisions, 2);
+    assert_eq!(a.stats.skipped, 0);
+    assert_eq!(a.private.as_ref().unwrap().rested, 5);
+    // Receipts are delivered before the next personal settlement, even in rest.
+    assert_eq!(
+        a.stats.dividends,
+        9 * 30 + (2 * 100 + 2 * 97 + 2 * 95) * 50 / 1000
+    );
+    assert_eq!(a.private.as_ref().unwrap().remainder[0], 200);
+    assert_eq!(a.reserved_sell[0], 0);
+}
+
+#[test]
 fn slow_private_learner_misses_decisions_but_no_cashflows() {
     struct Idle;
     impl Bot for Idle {

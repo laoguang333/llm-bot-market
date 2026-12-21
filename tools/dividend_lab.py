@@ -147,7 +147,7 @@ def validate(folder, n, audit):
     if run["earners"] != n or run["audits"] < 1 or len(run["stocks"]) != 10:
         raise ValueError(f"{folder}: unexpected population or missing audit")
     if (
-        sum(g["decisions"] + g["skipped"] for g in groups)
+        sum(g["decisions"] + g["skipped"] + g.get("rested", 0) for g in groups)
         != run["accounts"] * run["ticks"]
     ):
         raise ValueError(f"{folder}: missing ticks")
@@ -232,6 +232,8 @@ def main():
             str(folder),
             "--variant",
             arm,
+            "--activity",
+            "fixed",
             "--threads",
             str(threads),
             "--seed",

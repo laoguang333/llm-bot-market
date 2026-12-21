@@ -30,10 +30,14 @@ impl MatchObserver for LearningAudit {
         {
             return;
         }
-        let (Some(obs), Some(bot)) = (obs, &a.bot) else {
+        let Some(bot) = &a.bot else {
             return;
         };
-        let audit = a.private.as_ref().unwrap().audit.as_ref().unwrap();
+        let wallet = a.private.as_ref().unwrap();
+        if obs.is_none() && wallet.last_rest != Some(tick) {
+            return;
+        }
+        let audit = wallet.audit.as_ref().unwrap();
         let mut bins = self.bins.lock();
         for (s, &(sample, cohort, held)) in audit.truth.iter().enumerate() {
             let Some(est) = bot.dividend_estimate(s) else {
@@ -47,7 +51,7 @@ impl MatchObserver for LearningAudit {
             b.positive += u64::from(sample.center > 0);
             b.expects_positive += u64::from(est > 0.);
             b.wrong_sign += u64::from((est > 0.) != (sample.center > 0));
-            b.sample_error += (obs.books[s].dividend - i64::from(sample.center)).abs();
+            b.sample_error += (wallet.observed[s] - i64::from(sample.center)).abs();
         }
     }
     fn finish(&self, _: &Account) {}

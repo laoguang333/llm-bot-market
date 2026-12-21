@@ -1,12 +1,65 @@
 //! Strategies exclusively for the private-dividend study. No dependency on the
-//! engine, scheduled shocks, group identities, latent individual paths or seeds.
-use bot_api::{Action, Bot, DividendPanel, Observation, Price, Qty, Side, Start, Tick, Tif};
+//! engine, scheduled shocks, dividend groups, or latent individual paths.
+pub mod activity;
+#[cfg(test)]
+#[path = "dividend_lab/tests.rs"]
+mod tests;
+use activity::{Budget, Clock, Recorder, Settings};
+use bot_api::{
+    Action, Bot, DividendPanel, DividendRest, Money, Observation, Price, Qty, Side, Start, Tick,
+    Tif,
+};
+use std::sync::Arc;
 
 pub fn factory(name: &str, start: &Start) -> Option<Box<dyn Bot>> {
     match name {
-        "learner" => Some(Box::new(Learner::new(start))),
-        "chart" | "oracle" => Some(Box::new(Trader::new(start))),
+        "learner" => Some(Box::new(Learner::new(start, None))),
+        "chart" | "oracle" => Some(Box::new(Trader::new(start, None))),
         _ => None,
+    }
+}
+
+/// The CLI owns the collectors. Only this account's clock is built here.
+pub fn timed_factory(
+    name: &str,
+    start: &Start,
+    settings: Settings,
+    learners: &Arc<Recorder>,
+    seats: &Arc<Recorder>,
+) -> Option<Box<dyn Bot>> {
+    let seat = name != "learner";
+    let clock = Clock::new(
+        start,
+        settings,
+        seat,
+        Arc::clone(if seat { seats } else { learners }),
+    );
+    match name {
+        "learner" => Some(Box::new(Learner::new(start, Some(clock)))),
+        "chart" | "oracle" => Some(Box::new(Trader::new(start, Some(clock)))),
+        _ => None,
+    }
+}
+
+/// A short-lived target, not a promise to trade. The account's settled
+/// position and the live order are authoritative, even after partial fills.
+#[derive(Clone, Copy)]
+struct Intent {
+    window: Tick,
+    until: Tick,
+    stock: usize,
+    side: Side,
+    previous: Qty,
+    target: Qty,
+    waited: bool,
+}
+
+impl Intent {
+    fn remaining(self, q: Qty) -> Qty {
+        match self.side {
+            Side::Buy => self.target - q,
+            Side::Sell => q - self.target,
+        }
     }
 }
 
@@ -38,6 +91,8 @@ impl Belief {
 }
 
 struct Learner {
+    clock: Option<Clock>,
+    intent: Option<Intent>,
     assets: Vec<Belief>,
     alpha: f64,
     horizon: f64,
@@ -53,7 +108,7 @@ struct Learner {
 }
 
 impl Learner {
-    fn new(s: &Start) -> Self {
+    fn new(s: &Start, clock: Option<Clock>) -> Self {
         let hurdle = s.param("hurdle", 25.0);
         let every = s.param("every", 3.0) as Tick;
         let assets = s
@@ -69,6 +124,8 @@ impl Learner {
             })
             .collect();
         Self {
+            clock,
+            intent: None,
             assets,
             alpha: 1.0 / s.param("memory", 40.0),
             horizon: s.param("horizon", 500.0),
@@ -83,23 +140,20 @@ impl Learner {
             yield_hurdle: s.param("yield_hurdle", 0.) == 1.,
         }
     }
-}
 
-impl Bot for Learner {
-    fn dividend_estimate(&self, stock: usize) -> Option<f64> {
-        self.assets.get(stock).map(|b| b.mean)
+    fn observe(&mut self, samples: impl Iterator<Item = (Money, Price)>) {
+        for (b, (sample, mark)) in self.assets.iter_mut().zip(samples) {
+            b.mean += self.alpha * (sample as f64 - b.mean);
+            b.anchor += (mark as f64 - b.anchor) / 150.0;
+        }
     }
-    fn on_tick(&mut self, o: &Observation) -> Vec<Action> {
-        // Learning happens even when the bot has no shares or chooses not to quote.
-        for (b, book) in self.assets.iter_mut().zip(&o.books) {
-            b.mean += self.alpha * (book.dividend as f64 - b.mean);
-            b.anchor += (book.mark as f64 - b.anchor) / 150.0;
-        }
-        let t = o.tick + self.phase % self.every;
-        if !t.is_multiple_of(self.every) {
-            return Vec::new();
-        }
-        let s = ((t / self.every + self.phase / self.every) as usize) % self.assets.len();
+
+    fn quote(
+        &self,
+        o: &Observation,
+        s: usize,
+        intent: Option<Intent>,
+    ) -> (Vec<Action>, Option<(Side, Qty)>) {
         let b = self.assets[s];
         let book = &o.books[s];
         let q = o.account.shares[s];
@@ -117,9 +171,14 @@ impl Bot for Learner {
         let edge = fair - book.mark as f64;
         let old = o.open_orders.iter().find(|ord| ord.stock == s);
         let mut actions = Vec::new();
-        let mut replace = |side, p, qty| {
+        let mut desired = None;
+        let mut replace = |side, p, mut qty: Qty| {
+            if let Some(plan) = intent.filter(|i| i.side == side) {
+                qty = qty.min(plan.remaining(q));
+            }
             if let Some(order) = old {
                 if order.side == side && order.price == p && qty > 0 {
+                    desired = Some((side, order.remaining));
                     return;
                 }
                 actions.push(Action::Cancel {
@@ -128,6 +187,7 @@ impl Bot for Learner {
             }
             if qty > 0 {
                 actions.push(Action::limit(s, side, p, qty));
+                desired = Some((side, qty));
             }
         };
         let tolerance = 1.5_f64.max(0.0015 * b.anchor);
@@ -156,6 +216,101 @@ impl Bot for Learner {
                 order_id: order.order_id,
             });
         }
+        (actions, desired)
+    }
+
+    fn select(&mut self, o: &Observation) -> Option<(usize, Budget, Option<Intent>)> {
+        let t = o.tick + self.phase % self.every;
+        let fixed = self.clock.as_ref().is_none_or(Clock::is_fixed);
+        if fixed && !t.is_multiple_of(self.every) {
+            return None;
+        }
+        let budget = match &mut self.clock {
+            Some(clock) => clock.enter(o.tick)?,
+            None => Budget {
+                start: o.tick,
+                left: 1,
+            },
+        };
+        if fixed {
+            let s = ((t / self.every + self.phase / self.every) as usize) % self.assets.len();
+            return Some((s, budget, None));
+        }
+        let clock = self.clock.as_mut().unwrap();
+        if let Some(mut plan) = self
+            .intent
+            .take()
+            .filter(|i| i.window == budget.start && o.tick < i.until)
+        {
+            let q = o.account.shares[plan.stock];
+            let progressed = plan.remaining(q) < plan.remaining(plan.previous);
+            clock.recheck(o.tick, progressed, plan.waited);
+            if plan.remaining(q) > 0 {
+                plan.waited |= !progressed;
+                return Some((plan.stock, budget, Some(plan)));
+            }
+        }
+        Some((clock.next_stock(self.assets.len()), budget, None))
+    }
+}
+
+impl Bot for Learner {
+    fn dividend_estimate(&self, stock: usize) -> Option<f64> {
+        self.assets.get(stock).map(|b| b.mean)
+    }
+
+    fn dividend_waiting(&mut self, tick: Tick) -> bool {
+        self.clock.as_mut().is_some_and(|clock| clock.waiting(tick))
+    }
+
+    fn on_dividend_rest(&mut self, rest: DividendRest<'_>) {
+        self.intent = None;
+        self.observe(rest.samples.iter().copied().zip(rest.marks.iter().copied()));
+    }
+
+    fn on_tick(&mut self, o: &Observation) -> Vec<Action> {
+        self.observe(o.books.iter().map(|b| (b.dividend, b.mark)));
+        let Some((s, budget, plan)) = self.select(o) else {
+            return Vec::new();
+        };
+        let (actions, desired) = self.quote(o, s, plan);
+        if let Some(clock) = &self.clock {
+            if clock.trace {
+                let goal = desired.map(|(side, qty)| {
+                    o.account.shares[s] + if side == Side::Buy { qty } else { -qty }
+                });
+                clock.inspect(o, budget, s, plan.is_some(), goal, &actions);
+            }
+            clock.record(
+                o.tick,
+                !actions.is_empty(),
+                plan.is_some() && actions.len() == 2,
+            );
+            if clock.follow && budget.left > 1 {
+                if let Some((side, qty)) = desired {
+                    let q = o.account.shares[s];
+                    // Spend part of the remaining time on this idea. Keep the
+                    // original deadline on rechecks so a dry book cannot renew
+                    // the time allocation forever. Resting GTCs may outlive it.
+                    let old = plan.filter(|i| i.side == side);
+                    let until = old.map_or_else(
+                        || o.tick + 1 + (budget.left - 1).div_ceil(self.assets.len() as Tick),
+                        |i| i.until,
+                    );
+                    if until > o.tick + 1 {
+                        self.intent = Some(Intent {
+                            window: budget.start,
+                            until,
+                            stock: s,
+                            side,
+                            previous: q,
+                            target: q + if side == Side::Buy { qty } else { -qty },
+                            waited: old.is_some_and(|i| i.waited),
+                        });
+                    }
+                }
+            }
+        }
         actions
     }
 }
@@ -164,6 +319,8 @@ impl Bot for Learner {
 /// The extra input is a cross-sectional mean of current centers or realized
 /// samples. No access to who has cash, shares or outstanding orders.
 struct Trader {
+    clock: Option<Clock>,
+    intent: Option<Intent>,
     initial: Vec<Qty>,
     fast: Vec<f64>,
     slow: Vec<f64>,
@@ -177,7 +334,7 @@ struct Trader {
 }
 
 impl Trader {
-    fn new(s: &Start) -> Self {
+    fn new(s: &Start, clock: Option<Clock>) -> Self {
         let slow: Vec<f64> = s
             .rules
             .stocks
@@ -185,6 +342,8 @@ impl Trader {
             .map(|x| x.initial_price as f64)
             .collect();
         Self {
+            clock,
+            intent: None,
             initial: s.shares.clone(),
             fast: slow.clone(),
             slow,
@@ -197,12 +356,17 @@ impl Trader {
             use_samples: s.param("use_samples", 0.) == 1.,
         }
     }
-    fn decide(&mut self, o: &Observation, panel: Option<DividendPanel<'_>>) -> Vec<Action> {
-        let s = (o.tick as usize + self.offset) % o.books.len();
+    fn observe(
+        &mut self,
+        tick: Tick,
+        marks: impl Iterator<Item = Price>,
+        panel: Option<DividendPanel<'_>>,
+        s: usize,
+    ) -> f64 {
         let mut surprise = 0.;
-        for (i, b) in o.books.iter().enumerate() {
-            self.fast[i] += (b.mark as f64 - self.fast[i]) / 8.;
-            self.slow[i] += (b.mark as f64 - self.slow[i]) / 64.;
+        for (i, mark) in marks.enumerate() {
+            self.fast[i] += (mark as f64 - self.fast[i]) / 8.;
+            self.slow[i] += (mark as f64 - self.slow[i]) / 64.;
             if let Some(p) = &panel {
                 let totals = &p.totals[i];
                 let sum = if self.use_samples {
@@ -211,7 +375,7 @@ impl Trader {
                     totals.centers
                 };
                 let signal = sum as f64 / p.earners as f64;
-                if o.tick == 0 {
+                if tick == 0 {
                     self.normal[i] = signal;
                 }
                 if i == s {
@@ -220,7 +384,40 @@ impl Trader {
                 self.normal[i] += (signal - self.normal[i]) / 120.;
             }
         }
+        surprise
+    }
+
+    fn decide(&mut self, o: &Observation, panel: Option<DividendPanel<'_>>) -> Vec<Action> {
         let wind_down = o.ticks_total - o.tick <= 120;
+        let mut s = (o.tick as usize + self.offset) % o.books.len();
+        let mut follow_until = None;
+        if let Some(clock) = &mut self.clock {
+            let Some(budget) = clock.enter(o.tick) else {
+                return Vec::new();
+            };
+            if clock.follow && !wind_down {
+                let mut until = o.tick + 1 + (budget.left - 1).div_ceil(o.books.len() as Tick);
+                let mut waited = false;
+                if let Some(plan) = self
+                    .intent
+                    .take()
+                    .filter(|p| p.window == budget.start && o.tick < p.until)
+                {
+                    let q = o.account.shares[plan.stock];
+                    let progress = plan.remaining(q) < plan.remaining(plan.previous);
+                    clock.recheck(o.tick, progress, plan.waited);
+                    if plan.remaining(q) > 0 {
+                        s = plan.stock;
+                        until = plan.until;
+                        waited = plan.waited || !progress;
+                    }
+                }
+                if until > o.tick + 1 {
+                    follow_until = Some((budget.start, until, waited));
+                }
+            }
+        }
+        let surprise = self.observe(o.tick, o.books.iter().map(|b| b.mark), panel, s);
         // Both strategies try to restore every opening position through real
         // IOC orders in the closing window. Do not assume a successful exit.
         let mut orders = Vec::new();
@@ -247,6 +444,19 @@ impl Trader {
                 continue;
             }
             let size = diff.abs().min((base / 6).max(1));
+            if let Some((window, until, waited)) = follow_until {
+                // Re-read the live quote and target even if the opposite side
+                // was empty last time. No invented fills or forced liquidation.
+                self.intent = Some(Intent {
+                    window,
+                    until,
+                    stock,
+                    waited,
+                    side: if diff > 0 { Side::Buy } else { Side::Sell },
+                    previous: o.account.shares[stock],
+                    target,
+                });
+            }
             let (side, price, qty) = if diff > 0 {
                 let Some(p) = book.best_ask() else {
                     continue;
@@ -272,10 +482,26 @@ impl Trader {
                 });
             }
         }
+        if let Some(clock) = &self.clock {
+            clock.record(o.tick, !orders.is_empty(), false);
+        }
         orders
     }
 }
 impl Bot for Trader {
+    fn dividend_waiting(&mut self, tick: Tick) -> bool {
+        self.clock.as_mut().is_some_and(|clock| clock.waiting(tick))
+    }
+    fn on_dividend_rest(&mut self, rest: DividendRest<'_>) {
+        self.intent = None;
+        self.observe(
+            rest.tick,
+            rest.marks.iter().copied(),
+            rest.panel,
+            usize::MAX,
+        );
+    }
+
     fn on_tick(&mut self, o: &Observation) -> Vec<Action> {
         self.decide(o, None)
     }

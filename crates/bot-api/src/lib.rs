@@ -738,9 +738,25 @@ impl<'a> DividendPanel<'a> {
     }
 }
 
+/// Private dividend strategies can opt out of building a full order book while
+/// waiting. During these ticks only their signal filters run, with no actions.
+/// This is independent of a slow strategy missing a tick altogether.
+pub struct DividendRest<'a> {
+    pub tick: Tick,
+    pub marks: &'a [Price],
+    pub samples: &'a [Money],
+    pub panel: Option<DividendPanel<'a>>,
+}
+
 /// A trading strategy. Created by a factory from `Start`.
 pub trait Bot: Send {
     fn on_tick(&mut self, obs: &Observation) -> Vec<Action>;
+    /// Advance this account's own calendar to the actual personal tick.
+    /// A true result replaces this decision by a passive update.
+    fn dividend_waiting(&mut self, _tick: Tick) -> bool {
+        false
+    }
+    fn on_dividend_rest(&mut self, _rest: DividendRest<'_>) {}
     fn on_dividend_panel(&mut self, obs: &Observation, _panel: DividendPanel<'_>) -> Vec<Action> {
         self.on_tick(obs)
     }

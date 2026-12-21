@@ -2,7 +2,7 @@
 
 ## Tier 0 · 私人分红股票世界
 
-[研究结果与复现](docs/dividend-lab.md) · [十股成交与认知图](docs/dividend-lab/index.html) · [场景](scenarios/dividend-lab.toml)。十只股票逐股连续竞价，普通账户从带噪声的每股支付学习自己的收益，空仓也能观察。两类零分红交易者分别利用当期全市场分红与公开行情。使用独立的 `dividend-lab` 入口，不改变四周期期货、旧股票和斗兽规则。
+[随机活跃窗口实验](docs/dividend-windows.md) · [十股成交 K 线与等待成交记录](docs/dividend-lab/index.html) · [第一轮与分红机制](docs/dividend-lab.md) · [场景](scenarios/dividend-lab.toml)。十只股票逐股连续竞价，普通账户从带噪声的每股支付学习自己的收益，空仓也能观察。两类零分红交易者分别利用当期全市场分红与公开行情。独立入口 `dividend-lab` 默认让 bot 成群随机上线，按剩余时间连续跟进。用 `--activity fixed` 复现旧时钟。四周期期货、旧股票和斗兽沿用自己的规则。
 
 在新目录中复现单线程研究局，运行 `cargo run --locked --release -j 8 -p cli --bin dividend-lab -- --threads 1 --seed 73101 --out runs/dividend-example`。Windows 上请按本机半核预算调整构建任务数。
 

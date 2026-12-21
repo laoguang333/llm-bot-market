@@ -10,7 +10,9 @@ pub use evidence::{enable_compaction, report};
 
 use crate::{account::Account, config::Config};
 use anyhow::{ensure, Context, Result};
-use bot_api::{DividendPanel, DividendSample, DividendTotals, Income, Money, Qty, Tick};
+use bot_api::{
+    DividendPanel, DividendRest, DividendSample, DividendTotals, Income, Money, Qty, Tick,
+};
 use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use rand::{seq::SliceRandom, Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -113,6 +115,9 @@ struct Contract {
 pub(crate) struct Wallet {
     remainder: Vec<i64>,
     pub(crate) observed: Vec<Money>,
+    rest_marks: Vec<Money>,
+    rested: Tick,
+    last_rest: Option<Tick>,
     audit: Option<Box<Audit>>,
 }
 
@@ -142,6 +147,9 @@ impl Wallet {
         Self {
             remainder: vec![0; n],
             observed: vec![0; n],
+            rest_marks: vec![0; n],
+            rested: 0,
+            last_rest: None,
             audit: None,
         }
     }
@@ -151,6 +159,35 @@ impl Wallet {
         self.remainder[s] = units % scale;
         units / scale
     }
+}
+
+/// Called after settlement and the ordinary lag check. No depth, tape or
+/// observation construction on a voluntary rest. Keep pending fills and order
+/// responses for the next active tick. Cash has already incorporated income.
+pub(crate) fn rest(
+    a: &mut Account,
+    tick: Tick,
+    marks: &[AtomicI64],
+    panel: Option<DividendPanel<'_>>,
+) -> bool {
+    let bot = a.bot.as_mut().unwrap();
+    if !bot.dividend_waiting(tick) {
+        return false;
+    }
+    let wallet = a.private.as_mut().unwrap();
+    for (out, price) in wallet.rest_marks.iter_mut().zip(marks) {
+        *out = price.load(Ordering::Relaxed);
+    }
+    bot.on_dividend_rest(DividendRest {
+        tick,
+        marks: &wallet.rest_marks,
+        samples: &wallet.observed,
+        panel,
+    });
+    wallet.rested += 1;
+    wallet.last_rest = Some(tick);
+    a.inbox.income.clear();
+    true
 }
 
 /// SplitMix64 finalizer on distinct counter streams. No mutable RNG in workers.

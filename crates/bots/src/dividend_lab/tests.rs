@@ -1,0 +1,190 @@
+use super::*;
+use crate::news_test_support::{observation, start};
+use activity::{Execution, Mode};
+use bot_api::{Level, OpenOrder};
+
+fn learner(ticks: Tick) -> (Learner, Observation, Arc<Recorder>) {
+    let mut s = start();
+    s.rules.ticks_total = ticks;
+    s.rules.dividend_scale = 1000;
+    s.params.insert("memory".into(), 1.);
+    s.params.insert("every".into(), 1.);
+    s.params.insert("lot".into(), 8.);
+    let rec = Recorder::new(ticks);
+    let settings = Settings {
+        mode: Mode::Independent,
+        execution: Execution::Follow,
+        min_active: 2,
+        max_active: 80,
+        clusters: 1,
+        continuous_seats: false,
+        seed: 77,
+    };
+    let clock = Clock::new(&s, settings, false, rec.clone());
+    let mut obs = observation(0, true);
+    obs.ticks_total = ticks;
+    obs.books[0].asks.clear();
+    obs.books[0].bids.clear();
+    (Learner::new(&s, Some(clock)), obs, rec)
+}
+
+#[test]
+fn an_empty_opposite_book_can_fill_later_without_reissuing_the_whole_lot() {
+    for side in [Side::Buy, Side::Sell] {
+        let (mut bot, mut obs, rec) = learner(12);
+        let sign = if side == Side::Buy { 1 } else { -1 };
+        obs.books[0].dividend = 25 + sign * 100;
+        let quote = bot.on_tick(&obs);
+        let [Action::Limit {
+            stock: 0,
+            side: actual,
+            price,
+            qty: 8,
+            tif: Tif::Gtc,
+            ..
+        }] = quote.as_slice()
+        else {
+            panic!("missing first GTC")
+        };
+        assert_eq!(side, *actual);
+        let plan = bot.intent.unwrap();
+        assert_eq!(plan.until, 7);
+        obs.open_orders.push(OpenOrder {
+            stock: 0,
+            side,
+            price: *price,
+            remaining: 8,
+            placed_tick: 0,
+            order_id: 471,
+        });
+        obs.tick = 1;
+        assert!(bot.on_tick(&obs).is_empty()); // Keep queue priority.
+        assert_eq!(bot.intent.unwrap().until, 7);
+        obs.tick = 2;
+        obs.account.shares[0] += sign * 3;
+        obs.open_orders[0].remaining = 5;
+        obs.books[0].dividend = 25 + sign * 200;
+        let next = bot.on_tick(&obs);
+        assert!(matches!(next.as_slice(),[Action::Cancel{order_id:471},
+            Action::Limit {stock:0,side:which,qty:5,..}] if *which==side));
+        assert_eq!(bot.intent.unwrap().target, 20 + sign * 8);
+        assert_eq!(rec.finish()[2].delayed_fills, 1);
+        obs.tick = 3;
+        obs.open_orders.clear();
+        obs.account.shares[0] += sign * 5;
+        assert!(matches!(
+            bot.on_tick(&obs).as_slice(),
+            [Action::Limit { stock: 1, .. }]
+        ));
+    }
+}
+
+#[test]
+fn time_expires_without_a_forced_trade_or_an_automatic_daily_cancel() {
+    let (mut bot, mut obs, _) = learner(2);
+    let order = bot.on_tick(&obs);
+    let Action::Limit { price, side, .. } = order[0] else {
+        unreachable!()
+    };
+    obs.open_orders.push(OpenOrder {
+        order_id: 8,
+        stock: 0,
+        price,
+        side,
+        remaining: 8,
+        placed_tick: 0,
+    });
+    obs.tick = 1;
+    assert!(bot.on_tick(&obs).is_empty());
+    assert!(bot.intent.is_none());
+    assert!(bot.dividend_waiting(2));
+}
+
+#[test]
+fn a_reversal_abandons_the_old_target_without_overriding_price_limits() {
+    let (mut bot, mut obs, _) = learner(10);
+    let order = bot.on_tick(&obs);
+    let Action::Limit { price, side, .. } = order[0] else {
+        unreachable!()
+    };
+    obs.open_orders.push(OpenOrder {
+        order_id: 9,
+        stock: 0,
+        price,
+        side,
+        remaining: 8,
+        placed_tick: 0,
+    });
+    obs.tick = 1;
+    obs.books[0].dividend = -75;
+    assert!(matches!(
+        bot.on_tick(&obs).as_slice(),
+        [
+            Action::Cancel { order_id: 9 },
+            Action::Limit {
+                stock: 0,
+                side: Side::Sell,
+                ..
+            }
+        ]
+    ));
+    assert_eq!(bot.intent.unwrap().side, Side::Sell);
+    obs.tick = 2;
+    obs.open_orders[0].side = Side::Sell;
+    obs.books[0].dividend = 25;
+    assert_eq!(bot.on_tick(&obs), vec![Action::Cancel { order_id: 9 }]);
+    assert!(bot.intent.is_none());
+}
+
+#[test]
+fn sleeping_and_active_filters_see_the_same_personal_sample_and_mark() {
+    let (mut asleep, _, _) = learner(80);
+    let (mut awake, mut obs, _) = learner(80);
+    asleep.alpha = 1. / 12.;
+    awake.alpha = asleep.alpha;
+    for t in 0..50 {
+        let samples = [-300 + 11 * i64::from(t), -40];
+        let marks = [9900 + i64::from(t), 9000];
+        asleep.on_dividend_rest(DividendRest {
+            tick: t,
+            samples: &samples,
+            marks: &marks,
+            panel: None,
+        });
+        obs.tick = t;
+        for j in 0..2 {
+            obs.books[j].dividend = samples[j];
+            obs.books[j].mark = marks[j];
+        }
+        let _ = awake.on_tick(&obs);
+        for j in 0..2 {
+            assert_eq!(awake.assets[j].anchor, asleep.assets[j].anchor);
+            assert_eq!(awake.assets[j].mean, asleep.assets[j].mean);
+        }
+    }
+}
+
+#[test]
+fn ioc_seat_can_wait_for_a_missing_offer_then_take_it() {
+    let (mut ordinary, mut obs, _) = learner(400);
+    let s = start();
+    let mut seat = Trader::new(&s, ordinary.clock.take());
+    seat.fast[0] = 10500.;
+    assert!(seat.on_tick(&obs).is_empty());
+    assert_eq!(seat.intent.unwrap().stock, 0);
+    obs.tick = 1;
+    obs.books[0].asks = vec![Level {
+        price: 10002,
+        qty: 4,
+    }];
+    let actions = seat.on_tick(&obs);
+    assert!(matches!(
+        actions.as_slice(),
+        [Action::Limit {
+            stock: 0,
+            price: 10002,
+            tif: Tif::Ioc,
+            ..
+        }]
+    ));
+}

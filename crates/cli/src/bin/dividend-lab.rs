@@ -1,5 +1,8 @@
 //! Standalone entry point. No changes to the futures world or baseline runner.
+#[path = "dividend_lab/timing.rs"]
+mod timing;
 use anyhow::{bail, ensure, Context, Result};
+use bots::dividend_lab::activity::Recorder;
 use market::{dividend_lab, engine::Shared};
 use std::{path::PathBuf, time::Instant};
 
@@ -12,6 +15,7 @@ fn main() -> Result<()> {
     let mut threads = None;
     let mut learners = None;
     let mut variant = String::from("base");
+    let mut timing = timing::Options::default();
     let mut args = std::env::args().skip(1);
     while let Some(key) = args.next() {
         let mut next = || {
@@ -25,10 +29,18 @@ fn main() -> Result<()> {
             "--threads" => threads = Some(next()?.parse::<usize>()?),
             "--learners" => learners = Some(next()?.parse::<usize>()?),
             "--variant" => variant = next()?,
+            "--activity" => timing.activity = Some(next()?),
+            "--execution" => timing.execution = Some(next()?),
+            "--window-min" => timing.min = Some(next()?.parse()?),
+            "--window-max" => timing.max = Some(next()?.parse()?),
+            "--clusters" => timing.clusters = Some(next()?.parse()?),
+            "--activity-seed" => timing.seed = Some(next()?.parse()?),
+            "--continuous-seats" => timing.continuous_seats = true,
             "--audit" => audit = true,
             "--full-tape" => full_tape = true,
             "--help" | "-h" => {
                 println!("dividend-lab --out NEW_DIR [--scenario FILE] [--seed N] [--threads N] [--learners N] [--audit] [--full-tape] [--variant base|quiet|instant|clear|equal-view|static|fixed|quiet-clear|chart-only|swap|memory|capital|yield|combined|rotate-base|rotate|samples|quiet-samples|clear-samples]");
+                println!("Timing: --activity fixed|independent|clustered (default clustered) --execution rotate|follow (default follow for windows) --window-min 20 --window-max 80 --clusters 8 --activity-seed N --continuous-seats");
                 return Ok(());
             }
             _ => bail!("unknown option {key}"),
@@ -144,7 +156,19 @@ fn main() -> Result<()> {
     }
     let learning = dividend_lab::LearningAudit::default();
     cfg.dividend_lab = Some(settings);
-    let mut shared = Shared::new_dividend_lab(&cfg, seed, &bots::dividend_lab::factory)?;
+    let timing = timing.settings(seed, cfg.ticks, cfg.bots.iter().map(|g| g.count).sum())?;
+    let trace = audit.then(|| {
+        cfg.bots
+            .iter()
+            .take_while(|g| g.bot != "learner")
+            .map(|g| g.count)
+            .sum()
+    });
+    let ordinary = Recorder::with_audit(cfg.ticks, trace);
+    let seats = Recorder::new(cfg.ticks);
+    let mut shared = Shared::new_dividend_lab(&cfg, seed, &|name, start| {
+        bots::dividend_lab::timed_factory(name, start, timing, &ordinary, &seats)
+    })?;
     if audit {
         dividend_lab::enable_audit(&mut shared)?;
         shared.observer = Some(&learning);
@@ -160,6 +184,7 @@ fn main() -> Result<()> {
     let elapsed = start.elapsed().as_secs_f64();
     let mut summary = dividend_lab::report(&shared, &run, seed, &dir)?;
     drop(shared);
+    timing::save(&mut summary, &dir, timing, &ordinary, &seats)?;
     if audit {
         learning.save(&dir)?;
     }

@@ -510,7 +510,11 @@ def main():
                 template = template.replace("__EARLY__", f"{early:+,}").replace(
                     "__LATE__", f"{late:+,}"
                 )
-        (args.out / "index.html").write_text(
+        # The offline session dashboard now owns index.html in the project.
+        name = (
+            "first-study.html" if (args.out / "windows.js").exists() else "index.html"
+        )
+        (args.out / name).write_text(
             template.replace("__DATA__", payload), encoding="utf-8"
         )
 

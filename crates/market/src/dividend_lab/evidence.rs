@@ -190,6 +190,7 @@ struct Cohort {
     fees: i64,
     active: u64,
     decisions: u64,
+    rested: u64,
     skipped: u64,
     over_budget: u64,
     orders: u64,
@@ -357,6 +358,7 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
             g.fees += st.trade_fees;
             g.active += u64::from(st.trades > 0);
             g.decisions += st.decisions;
+            g.rested += u64::from(a.private.as_ref().unwrap().rested);
             g.skipped += st.skipped;
             g.over_budget += st.over_budget_decisions;
             g.orders += st.orders;
