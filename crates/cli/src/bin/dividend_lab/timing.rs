@@ -75,7 +75,9 @@ pub fn save(
         let select = |key: &str| {
             groups
                 .iter()
-                .filter(|(name, _)| name.starts_with("learner_") == (label == "ordinary"))
+                .filter(|(name, _)| {
+                    matches!(name.as_str(), "chart" | "oracle") == (label == "seats")
+                })
                 .map(|(_, g)| g[key].as_u64().unwrap())
                 .sum::<u64>()
         };

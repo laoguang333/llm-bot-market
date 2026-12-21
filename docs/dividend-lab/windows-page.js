@@ -1,16 +1,18 @@
 /* Page controls and synchronized ECharts. All data comes from the local run bundle. */
 'use strict';
 
-function boot(data) {
+function boot(data, profile = null) {
   if (!window.echarts || !data) throw Error('缺少本地图表文件。请从项目目录打开完整页面。');
   const seeds = Object.keys(data).filter((k) => /^\d+$/.test(k));
+  const choices = profile?.modes ?? modes;
+  const [baseline, reference] = profile?.defaults ?? ['group-follow', 'fixed'];
   const state = { stock: 2, period: 5, first: 550, last: 1249, focus: 1099, range: 'event' };
   const put = (select, label, value) => select.add(new Option(label, value));
   for (const key of seeds) put($('seed'), key, key);
   function nameOf(key) {
     if (key.startsWith('time-')) return '群体跟进 · 时间表 ' + key.slice(5);
     if (key.startsWith('mark-')) return '群体跟进 · 标记 ' + key.slice(5) + ' tick';
-    return modes[key];
+    return choices[key];
   }
   function chooseModes(primary, other) {
     const sample = data[$('seed').value][$('news').value];
@@ -18,7 +20,7 @@ function boot(data) {
       const box = $(id);
       box.replaceChildren();
       if (id === 'compare') put(box, '不对照', '');
-      for (const key of Object.keys(modes)) if (sample[key]) put(box, nameOf(key), key);
+      for (const key of Object.keys(choices)) if (sample[key]) put(box, nameOf(key), key);
       for (const [prefix, category] of [
         ['time-', '群体跟进 · 只换上线时间'],
         ['mark-', '群体跟进 · 只换标记价窗口'],
@@ -31,12 +33,13 @@ function boot(data) {
         box.appendChild(opt);
       }
     }
-    $('mode').value = sample[primary] ? primary : 'group-follow';
-    $('compare').value = !other || sample[other] ? other : 'fixed';
+    $('mode').value = sample[primary] ? primary : baseline;
+    $('compare').value = !other || sample[other] ? other : reference;
+    if (profile) return;
     $('clockPair').hidden = !data['73101']?.[$('news').value]?.['time-92101'];
     $('markPair').hidden = !data['73101']?.quiet?.['mark-10'];
   }
-  chooseModes('group-follow', 'fixed');
+  chooseModes(baseline, reference);
   const cards = ['primary', 'other'].map((id, i) => {
     const card = $(id);
     card.innerHTML =
@@ -46,6 +49,7 @@ function boot(data) {
       '<span class="stamp"></span></div><div class="quote"></div><div class="metrics"></div>' +
       '<div class="chart" tabindex="0" role="img" aria-label="实际成交 K 线、成交量、分红与活跃人数"></div>';
     const target = card.querySelector('.chart');
+    if (profile) target.setAttribute('aria-label', '实际成交 K 线、成交量、分红和群体净买入');
     const chart = echarts.init(target, null, { renderer: 'canvas' });
     return { card, target, chart, rows: [], mode: '' };
   });
@@ -85,18 +89,21 @@ function boot(data) {
         '">' +
         delta +
         '</strong>';
-      const fields = [
-        ['量', number(r.volume)],
-        ['笔', number(r.trades)],
-        ['中心', r.center.toFixed(2)],
-        ['正值', r.fraction.toFixed(1) + '%'],
-        ['活跃', number(r.active)],
-        ['新入', number(r.entered)],
-      ];
+      const fields = profile
+        ? profile.fields(r)
+        : [
+            ['量', number(r.volume)],
+            ['笔', number(r.trades)],
+            ['中心', r.center.toFixed(2)],
+            ['正值', r.fraction.toFixed(1) + '%'],
+            ['活跃', number(r.active)],
+            ['新入', number(r.entered)],
+          ];
       card.querySelector('.metrics').innerHTML = fields
         .map(([k, v]) => '<span>' + k + '<b>' + v + '</b></span>')
         .join('');
     }
+    if (profile) profile.readout(state, activeCards(), i);
   }
   function selectButtons(id, key) {
     for (const b of $(id).children) b.setAttribute('aria-pressed', String(String(key) === b.dataset.value));
@@ -123,26 +130,29 @@ function boot(data) {
       last = Math.floor(state.last / state.period);
     for (const [i, c] of panels.entries()) {
       c.mode = i ? other : $('mode').value;
+      c.sample = dataSet[c.mode];
       c.rows = aggregate(dataSet, c.mode, state.stock, state.period);
       c.card.querySelector('.title').textContent = 'S' + (state.stock + 1) + '　' + nameOf(c.mode);
     }
-    readout(state.focus);
     const limits = levelBounds(
       panels.map((p) => p.rows),
       first,
       last,
     );
+    if (profile) profile.bounds(panels, first, last, limits);
+    readout(state.focus);
     for (const c of panels) {
       c.chart.resize({ silent: true });
       const opt = chartOption(
         c.rows,
-        ordinary ? events : [],
+        profile ? profile.markers(c.mode, state.stock, ordinary ? events : []) : ordinary ? events : [],
         first,
         last,
         limits,
         c.chart.getHeight(),
         c.chart.getWidth(),
       );
+      if (profile) profile.decorate(c, opt, limits);
       c.chart.setOption(opt, { notMerge: true, silent: true });
     }
     busy = false;
@@ -184,6 +194,7 @@ function boot(data) {
       a,
       b,
     );
+    if (profile) profile.bounds(list, a, b, scale);
     for (const c of list) {
       if (c !== card)
         c.chart.dispatchAction({ type: 'dataZoom', startValue: a, endValue: b }, { silent: true });
@@ -192,9 +203,9 @@ function boot(data) {
           yAxis: [
             { min: scale.low, max: scale.high },
             { max: scale.volume },
+            profile ? scale.centers : {},
             {},
-            {},
-            { max: scale.active },
+            profile ? { min: -scale.flow, max: scale.flow, interval: scale.flow } : { max: scale.active },
             {},
           ],
         },
@@ -250,23 +261,26 @@ function boot(data) {
     $(id).onchange = () => {
       if (id === 'seed' || id === 'news') chooseModes($('mode').value, $('compare').value);
       if ($('mode').value === $('compare').value) {
-        if (id === 'compare') $('mode').value = $('compare').value === 'fixed' ? 'group-follow' : 'fixed';
-        else $('compare').value = $('mode').value === 'fixed' ? 'group-follow' : 'fixed';
+        if (id === 'compare') $('mode').value = $('compare').value === reference ? baseline : reference;
+        else $('compare').value = $('mode').value === reference ? baseline : reference;
       }
       setView();
     };
-  $('clockPair').onclick = () => {
-    $('seed').value = '73101';
-    chooseModes('group-follow', 'time-92101');
-    setView();
-  };
-  $('markPair').onclick = () => {
-    $('seed').value = '73101';
-    $('news').value = 'quiet';
-    chooseModes('group-follow', 'mark-10');
-    Object.assign(state, { period: 5, first: 400, last: 699, focus: 549, range: '' });
-    setView();
-  };
+  if (profile) profile.controls({ state, chooseModes, setView, chooseRange });
+  else {
+    $('clockPair').onclick = () => {
+      $('seed').value = '73101';
+      chooseModes('group-follow', 'time-92101');
+      setView();
+    };
+    $('markPair').onclick = () => {
+      $('seed').value = '73101';
+      $('news').value = 'quiet';
+      chooseModes('group-follow', 'mark-10');
+      Object.assign(state, { period: 5, first: 400, last: 699, focus: 549, range: '' });
+      setView();
+    };
+  }
   $('swap').onclick = () => {
     if (!$('compare').value) return;
     const prev = $('mode').value;
@@ -403,10 +417,11 @@ function sessions(example, jumpChart) {
   pick(0, true);
 }
 
-try {
-  boot(window.WINDOW_RESULTS);
-} catch (e) {
-  $('problem').hidden = false;
-  $('problem').textContent = '图表未加载。' + e.message;
-  throw e;
-}
+if (!window.PROFILE_PACKS)
+  try {
+    boot(window.WINDOW_RESULTS);
+  } catch (e) {
+    $('problem').hidden = false;
+    $('problem').textContent = '图表未加载。' + e.message;
+    throw e;
+  }

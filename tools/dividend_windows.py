@@ -71,6 +71,8 @@ class Job:
             "--variant",
             self.variant,
             *flags,
+            "--population",
+            "classic",
         ]
 
 
@@ -117,7 +119,8 @@ def verify(folder, job, ticks):
         job.threads,
     ):
         raise ValueError(f"wrong run {folder}")
-    if info["args"][4:] != job.args():
+    expected = job.args() if "population" in info else job.args()[:-2]
+    if info["args"][4:] != expected:
         raise ValueError(f"unexpected command {folder}")
     expected_input = alternate_mark(job.mark_window).replace(
         "ticks = 2000\n", f"ticks = {ticks}\n"

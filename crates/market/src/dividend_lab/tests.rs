@@ -40,6 +40,65 @@ fn signed_carry_survives_sales_and_reversals() {
 }
 
 #[test]
+fn changing_the_pool_only_erases_ineligible_contracts() {
+    let (cfg, mut s) = tiny();
+    let make = |settings: &mut Settings, trader_pct| {
+        settings.pool = Some(Pool {
+            seed: 993,
+            trader_pct,
+        });
+        DividendWorld::new(&cfg, settings, 77)
+    };
+    let all = make(&mut s, 0).unwrap();
+    let mid = make(&mut s, 40).unwrap();
+    let few = make(&mut s, 80).unwrap();
+    assert!(make(&mut s, 100).is_err());
+    assert_eq!((all.earners, mid.earners, few.earners), (30, 18, 6));
+    for (w, count) in [(&all, 3), (&mid, 2), (&few, 1)] {
+        for stock in 0..w.width {
+            assert_eq!(
+                w.roles
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, r)| **r == Role::Earner
+                        && w.contracts[i * w.width + stock].cohort == RESILIENT)
+                    .count(),
+                count
+            );
+        }
+    }
+    for t in [0, 10, 19, 39, 60] {
+        let base = all.frame(t);
+        for world in [&mid, &few] {
+            let f = world.frame(t);
+            for (i, r) in world.roles.iter().enumerate() {
+                if few.roles[i] == Role::Earner {
+                    assert!(*r == Role::Earner);
+                }
+                let range = i * world.width..(i + 1) * world.width;
+                if *r == Role::Earner {
+                    assert_eq!(f.rows[range.clone()], base.rows[range]);
+                } else {
+                    assert!(f.rows[range]
+                        .iter()
+                        .all(|v| *v == DividendSample::default()));
+                }
+            }
+            assert_eq!(f.panel().earners, world.earners);
+            for j in 0..world.width {
+                assert_eq!(
+                    f.totals[j].centers,
+                    f.rows
+                        .chunks_exact(world.width)
+                        .map(|row| i64::from(row[j].center))
+                        .sum::<i64>()
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn paths_jump_ramp_and_survive_ring_reuse() {
     let (cfg, mut s) = tiny();
     s.freeze_personal = true;
@@ -161,6 +220,105 @@ fn flat_signal_adds_noise_without_changing_payment_or_center() {
     assert_eq!(a.private.as_ref().unwrap().observed, values);
     assert_eq!(a.cash - 1000, values.iter().sum::<i64>());
     assert_eq!(a.stats.dividends, -treasury.load(Ordering::Relaxed));
+}
+
+#[test]
+fn public_account_never_gets_a_flat_signal_a_dividend_or_an_oracle_panel() {
+    let (cfg, mut s) = tiny();
+    s.pool = Some(Pool {
+        seed: 72,
+        trader_pct: 40,
+    });
+    let world = DividendWorld::new(&cfg, &s, 66).unwrap();
+    let idx = world
+        .roles
+        .iter()
+        .position(|&role| role == Role::Public)
+        .unwrap();
+    assert!(!world.is_oracle(idx));
+    let mut a = Account::new(
+        idx,
+        "trader".into(),
+        "test".into(),
+        "learner".into(),
+        1_000_000,
+        vec![0; world.width],
+    );
+    a.private = Some(Box::new(Wallet::new(world.width)));
+    let treasury = AtomicI64::new(0);
+    for tick in 0..cfg.ticks {
+        if tick % 2 == 0 {
+            a.shares.fill(100)
+        } else {
+            a.shares.fill(0)
+        }
+        let f = world.frame(tick);
+        world.settle(&mut a, &f, &treasury);
+        assert!(f
+            .panel()
+            .account(idx)
+            .unwrap()
+            .iter()
+            .all(|x| *x == DividendSample::default()));
+        let wallet = a.private.as_ref().unwrap();
+        assert!(wallet
+            .observed
+            .iter()
+            .chain(&wallet.remainder)
+            .all(|&v| v == 0));
+        assert_eq!(
+            (a.cash, a.stats.dividends, treasury.load(Ordering::Relaxed)),
+            (1_000_000, 0, 0)
+        );
+        assert!(a.inbox.income.is_empty());
+    }
+}
+
+#[test]
+fn default_population_preserves_slot_and_clock_strata_when_converting_accounts() {
+    let (cfg, _) = load(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scenarios/dividend-lab.toml")
+            .as_path(),
+    )
+    .unwrap();
+    let roster = |trader_pct| {
+        Pool {
+            seed: 117,
+            trader_pct,
+        }
+        .members(&cfg)
+        .unwrap()
+    };
+    let all = roster(0);
+    let mut prev = all.clone();
+    for pct in [1, 20, 40, 60, 80, 99] {
+        let members = roster(pct);
+        let mut offset = 0;
+        for g in &cfg.bots {
+            let mut slots = [0usize; 8];
+            for i in offset..offset + g.count {
+                if g.bot == "learner" {
+                    let m = members[i].unwrap();
+                    assert_eq!(m.style_slot, all[i].unwrap().style_slot);
+                    assert!(!prev[i].unwrap().trading_only || m.trading_only);
+                    slots[4 * usize::from(m.trading_only) + m.style_slot] += 1;
+                } else {
+                    assert!(members[i].is_none());
+                }
+            }
+            if g.bot == "learner" {
+                let n = g.count * pct as usize / 100;
+                assert_eq!(slots[4..].iter().sum::<usize>(), n);
+                assert_eq!(slots[..4].iter().sum::<usize>(), g.count - n);
+                for block in slots.chunks_exact(4) {
+                    assert!(block.iter().max().unwrap() - block.iter().min().unwrap() <= 1);
+                }
+            }
+            offset += g.count;
+        }
+        prev = members;
+    }
 }
 
 #[test]

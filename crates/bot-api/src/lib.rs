@@ -748,6 +748,28 @@ pub struct DividendRest<'a> {
     pub panel: Option<DividendPanel<'a>>,
 }
 
+/// Private-market policy metadata, collected only when writing the terminal
+/// account report. Price signals are private to the policy during trading.
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct DividendPolicy {
+    pub style: &'static str,
+    pub source: &'static str,
+    pub trading_only: bool,
+    pub price_memory: Tick,
+    pub valuation_interval: Tick,
+    pub updates: Tick,
+    pub entry_bps: u32,
+    pub exit_bps: u32,
+    pub drawdown_limit_bps: u32,
+    pub relative_risk: bool,
+    pub cooldown: Tick,
+    pub worst_drawdown_bps: u32,
+    pub risk_events: Tick,
+    pub defensive_ticks: Tick,
+    pub bid_ticks: Tick,
+    pub ask_ticks: Tick,
+}
+
 /// A trading strategy. Created by a factory from `Start`.
 pub trait Bot: Send {
     fn on_tick(&mut self, obs: &Observation) -> Vec<Action>;
@@ -762,6 +784,9 @@ pub trait Bot: Send {
     }
     /// Optional post-decision diagnostic. Only read by an opt-in audit.
     fn dividend_estimate(&self, _stock: usize) -> Option<f64> {
+        None
+    }
+    fn dividend_policy(&self) -> Option<DividendPolicy> {
         None
     }
     fn on_end(&mut self, _result: &FinalResult) {}

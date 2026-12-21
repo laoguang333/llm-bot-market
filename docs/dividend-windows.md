@@ -1,5 +1,7 @@
 # 私人分红市场 · 有时间等成交，会不会自然走出趋势？
 
+本文保留第二轮的同类策略对照。当前默认的[八类策略实验](dividend-profiles.md)继续沿用群体窗口和跟进机制。下列历史对照已在批量脚本中固定 `--population classic`。
+
 [打开十股 K 线](dividend-lab/index.html) · [逐局数据](dividend-lab/windows.csv) · [配对统计与周期诊断](dividend-lab/windows.json) · [第一轮研究](dividend-lab.md)
 
 让 bot 在随机时间成群上线，连续观察、挂单、等待或改价，然后离开一段时间。问题是，这能否在总决策时间不增加的条件下，让价格走出分红之外的持续趋势？
@@ -117,8 +119,8 @@ S3 最接近“少数人先改善，然后慢慢扩散”。在 800 时，三成
 ```powershell
 cargo build --release --locked -j 8 -p cli --bin dividend-lab
 .\target\release\dividend-lab.exe --seed 73101 --threads 1 --out runs/window-example --audit
-.\target\release\dividend-lab.exe --seed 73101 --threads 1 --out runs/window-old --activity fixed
-.\target\release\dividend-lab.exe --seed 73101 --threads 1 --out runs/window-other --activity clustered --execution follow --window-min 20 --window-max 80 --clusters 8 --activity-seed 92101
+.\target\release\dividend-lab.exe --seed 73101 --threads 1 --out runs/window-old --population classic --activity fixed
+.\target\release\dividend-lab.exe --seed 73101 --threads 1 --out runs/window-other --population classic --activity clustered --execution follow --window-min 20 --window-max 80 --clusters 8 --activity-seed 92101
 ```
 
 `--activity independent` 单独随机，`--execution rotate` 在窗口内轮换股票，`--continuous-seats` 仅恢复零分红席位连续在线。`activity.json` 按个人 tick 分别给出普通账户和席位的计数，`summary.json` 给出时间表设置和合计，`session.json` 与 `learning.csv` 仅审计生成。`rechecks` 包含下一时点直接确认已完成的目标。`actions` 统计发出至少一个动作的决策次数。

@@ -234,6 +234,8 @@ def main():
             arm,
             "--activity",
             "fixed",
+            "--population",
+            "classic",
             "--threads",
             str(threads),
             "--seed",

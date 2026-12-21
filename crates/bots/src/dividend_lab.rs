@@ -1,6 +1,8 @@
 //! Strategies exclusively for the private-dividend study. No dependency on the
 //! engine, scheduled shocks, dividend groups, or latent individual paths.
 pub mod activity;
+pub mod styles;
+use styles::{Profile, Proposal};
 #[cfg(test)]
 #[path = "dividend_lab/tests.rs"]
 mod tests;
@@ -10,6 +12,18 @@ use bot_api::{
     Tif,
 };
 use std::sync::Arc;
+
+pub fn participant(
+    start: &Start,
+    timing: Settings,
+    ordinary: &Arc<Recorder>,
+    a: styles::Assignment,
+) -> Box<dyn Bot> {
+    let clock = Clock::new(start, timing, false, Arc::clone(ordinary));
+    let mut agent = Learner::new(start, Some(clock));
+    agent.profile = Some(Profile::new(start, a));
+    Box::new(agent)
+}
 
 pub fn factory(name: &str, start: &Start) -> Option<Box<dyn Bot>> {
     match name {
@@ -91,6 +105,8 @@ impl Belief {
 }
 
 struct Learner {
+    profile: Option<Profile>,
+    max_actions: usize,
     clock: Option<Clock>,
     intent: Option<Intent>,
     assets: Vec<Belief>,
@@ -125,6 +141,8 @@ impl Learner {
             .collect();
         Self {
             clock,
+            profile: None,
+            max_actions: s.rules.max_actions_per_tick,
             intent: None,
             assets,
             alpha: 1.0 / s.param("memory", 40.0),
@@ -142,18 +160,19 @@ impl Learner {
     }
 
     fn observe(&mut self, samples: impl Iterator<Item = (Money, Price)>) {
+        if self.profile.as_ref().is_some_and(|p| p.stats.trading_only) {
+            return;
+        }
+        let legacy = self.profile.as_ref().is_none_or(Profile::legacy_anchor);
         for (b, (sample, mark)) in self.assets.iter_mut().zip(samples) {
             b.mean += self.alpha * (sample as f64 - b.mean);
-            b.anchor += (mark as f64 - b.anchor) / 150.0;
+            if legacy {
+                b.anchor += (mark as f64 - b.anchor) / 150.0;
+            }
         }
     }
 
-    fn quote(
-        &self,
-        o: &Observation,
-        s: usize,
-        intent: Option<Intent>,
-    ) -> (Vec<Action>, Option<(Side, Qty)>) {
+    fn original(&self, o: &Observation, s: usize) -> Proposal {
         let b = self.assets[s];
         let book = &o.books[s];
         let q = o.account.shares[s];
@@ -169,6 +188,40 @@ impl Learner {
         let fair =
             b.anchor * (1.0 - inventory * 0.028) + (b.mean - hurdle) * self.horizon / self.scale;
         let edge = fair - book.mark as f64;
+        let tolerance = 1.5_f64.max(0.0015 * b.anchor);
+        let cap = (book.mark / 40).max(2);
+        if edge > tolerance {
+            let p = ((fair - 1.).floor() as Price)
+                .min(book.mark + cap)
+                .min(book.best_ask().unwrap_or(book.mark + cap))
+                .clamp(1, 100_000_000);
+            Proposal::Limit(Side::Buy, p, self.lot)
+        } else if edge < -tolerance && q > 0 {
+            let p = ((fair + 1.).ceil() as Price)
+                .max(book.mark - cap)
+                .max(book.best_bid().unwrap_or(book.mark - cap))
+                .clamp(1, 100_000_000);
+            Proposal::Limit(Side::Sell, p, self.lot)
+        } else {
+            Proposal::Wait
+        }
+    }
+
+    fn quote(
+        &self,
+        o: &Observation,
+        s: usize,
+        intent: Option<Intent>,
+        proposal: Proposal,
+    ) -> (Vec<Action>, Option<(Side, Qty)>) {
+        let b = self.assets[s];
+        let q = o.account.shares[s];
+        let original = matches!(proposal, Proposal::Original);
+        let proposal = if original {
+            self.original(o, s)
+        } else {
+            proposal
+        };
         let old = o.open_orders.iter().find(|ord| ord.stock == s);
         let mut actions = Vec::new();
         let mut desired = None;
@@ -177,7 +230,11 @@ impl Learner {
                 qty = qty.min(plan.remaining(q));
             }
             if let Some(order) = old {
-                if order.side == side && order.price == p && qty > 0 {
+                if order.side == side
+                    && order.price == p
+                    && qty > 0
+                    && (original || order.remaining <= qty)
+                {
                     desired = Some((side, order.remaining));
                     return;
                 }
@@ -190,13 +247,7 @@ impl Learner {
                 desired = Some((side, qty));
             }
         };
-        let tolerance = 1.5_f64.max(0.0015 * b.anchor);
-        let cap = (book.mark / 40).max(2);
-        if edge > tolerance {
-            let p = ((fair - 1.).floor() as Price)
-                .min(book.mark + cap)
-                .min(book.best_ask().unwrap_or(book.mark + cap))
-                .clamp(1, 100_000_000);
+        if let Proposal::Limit(Side::Buy, p, amount) = proposal {
             let reserve =
                 |price: Price| price + self.min_fee.max((price * self.fee + 9999) / 10000);
             let release = old
@@ -204,13 +255,13 @@ impl Learner {
                 .map_or(0, |ord| reserve(ord.price) * ord.remaining);
             let afford = (o.account.buying_power + release) / reserve(p);
             let limit = b.limit(o.account.equity, p, self.assets.len(), self.capital);
-            replace(Side::Buy, p, self.lot.min(afford).min(limit - q));
-        } else if edge < -tolerance && q > 0 {
-            let p = ((fair + 1.).ceil() as Price)
-                .max(book.mark - cap)
-                .max(book.best_bid().unwrap_or(book.mark - cap))
-                .clamp(1, 100_000_000);
-            replace(Side::Sell, p, self.lot.min(q));
+            replace(
+                Side::Buy,
+                p,
+                amount.min(self.lot).min(afford).min(limit - q),
+            );
+        } else if let Proposal::Limit(Side::Sell, p, amount) = proposal {
+            replace(Side::Sell, p, amount.min(self.lot).min(q));
         } else if let Some(order) = old {
             actions.push(Action::Cancel {
                 order_id: order.order_id,
@@ -255,7 +306,14 @@ impl Learner {
 }
 
 impl Bot for Learner {
+    fn dividend_policy(&self) -> Option<bot_api::DividendPolicy> {
+        self.profile.as_ref().map(|p| p.stats)
+    }
+
     fn dividend_estimate(&self, stock: usize) -> Option<f64> {
+        if self.profile.as_ref().is_some_and(|p| p.stats.trading_only) {
+            return None;
+        }
         self.assets.get(stock).map(|b| b.mean)
     }
 
@@ -270,10 +328,39 @@ impl Bot for Learner {
 
     fn on_tick(&mut self, o: &Observation) -> Vec<Action> {
         self.observe(o.books.iter().map(|b| (b.dividend, b.mark)));
+        if let Some(p) = &mut self.profile {
+            p.fills(&o.fills);
+        }
         let Some((s, budget, plan)) = self.select(o) else {
             return Vec::new();
         };
-        let (actions, desired) = self.quote(o, s, plan);
+        let proposal = if let Some(p) = &mut self.profile {
+            p.update(o, &mut self.assets);
+            p.proposal(o, &self.assets, s, plan)
+        } else {
+            Proposal::Original
+        };
+        let (mut actions, desired) = self.quote(o, s, plan, proposal);
+        let repriced = plan.is_some() && actions.len() == 2;
+        if let Some(p) = &mut self.profile {
+            match desired {
+                Some((Side::Buy, _)) => p.stats.bid_ticks += 1,
+                Some((Side::Sell, _)) => p.stats.ask_ticks += 1,
+                None => (),
+            }
+            if p.switched {
+                let room = self.max_actions.saturating_sub(actions.len());
+                actions.extend(
+                    o.open_orders
+                        .iter()
+                        .filter(|ord| ord.stock != s)
+                        .take(room)
+                        .map(|ord| Action::Cancel {
+                            order_id: ord.order_id,
+                        }),
+                );
+            }
+        }
         if let Some(clock) = &self.clock {
             if clock.trace {
                 let goal = desired.map(|(side, qty)| {
@@ -281,11 +368,7 @@ impl Bot for Learner {
                 });
                 clock.inspect(o, budget, s, plan.is_some(), goal, &actions);
             }
-            clock.record(
-                o.tick,
-                !actions.is_empty(),
-                plan.is_some() && actions.len() == 2,
-            );
+            clock.record(o.tick, !actions.is_empty(), repriced);
             if clock.follow && budget.left > 1 {
                 if let Some((side, qty)) = desired {
                     let q = o.account.shares[s];

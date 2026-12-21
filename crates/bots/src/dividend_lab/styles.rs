@@ -1,0 +1,428 @@
+//! Independent policy state. Every public-only strategy can run with the
+//! dividend field erased. Holdings, pending orders and money stay in Learner.
+use super::{Belief, Intent};
+mod quotes;
+#[cfg(test)]
+mod tests;
+use bot_api::{DividendPolicy, Observation, Price, Qty, Side, Start, Tick};
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    Control,
+    Memory,
+    Mixed,
+}
+
+#[derive(Clone, Copy)]
+pub struct Assignment {
+    pub family: Family,
+    pub trading_only: bool,
+    pub slot: usize,
+    pub seed: u64,
+    pub common_prices: bool,
+    pub risk: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Style {
+    Control,
+    Memory,
+    Carry,
+    Rotation,
+    Discount,
+    Shield,
+    Trend,
+    Fade,
+    Spread,
+    Flow,
+}
+use Style::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Mark,
+    Last,
+    Midpoint,
+    Recent,
+}
+impl Source {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Mark => "mark",
+            Self::Last => "last",
+            Self::Midpoint => "mid",
+            Self::Recent => "recent_vwap",
+        }
+    }
+    fn read(self, o: &Observation, s: usize) -> f64 {
+        let book = &o.books[s];
+        match self {
+            Self::Mark => book.mark as f64,
+            Self::Last => book.last.max(1) as f64,
+            Self::Midpoint => match (book.best_bid(), book.best_ask()) {
+                (Some(bid), Some(ask)) => 0.5 * (bid + ask) as f64,
+                _ => book.last.max(1) as f64,
+            },
+            Self::Recent => {
+                let mut value = 0.;
+                let mut qty = 0.;
+                for t in o.trades.get(s).into_iter().flatten() {
+                    value += t.price as f64 * t.qty as f64;
+                    qty += t.qty as f64;
+                }
+                if qty > 0. {
+                    value / qty
+                } else {
+                    book.last.max(1) as f64
+                }
+            }
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Signal {
+    slow: f64,
+    fast: f64,
+    spot: f64,
+    income: f64,
+    flow: f64,
+    bias: i8,
+    high: f64,
+    stopped: bool,
+}
+impl Signal {
+    fn trend(self) -> f64 {
+        10_000. * (self.fast / self.slow - 1.)
+    }
+    fn gap(self) -> f64 {
+        10_000. * (self.slow / self.spot - 1.)
+    }
+
+    /// Different entry and exit bands. A reversal through the opposite
+    /// entry threshold can change the target immediately.
+    fn latch(&mut self, score: f64, enter: f64, exit: f64) {
+        let old = self.bias;
+        self.bias = if score >= enter {
+            1
+        } else if score <= -enter {
+            -1
+        } else if score * f64::from(old) <= exit {
+            0
+        } else {
+            old
+        };
+        if self.bias != old {
+            self.high = self.spot;
+        }
+        self.high = self.high.max(self.spot);
+    }
+}
+
+pub(super) enum Proposal {
+    Original,
+    Wait,
+    Limit(Side, Price, Qty),
+}
+
+/// A spread trader opens one working lot at a time per instrument. Store the
+/// net cash of that lot (including actual partial-fill fees) until flat.
+#[derive(Clone, Copy, Default)]
+struct RoundTrip {
+    since: Tick,
+    qty: Qty,
+    cash: i128,
+}
+
+pub(super) struct Profile {
+    style: Style,
+    source: Source,
+    state: Vec<Signal>,
+    working: Vec<RoundTrip>,
+    pub stats: DividendPolicy,
+    last_update: Option<Tick>,
+    span: Tick,
+    fast: f64,
+    equity_peak: i64,
+    local_peak: i64,
+    resume: Tick,
+    benchmark: Option<Vec<Qty>>,
+    pub defensive: bool,
+    pub switched: bool,
+    risk: bool,
+    capital: bool,
+    prefer_ask: bool,
+    common: bool,
+    horizon: f64,
+    scale: f64,
+    hurdle: f64,
+    fee: i64,
+    minimum: i64,
+}
+
+impl Profile {
+    pub fn legacy_anchor(&self) -> bool {
+        self.style == Control || self.style == Memory && self.common
+    }
+    pub fn new(start: &Start, a: Assignment) -> Self {
+        let style = if a.trading_only {
+            [Trend, Fade, Spread, Flow][a.slot]
+        } else {
+            match a.family {
+                Family::Control => Control,
+                Family::Memory => Memory,
+                Family::Mixed => [Carry, Rotation, Discount, Shield][a.slot],
+            }
+        };
+        // No relation to the agent's world seed, private contracts or calendar.
+        let mut rng = ChaCha8Rng::seed_from_u64(
+            a.seed
+                ^ 0xc37a_d458_aa86_9105
+                ^ (start.account_index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
+        );
+        // Nominal slow memory and valuation interval (ticks), entry and
+        // risk-off levels (basis points). Each account draws its own values.
+        let (name, slow, interval, entry, drawdown) = match style {
+            Control => ("control", 150, 1, 15, 0),
+            Memory => ("memory", 150, 5, 15, 0),
+            Carry => ("carry", 280, 12, 50, 700),
+            Rotation => ("rotation", 110, 6, 65, 440),
+            Discount => ("discount", 180, 4, 65, 500),
+            Shield => ("shield", 70, 8, 60, 200),
+            Trend => ("trend", 90, 3, 36, 225),
+            Fade => ("fade", 55, 2, 58, 150),
+            Spread => ("spread", 28, 1, 32, 90),
+            Flow => ("flow", 20, 1, 32, 115),
+        };
+        let heterogeneous = style != Control && !a.common_prices;
+        let source = if heterogeneous {
+            [Source::Last, Source::Midpoint, Source::Recent, Source::Mark][rng.gen_range(0..4)]
+        } else {
+            Source::Mark
+        };
+        let span = if heterogeneous {
+            rng.gen_range(slow / 2..=slow * 2)
+        } else {
+            150
+        };
+        let cadence = if heterogeneous {
+            rng.gen_range(1..=interval * 2)
+        } else {
+            1
+        };
+        // Separate parameter stream keeps risk and entry levels fixed across
+        // paired tests of homogeneous versus private reference prices.
+        let mut prefs = ChaCha8Rng::seed_from_u64(
+            a.seed
+                ^ 0x342b_e534_0450_6bf7
+                ^ (start.account_index as u64).wrapping_mul(0x580c_9bfa_04ff_a339),
+        );
+        let enter = if matches!(style, Control | Memory) {
+            15
+        } else {
+            prefs.gen_range(entry * 2 / 3..=entry * 4 / 3)
+        };
+        let leave = if matches!(style, Control | Memory) {
+            15
+        } else {
+            prefs.gen_range(enter / 6..=enter / 2)
+        };
+        let limit = if drawdown == 0 {
+            0
+        } else {
+            prefs.gen_range(drawdown * 2 / 3..=drawdown * 4 / 3)
+        };
+        let equity = start.cash
+            + start
+                .shares
+                .iter()
+                .zip(&start.rules.stocks)
+                .map(|(&q, b)| q * b.initial_price)
+                .sum::<i64>();
+        Self {
+            style,
+            source,
+            working: if style == Spread {
+                vec![RoundTrip::default(); start.shares.len()]
+            } else {
+                Vec::new()
+            },
+            state: start
+                .rules
+                .stocks
+                .iter()
+                .map(|b| {
+                    let p = b.initial_price as f64;
+                    Signal {
+                        slow: p,
+                        fast: p,
+                        spot: p,
+                        high: p,
+                        ..Signal::default()
+                    }
+                })
+                .collect(),
+            stats: DividendPolicy {
+                style: name,
+                source: source.name(),
+                trading_only: a.trading_only,
+                price_memory: span,
+                valuation_interval: cadence,
+                entry_bps: enter,
+                exit_bps: leave,
+                drawdown_limit_bps: limit,
+                relative_risk: a.trading_only,
+                cooldown: if limit == 0 {
+                    0
+                } else {
+                    prefs.gen_range(60..=180)
+                },
+                ..DividendPolicy::default()
+            },
+            last_update: None,
+            span,
+            fast: (span as f64 / 7.).max(2.),
+            equity_peak: equity,
+            local_peak: equity,
+            resume: 0,
+            benchmark: a.trading_only.then(|| start.shares.clone()),
+            defensive: false,
+            switched: false,
+            risk: a.risk && limit > 0,
+            common: !heterogeneous,
+            capital: start.param("value_inventory", 0.) == 1.
+                || matches!(style, Carry | Discount | Rotation | Fade),
+            prefer_ask: prefs.gen(),
+            horizon: start.param("horizon", 500.),
+            scale: start.rules.dividend_scale as f64,
+            hurdle: start.param("hurdle", 25.),
+            fee: start.rules.trade_fee_bps,
+            minimum: start.rules.min_fee_per_share,
+        }
+    }
+
+    pub fn fills(&mut self, fills: &[bot_api::Fill]) {
+        if self.style != Spread {
+            return;
+        }
+        for fill in fills {
+            let lot = &mut self.working[fill.stock];
+            if lot.qty == 0 {
+                lot.since = fill.tick;
+                lot.cash = 0;
+            }
+            let q = if fill.side == Side::Buy {
+                fill.qty
+            } else {
+                -fill.qty
+            };
+            lot.qty += q;
+            lot.cash -= i128::from(q) * i128::from(fill.price) + i128::from(fill.fee);
+        }
+    }
+
+    fn risk_check(&mut self, t: Tick, equity: i64, benchmark_pnl: i64) {
+        self.switched = false;
+        let dd = |peak: i64, equity: i64| -> u32 {
+            if peak <= 0 || equity >= peak {
+                0
+            } else {
+                ((i128::from(peak) - i128::from(equity)) * 10_000 / i128::from(peak))
+                    .min(u32::MAX as i128) as u32
+            }
+        };
+        self.equity_peak = self.equity_peak.max(equity);
+        self.stats.worst_drawdown_bps = self
+            .stats
+            .worst_drawdown_bps
+            .max(dd(self.equity_peak, equity));
+        if !self.risk {
+            return;
+        }
+        // Trading-only accounts have no yield to estimate. They can mark
+        // their own buy-and-hold benchmark exactly from the public book.
+        let equity = equity - benchmark_pnl;
+        if self.defensive && t >= self.resume {
+            self.local_peak = equity;
+            self.defensive = false;
+        }
+        self.local_peak = self.local_peak.max(equity);
+        if !self.defensive && dd(self.local_peak, equity) >= self.stats.drawdown_limit_bps {
+            self.stats.risk_events += 1;
+            self.switched = true;
+            self.defensive = true;
+            self.resume = t.saturating_add(self.stats.cooldown);
+        }
+        self.stats.defensive_ticks += u32::from(self.defensive);
+    }
+
+    /// All signals are current or historical and local to the decision.
+    /// Valuation is sample-and-hold. A long absence never replays missed books.
+    pub fn update(&mut self, o: &Observation, assets: &mut [Belief]) {
+        let benchmark_pnl = self
+            .benchmark
+            .as_ref()
+            .filter(|_| self.risk)
+            .map_or(0, |shares| {
+                shares
+                    .iter()
+                    .zip(assets.iter().zip(&o.books))
+                    .map(|(&q, (b, book))| q * (book.mark - b.opening))
+                    .sum()
+            });
+        self.risk_check(o.tick, o.account.equity, benchmark_pnl);
+        if self.legacy_anchor() {
+            self.stats.updates += 1;
+            return;
+        }
+        let age = self.last_update.map_or(1, |last| o.tick - last);
+        if self.last_update.is_none() || age >= self.stats.valuation_interval {
+            self.last_update = Some(o.tick);
+            self.stats.updates += 1;
+            // Discount by elapsed personal time, using only the new observation.
+            let weight = |memory: f64| {
+                if age == 1 {
+                    1. / memory
+                } else {
+                    1. - (1. - 1. / memory).powi(age.min(i32::MAX as Tick) as i32)
+                }
+            };
+            let slow = weight(self.span as f64);
+            let fast = weight(self.fast);
+            for (s, x) in self.state.iter_mut().enumerate() {
+                x.spot = self.source.read(o, s);
+                x.slow += slow * (x.spot - x.slow);
+                x.fast += fast * (x.spot - x.fast);
+                if !self.stats.trading_only {
+                    x.income = (assets[s].mean - self.hurdle * x.slow / assets[s].opening as f64)
+                        * self.horizon
+                        / self.scale
+                        / x.slow
+                        * 10_000.;
+                }
+                if self.style == Flow {
+                    let b = &o.books[s];
+                    let bid = b.bids.iter().map(|l| l.qty as f64).sum::<f64>();
+                    let ask = b.asks.iter().map(|l| l.qty as f64).sum::<f64>();
+                    let (mut net, mut vol) = (0., 0.);
+                    for fill in o.trades.get(s).into_iter().flatten() {
+                        vol += fill.qty as f64;
+                        net += if fill.aggressor == Side::Buy {
+                            fill.qty as f64
+                        } else {
+                            -(fill.qty as f64)
+                        };
+                    }
+                    x.flow = 0.55 * net / vol.max(1.) + 0.45 * (bid - ask) / (bid + ask).max(1.);
+                }
+            }
+        }
+        if self.style == Memory && !self.common {
+            for (b, x) in assets.iter_mut().zip(&self.state) {
+                b.anchor = x.slow;
+            }
+        }
+    }
+}

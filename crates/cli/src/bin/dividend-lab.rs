@@ -3,6 +3,7 @@
 mod timing;
 use anyhow::{bail, ensure, Context, Result};
 use bots::dividend_lab::activity::Recorder;
+use bots::dividend_lab::styles::{Assignment, Family};
 use market::{dividend_lab, engine::Shared};
 use std::{path::PathBuf, time::Instant};
 
@@ -15,6 +16,11 @@ fn main() -> Result<()> {
     let mut threads = None;
     let mut learners = None;
     let mut variant = String::from("base");
+    let mut population = String::from("mixed");
+    let mut trader_pct = None;
+    let mut profile_seed = None;
+    let mut common_prices = false;
+    let mut risk = true;
     let mut timing = timing::Options::default();
     let mut args = std::env::args().skip(1);
     while let Some(key) = args.next() {
@@ -29,6 +35,11 @@ fn main() -> Result<()> {
             "--threads" => threads = Some(next()?.parse::<usize>()?),
             "--learners" => learners = Some(next()?.parse::<usize>()?),
             "--variant" => variant = next()?,
+            "--population" => population = next()?,
+            "--trader-pct" => trader_pct = Some(next()?.parse::<u32>()?),
+            "--profile-seed" => profile_seed = Some(next()?.parse::<u64>()?),
+            "--common-prices" => common_prices = true,
+            "--no-drawdown" => risk = false,
             "--activity" => timing.activity = Some(next()?),
             "--execution" => timing.execution = Some(next()?),
             "--window-min" => timing.min = Some(next()?.parse()?),
@@ -41,6 +52,7 @@ fn main() -> Result<()> {
             "--help" | "-h" => {
                 println!("dividend-lab --out NEW_DIR [--scenario FILE] [--seed N] [--threads N] [--learners N] [--audit] [--full-tape] [--variant base|quiet|instant|clear|equal-view|static|fixed|quiet-clear|chart-only|swap|memory|capital|yield|combined|rotate-base|rotate|samples|quiet-samples|clear-samples]");
                 println!("Timing: --activity fixed|independent|clustered (default clustered) --execution rotate|follow (default follow for windows) --window-min 20 --window-max 80 --clusters 8 --activity-seed N --continuous-seats");
+                println!("Population: --population classic|control|memory|mixed (default mixed) --trader-pct 0..99 (mixed 40, others 0) --profile-seed N --common-prices --no-drawdown");
                 return Ok(());
             }
             _ => bail!("unknown option {key}"),
@@ -155,6 +167,33 @@ fn main() -> Result<()> {
         });
     }
     let learning = dividend_lab::LearningAudit::default();
+    let family = match population.as_str() {
+        "classic" => {
+            ensure!(
+                trader_pct.unwrap_or(0) == 0
+                    && profile_seed.is_none()
+                    && !common_prices
+                    && risk
+                    && settings.pool.is_none(),
+                "classic uses the historical population, no profile options"
+            );
+            None
+        }
+        "control" => Some(Family::Control),
+        "memory" => Some(Family::Memory),
+        "mixed" => Some(Family::Mixed),
+        _ => bail!("unknown population {population}"),
+    };
+    let defaults = settings.pool.unwrap_or(dividend_lab::Pool {
+        trader_pct: if family == Some(Family::Mixed) { 40 } else { 0 },
+        seed: seed ^ 0x91d0_4e72_ced1_4b23,
+    });
+    let pool = dividend_lab::Pool {
+        trader_pct: trader_pct.unwrap_or(defaults.trader_pct),
+        seed: profile_seed.unwrap_or(defaults.seed),
+    };
+    settings.pool = family.map(|_| pool);
+    let members = settings.pool.map(|p| p.members(&cfg)).transpose()?;
     cfg.dividend_lab = Some(settings);
     let timing = timing.settings(seed, cfg.ticks, cfg.bots.iter().map(|g| g.count).sum())?;
     let trace = audit.then(|| {
@@ -167,6 +206,24 @@ fn main() -> Result<()> {
     let ordinary = Recorder::with_audit(cfg.ticks, trace);
     let seats = Recorder::new(cfg.ticks);
     let mut shared = Shared::new_dividend_lab(&cfg, seed, &|name, start| {
+        if let (Some(family), Some(m)) = (
+            family,
+            members.as_ref().and_then(|v| v[start.account_index]),
+        ) {
+            return Some(bots::dividend_lab::participant(
+                start,
+                timing,
+                &ordinary,
+                Assignment {
+                    family,
+                    trading_only: m.trading_only,
+                    slot: m.style_slot,
+                    seed: pool.seed,
+                    common_prices,
+                    risk,
+                },
+            ));
+        }
         bots::dividend_lab::timed_factory(name, start, timing, &ordinary, &seats)
     })?;
     if audit {
@@ -189,6 +246,7 @@ fn main() -> Result<()> {
         learning.save(&dir)?;
     }
     summary["variant"] = variant.clone().into();
+    summary["population"] = serde_json::json!({"name":population,"trader_pct":if family.is_some(){pool.trader_pct}else{0},"seed":family.map(|_|pool.seed),"common_prices":common_prices,"drawdown":risk});
     summary["through_match_seconds"] = elapsed.into();
     summary["through_report_seconds"] = start.elapsed().as_secs_f64().into();
     summary["args"] = serde_json::json!(std::env::args().skip(1).collect::<Vec<_>>());

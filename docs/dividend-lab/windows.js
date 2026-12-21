@@ -71,7 +71,12 @@ function aggregate(sample, mode, stock, period) {
       volume += v;
       trades += n;
     }
-    const [center, fraction] = sample.center[stock][end - 1];
+    const [center, fraction] = (data.center ?? sample.center)[stock][end - 1];
+    let flow;
+    if (data.flow) {
+      flow = Array(13).fill(0);
+      for (let j = i; j < end; j++) for (let k = 0; k < flow.length; k++) flow[k] += data.flow[stock][j][k];
+    }
     const length = (end - i) * 5;
     out.push({
       first: i * 5,
@@ -89,6 +94,7 @@ function aggregate(sample, mode, stock, period) {
       entered: entered / length,
       actions,
       delayed,
+      flow,
     });
     if (close != null) previous = close;
   }

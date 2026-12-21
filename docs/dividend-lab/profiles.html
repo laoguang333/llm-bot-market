@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>分红与交易 · 八类策略对照</title>
+    <link rel="stylesheet" href="windows.css" />
+    <link rel="stylesheet" href="profiles.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>分红与交易 <small>八类策略对照</small></h1>
+        <div class="links">
+          <a href="#ledger">群体账本</a><a href="index.html">活跃窗口实验</a>
+          <a href="profiles.csv" download>逐局指标 ↓</a><a href="profile-groups.csv" download>账户分组 ↓</a>
+          <a href="profile-events.csv" download>S3 对照 ↓</a>
+          <a href="profile-preferences.csv" download>策略内分组 ↓</a>
+        </div>
+      </header>
+      <noscript>离线图表需要启用 JavaScript。</noscript>
+      <div id="problem" role="alert" hidden></div>
+      <div id="loading" role="status">正在读取本地成交和账户记录…</div>
+      <div id="study" hidden>
+        <section class="panel controls" aria-label="市场对照与净买入">
+          <div class="row">
+            <nav id="symbols" aria-label="股票"></nav>
+            <div class="filters">
+              <label>种子<select id="seed"></select></label>
+              <label
+                >事件<select id="news">
+                  <option value="base">原场景</option>
+                  <option value="quiet">无外部冲击</option>
+                </select></label
+              >
+              <label>主图<select id="mode"></select></label>
+              <label>对照<select id="compare"></select></label>
+            </div>
+          </div>
+          <div class="tools">
+            <div id="event"></div>
+            <div class="cluster">
+              <label>净买入<select id="flow"></select></label>
+              <div class="choice" id="period" role="group" aria-label="K 线周期">
+                <button data-value="5">5 tick</button><button data-value="10">10</button
+                ><button data-value="20">20</button><button data-value="50">50</button>
+              </div>
+              <div class="choice" id="range" role="group" aria-label="查看区间">
+                <button data-value="event">事件附近</button><button data-value="end">末 500</button
+                ><button data-value="full">全局</button>
+              </div>
+              <button id="swap">⇄ 交换</button>
+            </div>
+          </div>
+          <div class="shortcuts">
+            <span>配对查看</span>
+            <button id="divergence">S8 分红升、股价跌</button>
+            <button data-pair="memory control">只换价格记忆与估值</button>
+            <button data-pair="mix40 mix0">引入 40% 纯交易者</button>
+            <button data-pair="mix40 common40">统一参考价与速度</button>
+            <button data-pair="mix40 norisk40">关闭回撤风控</button>
+            <button data-pair="mix40 absent-mix40">移除 S3 上调</button>
+            <button data-pair="mix40 instant-mix40">S3 同时上调</button>
+          </div>
+        </section>
+        <div id="comparison">
+          <section class="card panel" id="primary"></section>
+          <section class="card panel" id="other"></section>
+        </div>
+        <div class="legend">
+          <div>
+            <span class="candle" style="--c: var(--up)">涨</span
+            ><span class="candle" style="--c: var(--down)">跌</span>
+            <span style="--c: #6b50ae">领息者人均中心</span><span style="--c: #2660a4">正中心占比</span>
+            <span style="--c: #087b70" id="flowName"></span><span style="--c: #b86b19">早期组净买入</span>
+          </div>
+          <div>两图同尺度 · 滚轮缩放 · 拖动平移 · 方向键逐根查看 · 双击还原</div>
+        </div>
+        <section class="session panel" id="ledger">
+          <div class="row">
+            <h2>谁在交易 <small id="scope"></small></h2>
+            <div class="choice" id="view">
+              <button data-value="0" aria-pressed="true">主图账本</button
+              ><button data-value="1">对照账本</button>
+            </div>
+          </div>
+          <div id="ledgerNote"></div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">策略</th>
+                  <th>人数</th>
+                  <th>当根净买</th>
+                  <th>区间净买</th>
+                  <th>全局超额 / 元</th>
+                  <th>跑赢比例</th>
+                  <th>绝对盈亏 / 元</th>
+                  <th>分红 / 元</th>
+                  <th>手续费 / 元</th>
+                  <th>总回撤</th>
+                  <th>触发风控</th>
+                  <th>价格记忆</th>
+                  <th>估值间隔</th>
+                  <th>入场 / bp</th>
+                  <th>退出 / bp</th>
+                </tr>
+              </thead>
+              <tbody id="groups"></tbody>
+            </table>
+          </div>
+          <p>
+            点策略名切换底图。净买是该组在当前股票上的买入股数减卖出股数，正数表示增仓。汇总行不重复计入各策略。两名全知和两名看盘席位另计。
+          </p>
+          <p>
+            盈亏与风险取全局十股，均按人均值显示。超额相对持有开局组合，已计手续费与个人分红，剩余持仓按终局标记价估值。总回撤取每个账户在决策时观察到的最大净值回撤。触发风控为至少一次触发的账户比例。
+          </p>
+          <details>
+            <summary>如何看价格、分红与持仓</summary>
+            <p>
+              每组有 4,000
+              个普通账户，百分比指其中没有分红的交易者。两图使用相同种子和时间预算。相同资格的账户沿用同一份个人合约，领息人数改变时，组均值可略有差别。
+            </p>
+            <p>
+              红涨绿跌。以主动成交方的个人 tick
+              分桶，按各股票实际撮合顺序取开收，无成交留空。价格使用元。分红中心是每股每 tick
+              的千分之一分，仅供事后解释，正值比例仅统计有资格领息的普通账户。
+              区间涨跌从区间前最后一笔成交算至区间内最后一笔，开局用初始价。中心比较区间前一个采样点和末点，开局用第一根
+              5 tick 的末点。
+            </p>
+            <p>
+              普通账户立足于自己可见的样本和盘口，纯交易者看不到别人的分红。价格记忆和估值间隔按个人 tick
+              计量。区间端点是该局组内最小与最大取值。1 bp 等于
+              0.01%，阈值作用于各自的策略信号，挂价策略将阈值用于价差和回补。控制组和只变估价组使用原报价公式。
+            </p>
+            <p>
+              原场景中早期组、晚期组和保留组分别占每只股票领息者的 30%、60% 和 10%。S3 专项对照只移除该股第
+              800 tick 的上调，或将两批受影响者改为同一时刻上调，其余事件保持不变。
+            </p>
+          </details>
+        </section>
+        <footer>LLM-BOT-MARKET　/　Tier 0 私人分红市场　·　实际模拟成交　·　每局 2,000 tick</footer>
+      </div>
+    </main>
+    <script src="../../tools/debugger/vendor/echarts-5.6.0.min.js"></script>
+    <script src="profile-data.js"></script>
+    <script src="windows.js"></script>
+    <script src="windows-page.js"></script>
+    <script src="profiles.js"></script>
+  </body>
+</html>

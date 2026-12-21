@@ -29,6 +29,82 @@ fn learner(ticks: Tick) -> (Learner, Observation, Arc<Recorder>) {
 }
 
 #[test]
+fn all_four_public_strategies_ignore_both_held_and_flat_income() {
+    for slot in 0..4 {
+        let (mut a, mut obs, _) = learner(80);
+        let (mut b, _, _) = learner(80);
+        for agent in [&mut a, &mut b] {
+            agent.profile = Some(Profile::new(
+                &start(),
+                styles::Assignment {
+                    family: styles::Family::Mixed,
+                    trading_only: true,
+                    slot,
+                    seed: 81,
+                    common_prices: false,
+                    risk: true,
+                },
+            ));
+        }
+        for t in 0..80 {
+            obs.tick = t;
+            obs.account.shares[1] = 0;
+            for book in &mut obs.books {
+                book.last = 10000 + 50 * i64::from(t % 7);
+                book.mark = book.last;
+                book.dividend = -1_000_000;
+            }
+            let left = a.on_tick(&obs);
+            for book in &mut obs.books {
+                book.dividend = 1_000_000;
+            }
+            assert_eq!(left, b.on_tick(&obs));
+            assert!(a.dividend_estimate(0).is_none());
+            assert!(b.dividend_estimate(1).is_none());
+        }
+    }
+}
+
+#[test]
+fn wealth_guard_cancels_another_books_bid_while_unwinding() {
+    let (mut bot, mut obs, _) = learner(12);
+    bot.profile = Some(Profile::new(
+        &start(),
+        styles::Assignment {
+            family: styles::Family::Mixed,
+            trading_only: false,
+            slot: 3,
+            seed: 72,
+            common_prices: false,
+            risk: true,
+        },
+    ));
+    obs.open_orders.push(OpenOrder {
+        order_id: 471,
+        stock: 1,
+        side: Side::Buy,
+        price: 9000,
+        remaining: 2,
+        placed_tick: 0,
+    });
+    obs.account.equity = 2_200_000;
+    let result = bot.on_tick(&obs);
+    assert!(matches!(
+        result.as_slice(),
+        [
+            Action::Limit {
+                stock: 0,
+                side: Side::Sell,
+                qty: 8,
+                ..
+            },
+            Action::Cancel { order_id: 471 }
+        ]
+    ));
+    assert_eq!(bot.dividend_policy().unwrap().risk_events, 1);
+}
+
+#[test]
 fn an_empty_opposite_book_can_fill_later_without_reissuing_the_whole_lot() {
     for side in [Side::Buy, Side::Sell] {
         let (mut bot, mut obs, rec) = learner(12);

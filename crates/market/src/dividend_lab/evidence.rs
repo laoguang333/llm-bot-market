@@ -24,6 +24,10 @@ struct Bar {
     net_resilient: i64,
     net_oracle: i64,
     net_chart: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    net_public: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    net_slots: Option<[i64; 8]>,
     mean_center: f64,
     positive_fraction: f64,
     mean_sample: f64,
@@ -79,6 +83,7 @@ impl TradeArchive {
                 let net = match w.roles[a] {
                     Role::Oracle => &mut b.net_oracle,
                     Role::Chart => &mut b.net_chart,
+                    Role::Public => b.net_public.get_or_insert(0),
                     Role::Earner => match w.contracts[a * w.width + s].cohort {
                         EARLY => &mut b.net_early,
                         LATE => &mut b.net_late,
@@ -86,6 +91,9 @@ impl TradeArchive {
                     },
                 };
                 *net += direction * fill.qty;
+                if let Some(slot) = w.flow_slot.as_ref().and_then(|slots| slots[a]) {
+                    b.net_slots.get_or_insert([0; 8])[slot] += direction * fill.qty;
+                }
             }
         }
     }
@@ -221,6 +229,12 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
         retained += m.tape.len();
         tape_capacity_bytes += m.tape.capacity() * std::mem::size_of::<TapeEntry>();
         h.add(w, s, &m.tape);
+        if w.settings.pool.is_some() {
+            for b in &mut h.bars {
+                b.net_public.get_or_insert(0);
+                b.net_slots.get_or_insert([0; 8]);
+            }
+        }
         bars.push(std::mem::take(&mut h.bars));
         history.push(h);
     }
@@ -255,6 +269,9 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
             continue;
         }
         for (i, row) in f.rows.chunks_exact(w.width).enumerate() {
+            if w.roles[i] != Role::Earner {
+                continue;
+            }
             for (s, x) in row.iter().enumerate() {
                 let k = i * w.width + s;
                 let units = initial[k] * i64::from(x.realized) + remainders[k];
@@ -314,9 +331,11 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
         } else {
             group.bot.clone()
         };
-        let g = groups.entry(label.clone()).or_default();
         for _ in 0..group.count {
             let a = shared.accounts[idx].lock();
+            let policy = a.bot.as_ref().and_then(|bot| bot.dividend_policy());
+            let label = policy.map_or(label.as_str(), |p| p.style);
+            let g = groups.entry(label.to_string()).or_default();
             let st = &a.stats;
             ensure!(
                 st.bot_errors == 0 && a.disabled.is_none(),
@@ -338,15 +357,30 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
                 .zip(&a.initial_shares)
                 .map(|(q, q0)| q - q0)
                 .collect();
-            let row = json!({"id":idx,"name":a.owner,"group":label,"initial":start,"cash":a.cash,
+            let mut row = json!({"id":idx,"name":a.owner,"group":label,"initial":start,"cash":a.cash,
                 "initial_cash":a.initial_cash, "marked":marked,"passive":passive,
                 "excess":marked-passive, "cash_change":a.cash-a.initial_cash,
                 "residual_abs_shares":residual.iter().map(|x|x.abs()).sum::<i64>(),
                 "dividends":st.dividends, "passive_dividends":hold[idx],
                 "fees":st.trade_fees,"trades":st.trades,"inventory_change":residual,
                 "residual_mark":value(&residual,&marks),"bad_debt":st.bad_debt});
+            if let Some(p) = policy {
+                ensure!(
+                    p.trading_only == (w.roles[idx] == Role::Public),
+                    "policy does not match settlement role"
+                );
+                row["policy"] = serde_json::to_value(p)?;
+                row["slot"] = w.flow_slot.as_ref().and_then(|slots| slots[idx]).into();
+                row["notional"] = st.volume_notional.into();
+            }
+            if w.roles[idx] == Role::Public {
+                ensure!(
+                    st.dividends == 0 && hold[idx] == 0,
+                    "unexpected dividend for trading-only account"
+                );
+            }
             writeln!(file, "{row}")?;
-            if w.roles[idx] != Role::Earner {
+            if matches!(w.roles[idx], Role::Oracle | Role::Chart) {
                 seats.push(row);
             }
             g.count += 1;
@@ -376,6 +410,7 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
     Ok(
         json!({"seed":seed,"ticks":cfg.ticks,"threads":run.threads,"engine_seconds":run.wall_seconds,
         "max_tick_skew":cfg.schedule.max_tick_skew,"accounts":n,"earners":w.earners,"trades":trades,
+        "trading_only":w.roles.iter().filter(|&&r|r==Role::Public).count(),
         "audits":shared.audits.load(Ordering::Relaxed),"audited_account_ticks":audit_rows,
         "treasury": shared.treasury.load(Ordering::Relaxed),"scale":w.scale,"settings":w.settings,
         "sample_capacity_bytes":w.frames.len()*w.width*n*std::mem::size_of::<DividendSample>(),

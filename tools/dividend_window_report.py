@@ -279,7 +279,7 @@ def check_bars(series, info):
             raise ValueError("bad candle coverage")
         for i, b in enumerate(candles):
             o, h, l, c = (b[k] for k in ("open", "high", "low", "close"))
-            if b["end"] != 5 * i + 4 or sum(
+            if b["end"] != 5 * i + 4 or b.get("net_public", 0) + sum(
                 b["net_" + k] for k in ("early", "late", "resilient", "oracle", "chart")
             ):
                 raise ValueError("candle time or net flow mismatch")

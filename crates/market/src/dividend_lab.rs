@@ -2,7 +2,9 @@
 //! seed and personal tick, never on holdings, decision order, or worker count.
 mod evidence;
 mod learning;
+mod pool;
 pub use learning::LearningAudit;
+pub use pool::{Member, Pool};
 #[cfg(test)]
 mod tests;
 pub(crate) use evidence::TradeArchive;
@@ -32,6 +34,8 @@ pub fn load(path: &Path) -> Result<(Config, Settings)> {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<Pool>,
     pub centers: Vec<i32>,
     pub permanent: i32,
     pub changing: i32,
@@ -97,6 +101,7 @@ pub struct Shock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role {
     Earner,
+    Public,
     Oracle,
     Chart,
 }
@@ -230,6 +235,7 @@ impl Frame {
 
 pub(crate) struct DividendWorld {
     settings: Settings,
+    flow_slot: Option<Vec<Option<usize>>>,
     scale: i64,
     roles: Vec<Role>,
     width: usize,
@@ -244,6 +250,7 @@ struct Layout {
     paths: Vec<[i32; 3]>,
     roles: Vec<Role>,
     ids: Vec<usize>,
+    members: Option<Vec<Option<Member>>>,
     slots: usize,
 }
 
@@ -331,7 +338,15 @@ impl Settings {
         let ids: Vec<usize> = (0..roles.len())
             .filter(|&a| roles[a] == Role::Earner)
             .collect();
-        let earners = ids.len();
+        let members = s.pool.map(|p| p.members(cfg)).transpose()?;
+        if let Some(plan) = &members {
+            for &a in &ids {
+                if plan[a].unwrap().trading_only {
+                    roles[a] = Role::Public;
+                }
+            }
+        }
+        let earners = roles.iter().filter(|&&r| r == Role::Earner).count();
         ensure!(
             earners > 0 && float.iter().all(|&q| q > 0),
             "need earners and positive float in each stock"
@@ -414,6 +429,7 @@ impl Settings {
             paths,
             roles,
             ids,
+            members,
             slots,
         })
     }
@@ -425,10 +441,11 @@ impl DividendWorld {
             paths,
             roles,
             mut ids,
+            members,
             slots,
         } = s.layout(cfg)?;
         let width = cfg.stocks.len();
-        let earners = ids.len();
+        let earners = roles.iter().filter(|&&r| r == Role::Earner).count();
         let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0x521c_b1d8_fcaa_1023);
         let mut contracts = vec![Contract::default(); width * roles.len()];
         let resilient = (earners * s.resilient_bps as usize).div_ceil(10_000);
@@ -436,13 +453,39 @@ impl DividendWorld {
         let mut rotation = None;
         for stock in 0..width {
             ids.shuffle(&mut rng);
+            let mut quotas = members.as_ref().map(|list| pool::Quotas::new(list, s));
+            for (rank, &a) in ids.iter().enumerate() {
+                let cohort = if let (Some(plan), Some(allocator)) = (&members, &mut quotas) {
+                    allocator.next(plan[a].unwrap())
+                } else if rank < resilient {
+                    RESILIENT
+                } else if rank < resilient + early {
+                    EARLY
+                } else {
+                    LATE
+                };
+                // Draw in the original full-population order. Ineligible rows
+                // remain zero in every frame, including oracle observations.
+                let key = rng.gen();
+                contracts[a * width + stock] = Contract {
+                    key,
+                    fixed: noise(key, 0, 1, s.permanent),
+                    cohort,
+                };
+            }
             if let Some(r) = s
                 .rotation
                 .as_ref()
                 .filter(|r| r.stock == cfg.stocks[stock].name)
             {
                 let mut ranks = vec![0; roles.len()];
-                for (rank, &a) in ids.iter().enumerate() {
+                let mut order: Vec<_> = ids
+                    .iter()
+                    .copied()
+                    .filter(|&a| roles[a] == Role::Earner)
+                    .collect();
+                order.sort_by_key(|&a| contracts[a * width + stock].cohort != RESILIENT);
+                for (rank, a) in order.into_iter().enumerate() {
                     ranks[a] = rank;
                 }
                 rotation = Some(RotationPlan {
@@ -452,21 +495,6 @@ impl DividendWorld {
                     protected: resilient,
                     ranks,
                 });
-            }
-            for (rank, &a) in ids.iter().enumerate() {
-                let cohort = if rank < resilient {
-                    RESILIENT
-                } else if rank < resilient + early {
-                    EARLY
-                } else {
-                    LATE
-                };
-                let key = rng.gen();
-                contracts[a * width + stock] = Contract {
-                    key,
-                    fixed: noise(key, 0, 1, s.permanent),
-                    cohort,
-                };
             }
         }
         let frames = (0..slots)
@@ -481,6 +509,11 @@ impl DividendWorld {
             .collect();
         Ok(Self {
             settings: s.clone(),
+            flow_slot: members.map(|list| {
+                list.into_iter()
+                    .map(|m| m.map(|x| x.style_slot + 4 * usize::from(x.trading_only)))
+                    .collect()
+            }),
             scale: cfg.world.dividend_scale,
             roles,
             width,
@@ -570,10 +603,11 @@ impl DividendWorld {
         let wallet = a.private.as_mut().unwrap();
         let before = a.inbox.income.len();
         let mut total = 0;
+        let eligible = self.roles[a.idx] == Role::Earner;
         let start = a.idx * self.width;
         for (s, sample) in f.rows[start..start + self.width].iter().enumerate() {
             let q = a.shares[s];
-            let extra = if q == 0 && self.roles[a.idx] == Role::Earner {
+            let extra = if q == 0 && eligible {
                 noise(
                     self.contracts[start + s].key,
                     tick,
@@ -584,7 +618,7 @@ impl DividendWorld {
                 0
             };
             wallet.observed[s] = i64::from(sample.realized + extra);
-            if tick == 0 || q == 0 {
+            if tick == 0 || q == 0 || !eligible {
                 continue;
             }
             let amount = wallet.accrue(s, q, sample.realized, self.scale);
