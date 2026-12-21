@@ -4,6 +4,7 @@
 use crate::account::{Account, Mail, OwnOrder};
 use crate::book::{Resting, StockMarket};
 use crate::config::Config;
+use crate::dividend_lab::{DividendWorld, Settings, Wallet};
 use crate::world::World;
 use anyhow::{bail, Result};
 use bot_api::*;
@@ -91,6 +92,7 @@ pub struct Shared<'a> {
     pub cfg: &'a Config,
     pub rules: Rules,
     pub world: World,
+    pub(crate) dividends: Option<DividendWorld>,
     pub markets: Vec<RwLock<StockMarket>>,
     marks: Vec<AtomicI64>,
     mark_ticks: Vec<AtomicU32>,
@@ -131,6 +133,30 @@ pub struct RunOutput {
 impl<'a> Shared<'a> {
     pub fn new(cfg: &'a Config, seed: u64, factory: &BotFactory<'_>) -> Result<Shared<'a>> {
         cfg.validate()?;
+        Self::build(cfg, seed, factory, None)
+    }
+
+    pub fn new_dividend_lab(
+        cfg: &'a Config,
+        settings: &Settings,
+        seed: u64,
+        factory: &BotFactory<'_>,
+    ) -> Result<Shared<'a>> {
+        cfg.validate()?;
+        Self::build(
+            cfg,
+            seed,
+            factory,
+            Some(DividendWorld::new(cfg, settings, seed)?),
+        )
+    }
+
+    fn build(
+        cfg: &'a Config,
+        seed: u64,
+        factory: &BotFactory<'_>,
+        dividends: Option<DividendWorld>,
+    ) -> Result<Shared<'a>> {
         let n_stocks = cfg.stocks.len();
         // with count_max, each world draws its own number of accounts per group
         let counts: Vec<usize> = cfg
@@ -219,6 +245,10 @@ impl<'a> Shared<'a> {
                     ));
                 }
                 let mut account_rules = rules.clone();
+                if dividends.is_some() {
+                    a.private = Some(Box::new(Wallet::new(n_stocks)));
+                    account_rules.min_dividend = i64::from(i32::MIN);
+                }
                 if let Some(inventory) = &cfg.inventory_market {
                     let holder = inventory.holder(cfg, seed, idx, &a.owner);
                     account_rules.objective = holder.objective().into();
@@ -303,6 +333,7 @@ impl<'a> Shared<'a> {
             cfg,
             rules,
             world,
+            dividends,
             initial_cash,
             initial_shares,
             audits: AtomicU64::new(0),
@@ -498,7 +529,13 @@ impl<'a> Shared<'a> {
         let mut observed = false;
         let mut traced_actions = Vec::new();
         self.drain_mailbox(a);
-        self.settle_world(a, tick);
+        let frame = self.dividends.as_ref().map(|world| world.frame(tick));
+        if let (Some(world), Some(frame)) = (&self.dividends, &frame) {
+            world.settle(a, frame, &self.treasury);
+        } else {
+            self.settle_world(a, tick);
+        }
+        let frame = frame.filter(|_| self.dividends.as_ref().unwrap().is_oracle(idx));
         self.periodic_charges(a, tick);
         self.check_liquidation(a, tick);
 
@@ -517,7 +554,10 @@ impl<'a> Shared<'a> {
             observed = true;
             let mut bot = a.bot.take().unwrap();
             let t0 = Instant::now();
-            let res = catch_unwind(AssertUnwindSafe(|| bot.on_tick(obs)));
+            let res = catch_unwind(AssertUnwindSafe(|| match &frame {
+                Some(f) => bot.on_dividend_panel(obs, f.panel()),
+                None => bot.on_tick(obs),
+            }));
             let ns = t0.elapsed().as_nanos() as u64;
             a.stats.decisions += 1;
             a.stats.decision_nanos_total += ns;
@@ -933,9 +973,10 @@ impl<'a> Shared<'a> {
             m.depth_into(Side::Sell, depth, &mut book.asks);
             book.last = m.last;
             book.mark = m.mark;
-            book.dividend = match &a.holder {
-                Some(holder) => holder.rates(tick)[s],
-                None => self.world.dividend(s, tick),
+            book.dividend = match (&a.private, &a.holder) {
+                (Some(wallet), _) => wallet.observed[s],
+                (_, Some(holder)) => holder.rates(tick)[s],
+                _ => self.world.dividend(s, tick),
             };
             let start = a.tape_seen[s].max(m.tape.len().saturating_sub(limit));
             obs.trades[s].clear();

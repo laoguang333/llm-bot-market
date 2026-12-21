@@ -8,6 +8,7 @@ pub mod baseline;
 pub mod common;
 pub mod coral;
 mod crowd_execution;
+pub mod dividend_lab;
 mod ecology_execution;
 pub mod falcon;
 pub mod grid_v2;

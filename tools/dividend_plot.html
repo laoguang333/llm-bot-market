@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>私人分红实验 · 十股成交与认知</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f5f5f0;color:#162e38;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{margin:auto;max-width:1260px;padding:3vw 3vw 5vw}h1{font-size:clamp(26px,3.2vw,44px);margin:8px 0;letter-spacing:-.04em}p{margin:6px 0 16px;max-width:78ch}header small{font-weight:bold;letter-spacing:.12em;color:#346764}
+.panel{border:1px solid #d9dfda;background:white;padding:16px 20px;border-radius:12px}nav,.options,.legend{display:flex;flex-wrap:wrap;gap:7px 13px;align-items:center}
+nav{gap:5px;margin:18px 0 14px}button,select{border:1px solid #c6d1ce;border-radius:6px;padding:6px 12px;font:inherit;color:inherit;background:white;cursor:pointer}
+button[aria-pressed=true]{background:#143e42;color:white;border-color:#143e42}button:hover{border-color:#11796a}label{font-size:13px}select{font-size:14px;margin-left:6px}
+#topic{font-size:17px;margin:8px 0 16px;font-weight:600}.legend,small,footer{color:#566b71;font-size:13px}.legend{margin:12px 0}i{display:inline-block;width:17px;height:3px;margin:0 6px 3px 0;background:var(--c)}
+#readout{font:14px/1.8 ui-monospace,Consolas,monospace;min-height:28px;background:#f1f5f3;padding:5px 10px;border-radius:4px}
+canvas{width:100%;height:526px;display:block;touch-action:pan-y;cursor:crosshair}footer{margin:17px 0}h2{font-size:20px;margin-top:24px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.grid div{padding:15px;background:#e7eeeb;border-radius:8px}.grid b{font-size:24px;display:block}
+@media(max-width:720px){.panel{padding:8px}.grid{grid-template-columns:1fr}.legend{font-size:12px}button{padding:5px 9px}#readout{min-height:60px}}
+</style>
+<main>
+<header><small>LLM-BOT-MARKET　/　股票研究　01</small>
+<h1>分红转负，谁还在接盘？</h1>
+<p>4,000 名学习者和 4 名零分红交易者共用一张订单簿。切换股票，比较同一条私人收益路径下，冲击同步发生、分批发生或取消时的真实成交。</p></header>
+<nav id="stocks" aria-label="股票"></nav>
+<section class="panel">
+<div id="topic"></div>
+<div class="options">
+<label>价格对照<select id="mode"><option value="instant">同步冲击</option><option value="quiet">取消全部公共冲击</option><option value="clear">去掉支付与观察噪声</option><option value="">仅看主组</option></select></label>
+<label>区间<select id="range"><option value="0,400">全局 0–1999</option><option value="80,160">首轮 400–799</option><option value="180,280">扩散 900–1399</option><option value="260,400">后段 1300–1999</option></select></label>
+<label id="groupLabel">认知曲线<select id="group"><option value="all">全部学习者</option><option value="early">先变组 30%</option><option value="late">后变组 60%</option><option value="resilient">保留组 10%</option></select></label>
+</div>
+<div class="legend"><span><i style="--c:#c95242"></i>上涨</span><span><i style="--c:#008574"></i>下跌</span><span><i style="--c:#7758be"></i>对照收盘</span>
+<span><i style="--c:#19587a"></i>真实中心为正</span><span id="belief"><i style="--c:#d68b24"></i>估计为正</span></div>
+<div id="readout" aria-live="polite"></div>
+<canvas id="chart" tabindex="0" aria-label="成交蜡烛图、成交量与正收益人数比例。可左右键移动十字线。"></canvas>
+<small id="guide"></small>
+</section>
+<h2>冲击发生后的前 100 tick</h2><p>固定 S1、种子 73101，比较 tick 499 和 599 的收盘价。主组先变组净卖出 28,635 股，后变组净买入 23,986 股。同步组的后变账户也在卖出。</p>
+<div class="grid"><div>分批冲击<b>−1.16%</b>30% 先变，60% 延后</div><div>同步冲击<b>−7.36%</b>90% 当期变化</div><div>取消公共冲击<b>+0.17%</b>私人中心仍然随机变化</div></div>
+<footer>数据来自 seed 73101 的单线程对照。每根蜡烛汇总五个发起方个人 tick，开收按该股票的撮合先后。价格单位为元，量为单边股数。空窗留白。虚线为该股票事件开始时刻。认知曲线是独立审计的采样值，主组账户和成交结果已按文件核对。控制组改变了整个市场的冲击方式，跨股资金流也会变化。所有股票均为模拟资产。</footer>
+</main>
+<script>
+const {charts,learning}=__DATA__;
+const $=id=>document.getElementById(id), canvas=$('chart'),ctx=canvas.getContext('2d');
+const notes=[
+'分批下调。500 起第一批跳降，600–999 第二批缓降，1400 起恢复。',
+'同步下调。500 起九成账户中心立即下降，1400 起同步恢复。',
+'分批改善。800 起先变组上调，后变组延迟 60 tick 再逐渐上调。',
+'共同冲击。750 下调，1150 恢复，保留组仍受正中心下限保护。',
+'弱势反转。开局共同中心为负，1050 开始改善。',
+'轮动卖方。1150 起分阶段下调。','轮动买方。1150 起分阶段上调。',
+'无直接公共事件。与其他股票共享账户资金。','无直接公共事件。与其他股票共享账户资金。','无直接公共事件。与其他股票共享账户资金。'];
+const events=[[500,600,1000,1400],[500,1400],[800],[750,1150],[1050],[1150],[1150],[],[],[]];
+let stock=0,hover=-1,L=52,W=0,A=0,B=400;
+for(let i=0;i<10;i++){
+ const b=document.createElement('button');b.textContent='S'+(i+1);b.onclick=()=>{stock=i;hover=-1;draw()};$('stocks').append(b);
+}
+function line(x,y,X,Y,c,w=1){ctx.beginPath();ctx.strokeStyle=c;ctx.lineWidth=w;ctx.moveTo(x,y);ctx.lineTo(X,Y);ctx.stroke()}
+function text(t,x,y,align='left',color='#536c75'){ctx.textAlign=align;ctx.fillStyle=color;ctx.fillText(t,x,y)}
+function draw(){
+ const d=window.devicePixelRatio||1,w=canvas.clientWidth;
+ canvas.width=Math.round(w*d);canvas.height=Math.round(526*d);ctx.setTransform(d,0,0,d,0,0);
+ ctx.font='12px system-ui';W=w-L-12;[A,B]=$('range').value.split(',').map(Number);
+ const rows=charts.ohlc[stock],cmp=charts[$('mode').value]?.[stock],span=W/(B-A),x=i=>L+(i-A+.5)*span;
+ const cohort=$('group').value, full=cohort==='all'||stock>1;
+ const trace=learning['S'+(stock+1)+'-'+cohort];
+ $('topic').textContent='S'+(stock+1)+'　'+notes[stock];
+ $('groupLabel').hidden=$('belief').hidden=stock>1;
+ $('guide').textContent=stock<2?'比例图展示所选群体。蓝线为真实中心为正的比例，橙线为决策时估计为正的比例。':'蓝线展示全体学习者中真实分红中心为正的比例。';
+ [...$('stocks').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===stock)));
+ const values=rows.slice(A,B).flatMap((r,i)=>[r[1],r[2],cmp?.[i+A]]).filter(v=>v!=null);
+ const lo=Math.min(...values)-5,hi=Math.max(...values)+5,y=v=>30+(hi-v)/(hi-lo)*214;
+ const maxV=Math.max(1,...rows.slice(A,B).map(r=>r[4])), py=v=>490-v*93;
+ text('成交价 / 元',L,19);text('成交量 / 股',L,274);text('正分红中心人数比例',L,380);
+ for(let k=0;k<=4;k++){const v=lo+k*(hi-lo)/4;line(L,y(v),L+W,y(v),'#e4ebe9');text((v/100).toFixed(2),L-7,y(v)+4,'right')}
+ for(let k=0;k<=2;k++){line(L,py(k/2),L+W,py(k/2),'#e4ebe9');text(k*50+'%',L-7,py(k/2)+4,'right')}
+ text(maxV,L-7,298,'right');text(0,L-7,350,'right');line(L,347,L+W,347,'#dce6e3');
+ ctx.setLineDash([4,4]);for(const e of events[stock]) if(e>=A*5&&e<B*5){let X=x(e/5-.5);line(X,28,X,491,'#809598');text(e,X+3,19)}ctx.setLineDash([]);
+ let prior=null;
+ for(let i=A;i<B;i++){
+  const [o,h,l,c,v,p]=rows[i],X=x(i),col=c>=o?'#c95242':'#008574';
+  if(c!=null){line(X,y(h),X,y(l),col);ctx.fillStyle=col;ctx.fillRect(X-span*.32,y(Math.max(o,c)),Math.max(1,span*.64),Math.max(1,Math.abs(y(o)-y(c))));
+  ctx.fillStyle=col+'99';ctx.fillRect(X,347-v/maxV*58,Math.max(.8,span*.72),v/maxV*58)}
+  if(i>A&&cmp?.[i]!=null&&cmp?.[i-1]!=null)line(x(i-1),y(cmp[i-1]),X,y(cmp[i]),'#7758be',1.5);
+  if(i>A&&full)line(x(i-1),py(rows[i-1][5]/1000),X,py(p/1000),'#19587a',2);
+ }
+ if(trace)for(const row of trace){
+  const X=x((row[0]-4)/5);if(X<L||X>L+W)continue;
+  if(prior){if(!full)line(prior[0],py(prior[1]),X,py(row[1]),'#19587a',1.9);line(prior[0],py(prior[2]),X,py(row[2]),'#d68b24',1.9)}
+  prior=[X,row[1],row[2]];
+ }
+ const n=w>690?8:4;
+ for(let j=0;j<=n;j++){const i=Math.round(A+(B-A)*j/n);text(Math.min(i*5,B*5-1),L+W*j/n,514,j===0?'left':j===n?'right':'center')}
+ const i=hover<A||hover>=B?B-1:hover,[o,h,l,c,v,p]=rows[i];
+ if(hover>=A&&hover<B)line(x(i),28,x(i),491,'#243d49');
+ const fmt=p=>p==null?'—':(p/100).toFixed(2);
+ $('readout').textContent='tick '+(5*i)+'–'+(5*i+4)+'　开 '+fmt(o)+'　高 '+fmt(h)+'　低 '+fmt(l)+'　收 '+fmt(c)+'　量 '+v+(cmp?'　对照收 '+fmt(cmp[i]):'')+'　全体正中心 '+(p/10).toFixed(1)+'%';
+}
+canvas.onpointermove=e=>{hover=Math.max(A,Math.min(B-1,A+Math.floor((e.clientX-canvas.getBoundingClientRect().left-L)*(B-A)/W)));draw()};
+canvas.onpointerleave=()=>{hover=-1;draw()};
+canvas.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();hover=Math.max(A,Math.min(B-1,(hover<0?B-1:hover)+(e.key==='ArrowLeft'?-1:1)));draw()}};
+for(const id of ['range','mode','group'])$(id).onchange=()=>{hover=-1;draw()};
+window.addEventListener('resize',draw);draw();
+</script>
+</html>

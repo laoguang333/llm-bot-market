@@ -1,5 +1,9 @@
 # llm-bot-market
 
+## Tier 0 · 私人分红股票世界
+
+[研究结果与复现](docs/dividend-lab.md) · [十股成交与认知图](docs/dividend-lab/index.html) · [场景](scenarios/dividend-lab.toml)。在同一连续竞价订单簿中，普通账户从带噪声的每股支付学习自己的收益，空仓也能观察。两类零分红交易者分别利用当期全市场分红与公开行情。使用独立的 `dividend-lab` 入口，不改变四周期期货、旧股票和斗兽规则。
+
 **[亲自下单](docs/player.md)**　Windows 双击根目录的 [启动模拟盘.cmd](启动模拟盘.cmd)，或运行 `python -B -m tools.trading_world play --open`。开局暂停，买卖直接进入四周期市场的订单簿。可以跟同一起点的无玩家行情比较，也可以从同一盘口重来。
 
 **[试用供需曲线版](启动供需曲线模拟盘.cmd)**　也可以在「新开一局 → 背景执行」里切换。同品种、同种子和相同行为账户设置可从相同盘口比较。四个周期按价格、时间和实际成交量决定剩余买卖意愿。见[交互回放](docs/retail-curves/index.html)和[五品种实验](docs/retail-curves/results.md)。

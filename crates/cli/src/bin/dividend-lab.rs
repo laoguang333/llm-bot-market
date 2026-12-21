@@ -1,0 +1,151 @@
+//! Standalone entry point. No changes to the futures world or baseline runner.
+use anyhow::{bail, ensure, Context, Result};
+use market::{dividend_lab, engine::Shared};
+use std::{path::PathBuf, time::Instant};
+
+fn main() -> Result<()> {
+    let mut path = PathBuf::from("scenarios/dividend-lab.toml");
+    let mut out = None;
+    let mut audit = false;
+    let mut seed = None;
+    let mut threads = None;
+    let mut learners = None;
+    let mut variant = String::from("base");
+    let mut args = std::env::args().skip(1);
+    while let Some(key) = args.next() {
+        let mut next = || {
+            args.next()
+                .with_context(|| format!("missing value for {key}"))
+        };
+        match key.as_str() {
+            "--scenario" => path = next()?.into(),
+            "--out" => out = Some(PathBuf::from(next()?)),
+            "--seed" => seed = Some(next()?.parse::<u64>()?),
+            "--threads" => threads = Some(next()?.parse::<usize>()?),
+            "--learners" => learners = Some(next()?.parse::<usize>()?),
+            "--variant" => variant = next()?,
+            "--audit" => audit = true,
+            "--help" | "-h" => {
+                println!("dividend-lab --out NEW_DIR [--scenario FILE] [--seed N] [--threads N] [--learners N] [--audit] [--variant base|quiet|instant|clear|equal-view|static|fixed|quiet-clear|chart-only|swap|memory]");
+                return Ok(());
+            }
+            _ => bail!("unknown option {key}"),
+        }
+    }
+    let dir = out.context("--out NEW_DIR required")?;
+    let start = Instant::now();
+    let (mut cfg, mut settings) = dividend_lab::load(&path)?;
+    if let Some(n) = threads {
+        cfg.schedule.threads = n;
+    }
+    if let Some(n) = learners {
+        let old: usize = cfg
+            .bots
+            .iter()
+            .filter(|g| g.bot == "learner")
+            .map(|g| g.count)
+            .sum();
+        ensure!(
+            n > 0 && n <= 100_000 && old > 0 && old <= 100_000,
+            "invalid learner population"
+        );
+        for g in cfg.bots.iter_mut().filter(|g| g.bot == "learner") {
+            ensure!(
+                (g.count * n).is_multiple_of(old),
+                "--learners must preserve exact group ratios"
+            );
+            g.count = g.count * n / old;
+        }
+    }
+    let seed = seed.unwrap_or(cfg.seed);
+    if audit {
+        cfg.schedule.check_interval = 200;
+    }
+    match variant.as_str() {
+        "base" => (),
+        "quiet" => settings.shocks.clear(),
+        "instant" => {
+            for e in &mut settings.shocks {
+                e.lag = 0;
+                e.ramp = 0;
+            }
+        }
+        "clear" => {
+            settings.noise = 0;
+            settings.flat_noise = 0;
+        }
+        "equal-view" => settings.flat_noise = 0,
+        "static" | "fixed" | "quiet-clear" => {
+            settings.shocks.clear();
+            settings.freeze_personal = variant != "quiet-clear";
+            if variant != "static" {
+                settings.noise = 0;
+                settings.flat_noise = 0;
+            }
+        }
+        "swap" => {
+            for g in &mut cfg.bots {
+                match g.bot.as_str() {
+                    "oracle" => g.bot = "chart".into(),
+                    "chart" => g.bot = "oracle".into(),
+                    _ => (),
+                }
+            }
+        }
+        "memory" => {
+            for g in &mut cfg.bots {
+                if g.bot == "learner" {
+                    for (key, v) in [("every", 3.), ("lot", 8.), ("horizon", 550.)] {
+                        g.params.insert(key.into(), v);
+                    }
+                }
+            }
+        }
+        "chart-only" => {
+            for g in &mut cfg.bots {
+                if g.bot == "oracle" {
+                    g.bot = "chart".into();
+                }
+            }
+        }
+        _ => bail!("unknown variant {variant}"),
+    }
+    let learning = dividend_lab::LearningAudit::default();
+    let mut shared = Shared::new_dividend_lab(&cfg, &settings, seed, &bots::dividend_lab::factory)?;
+    if audit {
+        dividend_lab::enable_audit(&mut shared)?;
+        shared.observer = Some(&learning);
+    }
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::create_dir(&dir).context("use a new output directory")?;
+    std::fs::copy(&path, dir.join("input.toml"))?;
+    let run = shared.run()?;
+    let elapsed = start.elapsed().as_secs_f64();
+    let mut summary = dividend_lab::report(&shared, &run, seed, &dir)?;
+    drop(shared);
+    if audit {
+        learning.save(&dir)?;
+    }
+    summary["variant"] = variant.clone().into();
+    summary["through_match_seconds"] = elapsed.into();
+    summary["through_report_seconds"] = start.elapsed().as_secs_f64().into();
+    summary["args"] = serde_json::json!(std::env::args().skip(1).collect::<Vec<_>>());
+    std::fs::write(
+        dir.join("summary.json"),
+        serde_json::to_vec_pretty(&summary)?,
+    )?;
+    println!(
+        "{} seed={} earners={} trades={} threads={} engine={:.3}s elapsed={:.3}s output={}",
+        variant,
+        seed,
+        summary["earners"],
+        summary["trades"],
+        run.threads,
+        run.wall_seconds,
+        start.elapsed().as_secs_f64(),
+        dir.display()
+    );
+    Ok(())
+}

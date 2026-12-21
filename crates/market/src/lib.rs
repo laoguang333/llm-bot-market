@@ -3,6 +3,7 @@ pub mod book;
 mod capital;
 pub mod config;
 pub mod diagnostics;
+pub mod dividend_lab;
 pub mod engine;
 pub mod inventory;
 mod pace;

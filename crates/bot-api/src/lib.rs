@@ -363,7 +363,8 @@ impl Rules {
     }
     /// Single-side charge for one execution.
     pub fn fill_fee(&self, price: Price, qty: Qty) -> Money {
-        self.trade_fee(price * qty).max(self.min_fee_per_share * qty)
+        self.trade_fee(price * qty)
+            .max(self.min_fee_per_share * qty)
     }
 
     /// Cash reserved per share by a buy order (price plus worst-case fee).
@@ -378,7 +379,10 @@ impl Rules {
             .iter()
             .zip(dividends)
             .map(|(s, d)| {
-                rounded_combo(i128::from(*s) * i128::from(*d) * payments, self.dividend_scale)
+                rounded_combo(
+                    i128::from(*s) * i128::from(*d) * payments,
+                    self.dividend_scale,
+                )
             })
             .sum();
         for c in &self.combos {
@@ -702,8 +706,47 @@ pub struct FinalResult {
     pub percentile: f64,
 }
 
+/// Current exogenous amount per share, in units of 1/dividend_scale cent.
+/// The sample is generated even without shares. Neither field is a cash balance.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DividendSample {
+    pub center: i32,
+    pub realized: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DividendTotals {
+    pub positive: usize,
+    pub centers: i64,
+    pub realized: i64,
+}
+
+/// Borrowed by authorized zero-dividend seats for this decision only. The sums
+/// exclude zero-contract seats. Rows include them (all zeros) in account order.
+pub struct DividendPanel<'a> {
+    pub tick: Tick,
+    pub earners: usize,
+    pub totals: &'a [DividendTotals],
+    pub rows: &'a [DividendSample],
+}
+
+impl<'a> DividendPanel<'a> {
+    pub fn account(&self, idx: usize) -> Option<&'a [DividendSample]> {
+        let width = self.totals.len();
+        let offset = idx.checked_mul(width)?;
+        self.rows.get(offset..offset.checked_add(width)?)
+    }
+}
+
 /// A trading strategy. Created by a factory from `Start`.
 pub trait Bot: Send {
     fn on_tick(&mut self, obs: &Observation) -> Vec<Action>;
+    fn on_dividend_panel(&mut self, obs: &Observation, _panel: DividendPanel<'_>) -> Vec<Action> {
+        self.on_tick(obs)
+    }
+    /// Optional post-decision diagnostic. Only read by an opt-in audit.
+    fn dividend_estimate(&self, _stock: usize) -> Option<f64> {
+        None
+    }
     fn on_end(&mut self, _result: &FinalResult) {}
 }

@@ -1,0 +1,184 @@
+# Tier 0 private dividends. Money in cents, signed amounts in 1/1000 cent.
+ticks = 2000
+seed = 73101
+
+[dividend_lab]
+centers = [28, 28, 27, 25, -32, 26, 26, 26, 26, 26]
+permanent = 44
+changing = 65
+reset_window = 320
+noise = 240
+flat_noise = 240
+early_bps = 3000
+resilient_bps = 1000
+resilient_floor = 10
+shocks = [
+    { stock="S1", tick=500, delta=-125, lag=100, ramp=400 },
+    { stock="S1", tick=1400, delta=125, lag=60, ramp=240 },
+    { stock="S2", tick=500, delta=-125 },
+    { stock="S2", tick=1400, delta=125 },
+    { stock="S3", tick=800, delta=65, lag=60, ramp=240 },
+    { stock="S4", tick=750, delta=-48, common=true },
+    { stock="S4", tick=1150, delta=48, common=true },
+    { stock="S5", tick=1050, delta=90, lag=50, ramp=180 },
+    { stock="S6", tick=1150, delta=-85, lag=60, ramp=240 },
+    { stock="S7", tick=1150, delta=85, lag=60, ramp=240 },
+]
+
+[market]
+tick_size = 1
+book_depth = 2
+trade_tape_limit = 8
+
+[fees]
+trade_fee_bps = 2
+min_fee_per_share = 1
+idle_rate = 0.0
+
+[margin]
+max_leverage = 1.0
+maintenance_leverage = 1.2
+loan_rate = 0.0
+mark_window = 20
+
+[schedule]
+threads = 4
+max_tick_skew = 4
+skip_decision_lag = 2
+decision_budget_us = 2000
+check_interval = 0
+
+[world]
+dividend_period = 1
+dividend_scale = 1000
+sectors = ["study"]
+[world.seasons]
+calm_to_turbulent = 0.0
+turbulent_to_calm = 0.0
+[world.news.market]
+events_per_1000_ticks = 0.0
+change_sd = 0.0
+[world.news.sector]
+events_per_1000_ticks = 0.0
+change_sd = 0.0
+[world.news.stock]
+events_per_1000_ticks = 0.0
+change_sd = 0.0
+[world.news.disclosure]
+lead_ticks = 0
+stages = [[0, 1.0]]
+range_widths = []
+
+[scoring]
+terminal_ratio = 0.0
+terminal_payments = [0,0]
+terminal_payment_ticks = 1
+objective = "marked_excess_vs_hold"
+
+[[stocks]]
+name = "S1"
+sector = "study"
+initial_price = 1200
+dividend = 0
+
+[[stocks]]
+name = "S2"
+sector = "study"
+initial_price = 1200
+dividend = 0
+
+[[stocks]]
+name = "S3"
+sector = "study"
+initial_price = 1200
+dividend = 0
+
+[[stocks]]
+name = "S4"
+sector = "study"
+initial_price = 1200
+dividend = 0
+
+[[stocks]]
+name = "S5"
+sector = "study"
+initial_price = 1200
+dividend = 0
+
+[[stocks]]
+name = "S6"
+sector = "study"
+initial_price = 1200
+dividend = 0
+
+[[stocks]]
+name = "S7"
+sector = "study"
+initial_price = 1200
+dividend = 0
+
+[[stocks]]
+name = "S8"
+sector = "study"
+initial_price = 1200
+dividend = 0
+
+[[stocks]]
+name = "S9"
+sector = "study"
+initial_price = 1200
+dividend = 0
+
+[[stocks]]
+name = "S10"
+sector = "study"
+initial_price = 1200
+dividend = 0
+
+# Paired observers have equal endowments and no dividends. Mirror scheduling order.
+[[bots]]
+bot = "oracle"
+owner = "InformedA"
+cash = 6000000
+shares_each = 500
+
+[[bots]]
+bot = "chart"
+owner = "TapeA"
+cash = 6000000
+shares_each = 500
+
+[[bots]]
+bot = "learner"
+count = 1000
+cash = 1200000
+shares_each = 100
+params = { memory = 12, every = 2, horizon = 300, lot = 6 }
+
+[[bots]]
+bot = "learner"
+count = 2000
+cash = 1200000
+shares_each = 100
+params = { memory = 45, every = 3, horizon = 550, lot = 8 }
+
+[[bots]]
+bot = "learner"
+count = 1000
+cash = 1200000
+shares_each = 100
+params = { memory = 120, every = 4, horizon = 850, lot = 10 }
+
+[[bots]]
+bot = "chart"
+owner = "TapeB"
+cash = 6000000
+shares_each = 500
+params = { offset = 5 }
+
+[[bots]]
+bot = "oracle"
+owner = "InformedB"
+cash = 6000000
+shares_each = 500
+params = { offset = 5 }
