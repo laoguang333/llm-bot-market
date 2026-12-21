@@ -4,7 +4,7 @@
 use crate::account::{Account, Mail, OwnOrder};
 use crate::book::{Resting, StockMarket};
 use crate::config::Config;
-use crate::dividend_lab::{DividendWorld, Settings, Wallet};
+use crate::dividend_lab::{DividendWorld, Wallet};
 use crate::world::World;
 use anyhow::{bail, Result};
 use bot_api::*;
@@ -132,17 +132,22 @@ pub struct RunOutput {
 
 impl<'a> Shared<'a> {
     pub fn new(cfg: &'a Config, seed: u64, factory: &BotFactory<'_>) -> Result<Shared<'a>> {
+        if cfg.dividend_lab.is_some() {
+            bail!("private dividends require the dividend-lab runner");
+        }
         cfg.validate()?;
         Self::build(cfg, seed, factory, None)
     }
 
     pub fn new_dividend_lab(
         cfg: &'a Config,
-        settings: &Settings,
         seed: u64,
         factory: &BotFactory<'_>,
     ) -> Result<Shared<'a>> {
         cfg.validate()?;
+        let Some(settings) = cfg.dividend_lab.as_ref() else {
+            bail!("missing [dividend_lab]");
+        };
         Self::build(
             cfg,
             seed,
@@ -509,7 +514,7 @@ impl<'a> Shared<'a> {
     }
 
     #[cfg(test)]
-    fn step(&self, idx: usize, tick: Tick, reference: Tick) {
+    pub(crate) fn step(&self, idx: usize, tick: Tick, reference: Tick) {
         self.step_with_observation(idx, tick, reference, &mut self.empty_observation());
     }
 
@@ -529,13 +534,14 @@ impl<'a> Shared<'a> {
         let mut observed = false;
         let mut traced_actions = Vec::new();
         self.drain_mailbox(a);
-        let frame = self.dividends.as_ref().map(|world| world.frame(tick));
-        if let (Some(world), Some(frame)) = (&self.dividends, &frame) {
-            world.settle(a, frame, &self.treasury);
+        let frame = if let Some(world) = &self.dividends {
+            let current = world.frame(tick);
+            world.settle(a, &current, &self.treasury);
+            world.is_oracle(idx).then_some(current)
         } else {
             self.settle_world(a, tick);
-        }
-        let frame = frame.filter(|_| self.dividends.as_ref().unwrap().is_oracle(idx));
+            None
+        };
         self.periodic_charges(a, tick);
         self.check_liquidation(a, tick);
 
@@ -978,15 +984,14 @@ impl<'a> Shared<'a> {
                 (_, Some(holder)) => holder.rates(tick)[s],
                 _ => self.world.dividend(s, tick),
             };
-            let start = a.tape_seen[s].max(m.tape.len().saturating_sub(limit));
+            let recent = m.unseen_trades(&mut a.tape_seen[s], limit);
             obs.trades[s].clear();
-            obs.trades[s].extend(m.tape[start..].iter().map(|e| Trade {
+            obs.trades[s].extend(recent.iter().map(|e| Trade {
                 tick: e.tick,
                 price: e.price,
                 qty: e.qty,
                 aggressor: e.aggressor,
             }));
-            a.tape_seen[s] = m.tape.len();
         }
         let gross: Money = a
             .shares
@@ -1247,6 +1252,13 @@ impl<'a> Shared<'a> {
             let mut m = self.markets[stock].write();
             let old_mark = m.mark;
             let fills = m.take(side, limit, qty, idx, tick, &mut cap);
+            if m.dividend_archive.is_some() && !fills.is_empty() {
+                self.dividends.as_ref().unwrap().compact(
+                    stock,
+                    &mut m,
+                    self.cfg.market.trade_tape_limit,
+                );
+            }
             let filled: Qty = fills.iter().map(|f| f.qty).sum();
             let remaining = qty - filled;
             let rested = remaining > 0 && tif == Tif::Gtc;

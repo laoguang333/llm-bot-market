@@ -35,6 +35,7 @@ pub struct Config {
     #[serde(default)]
     pub capital_redistribution: Option<CapitalRedistributionCfg>,
     pub inventory_market: Option<crate::inventory::InventoryMarket>,
+    pub dividend_lab: Option<crate::dividend_lab::Settings>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -788,6 +789,9 @@ impl Config {
         }
         if let Some(inventory) = &self.inventory_market {
             inventory.validate(self)?;
+        }
+        if let Some(settings) = &self.dividend_lab {
+            settings.validate(self)?;
         }
         crate::capital::validate(self)?;
         Ok(())

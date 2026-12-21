@@ -7,6 +7,7 @@ fn main() -> Result<()> {
     let mut path = PathBuf::from("scenarios/dividend-lab.toml");
     let mut out = None;
     let mut audit = false;
+    let mut full_tape = false;
     let mut seed = None;
     let mut threads = None;
     let mut learners = None;
@@ -25,8 +26,9 @@ fn main() -> Result<()> {
             "--learners" => learners = Some(next()?.parse::<usize>()?),
             "--variant" => variant = next()?,
             "--audit" => audit = true,
+            "--full-tape" => full_tape = true,
             "--help" | "-h" => {
-                println!("dividend-lab --out NEW_DIR [--scenario FILE] [--seed N] [--threads N] [--learners N] [--audit] [--variant base|quiet|instant|clear|equal-view|static|fixed|quiet-clear|chart-only|swap|memory]");
+                println!("dividend-lab --out NEW_DIR [--scenario FILE] [--seed N] [--threads N] [--learners N] [--audit] [--full-tape] [--variant base|quiet|instant|clear|equal-view|static|fixed|quiet-clear|chart-only|swap|memory|capital|yield|combined|rotate-base|rotate|samples|quiet-samples|clear-samples]");
                 return Ok(());
             }
             _ => bail!("unknown option {key}"),
@@ -62,15 +64,15 @@ fn main() -> Result<()> {
         cfg.schedule.check_interval = 200;
     }
     match variant.as_str() {
-        "base" => (),
-        "quiet" => settings.shocks.clear(),
+        "base" | "samples" => (),
+        "quiet" | "quiet-samples" => settings.shocks.clear(),
         "instant" => {
             for e in &mut settings.shocks {
                 e.lag = 0;
                 e.ramp = 0;
             }
         }
-        "clear" => {
+        "clear" | "clear-samples" => {
             settings.noise = 0;
             settings.flat_noise = 0;
         }
@@ -92,6 +94,17 @@ fn main() -> Result<()> {
                 }
             }
         }
+        "rotate-base" => (),
+        "capital" | "yield" | "combined" | "rotate" => {
+            for g in &mut cfg.bots {
+                if g.bot == "learner" {
+                    g.params
+                        .insert("value_inventory".into(), f64::from(variant != "yield"));
+                    g.params
+                        .insert("yield_hurdle".into(), f64::from(variant != "capital"));
+                }
+            }
+        }
         "memory" => {
             for g in &mut cfg.bots {
                 if g.bot == "learner" {
@@ -110,11 +123,33 @@ fn main() -> Result<()> {
         }
         _ => bail!("unknown variant {variant}"),
     }
+    if matches!(
+        variant.as_str(),
+        "samples" | "quiet-samples" | "clear-samples"
+    ) {
+        for g in cfg.bots.iter_mut().filter(|g| g.bot == "oracle") {
+            g.params.insert("use_samples".into(), 1.);
+        }
+    }
+    if matches!(variant.as_str(), "rotate" | "rotate-base") {
+        ensure!(
+            settings.rotation.is_none(),
+            "scenario already has a rotation"
+        );
+        settings.rotation = Some(dividend_lab::Rotation {
+            stock: "S6".into(),
+            start: 2000,
+            replace_ticks: 800,
+        });
+    }
     let learning = dividend_lab::LearningAudit::default();
-    let mut shared = Shared::new_dividend_lab(&cfg, &settings, seed, &bots::dividend_lab::factory)?;
+    cfg.dividend_lab = Some(settings);
+    let mut shared = Shared::new_dividend_lab(&cfg, seed, &bots::dividend_lab::factory)?;
     if audit {
         dividend_lab::enable_audit(&mut shared)?;
         shared.observer = Some(&learning);
+    } else if !full_tape {
+        dividend_lab::enable_compaction(&mut shared)?;
     }
     if let Some(parent) = dir.parent() {
         std::fs::create_dir_all(parent)?;

@@ -3,7 +3,7 @@ use crate::engine::Shared;
 use bot_api::{Action, Bot, Observation};
 use std::sync::{Arc, Mutex};
 
-fn tiny() -> (Config, Settings) {
+pub(super) fn tiny() -> (Config, Settings) {
     let (mut cfg, mut settings) = load(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../scenarios/dividend-lab.toml")
@@ -85,6 +85,53 @@ fn paths_jump_ramp_and_survive_ring_reuse() {
 }
 
 #[test]
+fn rolling_protection_keeps_exact_population_and_other_streams() {
+    let (cfg, mut s) = tiny();
+    s.permanent = 0;
+    s.changing = 0;
+    let fixed = DividendWorld::new(&cfg, &s, 14).unwrap();
+    s.rotation = Some(Rotation {
+        stock: "S1".into(),
+        start: 14,
+        replace_ticks: 3,
+    });
+    // S1's second group is still changing at 14.
+    assert!(DividendWorld::new(&cfg, &s, 14).is_err());
+    let r = s.rotation.as_mut().unwrap();
+    r.start = 20;
+    r.replace_ticks = 0;
+    assert!(DividendWorld::new(&cfg, &s, 14).is_err());
+    s.rotation.as_mut().unwrap().replace_ticks = 3;
+    let moving = DividendWorld::new(&cfg, &s, 14).unwrap();
+    let mut time_protected = vec![0; fixed.roles.len()];
+    for t in 0..cfg.ticks {
+        let f = fixed.frame(t);
+        let m = moving.frame(t);
+        if t < 20 || t == 49 {
+            assert_eq!(f.rows, m.rows);
+        }
+        if t >= 20 {
+            assert_eq!(m.totals[0].positive, 3);
+        }
+        for (a, count) in time_protected.iter_mut().enumerate() {
+            let before = f.panel().account(a).unwrap();
+            let after = m.panel().account(a).unwrap();
+            assert_eq!(&before[1..], &after[1..]);
+            assert_eq!(
+                before[0].realized - before[0].center,
+                after[0].realized - after[0].center
+            );
+            if (20..50).contains(&t) && after[0].center > 0 {
+                *count += 1;
+            }
+        }
+    }
+    for (i, n) in time_protected.into_iter().enumerate() {
+        assert_eq!(n, if fixed.roles[i] == Role::Earner { 3 } else { 0 });
+    }
+}
+
+#[test]
 fn flat_signal_adds_noise_without_changing_payment_or_center() {
     let (cfg, mut s) = tiny();
     let w = DividendWorld::new(&cfg, &s, 77).unwrap();
@@ -150,7 +197,13 @@ fn authorization_and_private_payments_do_not_depend_on_workers() {
         cfg.schedule.skip_decision_lag = 0;
         cfg.schedule.max_tick_skew = 2;
         let calls = Arc::new(Mutex::new(Vec::new()));
-        let mut shared = Shared::new_dividend_lab(&cfg, &s, 481, &|_, start| {
+        cfg.dividend_lab = Some(s);
+        assert!(Shared::new(&cfg, 481, &|_, _| None)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("dividend-lab"));
+        let mut shared = Shared::new_dividend_lab(&cfg, 481, &|_, start| {
             assert!(start.rules.stocks.iter().all(|st| st.initial_dividend == 0));
             Some(Box::new(Probe {
                 id: start.account_index,
@@ -192,6 +245,51 @@ fn authorization_and_private_payments_do_not_depend_on_workers() {
 }
 
 #[test]
+fn slow_private_learner_misses_decisions_but_no_cashflows() {
+    struct Idle;
+    impl Bot for Idle {
+        fn on_tick(&mut self, _: &Observation) -> Vec<Action> {
+            Vec::new()
+        }
+    }
+    let (mut cfg, s) = tiny();
+    cfg.dividend_lab = Some(s);
+    let run = |lagged: bool| {
+        let mut lab = Shared::new_dividend_lab(&cfg, 8, &|_, _| Some(Box::new(Idle))).unwrap();
+        enable_audit(&mut lab).unwrap();
+        let id = 2;
+        for t in 0..cfg.ticks {
+            if t == 10 {
+                let mut a = lab.accounts[id].lock();
+                for _ in 0..8 {
+                    a.decision_pace
+                        .record(10_000_000, cfg.schedule.decision_budget_us);
+                }
+            }
+            let lag = if lagged && (10..20).contains(&t) {
+                2
+            } else {
+                0
+            };
+            lab.step(id, t, t + lag);
+        }
+        let a = lab.accounts[id].lock();
+        assert_eq!(a.stats.skipped, if lagged { 10 } else { 0 });
+        assert_eq!(a.stats.decisions + a.stats.skipped, u64::from(cfg.ticks));
+        assert_eq!(a.stats.bot_errors, 0);
+        let w = a.private.as_ref().unwrap();
+        assert_eq!(w.audit.as_ref().unwrap().next, cfg.ticks);
+        (
+            a.cash,
+            a.stats.dividends,
+            w.remainder.clone(),
+            w.observed.clone(),
+        )
+    };
+    assert_eq!(run(true), run(false));
+}
+
+#[test]
 fn invalid_world_rejected_before_allocating() {
     let (cfg, mut s) = tiny();
     s.reset_window = 0;
@@ -205,4 +303,46 @@ fn invalid_world_rejected_before_allocating() {
     s.resilient_bps = 1000;
     s.shocks[0].tick = cfg.ticks;
     assert!(DividendWorld::new(&cfg, &s, 7).is_err());
+}
+
+/// Measure generation only, including cohort sums and rotating the read cache.
+/// No account locks, matching, signal noise for empty positions, or reporting.
+#[test]
+#[ignore = "standalone release timing only"]
+fn panel_cost() {
+    use std::time::Instant;
+    let (mut cfg, s) = load(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scenarios/dividend-lab.toml")
+            .as_path(),
+    )
+    .unwrap();
+    for n in [4000, 10000] {
+        for g in &mut cfg.bots {
+            if g.bot == "learner" {
+                g.count = if g.params["memory"] == 45.0 {
+                    n / 2
+                } else {
+                    n / 4
+                };
+            }
+        }
+        let world = DividendWorld::new(&cfg, &s, cfg.seed).unwrap();
+        let mut previous = None;
+        for _ in 0..3 {
+            let start = Instant::now();
+            let mut checksum = 0_i64;
+            for tick in 0..cfg.ticks {
+                let frame = world.frame(tick);
+                std::hint::black_box(&frame.rows);
+                checksum += frame.totals[0].realized;
+            }
+            let elapsed = start.elapsed().as_secs_f64();
+            println!(
+                "earners={n} ticks={} seed={} elapsed={elapsed:.6}s checksum={checksum}",
+                cfg.ticks, cfg.seed
+            );
+            assert_eq!(*previous.get_or_insert(checksum), checksum);
+        }
+    }
 }

@@ -13,12 +13,13 @@ button[aria-pressed=true]{background:#143e42;color:white;border-color:#143e42}bu
 #readout{font:14px/1.8 ui-monospace,Consolas,monospace;min-height:28px;background:#f1f5f3;padding:5px 10px;border-radius:4px}
 canvas{width:100%;height:526px;display:block;touch-action:pan-y;cursor:crosshair}footer{margin:17px 0}h2{font-size:20px;margin-top:24px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.grid div{padding:15px;background:#e7eeeb;border-radius:8px}.grid b{font-size:24px;display:block}
+.summary{overflow:auto;padding:12px 0 0}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{padding:8px 12px;border-bottom:1px solid #d9dfda;text-align:right}th{color:#345762;background:#e7eeeb}th:first-child,td:first-child{text-align:left}#longColors button[aria-pressed=true]{background:#fff;color:inherit;border-color:#73908b}#longColors button[aria-pressed=false]{text-decoration:line-through;opacity:.62}
 @media(max-width:720px){.panel{padding:8px}.grid{grid-template-columns:1fr}.legend{font-size:12px}button{padding:5px 9px}#readout{min-height:60px}}
 </style>
 <main>
 <header><small>LLM-BOT-MARKET　/　股票研究　01</small>
 <h1>分红转负，谁还在接盘？</h1>
-<p>4,000 名学习者和 4 名零分红交易者共用一张订单簿。切换股票，比较同一条私人收益路径下，冲击同步发生、分批发生或取消时的真实成交。</p></header>
+<p>4,000 名学习者和 4 名零分红交易者在十只股票上逐股连续竞价。切换股票，比较同一组个人随机数下，冲击同步发生、分批发生或取消时的真实成交。</p></header>
 <nav id="stocks" aria-label="股票"></nav>
 <section class="panel">
 <div id="topic"></div>
@@ -33,9 +34,13 @@ canvas{width:100%;height:526px;display:block;touch-action:pan-y;cursor:crosshair
 <canvas id="chart" tabindex="0" aria-label="成交蜡烛图、成交量与正收益人数比例。可左右键移动十字线。"></canvas>
 <small id="guide"></small>
 </section>
-<h2>冲击发生后的前 100 tick</h2><p>固定 S1、种子 73101，比较 tick 499 和 599 的收盘价。主组先变组净卖出 28,635 股，后变组净买入 23,986 股。同步组的后变账户也在卖出。</p>
-<div class="grid"><div>分批冲击<b>−1.16%</b>30% 先变，60% 延后</div><div>同步冲击<b>−7.36%</b>90% 当期变化</div><div>取消公共冲击<b>+0.17%</b>私人中心仍然随机变化</div></div>
-<footer>数据来自 seed 73101 的单线程对照。每根蜡烛汇总五个发起方个人 tick，开收按该股票的撮合先后。价格单位为元，量为单边股数。空窗留白。虚线为该股票事件开始时刻。认知曲线是独立审计的采样值，主组账户和成交结果已按文件核对。控制组改变了整个市场的冲击方式，跨股资金流也会变化。所有股票均为模拟资产。</footer>
+<h2>冲击发生后的前 100 tick</h2><p>固定 S1、种子 73101，比较 tick 499 和 599 的收盘价。主组先变组持仓变化 __EARLY__ 股，后变组 __LATE__ 股。所有组都用真实成交，空窗不补价。</p>
+<div class="grid"><div>分批冲击<b>__BASE__</b>30% 先变，60% 延后</div><div>同步冲击<b>__INSTANT__</b>90% 当期变化</div><div>取消公共冲击<b>__QUIET__</b>私人中心仍然随机变化</div></div>
+<section id="long" hidden><h2>S6 长局压力测试</h2><p>1150 起分红持续恶化。比较持仓约束、估值门槛和正收益保护名额轮换。轮换组从 2000 起每两 tick 换一人。上图取每 100 tick 末根五 tick K 线收盘，末根无成交留白。下图为该段成交股数。点击图例可以隐藏曲线。</p>
+<div id="longColors" class="legend"></div><div class="panel"><canvas id="pressure" style="height:380px;cursor:default" aria-label="S6 价格和成交量对照"></canvas></div>
+<div class="summary"><table><thead><tr><th>S6 规则</th><th>终局标记价</th><th>末段换手</th><th>有成交窗口</th><th>窗内有价差</th><th>前 400 户持股</th></tr></thead><tbody id="pressureTable"></tbody></table></div>
+<small>表格取种子 73101–73103 的均值。末段为 7500–9999，共 500 个五 tick 窗口。窗内有价差指最高、最低成交价不同。前 400 户按最终持股排序。每股最低报价为 0.01 元。</small></section>
+<footer>曲线来自种子 73101 的单线程对照。每根蜡烛汇总五个发起方个人 tick，开收按该股票的撮合先后。价格单位为元，量为单边股数。空窗留白。虚线为该股票的事件节点。认知曲线是独立审计的采样值，主组账户和成交结果已按文件核对。对照组改变了整个市场的冲击方式，跨股资金流也会变化。所有股票均为模拟资产。</footer>
 </main>
 <script>
 const {charts,learning}=__DATA__;
@@ -92,12 +97,48 @@ function draw(){
  const i=hover<A||hover>=B?B-1:hover,[o,h,l,c,v,p]=rows[i];
  if(hover>=A&&hover<B)line(x(i),28,x(i),491,'#243d49');
  const fmt=p=>p==null?'—':(p/100).toFixed(2);
- $('readout').textContent='tick '+(5*i)+'–'+(5*i+4)+'　开 '+fmt(o)+'　高 '+fmt(h)+'　低 '+fmt(l)+'　收 '+fmt(c)+'　量 '+v+(cmp?'　对照收 '+fmt(cmp[i]):'')+'　全体正中心 '+(p/10).toFixed(1)+'%';
+ const snap=trace?.findLast(r=>r[0]<=5*i+4);
+ $('readout').textContent='tick '+(5*i)+'–'+(5*i+4)+'　开 '+fmt(o)+'　高 '+fmt(h)+'　低 '+fmt(l)+'　收 '+fmt(c)+'　量 '+v+(cmp?'　对照收 '+fmt(cmp[i]):'')+(snap?'　所选组 @'+snap[0]+'　实际正中心 '+(100*snap[1]).toFixed(1)+'%　估计为正 '+(100*snap[2]).toFixed(1)+'%':'　全体正中心 '+(p/10).toFixed(1)+'%')+'　全体当期样本为正 '+(rows[i][6]/10).toFixed(1)+'%';
 }
 canvas.onpointermove=e=>{hover=Math.max(A,Math.min(B-1,A+Math.floor((e.clientX-canvas.getBoundingClientRect().left-L)*(B-A)/W)));draw()};
 canvas.onpointerleave=()=>{hover=-1;draw()};
 canvas.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();hover=Math.max(A,Math.min(B-1,(hover<0?B-1:hover)+(e.key==='ArrowLeft'?-1:1)));draw()}};
 for(const id of ['range','mode','group'])$(id).onchange=()=>{hover=-1;draw()};
 window.addEventListener('resize',draw);draw();
+if(charts.long) {
+ $('long').hidden=false;
+ const styles={base:['初始股数限制','#c95242'],capital:['按资金限仓','#19587a'],yield:['按价格要求收益','#d68b24'],combined:['两项同时启用','#008574'],rotate:['两项同时启用＋轮换','#8550b3'],'rotate-base':['初始股数限制＋轮换','#7b6851']};
+ const hiddenSeries=new Set();
+ for(const key of Object.keys(charts.long)){
+  const item=document.createElement('button'),dash=document.createElement('i');
+  item.setAttribute('aria-pressed','true');
+  item.onclick=()=>{if(hiddenSeries.has(key))hiddenSeries.delete(key);else hiddenSeries.add(key);item.setAttribute('aria-pressed',String(!hiddenSeries.has(key)));pressure()};
+  dash.style.background=styles[key][1];item.append(dash,styles[key][0]);$('longColors').append(item);
+  const r=charts.pressureStats[key], row=document.createElement('tr');
+  for(const value of [styles[key][0],(r.mark_cents/100).toFixed(2)+' 元',r.late_turnover.toFixed(3)+' 倍',r.late_active_bars.toFixed(1),r.late_varying_bars.toFixed(1),r.top_positions_pct.toFixed(1)+'%']){
+   const cell=document.createElement('td');cell.textContent=value;row.append(cell)
+  }
+  $('pressureTable').append(row)
+ }
+ function pressure(){
+  const el=$('pressure'),w=el.clientWidth,d=window.devicePixelRatio||1,g=el.getContext('2d');
+  el.width=w*d;el.height=380*d;g.setTransform(d,0,0,d,0,0);g.font='12px system-ui';
+  const xx=t=>55+(w-75)*t/10000;
+  for(let j=1;j<=2;j++){
+   const max=Math.max(1,...Object.values(charts.long).flatMap(arr=>arr.map(r=>r[j]||0)));
+   const yy=v=>j*180-14-138*v/max;
+   g.fillStyle='#536c75';g.textAlign='left';g.fillText(j===1?'元':'股',55,yy(max)-10);
+   g.textAlign='right';
+   for(let n=0;n<=4;n++){let a=n*max/4;g.fillText(j===1?(a/100).toFixed(2):Math.round(a),48,yy(a)+4);g.fillStyle='#dce6e3';g.fillRect(55,yy(a),w-75,1);g.fillStyle='#536c75'}
+   for(const [k,rows] of Object.entries(charts.long)){
+    if(hiddenSeries.has(k))continue;
+    g.beginPath();g.strokeStyle=styles[k][1];g.lineWidth=1.8;let move=true;
+    for(const r of rows){if(r[j]==null){move=true;continue}if(move)g.moveTo(xx(r[0]),yy(r[j]));else g.lineTo(xx(r[0]),yy(r[j]));move=false}g.stroke()
+   }
+  }
+  g.textAlign='center';for(let t=0;t<=10000;t+=2000)g.fillText(t,xx(t),370)
+ }
+ window.addEventListener('resize',pressure);pressure();
+}
 </script>
 </html>

@@ -60,6 +60,9 @@ pub struct StockMarket {
     bid_depth: Vec<Level>,
     ask_depth: Vec<Level>,
     pub tape: Vec<TapeEntry>,
+    // Only the private-dividend runner opts into summarizing old entries.
+    // Owned by the book so matching order is preserved without another lock.
+    pub(crate) dividend_archive: Option<Box<crate::dividend_lab::TradeArchive>>,
     pub last: Price,
     buckets: Vec<MarkBucket>,
     latest_tick: Tick,
@@ -85,6 +88,7 @@ impl StockMarket {
             bid_depth: Vec::new(),
             ask_depth: Vec::new(),
             tape: Vec::new(),
+            dividend_archive: None,
             last: initial_price,
             buckets: vec![
                 MarkBucket {
@@ -105,6 +109,16 @@ impl StockMarket {
         let mut book = Self::new(initial_price, mark_window);
         book.range_depth = Some(Box::default());
         book
+    }
+
+    /// Each account cursor counts all published trades including archived ones.
+    pub(crate) fn unseen_trades(&self, seen: &mut usize, limit: usize) -> &[TapeEntry] {
+        let offset = self.dividend_archive.as_ref().map_or(0, |a| a.count);
+        let start = seen
+            .saturating_sub(offset)
+            .max(self.tape.len().saturating_sub(limit));
+        *seen = offset + self.tape.len();
+        &self.tape[start..]
     }
 
     /// All levels and levels at least as competitive as the threshold.

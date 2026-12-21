@@ -15,6 +15,26 @@ struct Belief {
     mean: f64,
     anchor: f64,
     initial: Qty,
+    opening: Price,
+}
+
+impl Belief {
+    fn target(&self, equity: i64, mark: Price, stocks: usize, capital: bool) -> f64 {
+        if capital {
+            // Equal-weight half the portfolio. A fall in price allows a larger
+            // position without increasing exposure as a share of net worth.
+            (equity.max(0) as f64 / (2 * stocks) as f64 / mark as f64).max(1.)
+        } else {
+            self.initial as f64
+        }
+    }
+    fn limit(&self, equity: i64, bid: Price, stocks: usize, capital: bool) -> Qty {
+        if capital {
+            (equity.max(0) as i128 * 2 / stocks as i128 / i128::from(bid)) as Qty
+        } else {
+            4 * self.initial
+        }
+    }
 }
 
 struct Learner {
@@ -28,6 +48,8 @@ struct Learner {
     fee: i64,
     min_fee: i64,
     scale: f64,
+    capital: bool,
+    yield_hurdle: bool,
 }
 
 impl Learner {
@@ -43,6 +65,7 @@ impl Learner {
                 mean: hurdle,
                 anchor: stock.initial_price as f64,
                 initial: q.max(1),
+                opening: stock.initial_price,
             })
             .collect();
         Self {
@@ -56,6 +79,8 @@ impl Learner {
             scale: s.rules.dividend_scale as f64,
             fee: s.rules.trade_fee_bps,
             min_fee: s.rules.min_fee_per_share,
+            capital: s.param("value_inventory", 0.) == 1.,
+            yield_hurdle: s.param("yield_hurdle", 0.) == 1.,
         }
     }
 }
@@ -80,9 +105,15 @@ impl Bot for Learner {
         let q = o.account.shares[s];
         // A forecast of resale plus privately estimated carry, less a charge for
         // concentration. No order is guaranteed a counterparty at that value.
-        let inventory = q as f64 / b.initial as f64 - 1.0;
-        let fair = b.anchor * (1.0 - inventory * 0.028)
-            + (b.mean - self.hurdle) * self.horizon / self.scale;
+        let inventory =
+            q as f64 / b.target(o.account.equity, book.mark, self.assets.len(), self.capital) - 1.0;
+        let hurdle = if self.yield_hurdle {
+            self.hurdle * b.anchor / b.opening as f64
+        } else {
+            self.hurdle
+        };
+        let fair =
+            b.anchor * (1.0 - inventory * 0.028) + (b.mean - hurdle) * self.horizon / self.scale;
         let edge = fair - book.mark as f64;
         let old = o.open_orders.iter().find(|ord| ord.stock == s);
         let mut actions = Vec::new();
@@ -112,7 +143,8 @@ impl Bot for Learner {
                 .filter(|ord| ord.side == Side::Buy)
                 .map_or(0, |ord| reserve(ord.price) * ord.remaining);
             let afford = (o.account.buying_power + release) / reserve(p);
-            replace(Side::Buy, p, self.lot.min(afford).min(4 * b.initial - q));
+            let limit = b.limit(o.account.equity, p, self.assets.len(), self.capital);
+            replace(Side::Buy, p, self.lot.min(afford).min(limit - q));
         } else if edge < -tolerance && q > 0 {
             let p = ((fair + 1.).ceil() as Price)
                 .max(book.mark - cap)
@@ -129,8 +161,8 @@ impl Bot for Learner {
 }
 
 /// The control and informed seats use the same budget, clock and execution.
-/// The sole extra input is the current cross-sectional mean center. No access
-/// to which holders actually have cash, shares or outstanding orders.
+/// The extra input is a cross-sectional mean of current centers or realized
+/// samples. No access to who has cash, shares or outstanding orders.
 struct Trader {
     initial: Vec<Qty>,
     fast: Vec<f64>,
@@ -141,6 +173,7 @@ struct Trader {
     fee: i64,
     min_fee: i64,
     max_actions: usize,
+    use_samples: bool,
 }
 
 impl Trader {
@@ -161,6 +194,7 @@ impl Trader {
             fee: s.rules.trade_fee_bps,
             min_fee: s.rules.min_fee_per_share,
             max_actions: s.rules.max_actions_per_tick,
+            use_samples: s.param("use_samples", 0.) == 1.,
         }
     }
     fn decide(&mut self, o: &Observation, panel: Option<DividendPanel<'_>>) -> Vec<Action> {
@@ -170,14 +204,20 @@ impl Trader {
             self.fast[i] += (b.mark as f64 - self.fast[i]) / 8.;
             self.slow[i] += (b.mark as f64 - self.slow[i]) / 64.;
             if let Some(p) = &panel {
-                let center = p.totals[i].centers as f64 / p.earners as f64;
+                let totals = &p.totals[i];
+                let sum = if self.use_samples {
+                    totals.realized
+                } else {
+                    totals.centers
+                };
+                let signal = sum as f64 / p.earners as f64;
                 if o.tick == 0 {
-                    self.normal[i] = center;
+                    self.normal[i] = signal;
                 }
                 if i == s {
-                    surprise = (center - self.normal[i]) / self.scale;
+                    surprise = (signal - self.normal[i]) / self.scale;
                 }
-                self.normal[i] += (center - self.normal[i]) / 120.;
+                self.normal[i] += (signal - self.normal[i]) / 120.;
             }
         }
         let wind_down = o.ticks_total - o.tick <= 120;
@@ -242,4 +282,23 @@ impl Bot for Trader {
     fn on_dividend_panel(&mut self, o: &Observation, panel: DividendPanel<'_>) -> Vec<Action> {
         self.decide(o, Some(panel))
     }
+}
+
+#[test]
+fn value_budget_matches_opening_then_follows_capital_and_bid_price() {
+    let b = Belief {
+        mean: 25.,
+        anchor: 1200.,
+        initial: 100,
+        opening: 1200,
+    };
+    for enabled in [false, true] {
+        assert_eq!(b.target(2_400_000, 1200, 10, enabled), 100.);
+        assert_eq!(b.limit(2_400_000, 1200, 10, enabled), 400);
+    }
+    assert_eq!(b.limit(2_400_000, 120, 10, false), 400);
+    assert_eq!(b.limit(2_400_000, 120, 10, true), 4000);
+    assert_eq!(b.target(2_400_000, 120, 10, true), 1000.);
+    assert_eq!(b.limit(1_200_000, 120, 10, true), 2000);
+    assert_eq!(b.limit(-1, 1, 10, true), 0);
 }

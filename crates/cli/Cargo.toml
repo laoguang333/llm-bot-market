@@ -1,5 +1,6 @@
 [package]
 name = "cli"
+default-run = "llm-market"
 edition.workspace = true
 version.workspace = true
 

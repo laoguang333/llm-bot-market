@@ -1,6 +1,7 @@
-//! Post-run evidence. Never hold market locks or reconstruct the buy-and-hold
-//! alternative while a match is executing.
+//! Aggregate trades in stock-local match order. The passive comparison and all
+//! file I/O happen only after the run has settled.
 use super::*;
+use crate::book::{StockMarket, TapeEntry};
 use crate::engine::{RunOutput, Shared};
 use bot_api::Side;
 use serde_json::{json, Value};
@@ -8,7 +9,7 @@ use std::io::{BufWriter, Write};
 
 const BAR: Tick = 5;
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 struct Bar {
     end: Tick,
     open: Option<i64>,
@@ -17,7 +18,7 @@ struct Bar {
     close: Option<i64>,
     trades: usize,
     volume: i64,
-    turnover_cents: i64,
+    turnover_cents: i128,
     net_early: i64,
     net_late: i64,
     net_resilient: i64,
@@ -27,6 +28,155 @@ struct Bar {
     positive_fraction: f64,
     mean_sample: f64,
     positive_sample_fraction: f64,
+}
+
+const CHUNK: usize = 1024;
+
+/// Accumulators have one slot per bar. An asynchronous taker can still update
+/// an earlier bar, so a newer personal tick must not prematurely close a bar.
+#[derive(Clone)]
+pub(crate) struct TradeArchive {
+    pub(crate) count: usize,
+    last: Option<Tick>,
+    late_at: Tick,
+    late_volume: i64,
+    bars: Vec<Bar>,
+}
+
+impl TradeArchive {
+    fn new(ticks: Tick) -> Self {
+        Self {
+            count: 0,
+            last: None,
+            late_at: ticks * 3 / 4,
+            late_volume: 0,
+            bars: (0..ticks.div_ceil(BAR))
+                .map(|i| Bar {
+                    end: ((i + 1) * BAR).min(ticks) - 1,
+                    ..Default::default()
+                })
+                .collect(),
+        }
+    }
+
+    fn add(&mut self, w: &DividendWorld, s: usize, batch: &[TapeEntry]) {
+        self.count += batch.len();
+        for fill in batch {
+            self.last = Some(self.last.unwrap_or(0).max(fill.tick));
+            if fill.tick >= self.late_at {
+                self.late_volume += fill.qty;
+            }
+            let b = &mut self.bars[(fill.tick / BAR) as usize];
+            b.open.get_or_insert(fill.price);
+            b.close = Some(fill.price);
+            b.low = Some(b.low.map_or(fill.price, |v| v.min(fill.price)));
+            b.high = Some(b.high.map_or(fill.price, |v| v.max(fill.price)));
+            b.trades += 1;
+            b.volume += fill.qty;
+            b.turnover_cents += i128::from(fill.qty) * i128::from(fill.price);
+            let sign = if fill.aggressor == Side::Buy { 1 } else { -1 };
+            for (a, direction) in [(fill.taker as usize, sign), (fill.maker as usize, -sign)] {
+                let net = match w.roles[a] {
+                    Role::Oracle => &mut b.net_oracle,
+                    Role::Chart => &mut b.net_chart,
+                    Role::Earner => match w.contracts[a * w.width + s].cohort {
+                        EARLY => &mut b.net_early,
+                        LATE => &mut b.net_late,
+                        _ => &mut b.net_resilient,
+                    },
+                };
+                *net += direction * fill.qty;
+            }
+        }
+    }
+}
+
+pub fn enable_compaction(shared: &mut Shared<'_>) -> Result<()> {
+    ensure!(shared.dividends.is_some(), "not a private market");
+    for market in &mut shared.markets {
+        let m = market.get_mut();
+        ensure!(
+            m.tape.is_empty() && m.dividend_archive.is_none(),
+            "enable compaction once before running"
+        );
+        m.dividend_archive = Some(Box::new(TradeArchive::new(shared.cfg.ticks)));
+    }
+    Ok(())
+}
+
+impl DividendWorld {
+    pub(crate) fn compact(&self, stock: usize, m: &mut StockMarket, keep: usize) {
+        let old = m.tape.len().saturating_sub(keep);
+        if old >= CHUNK {
+            m.dividend_archive
+                .as_mut()
+                .unwrap()
+                .add(self, stock, &m.tape[..old]);
+            m.tape.copy_within(old.., 0);
+            m.tape.truncate(keep);
+        }
+    }
+}
+
+#[cfg(test)]
+fn compare_compaction_with_full_history(keep: usize) {
+    let (cfg, s) = super::tests::tiny();
+    let w = DividendWorld::new(&cfg, &s, 177).unwrap();
+    let mut m = StockMarket::new(1200, 20);
+    m.dividend_archive = Some(Box::new(TradeArchive::new(cfg.ticks)));
+    let mut raw = Vec::new();
+    let mut cursors = [0; 3];
+    let mut prev = [0; 3];
+    for i in 0..(CHUNK * 6 + 29) {
+        let fill = TapeEntry {
+            // Repeated out-of-tick-order fills stress opens, closes and the exact
+            // last-quarter boundary, which can be in the middle of a bar.
+            tick: ((i * 13 + 5) % cfg.ticks as usize) as Tick,
+            price: i as i64 + 1,
+            qty: (i % 9 + 1) as i64,
+            aggressor: if i % 2 == 0 { Side::Buy } else { Side::Sell },
+            taker: (i % 34) as u32,
+            maker: ((i + 7) % 34) as u32,
+        };
+        raw.push(fill);
+        m.tape.push(fill);
+        if i % 13 == 0 {
+            w.compact(0, &mut m, keep);
+        }
+        for (j, stride) in [1, 7, 2201].into_iter().enumerate() {
+            if i % stride != 0 {
+                continue;
+            }
+            let expected = &raw[prev[j].max(raw.len().saturating_sub(keep))..];
+            let got = m.unseen_trades(&mut cursors[j], keep);
+            assert_eq!(expected.len(), got.len());
+            assert!(expected.iter().zip(got).all(|(a, b)| a.price == b.price));
+            prev[j] = raw.len();
+            assert_eq!(cursors[j], raw.len());
+            assert!(m.unseen_trades(&mut cursors[j], keep).is_empty());
+        }
+    }
+    w.compact(0, &mut m, keep);
+    let mut compacted = m.dividend_archive.take().unwrap();
+    assert!(compacted.count >= CHUNK * 4);
+    assert!(m.tape.len() < CHUNK + keep);
+    compacted.add(&w, 0, &m.tape);
+    let mut full = TradeArchive::new(cfg.ticks);
+    full.add(&w, 0, &raw);
+    assert_eq!(compacted.count, full.count);
+    assert_eq!(compacted.last, full.last);
+    assert_eq!(compacted.late_volume, full.late_volume);
+    assert_eq!(
+        serde_json::to_vec(&compacted.bars).unwrap(),
+        serde_json::to_vec(&full.bars).unwrap()
+    );
+}
+
+#[test]
+fn compacted_tape_preserves_every_public_cursor_and_bar() {
+    for keep in [0, 1, 8, 1123] {
+        compare_compaction_with_full_history(keep);
+    }
 }
 
 #[derive(Default, Serialize)]
@@ -54,16 +204,25 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
     let n = shared.n_accounts();
     let stocks = &cfg.stocks;
     let names: Vec<_> = stocks.iter().map(|s| &s.name).collect();
-    let mut bars: Vec<Vec<Bar>> = (0..w.width)
-        .map(|_| {
-            (0..cfg.ticks.div_ceil(BAR))
-                .map(|i| Bar {
-                    end: ((i + 1) * BAR).min(cfg.ticks) - 1,
-                    ..Default::default()
-                })
-                .collect()
-        })
-        .collect();
+    let mut history = Vec::with_capacity(w.width);
+    let mut bars = Vec::with_capacity(w.width);
+    let mut tape_capacity_bytes = 0;
+    let mut retained = 0;
+    let mut archived = 0;
+    for (s, market) in shared.markets.iter().enumerate() {
+        let m = market.read();
+        let mut h = m
+            .dividend_archive
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| TradeArchive::new(cfg.ticks));
+        archived += h.count;
+        retained += m.tape.len();
+        tape_capacity_bytes += m.tape.capacity() * std::mem::size_of::<TapeEntry>();
+        h.add(w, s, &m.tape);
+        bars.push(std::mem::take(&mut h.bars));
+        history.push(h);
+    }
     let mut hold = vec![0_i64; n];
     let initial: Vec<_> = shared
         .accounts
@@ -107,33 +266,8 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
     let opening: Vec<_> = stocks.iter().map(|s| s.initial_price).collect();
     let mut metrics = Vec::new();
     let samples = shared.book_samples.lock();
-    let mut trades = 0;
-    for (s, market) in shared.markets.iter().enumerate() {
-        let m = market.read();
-        trades += m.tape.len();
-        for fill in &m.tape {
-            let b = &mut bars[s][(fill.tick / BAR) as usize];
-            b.open.get_or_insert(fill.price);
-            b.close = Some(fill.price);
-            b.low = Some(b.low.map_or(fill.price, |v| v.min(fill.price)));
-            b.high = Some(b.high.map_or(fill.price, |v| v.max(fill.price)));
-            b.trades += 1;
-            b.volume += fill.qty;
-            b.turnover_cents += fill.qty * fill.price;
-            let sign = if fill.aggressor == Side::Buy { 1 } else { -1 };
-            for (a, direction) in [(fill.taker as usize, sign), (fill.maker as usize, -sign)] {
-                let net = match w.roles[a] {
-                    Role::Oracle => &mut b.net_oracle,
-                    Role::Chart => &mut b.net_chart,
-                    Role::Earner => match w.contracts[a * w.width + s].cohort {
-                        EARLY => &mut b.net_early,
-                        LATE => &mut b.net_late,
-                        _ => &mut b.net_resilient,
-                    },
-                };
-                *net += direction * fill.qty;
-            }
-        }
+    let trades = archived + retained;
+    for (s, h) in history.iter().enumerate() {
         let series = &bars[s];
         let float = shared.initial_shares[s];
         let mut gap = 0;
@@ -154,15 +288,14 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
             .iter()
             .filter_map(|x| Some((x.ask? - x.bid?, x.ask_shares.min(x.bid_shares))))
             .collect();
-        let late = cfg.ticks * 3 / 4;
         metrics.push(json!({
             "stock":names[s],"initial_shares":float,"mark":marks[s],
-            "min_positive":min_positive[s],"trades":m.tape.len(),
-            "last_trade_tick":m.tape.iter().map(|x|x.tick).max(),
+            "min_positive":min_positive[s],"trades":h.count,
+            "last_trade_tick":h.last,
             "active_bars":series.iter().filter(|b|b.trades>0).count(),
             "longest_empty_bars":longest,
             "turnover":series.iter().map(|b|b.volume).sum::<i64>() as f64/float as f64,
-            "last_quarter_turnover":m.tape.iter().filter(|x|x.tick>=late).map(|x|x.qty).sum::<i64>() as f64/float as f64,
+            "last_quarter_turnover":h.late_volume as f64/float as f64,
             "book_samples":books.len(),"two_sided":depth.len(),
             "mean_spread_cents":(!depth.is_empty()).then(||depth.iter().map(|p|p.0).sum::<i64>() as f64/depth.len() as f64),
             "mean_thinner_depth":(!depth.is_empty()).then(||depth.iter().map(|p|p.1).sum::<i64>() as f64/depth.len() as f64),
@@ -244,6 +377,9 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
         "audits":shared.audits.load(Ordering::Relaxed),"audited_account_ticks":audit_rows,
         "treasury": shared.treasury.load(Ordering::Relaxed),"scale":w.scale,"settings":w.settings,
         "sample_capacity_bytes":w.frames.len()*w.width*n*std::mem::size_of::<DividendSample>(),
+        "archived_trades":archived,
+        "tape_used_bytes":retained*std::mem::size_of::<TapeEntry>(),
+        "tape_capacity_bytes":tape_capacity_bytes,
         "groups":groups,"stocks":metrics,"seats":seats}),
     )
 }

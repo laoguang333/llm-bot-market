@@ -5,7 +5,8 @@ mod learning;
 pub use learning::LearningAudit;
 #[cfg(test)]
 mod tests;
-pub use evidence::report;
+pub(crate) use evidence::TradeArchive;
+pub use evidence::{enable_compaction, report};
 
 use crate::{account::Account, config::Config};
 use anyhow::{ensure, Context, Result};
@@ -19,16 +20,10 @@ use std::{
     sync::atomic::{AtomicI64, Ordering},
 };
 
-/// A separate loader keeps the ordinary CLI from silently running this market
-/// with a public dividend calendar or applying its terminal scoring rules.
+/// Use the same schema and scenario validation as the workspace.
 pub fn load(path: &Path) -> Result<(Config, Settings)> {
-    let mut root: toml::Table = toml::from_str(&std::fs::read_to_string(path)?)?;
-    let settings = root
-        .remove("dividend_lab")
-        .context("missing [dividend_lab]")?
-        .try_into()?;
-    let cfg: Config = toml::Value::Table(root).try_into()?;
-    cfg.validate()?;
+    let cfg = Config::load(path)?;
+    let settings = cfg.dividend_lab.clone().context("missing [dividend_lab]")?;
     Ok((cfg, settings))
 }
 
@@ -46,8 +41,39 @@ pub struct Settings {
     pub resilient_bps: u32,
     pub resilient_floor: i32,
     pub early_bps: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<Rotation>,
     #[serde(default)]
     pub shocks: Vec<Shock>,
+}
+
+/// Gradually transfer protected status along the original shuffled order.
+/// No changes to keys, personal shocks, or other stocks.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rotation {
+    pub stock: String,
+    pub start: Tick,
+    pub replace_ticks: Tick,
+}
+
+struct RotationPlan {
+    stock: usize,
+    start: Tick,
+    replace_ticks: Tick,
+    protected: usize,
+    ranks: Vec<usize>,
+}
+
+impl RotationPlan {
+    fn shift(&self, tick: Tick, n: usize) -> usize {
+        let elapsed = u64::from((tick + 1).saturating_sub(self.start));
+        ((elapsed * self.protected as u64 / u64::from(self.replace_ticks)) % n as u64) as usize
+    }
+
+    fn protected(&self, account: usize, shift: usize, n: usize) -> bool {
+        (self.ranks[account] + n - shift) % n < self.protected
+    }
 }
 
 /// Starting at tick, early holders change immediately. The late cohort
@@ -173,11 +199,23 @@ pub(crate) struct DividendWorld {
     contracts: Vec<Contract>,
     paths: Vec<[i32; 3]>,
     earners: usize,
+    rotation: Option<RotationPlan>,
     frames: Vec<RwLock<Frame>>,
 }
 
-impl DividendWorld {
-    pub(crate) fn new(cfg: &Config, s: &Settings, seed: u64) -> Result<Self> {
+struct Layout {
+    paths: Vec<[i32; 3]>,
+    roles: Vec<Role>,
+    ids: Vec<usize>,
+    slots: usize,
+}
+
+impl Settings {
+    pub(crate) fn validate(&self, cfg: &Config) -> Result<()> {
+        self.layout(cfg).map(|_| ())
+    }
+    fn layout(&self, cfg: &Config) -> Result<Layout> {
+        let s = self;
         let width = cfg.stocks.len();
         let news = &cfg.world.news;
         ensure!(cfg.market.tick_size == 1 && cfg.margin.max_leverage == 1.0
@@ -231,9 +269,13 @@ impl DividendWorld {
                         value.fract() == 0.0 && (1.0..=100_000.0).contains(&value)
                     }
                     (Role::Earner, "hurdle") => value.abs() <= 1_000_000.0,
+                    (Role::Earner, "yield_hurdle" | "value_inventory") => {
+                        value == 0. || value == 1.
+                    }
                     (Role::Chart | Role::Oracle, "offset") => {
                         value.fract() == 0.0 && (0.0..width as f64).contains(&value)
                     }
+                    (Role::Oracle, "use_samples") => value == 0. || value == 1.,
                     _ => false,
                 };
                 ensure!(valid, "invalid {} parameter {name}", group.bot);
@@ -249,7 +291,7 @@ impl DividendWorld {
                     * group.count as i64;
             }
         }
-        let mut ids: Vec<usize> = (0..roles.len())
+        let ids: Vec<usize> = (0..roles.len())
             .filter(|&a| roles[a] == Role::Earner)
             .collect();
         let earners = ids.len();
@@ -296,6 +338,17 @@ impl DividendWorld {
                 }
             }
         }
+        if let Some(r) = &s.rotation {
+            let stock = cfg.stock_index(&r.stock)?;
+            ensure!(
+                r.start > 0 && r.start < cfg.ticks && r.replace_ticks > 0
+                    && (r.start..cfg.ticks).all(|t| {
+                        let path = paths[t as usize * width + stock];
+                        path[EARLY] == path[LATE]
+                    }),
+                "rotation requires positive duration and coincident early and late paths from its start"
+            );
+        }
         let peak = paths
             .iter()
             .flatten()
@@ -320,12 +373,49 @@ impl DividendWorld {
                     < i128::from(i64::MAX) / 4,
             "unsafe payment or account bounds"
         );
+        Ok(Layout {
+            paths,
+            roles,
+            ids,
+            slots,
+        })
+    }
+}
+
+impl DividendWorld {
+    pub(crate) fn new(cfg: &Config, s: &Settings, seed: u64) -> Result<Self> {
+        let Layout {
+            paths,
+            roles,
+            mut ids,
+            slots,
+        } = s.layout(cfg)?;
+        let width = cfg.stocks.len();
+        let earners = ids.len();
         let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0x521c_b1d8_fcaa_1023);
         let mut contracts = vec![Contract::default(); width * roles.len()];
         let resilient = (earners * s.resilient_bps as usize).div_ceil(10_000);
         let early = earners * s.early_bps as usize / 10_000;
+        let mut rotation = None;
         for stock in 0..width {
             ids.shuffle(&mut rng);
+            if let Some(r) = s
+                .rotation
+                .as_ref()
+                .filter(|r| r.stock == cfg.stocks[stock].name)
+            {
+                let mut ranks = vec![0; roles.len()];
+                for (rank, &a) in ids.iter().enumerate() {
+                    ranks[a] = rank;
+                }
+                rotation = Some(RotationPlan {
+                    stock,
+                    start: r.start,
+                    replace_ticks: r.replace_ticks,
+                    protected: resilient,
+                    ranks,
+                });
+            }
             for (rank, &a) in ids.iter().enumerate() {
                 let cohort = if rank < resilient {
                     RESILIENT
@@ -360,6 +450,7 @@ impl DividendWorld {
             contracts,
             paths,
             earners,
+            rotation,
             frames,
         })
     }
@@ -387,13 +478,30 @@ impl DividendWorld {
 
     fn fill(&self, f: &mut Frame, t: Tick) {
         let path = &self.paths[t as usize * self.width..][..self.width];
+        let rotation = self
+            .rotation
+            .as_ref()
+            .filter(|r| t >= r.start)
+            .map(|r| (r, r.shift(t, self.earners)));
         f.totals.fill(DividendTotals::default());
         for (a, row) in f.rows.chunks_exact_mut(self.width).enumerate() {
             if self.roles[a] != Role::Earner {
                 continue;
             }
             for (stock, cell) in row.iter_mut().enumerate() {
-                *cell = self.sample(self.contracts[a * self.width + stock], t, path[stock]);
+                let mut contract = self.contracts[a * self.width + stock];
+                if let Some((r, shift)) = rotation {
+                    if r.stock == stock {
+                        // Early and late cash flows coincide here. Leave the original
+                        // labels intact for measuring trades of a fixed set of people.
+                        contract.cohort = if r.protected(a, shift, self.earners) {
+                            RESILIENT
+                        } else {
+                            LATE
+                        };
+                    }
+                }
+                *cell = self.sample(contract, t, path[stock]);
                 let totals = &mut f.totals[stock];
                 totals.positive += usize::from(cell.center > 0);
                 totals.centers += i64::from(cell.center);
