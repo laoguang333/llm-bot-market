@@ -1,6 +1,7 @@
 //! Strategies exclusively for the private-dividend study. No dependency on the
 //! engine, scheduled shocks, dividend groups, or latent individual paths.
 pub mod activity;
+mod paired_quotes;
 pub mod styles;
 use styles::{Profile, Proposal};
 #[cfg(test)]
@@ -60,6 +61,7 @@ pub fn timed_factory(
 #[derive(Clone, Copy)]
 struct Intent {
     window: Tick,
+    started: Tick,
     until: Tick,
     stock: usize,
     side: Side,
@@ -107,6 +109,7 @@ impl Belief {
 struct Learner {
     profile: Option<Profile>,
     max_actions: usize,
+    max_orders: usize,
     clock: Option<Clock>,
     intent: Option<Intent>,
     assets: Vec<Belief>,
@@ -143,6 +146,7 @@ impl Learner {
             clock,
             profile: None,
             max_actions: s.rules.max_actions_per_tick,
+            max_orders: s.rules.max_open_orders,
             intent: None,
             assets,
             alpha: 1.0 / s.param("memory", 40.0),
@@ -224,6 +228,28 @@ impl Learner {
         };
         let old = o.open_orders.iter().find(|ord| ord.stock == s);
         let mut actions = Vec::new();
+        if let Proposal::TakeProfit {
+            bid,
+            quantity,
+            unit_cost,
+        } = proposal
+        {
+            if let Some(order) = old {
+                actions.push(Action::Cancel {
+                    order_id: order.order_id,
+                });
+            }
+            let qty = quantity.min(self.lot).min(q);
+            actions.push(Action::Limit {
+                stock: s,
+                side: Side::Sell,
+                price: bid,
+                qty,
+                tif: Tif::Ioc,
+                cid: styles::PROFIT_TAG | unit_cost as u64,
+            });
+            return (actions, Some((Side::Sell, qty)));
+        }
         let mut desired = None;
         let mut replace = |side, p, mut qty: Qty| {
             if let Some(plan) = intent.filter(|i| i.side == side) {
@@ -336,11 +362,27 @@ impl Bot for Learner {
         };
         let proposal = if let Some(p) = &mut self.profile {
             p.update(o, &mut self.assets);
-            p.proposal(o, &self.assets, s, plan)
+            let request = p.proposal(o, &self.assets, s, plan);
+            p.stage(o, s, budget, plan, request)
         } else {
             Proposal::Original
         };
-        let (mut actions, desired) = self.quote(o, s, plan, proposal);
+        let paired_stop = matches!(proposal, Proposal::Both { .. })
+            && self.profile.as_ref().is_some_and(|p| p.switched);
+        let (mut actions, desired) = if paired_stop {
+            // Two quotes per stock may exceed the per-tick cancel budget.
+            (vec![Action::CancelAll { stock: None }], None)
+        } else if let Proposal::Both { bid, ask, band } = proposal {
+            // Paired quotes are maintained stock by stock; following a
+            // one-way target here would starve the other nine books.
+            let (actions, bidding, offering) = self.paired_quotes(o, s, bid, ask, band);
+            let stats = &mut self.profile.as_mut().unwrap().stats;
+            stats.bid_ticks += u32::from(bidding);
+            stats.ask_ticks += u32::from(offering);
+            (actions, None)
+        } else {
+            self.quote(o, s, plan, proposal)
+        };
         let repriced = plan.is_some() && actions.len() == 2;
         if let Some(p) = &mut self.profile {
             match desired {
@@ -348,7 +390,7 @@ impl Bot for Learner {
                 Some((Side::Sell, _)) => p.stats.ask_ticks += 1,
                 None => (),
             }
-            if p.switched {
+            if p.switched && !paired_stop {
                 let room = self.max_actions.saturating_sub(actions.len());
                 actions.extend(
                     o.open_orders
@@ -383,6 +425,7 @@ impl Bot for Learner {
                     if until > o.tick + 1 {
                         self.intent = Some(Intent {
                             window: budget.start,
+                            started: old.map_or(o.tick, |i| i.started),
                             until,
                             stock: s,
                             side,
@@ -532,6 +575,7 @@ impl Trader {
                 // was empty last time. No invented fills or forced liquidation.
                 self.intent = Some(Intent {
                     window,
+                    started: o.tick,
                     until,
                     stock,
                     waited,

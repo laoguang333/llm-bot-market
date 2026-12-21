@@ -1,5 +1,7 @@
 # 当一部分账户只能靠交易赚钱，股价还会照着分红走吗？
 
+**下一轮**　[固定分红下的趋势止盈与内生反转](dividend-reversals.md) · [同一起点的两条成交路径](dividend-lab/turns.html)。本页保留 `mixed` 版本的设置和结果。
+
 [打开离线成交 K 线与账本](dividend-lab/profiles.html) · [S3 分批扩散](dividend-lab/profile-s3.png) · [S8 背离](dividend-lab/profile-s8.png) · [上一轮活跃窗口](dividend-windows.md) · [第一轮分红机制](dividend-lab.md)
 
 **现在的默认局**有 4,000 名普通账户，其中 2,400 名有私人分红，分成四类。另有 1,600 名纯交易者，只看公开行情和自己的账户，也分成四类。原有两名看盘和两名全知研究席位继续独立运行，因此全市场合计 1,604 个零分红账户。40% 是本轮选的研究起点，比例可改。

@@ -1,0 +1,245 @@
+use super::*;
+use crate::dividend_lab::activity::Budget;
+use crate::news_test_support::{observation, start};
+use bot_api::{Fill, Level, Money, OpenOrder};
+
+fn profile(slot: usize) -> Profile {
+    let mut s = start();
+    s.rules.dividend_scale = 1000;
+    s.rules.trade_fee_bps = 2;
+    s.rules.min_fee_per_share = 1;
+    let mut p = Profile::new(
+        &s,
+        Assignment {
+            family: Family::Adaptive(Adaptive::default()),
+            trading_only: true,
+            slot,
+            seed: 121,
+            common_prices: false,
+            risk: true,
+        },
+    );
+    p.state[0].bias = 1;
+    p
+}
+
+fn trade(side: Side, price: Price, qty: Qty, fee: Money) -> Fill {
+    Fill {
+        order_id: 1,
+        stock: 0,
+        side,
+        price,
+        qty,
+        fee,
+        tick: 0,
+        maker: false,
+    }
+}
+
+#[test]
+fn profits_count_only_rebought_surplus_and_both_fees() {
+    let mut p = profile(0);
+    p.profit_threshold = 100;
+    let mut o = observation(0, true);
+    o.books[0].bids[0].price = 2000;
+    assert!(p.take_profit(&o, 0, 32).is_none());
+    // Selling then replacing the endowment is not a free long.
+    p.fills(&[
+        trade(Side::Sell, 1100, 4, 4),
+        trade(Side::Buy, 999, 6, 6),
+        trade(Side::Buy, 1199, 2, 2),
+    ]);
+    o.account.shares[0] = 24;
+    // Entry 1100 net. A bid of 1111 covers 1% before the selling fee only.
+    o.books[0].bids[0].price = 1111;
+    assert!(p.take_profit(&o, 0, 32).is_none());
+    o.books[0].bids[0].price = 1112;
+    assert!(matches!(
+        p.take_profit(&o, 0, 32),
+        Some(Proposal::TakeProfit {
+            quantity: 2,
+            unit_cost: 1100,
+            bid: 1112
+        })
+    ));
+    // No phantom sales or renewed halving on partial fills.
+    assert!(matches!(
+        p.take_profit(&o, 0, 32),
+        Some(Proposal::TakeProfit { quantity: 2, .. })
+    ));
+    for left in [1, 0] {
+        o.account.shares[0] -= 1;
+        p.fills(&[trade(Side::Sell, 1112, 1, 1)]);
+        if left == 1 {
+            assert!(matches!(
+                p.take_profit(&o, 0, 32),
+                Some(Proposal::TakeProfit { quantity: 1, .. })
+            ));
+        } else {
+            assert!(matches!(p.take_profit(&o, 0, 32), Some(Proposal::Wait)));
+        }
+    }
+    o.books[0].bids[0].price = 1123;
+    assert!(matches!(
+        p.take_profit(&o, 0, 32),
+        Some(Proposal::TakeProfit { quantity: 2, .. })
+    ));
+    o.books[0].bids.clear();
+    assert!(matches!(p.take_profit(&o, 0, 32), Some(Proposal::Wait)));
+    assert!(p.take_profit(&o, 0, 20).is_none()); // ordinary sell still allowed
+    p.state[0].bias = 0;
+    assert!(p.take_profit(&o, 0, 20).is_none());
+    p.state[0].bias = 1;
+    assert!(p.take_profit(&o, 0, 32).is_none());
+}
+
+#[test]
+fn partial_reentry_uses_only_the_new_excess_and_does_not_retry_below_cost() {
+    let mut p = profile(0);
+    p.profit_threshold = 100;
+    let mut o = observation(0, true);
+    // No exit on an unrelated book, even if the other book has a profit.
+    p.fills(&[trade(Side::Buy, 999, 3, 3)]);
+    o.account.shares[0] = 23;
+    o.books[0].bids[0].price = 1011;
+    p.state[1].bias = 1;
+    assert!(p.take_profit(&o, 1, 30).is_none());
+    assert!(matches!(
+        p.take_profit(&o, 0, 30),
+        Some(Proposal::TakeProfit {
+            quantity: 2,
+            unit_cost: 1000,
+            ..
+        })
+    ));
+    p.fills(&[trade(Side::Sell, 1011, 1, 1)]);
+    o.account.shares[0] = 22;
+    o.books[0].bids[0].price = 980;
+    assert!(matches!(p.take_profit(&o, 0, 30), Some(Proposal::Wait)));
+    // An ordinary exit can sell the remainder. Start the next signal with
+    // neither the previous cost nor its earlier stop on re-buying.
+    p.fills(&[trade(Side::Sell, 980, 4, 4)]);
+    o.account.shares[0] = 18;
+    p.state[0].bias = 0;
+    assert!(p.take_profit(&o, 0, 18).is_none());
+    p.fills(&[trade(Side::Buy, 799, 3, 3)]);
+    o.account.shares[0] = 21;
+    p.state[0].bias = 1;
+    assert!(matches!(
+        p.take_profit(&o, 0, 30),
+        Some(Proposal::TakeProfit {
+            quantity: 1,
+            unit_cost: 800,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn no_fill_against_self_and_no_tag_before_activation_or_during_defense() {
+    let mut p = profile(0);
+    p.adaptive.as_mut().unwrap().take_profit_from = 10;
+    let mut o = observation(9, true);
+    o.account.shares[0] = 25;
+    p.fills(&[trade(Side::Buy, 9000, 5, 11)]);
+    assert!(p.take_profit(&o, 0, 30).is_none());
+    o.tick = 10;
+    o.open_orders = vec![OpenOrder {
+        order_id: 1,
+        stock: 0,
+        side: Side::Buy,
+        price: 9990,
+        remaining: 100,
+        placed_tick: 0,
+    }];
+    assert!(p.take_profit(&o, 0, 30).is_none());
+    o.books[0].bids.push(Level {
+        price: 9900,
+        qty: 1,
+    });
+    assert!(matches!(
+        p.take_profit(&o, 0, 30),
+        Some(Proposal::TakeProfit {
+            bid: 9900,
+            quantity: 5,
+            unit_cost: 9003
+        })
+    ));
+    p.defensive = true;
+    assert!(p.take_profit(&o, 0, 20).is_none());
+}
+
+#[test]
+fn a_patient_order_can_wait_then_cross_without_exposing_its_entire_limit_in_a_gap() {
+    let p = profile(1);
+    for side in [Side::Buy, Side::Sell] {
+        let buy = side == Side::Buy;
+        let mut o = observation(0, true);
+        let budget = Budget { start: 0, left: 8 };
+        let proposal = || Proposal::Limit(side, if buy { 10010 } else { 9990 }, 6);
+        let plan = Intent {
+            window: 0,
+            started: 0,
+            until: 5,
+            stock: 0,
+            side,
+            previous: 20,
+            target: if buy { 26 } else { 14 },
+            waited: true,
+        };
+        let price = |x| match x {
+            Proposal::Limit(_, price, 6) => price,
+            _ => unreachable!(),
+        };
+        let good = || Proposal::Limit(side, if buy { 11000 } else { 9000 }, 6);
+        assert_eq!(
+            price(p.stage(&o, 0, budget, None, good())),
+            if buy { 10010 } else { 9990 }
+        );
+        assert_eq!(
+            price(p.stage(&o, 0, budget, None, proposal())),
+            if buy { 9991 } else { 10009 }
+        );
+        o.tick = 4;
+        assert_eq!(
+            price(p.stage(&o, 0, budget, Some(plan), proposal())),
+            if buy { 10010 } else { 9990 }
+        );
+        o.books[0].bids.clear();
+        o.books[0].asks.clear();
+        let gap = || Proposal::Limit(side, if buy { 10175 } else { 9825 }, 6);
+        assert_eq!(
+            price(p.stage(&o, 0, budget, None, gap())),
+            if buy { 10001 } else { 9999 }
+        );
+        assert_eq!(
+            price(p.stage(&o, 0, budget, Some(plan), gap())),
+            if buy { 10005 } else { 9995 }
+        );
+        let strict = || Proposal::Limit(side, if buy { 9980 } else { 10020 }, 6);
+        assert_eq!(
+            price(p.stage(&o, 0, budget, None, strict())),
+            price(strict())
+        );
+    }
+}
+
+#[test]
+fn two_sided_quotes_respect_the_live_touch_inventory_and_defense() {
+    let mut p = profile(2);
+    let mut o = observation(1, true);
+    o.books[0].bids[0].price = 9999;
+    o.books[0].asks[0].price = 10001;
+    let Proposal::Both { bid, ask, band } = p.maker(&o, 0, 20) else {
+        panic!()
+    };
+    assert!(bid < 10001 && ask > 9999 && ask - bid > 4);
+    assert_eq!(band, 10);
+    o.account.shares[0] = 30;
+    let Proposal::Both { bid: lower, .. } = p.maker(&o, 0, 20) else {
+        panic!()
+    };
+    assert!(lower < bid);
+    p.defensive = true;
+    assert!(matches!(p.maker(&o, 0, 20), Proposal::Both { band: 0, .. }));
+}

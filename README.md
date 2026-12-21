@@ -2,6 +2,8 @@
 
 ## Tier 0 · 私人分红股票世界
 
+**[趋势止盈与内生反转](docs/dividend-reversals.md)**　[打开离线 K 线，查看实际接盘者](docs/dividend-lab/turns.html)。用 `--population adaptive --trader-pct 60 --trend-share 65 --variant fixed --seed 85201 --threads 1` 运行固定私人分红实验。趋势与逆向按 65∶35 分配，零分红做市者使用自有资金。加 `--attribution` 输出成交归属。省略新参数仍使用原来的混合策略。
+
 [八类策略与零分红交易者](docs/dividend-profiles.md) · [对照 K 线与群体账本](docs/dividend-lab/profiles.html) · [随机活跃窗口实验](docs/dividend-windows.md) · [第一轮与分红机制](docs/dividend-lab.md) · [场景](scenarios/dividend-lab.toml)。`dividend-lab` 默认让 2,400 名领息者和 1,600 名纯交易者成群随机上线，在十只股票的连续订单簿中跟进交易。另有四个零分红研究席位。用 `--trader-pct 60` 将普通账户中的纯交易者增加至 60%。`--population classic` 复现活跃窗口实验，再加 `--activity fixed` 回到第一轮。四周期期货、旧股票和斗兽沿用自己的规则。
 
 在新目录中复现图表第一局，运行 `cargo run --locked --release -j 8 -p cli --bin dividend-lab -- --threads 1 --seed 83101 --out runs/dividend-profile-example`。Windows 上请按本机半核预算调整构建任务数。

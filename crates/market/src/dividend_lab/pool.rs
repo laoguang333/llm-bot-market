@@ -12,6 +12,17 @@ use serde::{Deserialize, Serialize};
 pub struct Pool {
     pub trader_pct: u32,
     pub seed: u64,
+    /// Percent of trend + contrarian traders assigned to trend, within
+    /// each original scheduling stratum. Never changes eligibility.
+    #[serde(default = "balanced", skip_serializing_if = "is_balanced")]
+    pub trend_share: u32,
+}
+
+fn balanced() -> u32 {
+    50
+}
+fn is_balanced(share: &u32) -> bool {
+    *share == balanced()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -27,6 +38,7 @@ impl Pool {
             self.trader_pct < 100,
             "trader-pct must be 0..99, the market needs dividend earners"
         );
+        ensure!(self.trend_share <= 100, "trend-share must be 0..100");
         let mut rng = ChaCha8Rng::seed_from_u64(self.seed ^ 0x9683_5fab_15cd_0483);
         let mut out = Vec::new();
         for g in &cfg.bots {
@@ -53,8 +65,56 @@ impl Pool {
                     });
                 }
             }
+            if self.trend_share != 50 {
+                // Migrate only from the overweight style. Keep other groups'
+                // draws, cohort allocation and the original RNG stream intact.
+                let mut pair: Vec<_> = ids
+                    .into_iter()
+                    .filter(|&id| {
+                        let m = out[id].unwrap();
+                        m.trading_only && m.style_slot < 2
+                    })
+                    .collect();
+                let current = pair
+                    .iter()
+                    .filter(|&&id| out[id].unwrap().style_slot == 0)
+                    .count();
+                let target = (pair.len() * self.trend_share as usize + 50) / 100;
+                let from = usize::from(target > current);
+                pair.retain(|&id| out[id].unwrap().style_slot == from);
+                pair.shuffle(&mut ChaCha8Rng::seed_from_u64(
+                    self.seed ^ 0x28ea_9c1d_5b72_0db7 ^ base as u64,
+                ));
+                for id in pair.into_iter().take(target.abs_diff(current)) {
+                    out[id].as_mut().unwrap().style_slot = 1 - from;
+                }
+            }
         }
         Ok(out)
+    }
+
+    /// Promote a nested, separately shuffled subset of the public spread
+    /// desks. They keep slot 6 in the historical eight-slot flow series.
+    pub fn makers(&self, cfg: &Config, members: &[Option<Member>], pct: u32) -> Result<Vec<bool>> {
+        ensure!(pct <= 100, "maker-pct must be 0..100");
+        ensure!(
+            members.len() == cfg.bots.iter().map(|g| g.count).sum::<usize>(),
+            "wrong roster length"
+        );
+        let mut mask = vec![false; members.len()];
+        let mut base = 0;
+        let mut rng = ChaCha8Rng::seed_from_u64(self.seed ^ 0x8761_0370_e84f_e8b1);
+        for group in &cfg.bots {
+            let mut desks: Vec<_> = (base..base + group.count)
+                .filter(|&id| members[id].is_some_and(|m| m.trading_only && m.style_slot == 2))
+                .collect();
+            desks.shuffle(&mut rng);
+            for &id in &desks[..(desks.len() * pct as usize + 50) / 100] {
+                mask[id] = true;
+            }
+            base += group.count;
+        }
+        Ok(mask)
     }
 }
 

@@ -38,6 +38,9 @@ impl Profile {
             );
         }
         if self.style == Spread {
+            if self.bilateral() {
+                return self.maker(o, s, assets[s].initial);
+            }
             if self.defensive && (position - 1.).abs() < 0.01 {
                 return Proposal::Wait;
             }
@@ -113,7 +116,13 @@ impl Profile {
         } else {
             target
         };
-        let diff = (base * target).round() as Qty - q;
+        let target = (base * target).round() as Qty;
+        if !self.longs.is_empty() {
+            if let Some(exit) = self.take_profit(o, s, target) {
+                return exit;
+            }
+        }
+        let diff = target - q;
         if diff == 0 {
             return Proposal::Wait;
         }
@@ -127,7 +136,7 @@ impl Profile {
             Trend | Flow => 0.60,
             _ => unreachable!(),
         };
-        let edge = if state.bias == 0 {
+        let edge = if self.state[s].bias == 0 {
             exit
         } else {
             urgency * score.abs()
@@ -139,12 +148,31 @@ impl Profile {
             _ => x.spot,
         };
         let reservation = anchor * (1. + direction * edge.min(175.) / 10_000.);
+        // Staged execution needs to know the surplus at the visible touch.
+        // All other paths keep the historical one-level crossing limit.
+        let stage = self.adaptive.is_some_and(|opts| opts.patient) && !self.defensive;
         if diff > 0 {
             let p = (reservation.floor() as Price).clamp(1, 100_000_000);
-            Proposal::Limit(Side::Buy, p.min(book.best_ask().unwrap_or(p)), diff)
+            Proposal::Limit(
+                Side::Buy,
+                if stage {
+                    p
+                } else {
+                    p.min(book.best_ask().unwrap_or(p))
+                },
+                diff,
+            )
         } else {
             let p = (reservation.ceil() as Price).clamp(1, 100_000_000);
-            Proposal::Limit(Side::Sell, p.max(book.best_bid().unwrap_or(p)), -diff)
+            Proposal::Limit(
+                Side::Sell,
+                if stage {
+                    p
+                } else {
+                    p.max(book.best_bid().unwrap_or(p))
+                },
+                -diff,
+            )
         }
     }
 

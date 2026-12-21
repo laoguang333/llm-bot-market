@@ -1,9 +1,11 @@
 //! Standalone entry point. No changes to the futures world or baseline runner.
+#[path = "dividend_lab/flows.rs"]
+mod flows;
 #[path = "dividend_lab/timing.rs"]
 mod timing;
 use anyhow::{bail, ensure, Context, Result};
 use bots::dividend_lab::activity::Recorder;
-use bots::dividend_lab::styles::{Assignment, Family};
+use bots::dividend_lab::styles::{Adaptive, Assignment, Family};
 use market::{dividend_lab, engine::Shared};
 use std::{path::PathBuf, time::Instant};
 
@@ -18,6 +20,12 @@ fn main() -> Result<()> {
     let mut variant = String::from("base");
     let mut population = String::from("mixed");
     let mut trader_pct = None;
+    let mut trend_share = None;
+    let mut profit = None;
+    let mut profit_from = None;
+    let mut immediate = false;
+    let mut maker_pct = None;
+    let mut attribution = false;
     let mut profile_seed = None;
     let mut common_prices = false;
     let mut risk = true;
@@ -37,6 +45,12 @@ fn main() -> Result<()> {
             "--variant" => variant = next()?,
             "--population" => population = next()?,
             "--trader-pct" => trader_pct = Some(next()?.parse::<u32>()?),
+            "--trend-share" => trend_share = Some(next()?.parse::<u32>()?),
+            "--take-profit-bps" => profit = Some(next()?.parse::<u32>()?),
+            "--take-profit-from" => profit_from = Some(next()?.parse::<u32>()?),
+            "--immediate" => immediate = true,
+            "--maker-pct" => maker_pct = Some(next()?.parse::<u32>()?),
+            "--attribution" => attribution = true,
             "--profile-seed" => profile_seed = Some(next()?.parse::<u64>()?),
             "--common-prices" => common_prices = true,
             "--no-drawdown" => risk = false,
@@ -52,7 +66,9 @@ fn main() -> Result<()> {
             "--help" | "-h" => {
                 println!("dividend-lab --out NEW_DIR [--scenario FILE] [--seed N] [--threads N] [--learners N] [--audit] [--full-tape] [--variant base|quiet|instant|clear|equal-view|static|fixed|quiet-clear|chart-only|swap|memory|capital|yield|combined|rotate-base|rotate|samples|quiet-samples|clear-samples]");
                 println!("Timing: --activity fixed|independent|clustered (default clustered) --execution rotate|follow (default follow for windows) --window-min 20 --window-max 80 --clusters 8 --activity-seed N --continuous-seats");
-                println!("Population: --population classic|control|memory|mixed (default mixed) --trader-pct 0..99 (mixed 40, others 0) --profile-seed N --common-prices --no-drawdown");
+                println!("Population: --population classic|control|memory|mixed|adaptive (default mixed) --trader-pct 0..99 (mixed/adaptive 40, others 0) --profile-seed N --common-prices --no-drawdown");
+                println!("Mixed/adaptive: --trend-share 0..100 (% of trend + fade, default 50) --attribution (full tape and matched counterparties)");
+                println!("Adaptive: --take-profit-bps 0..10000 (default 150, 0 disables) --take-profit-from T --immediate --maker-pct 0..100 (% of spread desks, default 25)");
                 return Ok(());
             }
             _ => bail!("unknown option {key}"),
@@ -167,6 +183,17 @@ fn main() -> Result<()> {
         });
     }
     let learning = dividend_lab::LearningAudit::default();
+    ensure!(
+        population == "adaptive"
+            || !(maker_pct.is_some() || immediate || profit.is_some() || profit_from.is_some()),
+        "execution and profit options require --population adaptive"
+    );
+    ensure!(
+        matches!(population.as_str(), "mixed" | "adaptive")
+            || !(attribution || trend_share.is_some()),
+        "trend-share and attribution require mixed or adaptive"
+    );
+    let maker_pct = maker_pct.unwrap_or(if population == "adaptive" { 25 } else { 0 });
     let family = match population.as_str() {
         "classic" => {
             ensure!(
@@ -182,18 +209,47 @@ fn main() -> Result<()> {
         "control" => Some(Family::Control),
         "memory" => Some(Family::Memory),
         "mixed" => Some(Family::Mixed),
+        "adaptive" => {
+            let opts = Adaptive {
+                patient: !immediate,
+                two_sided: maker_pct > 0,
+                take_profit_bps: profit.unwrap_or(Adaptive::default().take_profit_bps),
+                take_profit_from: profit_from.unwrap_or(0),
+            };
+            ensure!(
+                opts.take_profit_bps <= 10_000
+                    && opts.take_profit_from < cfg.ticks
+                    && (opts.take_profit_bps != 0 || profit_from.is_none()),
+                "invalid take-profit threshold or activation tick"
+            );
+            ensure!(
+                cfg.rules.max_actions_per_tick >= if opts.two_sided { 4 } else { 2 },
+                "insufficient action budget for adaptive replacement"
+            );
+            Some(Family::Adaptive(opts))
+        }
         _ => bail!("unknown population {population}"),
     };
     let defaults = settings.pool.unwrap_or(dividend_lab::Pool {
-        trader_pct: if family == Some(Family::Mixed) { 40 } else { 0 },
+        trader_pct: if matches!(family, Some(Family::Mixed | Family::Adaptive(_))) {
+            40
+        } else {
+            0
+        },
         seed: seed ^ 0x91d0_4e72_ced1_4b23,
+        trend_share: 50,
     });
     let pool = dividend_lab::Pool {
         trader_pct: trader_pct.unwrap_or(defaults.trader_pct),
         seed: profile_seed.unwrap_or(defaults.seed),
+        trend_share: trend_share.unwrap_or(defaults.trend_share),
     };
     settings.pool = family.map(|_| pool);
     let members = settings.pool.map(|p| p.members(&cfg)).transpose()?;
+    let makers = members
+        .as_ref()
+        .map(|m| pool.makers(&cfg, m, maker_pct))
+        .transpose()?;
     cfg.dividend_lab = Some(settings);
     let timing = timing.settings(seed, cfg.ticks, cfg.bots.iter().map(|g| g.count).sum())?;
     let trace = audit.then(|| {
@@ -205,11 +261,20 @@ fn main() -> Result<()> {
     });
     let ordinary = Recorder::with_audit(cfg.ticks, trace);
     let seats = Recorder::new(cfg.ticks);
+    let flows = flows::Attribution::new(audit.then_some(&learning));
     let mut shared = Shared::new_dividend_lab(&cfg, seed, &|name, start| {
         if let (Some(family), Some(m)) = (
             family,
             members.as_ref().and_then(|v| v[start.account_index]),
         ) {
+            let family = if let Family::Adaptive(opts) = family {
+                Family::Adaptive(Adaptive {
+                    two_sided: makers.as_ref().unwrap()[start.account_index],
+                    ..opts
+                })
+            } else {
+                family
+            };
             return Some(bots::dividend_lab::participant(
                 start,
                 timing,
@@ -229,7 +294,10 @@ fn main() -> Result<()> {
     if audit {
         dividend_lab::enable_audit(&mut shared)?;
         shared.observer = Some(&learning);
-    } else if !full_tape {
+    }
+    if attribution {
+        shared.observer = Some(&flows);
+    } else if !audit && !full_tape {
         dividend_lab::enable_compaction(&mut shared)?;
     }
     if let Some(parent) = dir.parent() {
@@ -240,6 +308,15 @@ fn main() -> Result<()> {
     let run = shared.run()?;
     let elapsed = start.elapsed().as_secs_f64();
     let mut summary = dividend_lab::report(&shared, &run, seed, &dir)?;
+    if attribution {
+        flows.save(
+            &shared,
+            members.as_ref().unwrap(),
+            makers.as_ref().unwrap(),
+            &dir,
+        )?;
+        summary["attribution"] = true.into();
+    }
     drop(shared);
     timing::save(&mut summary, &dir, timing, &ordinary, &seats)?;
     if audit {
@@ -247,6 +324,13 @@ fn main() -> Result<()> {
     }
     summary["variant"] = variant.clone().into();
     summary["population"] = serde_json::json!({"name":population,"trader_pct":if family.is_some(){pool.trader_pct}else{0},"seed":family.map(|_|pool.seed),"common_prices":common_prices,"drawdown":risk});
+    if let Some(Family::Adaptive(opts)) = family {
+        summary["population"]["adaptive"] = serde_json::to_value(opts)?;
+        summary["population"]["maker_pct"] = maker_pct.into();
+    }
+    if trend_share.is_some() || pool.trend_share != 50 || population == "adaptive" {
+        summary["population"]["trend_share"] = pool.trend_share.into();
+    }
     summary["through_match_seconds"] = elapsed.into();
     summary["through_report_seconds"] = start.elapsed().as_secs_f64().into();
     summary["args"] = serde_json::json!(std::env::args().skip(1).collect::<Vec<_>>());

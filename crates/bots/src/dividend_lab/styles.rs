@@ -1,7 +1,13 @@
 //! Independent policy state. Every public-only strategy can run with the
 //! dividend field erased. Holdings, pending orders and money stay in Learner.
 use super::{Belief, Intent};
+mod execution;
+mod profit;
 mod quotes;
+#[cfg(test)]
+mod strategy_tests;
+use profit::TrendLot;
+pub use profit::PROFIT_TAG;
 #[cfg(test)]
 mod tests;
 use bot_api::{DividendPolicy, Observation, Price, Qty, Side, Start, Tick};
@@ -13,6 +19,28 @@ pub enum Family {
     Control,
     Memory,
     Mixed,
+    Adaptive(Adaptive),
+}
+
+/// Independent switches for paired research. Defaults of older populations
+/// and their parameter streams do not depend on these draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Adaptive {
+    pub patient: bool,
+    pub two_sided: bool,
+    pub take_profit_bps: u32,
+    pub take_profit_from: Tick,
+}
+
+impl Default for Adaptive {
+    fn default() -> Self {
+        Self {
+            patient: true,
+            two_sided: true,
+            take_profit_bps: 150,
+            take_profit_from: 0,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -125,6 +153,16 @@ pub(super) enum Proposal {
     Original,
     Wait,
     Limit(Side, Price, Qty),
+    TakeProfit {
+        bid: Price,
+        quantity: Qty,
+        unit_cost: Price,
+    },
+    Both {
+        bid: Price,
+        ask: Price,
+        band: Qty,
+    },
 }
 
 /// A spread trader opens one working lot at a time per instrument. Store the
@@ -138,6 +176,9 @@ struct RoundTrip {
 
 pub(super) struct Profile {
     style: Style,
+    adaptive: Option<Adaptive>,
+    profit_threshold: u32,
+    longs: Vec<TrendLot>,
     source: Source,
     state: Vec<Signal>,
     working: Vec<RoundTrip>,
@@ -167,13 +208,17 @@ impl Profile {
         self.style == Control || self.style == Memory && self.common
     }
     pub fn new(start: &Start, a: Assignment) -> Self {
+        let adaptive = match a.family {
+            Family::Adaptive(opts) => Some(opts),
+            _ => None,
+        };
         let style = if a.trading_only {
             [Trend, Fade, Spread, Flow][a.slot]
         } else {
             match a.family {
                 Family::Control => Control,
                 Family::Memory => Memory,
-                Family::Mixed => [Carry, Rotation, Discount, Shield][a.slot],
+                Family::Mixed | Family::Adaptive(_) => [Carry, Rotation, Discount, Shield][a.slot],
             }
         };
         // No relation to the agent's world seed, private contracts or calendar.
@@ -241,10 +286,33 @@ impl Profile {
                 .zip(&start.rules.stocks)
                 .map(|(&q, b)| q * b.initial_price)
                 .sum::<i64>();
+        let profit_threshold = if style == Trend {
+            adaptive.map_or(0, |opts| {
+                let bps = opts.take_profit_bps;
+                if bps == 0 {
+                    return 0;
+                }
+                let mut targets = ChaCha8Rng::seed_from_u64(
+                    a.seed
+                        ^ 0x1c36_8d9a_5108_aa1f
+                        ^ (start.account_index as u64).wrapping_mul(0x7e7a_ccb1_00ef_46a5),
+                );
+                targets.gen_range((bps - bps / 3)..=bps.saturating_add(bps / 3))
+            })
+        } else {
+            0
+        };
         Self {
             style,
+            adaptive,
+            profit_threshold,
+            longs: if profit_threshold > 0 {
+                vec![TrendLot::default(); start.shares.len()]
+            } else {
+                Vec::new()
+            },
             source,
-            working: if style == Spread {
+            working: if style == Spread && !adaptive.is_some_and(|opts| opts.two_sided) {
                 vec![RoundTrip::default(); start.shares.len()]
             } else {
                 Vec::new()
@@ -265,7 +333,11 @@ impl Profile {
                 })
                 .collect(),
             stats: DividendPolicy {
-                style: name,
+                style: if style == Spread && adaptive.is_some_and(|x| x.two_sided) {
+                    "maker"
+                } else {
+                    name
+                },
                 source: source.name(),
                 trading_only: a.trading_only,
                 price_memory: span,
@@ -304,7 +376,12 @@ impl Profile {
     }
 
     pub fn fills(&mut self, fills: &[bot_api::Fill]) {
-        if self.style != Spread {
+        if !self.longs.is_empty() {
+            for fill in fills {
+                self.longs[fill.stock].fill(fill);
+            }
+        }
+        if self.working.is_empty() {
             return;
         }
         for fill in fills {

@@ -29,38 +29,146 @@ fn learner(ticks: Tick) -> (Learner, Observation, Arc<Recorder>) {
 }
 
 #[test]
+fn paired_maker_respects_cash_inventory_and_queue_priority() {
+    let (mut bot, mut o, _) = learner(30);
+    o.account.sellable = o.account.shares.clone();
+    let quote = |b: &Learner, v: &Observation| b.paired_quotes(v, 0, 9990, 10010, 10);
+    let (both, bid, ask) = quote(&bot, &o);
+    assert!(bid && ask);
+    assert!(matches!(
+        both.as_slice(),
+        [
+            Action::Limit {
+                side: Side::Buy,
+                qty: 8,
+                ..
+            },
+            Action::Limit {
+                side: Side::Sell,
+                qty: 8,
+                ..
+            }
+        ]
+    ));
+    o.account.buying_power = 0;
+    o.account.cash = 0;
+    let (one, bid, ask) = quote(&bot, &o);
+    assert!(!bid && ask);
+    assert!(matches!(
+        one.as_slice(),
+        [Action::Limit {
+            side: Side::Sell,
+            ..
+        }]
+    ));
+    o.open_orders = vec![
+        OpenOrder {
+            order_id: 1,
+            stock: 0,
+            side: Side::Buy,
+            price: 9990,
+            remaining: 3,
+            placed_tick: 0,
+        },
+        OpenOrder {
+            order_id: 2,
+            stock: 0,
+            side: Side::Sell,
+            price: 10010,
+            remaining: 4,
+            placed_tick: 0,
+        },
+    ];
+    o.account.reserved_buy = 9995 * 3;
+    o.account.cash = o.account.reserved_buy;
+    o.account.sellable[0] = 16;
+    let (actions, bid, ask) = quote(&bot, &o);
+    assert!(actions.is_empty() && bid && ask);
+    // Selling down an overweight inventory is the only permissible side.
+    o.account.shares[0] = 30;
+    o.account.sellable[0] = 26;
+    let (one, bid, ask) = quote(&bot, &o);
+    assert!(!bid && ask);
+    assert_eq!(one, vec![Action::Cancel { order_id: 1 }]);
+    bot.max_orders = 1;
+    o.open_orders.clear();
+    let (actions, _, _) = bot.paired_quotes(&o, 0, 9990, 10010, 0);
+    assert!(matches!(
+        actions.as_slice(),
+        [Action::Limit {
+            side: Side::Sell,
+            qty: 8,
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn profit_is_a_single_tagged_ioc_even_after_a_resting_order() {
+    let (bot, mut obs, _) = learner(30);
+    obs.open_orders.push(OpenOrder {
+        order_id: 99,
+        stock: 0,
+        side: Side::Buy,
+        price: 9995,
+        remaining: 1,
+        placed_tick: 0,
+    });
+    let (actions, desired) = bot.quote(
+        &obs,
+        0,
+        None,
+        Proposal::TakeProfit {
+            bid: 9990,
+            quantity: 12,
+            unit_cost: 9500,
+        },
+    );
+    assert_eq!(desired, Some((Side::Sell, 8)));
+    assert!(matches!(actions.as_slice(),[
+        Action::Cancel{order_id:99},
+        Action::Limit{price:9990,qty:8,side:Side::Sell,tif:Tif::Ioc,cid,..}
+    ] if *cid == styles::PROFIT_TAG | 9500));
+}
+
+#[test]
 fn all_four_public_strategies_ignore_both_held_and_flat_income() {
-    for slot in 0..4 {
-        let (mut a, mut obs, _) = learner(80);
-        let (mut b, _, _) = learner(80);
-        for agent in [&mut a, &mut b] {
-            agent.profile = Some(Profile::new(
-                &start(),
-                styles::Assignment {
-                    family: styles::Family::Mixed,
-                    trading_only: true,
-                    slot,
-                    seed: 81,
-                    common_prices: false,
-                    risk: true,
-                },
-            ));
-        }
-        for t in 0..80 {
-            obs.tick = t;
-            obs.account.shares[1] = 0;
-            for book in &mut obs.books {
-                book.last = 10000 + 50 * i64::from(t % 7);
-                book.mark = book.last;
-                book.dividend = -1_000_000;
+    for family in [
+        styles::Family::Mixed,
+        styles::Family::Adaptive(styles::Adaptive::default()),
+    ] {
+        for slot in 0..4 {
+            let (mut a, mut obs, _) = learner(80);
+            let (mut b, _, _) = learner(80);
+            for agent in [&mut a, &mut b] {
+                agent.profile = Some(Profile::new(
+                    &start(),
+                    styles::Assignment {
+                        family,
+                        trading_only: true,
+                        slot,
+                        seed: 81,
+                        common_prices: false,
+                        risk: true,
+                    },
+                ));
             }
-            let left = a.on_tick(&obs);
-            for book in &mut obs.books {
-                book.dividend = 1_000_000;
+            for t in 0..80 {
+                obs.tick = t;
+                obs.account.shares[1] = 0;
+                for book in &mut obs.books {
+                    book.last = 10000 + 50 * i64::from(t % 7);
+                    book.mark = book.last;
+                    book.dividend = -1_000_000;
+                }
+                let left = a.on_tick(&obs);
+                for book in &mut obs.books {
+                    book.dividend = 1_000_000;
+                }
+                assert_eq!(left, b.on_tick(&obs));
+                assert!(a.dividend_estimate(0).is_none());
+                assert!(b.dividend_estimate(1).is_none());
             }
-            assert_eq!(left, b.on_tick(&obs));
-            assert!(a.dividend_estimate(0).is_none());
-            assert!(b.dividend_estimate(1).is_none());
         }
     }
 }

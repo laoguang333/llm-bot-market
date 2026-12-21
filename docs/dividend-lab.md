@@ -1,5 +1,7 @@
 # 私人分红股票世界
 
+**第四轮实验**　[分步报价、趋势止盈与接盘](dividend-reversals.md) · [离线 K 线与成交对手](dividend-lab/turns.html)。显式 `--population adaptive` 运行，默认入口仍为第三轮。
+
 这是与四周期期货并列维护的 Tier 0 研究。这里要回答三个问题。持有价值因人而异、还会不断变化，能否持续产生有意义的交易？大部分人的收益突然恶化时，谁会接盘？没有任何持有收益、却知道所有人真实收益的席位，能否把领先的信息变成扣费后可兑现的价差？
 
 **当前默认**　[八类策略与零分红交易者](dividend-profiles.md) · [对照 K 线与群体账本](dividend-lab/profiles.html)。沿用[活跃窗口实验](dividend-windows.md)的群体上线与交易跟进。第二轮用 `--population classic` 复现，第一轮再加 `--activity fixed`。下面的结果和频率说明均按第一轮口径。

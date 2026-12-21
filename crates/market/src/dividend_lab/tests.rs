@@ -45,6 +45,7 @@ fn changing_the_pool_only_erases_ineligible_contracts() {
     let make = |settings: &mut Settings, trader_pct| {
         settings.pool = Some(Pool {
             seed: 993,
+            trend_share: 50,
             trader_pct,
         });
         DividendWorld::new(&cfg, settings, 77)
@@ -227,6 +228,7 @@ fn public_account_never_gets_a_flat_signal_a_dividend_or_an_oracle_panel() {
     let (cfg, mut s) = tiny();
     s.pool = Some(Pool {
         seed: 72,
+        trend_share: 50,
         trader_pct: 40,
     });
     let world = DividendWorld::new(&cfg, &s, 66).unwrap();
@@ -285,6 +287,7 @@ fn default_population_preserves_slot_and_clock_strata_when_converting_accounts()
     let roster = |trader_pct| {
         Pool {
             seed: 117,
+            trend_share: 50,
             trader_pct,
         }
         .members(&cfg)
@@ -311,7 +314,7 @@ fn default_population_preserves_slot_and_clock_strata_when_converting_accounts()
                 let n = g.count * pct as usize / 100;
                 assert_eq!(slots[4..].iter().sum::<usize>(), n);
                 assert_eq!(slots[..4].iter().sum::<usize>(), g.count - n);
-                for block in slots.chunks_exact(4) {
+                for block in slots.as_chunks::<4>().0 {
                     assert!(block.iter().max().unwrap() - block.iter().min().unwrap() <= 1);
                 }
             }
@@ -319,6 +322,82 @@ fn default_population_preserves_slot_and_clock_strata_when_converting_accounts()
         }
         prev = members;
     }
+}
+
+#[test]
+fn trend_mix_changes_only_the_two_public_styles() {
+    let (cfg, mut settings) = tiny();
+    let pool = |trend_share| Pool {
+        seed: 42,
+        trader_pct: 60,
+        trend_share,
+    };
+    let baseline = pool(50).members(&cfg).unwrap();
+    settings.pool = Some(pool(50));
+    let old = DividendWorld::new(&cfg, &settings, 52).unwrap();
+    let mut prev = vec![false; baseline.len()];
+    for share in [0, 25, 50, 75, 100] {
+        settings.pool = Some(pool(share));
+        let world = DividendWorld::new(&cfg, &settings, 52).unwrap();
+        let members = pool(share).members(&cfg).unwrap();
+        let mut i = 0;
+        for group in &cfg.bots {
+            let (mut trend, mut pair) = (0, 0);
+            for id in i..i + group.count {
+                let (Some(a), Some(b)) = (members[id], baseline[id]) else {
+                    assert!(members[id].is_none() && baseline[id].is_none());
+                    continue;
+                };
+                assert_eq!(a.trading_only, b.trading_only);
+                if !b.trading_only || b.style_slot >= 2 {
+                    assert_eq!(a.style_slot, b.style_slot);
+                } else {
+                    assert!(a.style_slot < 2);
+                    assert!(!prev[id] || a.style_slot == 0);
+                    prev[id] = a.style_slot == 0;
+                    pair += 1;
+                    trend += u32::from(prev[id]);
+                }
+            }
+            if share != 50 {
+                assert_eq!(trend, (pair * share + 50) / 100);
+            }
+            i += group.count;
+        }
+        for t in [0, 30, 60] {
+            assert_eq!(old.frame(t).rows, world.frame(t).rows);
+        }
+    }
+    assert!(pool(101).members(&cfg).is_err());
+}
+
+#[test]
+fn makers_are_a_nested_subset_of_spread_accounts() {
+    let (cfg, _) = load(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scenarios/dividend-lab.toml")
+            .as_path(),
+    )
+    .unwrap();
+    let pool = Pool {
+        seed: 877,
+        trader_pct: 40,
+        trend_share: 65,
+    };
+    let members = pool.members(&cfg).unwrap();
+    let mut prev = vec![false; members.len()];
+    for pct in [0, 10, 25, 50, 100] {
+        let mask = pool.makers(&cfg, &members, pct).unwrap();
+        assert_eq!(mask.iter().filter(|&&b| b).count(), 4 * pct as usize);
+        for (i, &yes) in mask.iter().enumerate() {
+            assert!(!prev[i] || yes);
+            if yes {
+                assert!(members[i].is_some_and(|m| m.trading_only && m.style_slot == 2));
+            }
+        }
+        prev = mask;
+    }
+    assert!(pool.makers(&cfg, &members, 101).is_err());
 }
 
 #[test]
