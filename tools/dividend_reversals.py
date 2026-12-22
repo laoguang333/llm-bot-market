@@ -159,6 +159,15 @@ class Run:
             + (("session.json", "learning.csv") if self.audit else ())
         )
 
+    @property
+    def adaptive(self):
+        return {
+            "patient": not self.immediate,
+            "two_sided": self.makers > 0,
+            "take_profit_bps": self.profit,
+            "take_profit_from": self.start,
+        }
+
 
 def balanced(seed, case):
     ref = Run(seed, case, "main")
@@ -250,12 +259,7 @@ def verify(folder, m):
         raise ValueError("profile composition mismatch")
     if not m.old:
         cfg = u["population"]
-        if cfg["maker_pct"] != m.makers or cfg["adaptive"] != {
-            "patient": not m.immediate,
-            "two_sided": m.makers > 0,
-            "take_profit_bps": m.profit,
-            "take_profit_from": m.start,
-        }:
+        if cfg["maker_pct"] != m.makers or cfg["adaptive"] != m.adaptive:
             raise ValueError(f"invalid active parameters {folder}")
 
     def count(k):
@@ -477,18 +481,23 @@ def main():
         if args.plan in PAIR_FROM
         else jobs(args.plan)
     )
+    batch(study, args.plan, plans, args.workers, exe, binary, verify, verify_checks)
+
+
+def batch(study, plan, plans, workers, exe, binary, validate_run, validate_checks):
+    """Run either generation of the dividend studies, with identical safety checks."""
     cores = os.cpu_count() or 1
     if os.name == "nt":
         cores = max(1, cores // 2)
     if (
-        args.workers < 1
-        or args.workers * max((m.threads for m in plans), default=1) > cores
-        or (args.plan in ("checks", "timing") and args.workers != 1)
+        workers < 1
+        or workers * max((m.threads for m in plans), default=1) > cores
+        or (plan in ("checks", "timing") and workers != 1)
     ):
-        parser.error("respect CPU budget and run timing and checks serially")
+        raise ValueError("respect CPU budget and run timing and checks serially")
     if len({m.name for m in plans}) != len(plans):
         raise ValueError("duplicate run")
-    out = study / args.plan
+    out = study / plan
     out.mkdir(parents=True, exist_ok=False)
     files = {}
     for m in plans:
@@ -499,8 +508,8 @@ def main():
         elif path.read_text(encoding="utf8") != m.source():
             raise ValueError("different scenarios within case")
     requested = {
-        "plan": args.plan,
-        "workers": args.workers,
+        "plan": plan,
+        "workers": workers,
         "binary": binary,
         "original": digest(SCENARIO),
         "jobs": [m.name for m in plans],
@@ -526,17 +535,17 @@ def main():
             cmd, cwd=ROOT, check=True, timeout=120, stdout=subprocess.DEVNULL
         )
         elapsed = time.perf_counter() - start
-        info = verify(folder, m)
+        info = validate_run(folder, m)
         print(m.name, info["trades"], round(elapsed, 2), flush=True)
         return m.name, {
             "seconds": elapsed,
             "hashes": {n: digest(folder / n) for n in m.files},
         }
 
-    with ThreadPoolExecutor(args.workers) as pool:
+    with ThreadPoolExecutor(workers) as pool:
         rows = dict(pool.map(run, plans))
-    if args.plan == "checks":
-        verify_checks(out, rows)
+    if plan == "checks":
+        validate_checks(out, rows)
     (out / "manifest.json").write_text(
         json.dumps(dict(requested, runs=rows), indent=2), encoding="utf8"
     )
