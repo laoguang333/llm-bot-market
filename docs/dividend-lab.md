@@ -1,5 +1,7 @@
 # 私人分红股票世界
 
+**第六局 S2 复盘**　[横盘后的急涨急跌和随机分红对照](dividend-s2.md) · [逐 tick 观察冲顶](dividend-lab/s2/sequence.png) · [止盈和追价加仓上限](dividend-lab/s2/limits.png)。[多周期页面](dividend-lab/horizon.html)默认在价格图下方显示平均分红中心。
+
 **第六轮实验**　[10 局长时间运行后，还有哪些自发行情](dividend-horizon.md) · [多周期 K 线、MACD 和成交归因](dividend-lab/horizon.html) · [全部路径](dividend-lab/horizon/atlas.png)。每局 15,000 tick，每只股票 3,000 根基础 K 线。
 
 股票研究的 Python 批次均默认关闭逐账户审计。长局保留分组成交和压力统计。第一轮如需重建当年的学习样本，在 `dividend_lab.py --plan study` 后显式加 `--audit`。其他批次的开关见[复现说明](dividend-horizon.md#复现与核对)。

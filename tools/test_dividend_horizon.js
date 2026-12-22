@@ -64,6 +64,7 @@ async function checkData() {
             rows.reduce((s, r) => s + r[j], 0),
           );
         assert.equal(b.held, rows.at(-1)[18]);
+        assert.equal(b.center, rows.at(-1)[7]);
         assert.ok(b.held >= 0 && b.held <= 402000);
         fast = (11 * fast + 2 * close) / 13;
         slow = (25 * slow + 2 * close) / 27;
@@ -133,6 +134,7 @@ const elements = Object.fromEntries(Array.from(html.matchAll(/\bid="([^"]+)"/g),
 const e = elements;
 e.attribute.value = "rush";
 e.avg.checked = true;
+e.centers.checked = true;
 e.directory.hidden = true;
 const location = { hash: "" },
   charts = [],
@@ -200,6 +202,20 @@ async function screen() {
   for (const c of charts) draw(c);
   assert.match(e.read2.innerHTML, /T 13199/);
   assert.match(e.read0.innerHTML, /T 13259/);
+  assert.match(e.read0.innerHTML, /分红中心/);
+  const centerSeries = () => chart.getOption().series.filter((s) => s.name === "分红中心");
+  const allS2 = await inflate(pack.data["37200006-2"]);
+  assert.equal(centerSeries().length, 1);
+  assert.equal(centerSeries()[0].data[662], allS2[2651][7]);
+  assert.equal(chart.getOption().grid.length, 5);
+  assert.match(draw(chart), /分红中心/);
+  assert.ok(chart.getOption().series.some((s) => s.name === "追价"));
+  e.centers.checked = false;
+  e.centers.onchange();
+  assert.equal(centerSeries().length, 0);
+  assert.equal(chart.getOption().grid.length, 4);
+  e.centers.checked = true;
+  e.centers.onchange();
   assert.equal(e.period1.items.length, 5);
   assert.equal(e.period2.items.length, 5);
   assert.ok(e.period1.items.every((x) => x.value !== "20"));
@@ -229,6 +245,7 @@ async function screen() {
   e.asof.onchange();
   assert.equal(large.getOption().xAxis[0].data.at(-1), "13199");
   assert.equal(chart.getOption().xAxis[0].data.at(-1), "13259");
+  assert.equal(centerSeries()[0].data.length, 663);
   assert.doesNotMatch(e.note.textContent, /最低/);
   e.at.value = "4";
   e.at.onchange();
@@ -255,7 +272,15 @@ async function screen() {
     e.attribute.value = mode;
     e.attribute.onchange();
     assert.match(draw(chart), /研究归因/);
+    assert.equal(centerSeries().length, 1);
+    assert.equal(chart.getOption().grid.length, mode === "dividend" ? 4 : 5);
   }
+  e.centers.checked = false;
+  e.centers.onchange();
+  assert.equal(e.attribute.value, "rush");
+  assert.equal(centerSeries().length, 0);
+  e.centers.checked = true;
+  e.centers.onchange();
   e.avg.checked = false;
   e.avg.onchange();
   assert.ok(!chart.getOption().series.some((s) => s.name === "MA20"));

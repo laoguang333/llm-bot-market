@@ -7,6 +7,7 @@ const UP = "#ff626c",
   DOWN = "#30d7c6",
   DIM = "#9cb2c7",
   GOLD = "#ffcc78",
+  CENTER = "#7dceff",
   FG = "#e4eaf1";
 const MA = [
   [5, "#e8e9f4"],
@@ -100,7 +101,8 @@ function quote(r, primary, ma) {
     ink("收", show(c), side(r.change)),
     ink(primary ? signed(r.delta) : "", pct(r.change), side(r.change)),
   ];
-  if (primary) main.push(ink("量", qty(r.volume)), ink("均", show(r.mean)));
+  if (primary)
+    main.push(ink("量", qty(r.volume)), ink("均", show(r.mean)), ink("分红中心", show(r.center, 3), CENTER));
   const mac = [
     ink("DIF", show(r.dif, 3), "#e6eef7"),
     ink("DEA", show(r.dea, 3), GOLD),
@@ -125,7 +127,7 @@ function flowQuote(mode, r) {
         ink("逆向", qty(r.fade), "#c09cff")
       );
     case "dividend":
-      return ink("每股平均中心", show(r.center, 3), GOLD) + ink("单位", "千分之一分", DIM);
+      return ink("每股平均中心", show(r.center, 3), CENTER) + ink("单位", "千分之一分", DIM);
     case "inventory":
       return ink("已确认待回本", qty(r.held) + " 股", GOLD);
   }
@@ -140,17 +142,36 @@ function options(rows, period, settings) {
   const left = main ? (dense ? 49 : 59) : 44,
     right = main ? 14 : 11;
   const dim = main ? 12 : 11;
-  const splits = main
+  const separate = main && settings.centers !== false && mode !== "dividend";
+  const centerIndex = !main ? -1 : separate ? 4 : mode === "dividend" ? 3 : -1;
+  const bottomIndex = main ? 3 : 1;
+  // Keep the existing volume, MACD and flow axis IDs when inserting the center below the price.
+  const splits = separate
     ? [
-        [0, 0.445],
-        [0.501, 0.095],
-        [0.661, 0.14],
-        [0.862, 0.138],
+        [0, 0.374],
+        [0.59, 0.073],
+        [0.715, 0.123],
+        [0.89, 0.11],
+        [0.426, 0.112],
       ]
-    : [
-        [0, 0.603],
-        [0.73, 0.27],
-      ];
+    : main && mode === "dividend"
+      ? [
+          [0, 0.37],
+          [0.422, 0.089],
+          [0.563, 0.143],
+          [0.758, 0.242],
+        ]
+      : main
+        ? [
+            [0, 0.445],
+            [0.501, 0.095],
+            [0.661, 0.14],
+            [0.862, 0.138],
+          ]
+        : [
+            [0, 0.603],
+            [0.73, 0.27],
+          ];
   const grid = splits.map(([a, b]) => ({ left, right, top: top + H * a, height: H * b }));
   const panels = grid.map((_, i) => i),
     mac = main ? 2 : 1;
@@ -314,28 +335,41 @@ function options(rows, period, settings) {
         );
         break;
       case "dividend":
-        attr = "研究归因    平均私人分红中心 · 千分之一分";
-        series.push(
-          line(
-            "中心",
-            3,
-            rows.map((x) => x.center),
-            GOLD,
-            { markLine: tickLine },
-          ),
-        );
+        attr = "研究归因    平均分红中心 · 千分之一分";
         break;
     }
+  }
+  if (centerIndex >= 0) {
+    series.push(
+      line(
+        "分红中心",
+        centerIndex,
+        rows.map((x) => x.center),
+        CENTER,
+        { markLine: tickLine },
+      ),
+    );
   }
   const caption = (label, i) => ({
     type: "text",
     silent: true,
     left,
     top: grid[i].top - (main ? 19 : 16),
-    style: { text: label, font: (main ? "12px" : "11px") + " Microsoft YaHei UI,sans-serif", fill: DIM },
+    style: {
+      text: label,
+      font: (main ? "12px" : "11px") + " Microsoft YaHei UI,sans-serif",
+      fill: i === centerIndex ? CENTER : DIM,
+    },
   });
   const labels = [caption("MACD  (12, 26, 9)", mac)];
   if (main) labels.push(caption("成交量 · 股", 1), caption(attr, 3));
+  if (separate)
+    labels.push(
+      caption(
+        dense ? "分红中心 · 千分之一分" : "分红中心　1,600 名领息者均值 · 千分之一分 / 股 / tick",
+        centerIndex,
+      ),
+    );
   const compactNum = (v) =>
     Math.abs(v) >= 10000
       ? Number((v / 10000).toFixed(1)) + "万"
@@ -375,13 +409,13 @@ function options(rows, period, settings) {
       boundaryGap: true,
       splitLine: { show: false },
       axisLine: { ...a.axisLine, onZero: false },
-      axisLabel: { ...a.axisLabel, show: i === panels.length - 1, margin: 7 },
-      axisPointer: { label: { show: i === panels.length - 1 } },
+      axisLabel: { ...a.axisLabel, show: i === bottomIndex, margin: 7 },
+      axisPointer: { label: { show: i === bottomIndex } },
     })),
     yAxis: axis.map((a, i) => ({
       ...a,
       type: "value",
-      scale: i === 0 || (i === 3 && mode === "dividend"),
+      scale: i === 0 || i === centerIndex,
       axisLine: { show: false },
       splitNumber: i === 0 ? (main ? 5 : 3) : 2,
       axisLabel: {
@@ -389,7 +423,7 @@ function options(rows, period, settings) {
         formatter: i === 0 ? (v) => show(v) : i === mac ? (v) => String(Number(v.toFixed(3))) : compactNum,
       },
       axisPointer: {
-        label: { precision: i === 0 ? 2 : i === mac ? 3 : i === 3 && mode === "dividend" ? 2 : 0 },
+        label: { precision: i === 0 ? 2 : i === mac || i === centerIndex ? 3 : 0 },
       },
     })),
     dataZoom: [
@@ -666,6 +700,7 @@ async function begin() {
       const conf = {
         main: !i,
         mode: $("attribute").value,
+        centers: $("centers").checked,
         anchor,
         avg: $("avg").checked,
         height: chart.getHeight(),
@@ -795,7 +830,15 @@ async function begin() {
       redraw(currentZoom());
     };
   }
-  $("avg").onchange = $("attribute").onchange = () => redraw(currentZoom());
+  $("avg").onchange = () => redraw(currentZoom());
+  $("centers").onchange = () => {
+    if (!$("centers").checked && $("attribute").value === "dividend") $("attribute").value = "rush";
+    redraw(currentZoom());
+  };
+  $("attribute").onchange = () => {
+    if ($("attribute").value === "dividend") $("centers").checked = true;
+    redraw(currentZoom());
+  };
   $("asof").onchange = () => redraw();
   window.addEventListener("hashchange", () => switchTo(...coordinates()));
   window.addEventListener("keydown", (e) => {

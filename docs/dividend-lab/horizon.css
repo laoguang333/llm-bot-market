@@ -284,6 +284,15 @@ aside {
 .toolbar strong {
   color: #f7dfab;
 }
+.center-choice {
+  color: #7dceff;
+}
+.center-choice input {
+  accent-color: #7dceff;
+}
+.primary .plot {
+  min-height: 552px;
+}
 .small .toolbar {
   padding-block: 4px;
   min-height: 35px;
@@ -450,6 +459,11 @@ td button.down {
 }
 td button[aria-pressed="true"] {
   border-color: var(--focus);
+}
+.evidence {
+  gap: 16px;
+  margin-top: 11px;
+  font-size: 13px;
 }
 details {
   margin: 10px 0 7px;
