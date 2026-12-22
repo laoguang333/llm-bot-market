@@ -65,7 +65,12 @@ def learning(folder):
 
 def evaluate(folder, job):
     d = read(folder / "summary.json")
-    validate(folder, d["earners"], job["name"].startswith("audit"))
+    validate(
+        folder,
+        d["earners"],
+        job["name"].startswith("audit")
+        or (job["name"] == "smoke" and "learning.csv" in job["hashes"]),
+    )
     if any(digest(folder / f) != h for f, h in job["hashes"].items()):
         raise ValueError(f"raw result changed in {folder}")
     b = read(folder / "bars.json")["bars"]
@@ -276,11 +281,12 @@ def reduce_runs(roots):
     for root in roots:
         manifest = read(root / "manifest.json")
         plan = manifest["plan"]
-        if [j["name"] for j in manifest["jobs"]] != [j[0] for j in jobs(plan)]:
+        expected = list(jobs(plan, audit=manifest.get("audit_controls", True)))
+        if [j["name"] for j in manifest["jobs"]] != [j[0] for j in expected]:
             raise ValueError(f"{root}: experiment incomplete")
         sources[plan] = {k: v for k, v in manifest.items() if k != "jobs"}
         for job, (_, seed, arm, threads, n, audit) in zip(
-            manifest["jobs"], jobs(plan), strict=True
+            manifest["jobs"], expected, strict=True
         ):
             name = job["name"]
             if name in results:
@@ -489,7 +495,7 @@ def main():
             )
     for name, group in records["benchmarks"].items():
         print(name, group["medians"])
-    if traces and charts:
+    if "ohlc" in charts and all(k in charts for k in ("instant", "quiet")):
         if "long" in charts:
             charts["pressureStats"] = {
                 arm: record["S6"] for arm, record in records["groups"]["long"].items()

@@ -1,0 +1,32 @@
+{
+  "binary": "f4a65e34f470d5e57c48b236b5821baa8ad147e98f764bff8065cf2ee23d1f3c",
+  "original": "0d2994a1320660e6548820dbb8fb7d9f73bfa0a3066af85b11b8c85ca45631a8",
+  "manifest": "19ee3e6240847187dcf56ee7c327c691dc8e77d7c77ef2a12387fb56a5b965cb",
+  "workers": 10,
+  "seeds": [
+    37200001,
+    37200002,
+    37200003,
+    37200004,
+    37200005,
+    37200006,
+    37200007,
+    37200008,
+    37200009,
+    37200010
+  ],
+  "elapsed_s": 592.2461013,
+  "overlap_s": 512.7002877,
+  "draws": 256,
+  "period": 5,
+  "stocks": 10,
+  "ticks": 15000,
+  "skipped": 0,
+  "rejects": 0,
+  "decisions": 212800000,
+  "orders": 145853363,
+  "trades": 92153038,
+  "bytes": 545076004,
+  "audited_ticks": 0,
+  "over_budget": 8703
+}

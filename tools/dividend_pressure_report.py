@@ -406,7 +406,11 @@ def collect(root, plans, baseline=None, paired=None):
         folder = root / plan
         manifest = read(folder / "manifest.json")
         binary = binary or manifest["binary"]
-        batch = list(forks(root, binary, plan) if plan in BRANCHES else jobs(plan))
+        batch = list(
+            forks(root, binary, plan)
+            if plan in BRANCHES
+            else jobs(plan, audit=manifest.get("audit_controls", True))
+        )
         require(
             manifest["plan"] == plan
             and manifest["jobs"] == list(manifest["runs"]) == [m.name for m in batch]

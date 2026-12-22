@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from dividend_lab import DEFAULT, ROOT, SCENARIO, SEEDS, digest, validate
+from dividend_lab import DEFAULT, ROOT, SCENARIO, SEEDS, batch_options, digest, validate
 from dividend_windows import read
 
 # Scenario seeds used in development stay separate from the new evaluation set.
@@ -84,7 +84,7 @@ class Market:
         return base.replace("ticks = 2000\n", f"ticks = {self.ticks}\n")
 
 
-def plan(name):
+def plan(name, *, audit=False):
     if name == "cost":
         # Repeat paired seeds serially. Rotate which strategy runs first.
         arms = ("control", "mix0", "mix40")
@@ -93,8 +93,10 @@ def plan(name):
                 for arm in arms[i:] + arms[:i]:
                     yield Market(seed, "base", arm, n)
     elif name == "smoke":
-        for n, audit in [(1, False), (1, True), (4, True)]:
-            yield Market(SEEDS[0], "base", "mix40", n, audit)
+        yield Market(SEEDS[0], "base", "mix40", 1)
+        if audit:
+            for n in (1, 4):
+                yield Market(SEEDS[0], "base", "mix40", n, True)
     elif name == "long":
         for seed in EVALUATION[:3]:
             for arm in ("control", "mix0", "mix40", "mix60", "mix80"):
@@ -188,12 +190,12 @@ def main():
     )
     parser.add_argument("--exe", type=Path, default=DEFAULT)
     parser.add_argument("--workers", type=int, default=1)
-    args = parser.parse_args()
+    args = batch_options(parser, ("smoke",))
     cpu = os.cpu_count() or 1
     budget = max(1, cpu // 2) if os.name == "nt" else cpu
     if not 1 <= args.workers <= budget:
         parser.error(f"choose 1..{budget} workers")
-    markets = list(plan(args.plan))
+    markets = list(plan(args.plan, audit=args.audit))
     if any(m.threads > 1 for m in markets) and args.workers != 1:
         parser.error("run multithreaded markets serially")
     exe = args.exe.resolve(strict=True)
@@ -209,6 +211,7 @@ def main():
     source = digest(SCENARIO)
     requested = {
         "plan": args.plan,
+        "audit_controls": args.audit,
         "workers": args.workers,
         "executable_sha256": binary,
         "scenario_sha256": source,
@@ -244,7 +247,7 @@ def main():
 
     with ThreadPoolExecutor(args.workers) as pool:
         results = dict(pool.map(run, markets))
-    if args.plan == "smoke":
+    if args.plan == "smoke" and args.audit:
         for file in ("bars.json", "activity.json", "accounts.jsonl"):
             if (
                 results[markets[0].name()]["files"][file]
@@ -262,7 +265,8 @@ def checked_markets(root, plans):
         d = root / name
         manifest = read(d / "manifest.json")
         exe = exe or manifest["executable_sha256"]
-        expected = [m.name() for m in plan(name)]
+        markets = list(plan(name, audit=manifest.get("audit_controls", True)))
+        expected = [m.name() for m in markets]
         if (
             manifest["plan"] != name
             or manifest["jobs"] != expected
@@ -271,7 +275,7 @@ def checked_markets(root, plans):
             or manifest["executable_sha256"] != exe
         ):
             raise ValueError(f"inconsistent plan or executable in {d}")
-        for m in plan(name):
+        for m in markets:
             folder = d / m.name()
             if manifest["runs"][m.name()]["files"] != {
                 f: digest(folder / f) for f in paths(m)

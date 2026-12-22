@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from dividend_lab import DEFAULT, ROOT, SCENARIO, digest, validate
+from dividend_lab import DEFAULT, ROOT, SCENARIO, batch_options, digest, validate
 from dividend_window_report import check_bars
 from dividend_windows import read
 
@@ -295,13 +295,14 @@ def verify(folder, m):
     return u
 
 
-def jobs(plan):
+def jobs(plan, *, audit=False):
     if plan == "checks":
         m = Run(83101, "base", "normal", flows=False)
         yield m
         yield replace(m, arm="flows", flows=True)
-        yield replace(m, arm="audit", audit=True, flows=True)
-        yield replace(m, arm="parallel", threads=4, audit=True, flows=True)
+        if audit:
+            yield replace(m, arm="audit", audit=True, flows=True)
+            yield replace(m, arm="parallel", threads=4, audit=True, flows=True)
         yield replace(m, arm="previous", old=True, makers=0, profit=0)
         yield replace(m, arm="disabled", immediate=True, makers=0, profit=0)
     elif plan == "timing":
@@ -431,14 +432,18 @@ def check_files(folder, info, m):
 
 
 def verify_checks(root, data):
-    for a, b in [("normal", "flows"), ("normal", "audit"), ("previous", "disabled")]:
+    pairs = [("normal", "flows"), ("previous", "disabled")]
+    audit = "base-audit-83101" in data
+    if audit:
+        pairs.append(("normal", "audit"))
+    for a, b in pairs:
         for file in ECONOMIC:
             if (
                 data[f"base-{a}-83101"]["hashes"][file]
                 != data[f"base-{b}-83101"]["hashes"][file]
             ):
                 raise ValueError(f"controls differ {file} {a} {b}")
-    if digest(root / "base-flows-83101" / "flows.json") != digest(
+    if audit and digest(root / "base-flows-83101" / "flows.json") != digest(
         root / "base-audit-83101" / "flows.json"
     ):
         raise ValueError("auditing changed counterparties")
@@ -472,19 +477,41 @@ def main():
     )
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--exe", type=Path, default=DEFAULT)
-    args = parser.parse_args()
+    args = batch_options(parser, ("checks",))
     exe = args.exe.resolve(strict=True)
     binary = digest(exe)
     study = args.out.resolve()
     plans = list(
         forks(study, binary, PAIR_FROM[args.plan])
         if args.plan in PAIR_FROM
-        else jobs(args.plan)
+        else jobs(args.plan, audit=args.audit)
     )
-    batch(study, args.plan, plans, args.workers, exe, binary, verify, verify_checks)
+    batch(
+        study,
+        args.plan,
+        plans,
+        args.workers,
+        exe,
+        binary,
+        verify,
+        verify_checks,
+        audit=args.audit,
+    )
 
 
-def batch(study, plan, plans, workers, exe, binary, validate_run, validate_checks):
+def batch(
+    study,
+    plan,
+    plans,
+    workers,
+    exe,
+    binary,
+    validate_run,
+    validate_checks,
+    *,
+    timeout=120,
+    audit=False,
+):
     """Run either generation of the dividend studies, with identical safety checks."""
     cores = os.cpu_count() or 1
     if os.name == "nt":
@@ -495,6 +522,10 @@ def batch(study, plan, plans, workers, exe, binary, validate_run, validate_check
         or (plan in ("checks", "timing") and workers != 1)
     ):
         raise ValueError("respect CPU budget and run timing and checks serially")
+    if (audit and plan != "checks") or any(
+        m.audit != ("--audit" in m.args()) or (m.audit and not audit) for m in plans
+    ):
+        raise ValueError("detailed audit requires --plan checks --audit")
     if len({m.name for m in plans}) != len(plans):
         raise ValueError("duplicate run")
     out = study / plan
@@ -509,6 +540,7 @@ def batch(study, plan, plans, workers, exe, binary, validate_run, validate_check
             raise ValueError("different scenarios within case")
     requested = {
         "plan": plan,
+        "audit_controls": audit,
         "workers": workers,
         "binary": binary,
         "original": digest(SCENARIO),
@@ -530,14 +562,18 @@ def batch(study, plan, plans, workers, exe, binary, validate_run, validate_check
             str(folder),
             *m.args(),
         ]
+        start_ns = time.time_ns()
         start = time.perf_counter()
         subprocess.run(
-            cmd, cwd=ROOT, check=True, timeout=120, stdout=subprocess.DEVNULL
+            cmd, cwd=ROOT, check=True, timeout=timeout, stdout=subprocess.DEVNULL
         )
         elapsed = time.perf_counter() - start
+        end_ns = time.time_ns()
         info = validate_run(folder, m)
         print(m.name, info["trades"], round(elapsed, 2), flush=True)
         return m.name, {
+            "started_ns": start_ns,
+            "finished_ns": end_ns,
             "seconds": elapsed,
             "hashes": {n: digest(folder / n) for n in m.files},
         }

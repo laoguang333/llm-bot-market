@@ -6,7 +6,7 @@ import argparse
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from dividend_lab import DEFAULT, digest
+from dividend_lab import DEFAULT, batch_options, digest
 from dividend_reversals import ECONOMIC, Run, batch, check_files, verify
 from dividend_turn_metrics import require
 from dividend_windows import read
@@ -304,9 +304,10 @@ def main_arms(seed, case="fixed"):
 
 # Untouched markets for the end-of-run contrast found in the two long cohorts.
 LATE_SEEDS = tuple(range(37100001, 37100017))
+HORIZON_SEEDS = tuple(range(37200001, 37200011))
 
 
-def jobs(plan):
+def jobs(plan, *, audit=False):
     if plan in ("core", "repeat"):
         for seed in PRIMARY if plan == "core" else REPEAT:
             yield from main_arms(seed).values()
@@ -314,8 +315,9 @@ def jobs(plan):
         sample = main_arms(85201)["joint"]
         yield replace(sample, arm="normal", flows=False)
         yield sample
-        yield replace(sample, arm="audit", audit=True)
-        yield replace(sample, arm="parallel", audit=True, threads=4)
+        if audit:
+            yield replace(sample, arm="audit", audit=True)
+            yield replace(sample, arm="parallel", audit=True, threads=4)
         yield main_arms(sample.seed)["original"]
     elif plan == "timing":
         for i in range(3):
@@ -369,6 +371,13 @@ def jobs(plan):
             for pct in (0, 100):
                 for arm in ("breakout", "ioc"):
                     yield replace(m[arm], arm=f"{arm}{pct}", makers=pct)
+    elif plan == "horizon":
+        # Same quiet, protected portfolios as the speed study. Keep attribution
+        # for every stock and do not mix audit or verification runs into the ten.
+        for seed in HORIZON_SEEDS:
+            yield Market(
+                seed, "quiet", "protect", ticks=15000, holders=50, hold=True, rush=100
+            )
     elif plan == "late":
         for seed in LATE_SEEDS:
             for case in ("fixed", "quiet"):
@@ -502,17 +511,16 @@ def validate_run(folder, m):
 
 
 def verify_checks(out, rows):
+    arms = ["normal", "joint"]
+    if "fixed-audit-85201" in rows:
+        arms.append("audit")
     for k in ECONOMIC:
         require(
-            len(
-                {
-                    rows[f"fixed-{arm}-85201"]["hashes"][k]
-                    for arm in ("normal", "joint", "audit")
-                }
-            )
-            == 1,
+            len({rows[f"fixed-{arm}-85201"]["hashes"][k] for arm in arms}) == 1,
             "attribution changed market",
         )
+    if "audit" not in arms:
+        return
     for k in ("pressure.json", "flows.json"):
         require(
             rows["fixed-joint-85201"]["hashes"][k]
@@ -578,6 +586,7 @@ def main():
             "depth",
             "long",
             "late",
+            "horizon",
             "participation",
             "persistence",
             "checks",
@@ -588,15 +597,26 @@ def main():
     )
     parser.add_argument("--exe", type=Path, default=DEFAULT)
     parser.add_argument("--workers", type=int, default=1)
-    args = parser.parse_args()
+    args = batch_options(parser, ("checks",))
     study = args.out.resolve()
     exe = args.exe.resolve(strict=True)
     binary = digest(exe)
     plans = list(
-        forks(study, binary, args.plan) if args.plan in BRANCHES else jobs(args.plan)
+        forks(study, binary, args.plan)
+        if args.plan in BRANCHES
+        else jobs(args.plan, audit=args.audit)
     )
     batch(
-        study, args.plan, plans, args.workers, exe, binary, validate_run, verify_checks
+        study,
+        args.plan,
+        plans,
+        args.workers,
+        exe,
+        binary,
+        validate_run,
+        verify_checks,
+        timeout=900 if args.plan == "horizon" else 120,
+        audit=args.audit,
     )
 
 

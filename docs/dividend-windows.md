@@ -114,6 +114,8 @@ S3 最接近“少数人先改善，然后慢慢扩散”。在 800 时，三成
 
 ### 复现命令
 
+现在批量脚本默认关闭逐账户审计。复验历史学习与活跃记录时，仅对 `dividend_windows.py` 的 `study` 和 `smoke` 批次显式加 `--audit`。未生成 `session.json` 时，页面省略单户决策示例。
+
 从项目根目录运行。Windows 按本机半核预算调整构建并发和独立市场数。研究脚本只写新目录。`--activity fixed` 选择旧时钟，`--variant fixed` 另有用途，会冻结分红并去掉冲击和噪声。第一轮的 [批量脚本](../tools/dividend_lab.py)已显式选择旧时钟。
 
 ```powershell

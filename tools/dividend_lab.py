@@ -35,13 +35,14 @@ SEEDS = (73101, 73102, 73103)
 HOLDOUT = (74601, 74602, 74603, 74604, 74605)
 
 
-def jobs(plan):
+def jobs(plan, *, audit=False):
     if plan in ("study", "all"):
         for seed in SEEDS:
             for arm in ARMS:
                 yield f"{arm}-{seed}", seed, arm, 1, 4000, False
-        for arm in ("base", "equal-view"):
-            yield f"audit-{arm}", SEEDS[0], arm, 1, 4000, True
+        if audit:
+            for arm in ("base", "equal-view"):
+                yield f"audit-{arm}", SEEDS[0], arm, 1, 4000, True
     if plan in ("check", "all"):
         for seed in HOLDOUT:
             for arm in ("base", "swap", "quiet", "fixed"):
@@ -82,7 +83,20 @@ def jobs(plan):
         for seed in SEEDS:
             yield f"long-{seed}", seed, "base", 1, 4000, False
     if plan == "smoke":
-        yield "smoke", SEEDS[0], "base", 4, 200, True
+        yield "smoke", SEEDS[0], "base", 4, 200, audit
+
+
+def batch_options(parser, audit_plans):
+    """Only explicitly requested audit controls can record private traces."""
+    parser.add_argument(
+        "--audit",
+        action="store_true",
+        help="enable detailed audit controls for " + ", ".join(audit_plans),
+    )
+    args = parser.parse_args()
+    if args.audit and args.plan not in audit_plans:
+        parser.error("--audit only applies to " + ", ".join(audit_plans))
+    return args
 
 
 def digest(path):
@@ -163,6 +177,12 @@ def validate(folder, n, audit):
         raise ValueError(f"{folder}: passive comparison does not reconcile")
     if audit and run["audited_account_ticks"] != run["accounts"] * run["ticks"]:
         raise ValueError(f"{folder}: incomplete audit")
+    if not audit and (
+        run["audited_account_ticks"]
+        or "--audit" in run.get("args", ())
+        or any((folder / f).exists() for f in ("session.json", "learning.csv"))
+    ):
+        raise ValueError(f"{folder}: unexpected detailed audit")
     return run
 
 
@@ -187,7 +207,7 @@ def main():
     )
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--exe", default=DEFAULT, type=Path)
-    args = parser.parse_args()
+    args = batch_options(parser, ("smoke", "study", "all"))
     exe = args.exe.resolve(strict=True)
     dest = args.out.resolve()
     dest.mkdir(parents=True, exist_ok=False)
@@ -215,9 +235,10 @@ def main():
         "executable_sha256": digest(exe),
         "scenario_sha256": digest(scenario),
         "plan": args.plan,
+        "audit_controls": args.audit,
         "jobs": [],
     }
-    for name, seed, arm, threads, n, audit in jobs(args.plan):
+    for name, seed, arm, threads, n, audit in jobs(args.plan, audit=args.audit):
         if (
             digest(exe) != manifest["executable_sha256"]
             or digest(scenario) != manifest["scenario_sha256"]

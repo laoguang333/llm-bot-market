@@ -359,7 +359,7 @@ def reduce(roots):
         plan = manifest["plan"]
         if plan in sources or plan == "smoke":
             raise ValueError("supply each economic plan once")
-        expected = list(jobs(plan))
+        expected = list(jobs(plan, audit=manifest.get("audit_controls", True)))
         if len(expected) != len(manifest["runs"]):
             raise ValueError(f"incomplete plan {root}")
         if plan != "stress" and digest(SCENARIO) != manifest["scenario"]:

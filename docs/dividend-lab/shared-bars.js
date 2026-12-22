@@ -3,7 +3,7 @@
 // Prices and turnover remain in cents until a display value is requested.
 function turnBars(raw, period) {
   const count = period / 5;
-  if (![5, 20, 50].includes(period) || raw.length % count) throw Error("K 线周期错误");
+  if (![5, 20, 50, 100, 250, 500].includes(period) || raw.length % count) throw Error("K 线周期错误");
   const rows = [];
   for (let k = 0; k < raw.length; k += count) {
     const group = raw.slice(k, k + count);

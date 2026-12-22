@@ -129,6 +129,8 @@
 
 ## 复现
 
+现在 `dividend_pressure.py` 默认关闭逐账户审计。复验本轮的审计结果时，仅对 `--plan checks` 批次显式加 `--audit`。[10 局长时间运行](dividend-horizon.md)使用独立的 `horizon` 批次，保留成交归因和压力统计。
+
 在仓库根目录执行。用新的输出目录。Windows 环境同时运行的作业共享半数逻辑核心的上限。脚本默认一个工作进程，计时和核对批次须单独串行执行。以下 PowerShell 示例在任一步失败时停止。图表只需用本地浏览器打开 [pressure.html](dividend-lab/pressure.html)，不用启动服务。重新生成静态图另需 Matplotlib 和中文字体。
 
 ```powershell

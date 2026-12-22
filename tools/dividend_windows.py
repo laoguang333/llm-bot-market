@@ -12,7 +12,16 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from dividend_lab import DEFAULT, HOLDOUT, ROOT, SCENARIO, SEEDS, digest, validate
+from dividend_lab import (
+    DEFAULT,
+    HOLDOUT,
+    ROOT,
+    SCENARIO,
+    SEEDS,
+    batch_options,
+    digest,
+    validate,
+)
 
 STUDY = (*SEEDS, *HOLDOUT)
 CHECK = tuple(range(81201, 81209))
@@ -76,10 +85,10 @@ class Job:
         ]
 
 
-def jobs(plan):
+def jobs(plan, *, audit=False):
     if plan == "smoke":
         for threads in (1, 4):
-            yield Job(73101, "base", "group-follow", True, threads=threads)
+            yield Job(73101, "base", "group-follow", audit, threads=threads)
     elif plan == "mark":
         # Diagnostic only. Reuse the original 20-tick runs from study as controls.
         for seed in SEEDS:
@@ -101,7 +110,7 @@ def jobs(plan):
             for variant in ("base", "quiet"):
                 for mode in EXTRA if plan == "sensitivity" else MODES:
                     yield Job(seed, variant, mode)
-        if plan == "study":
+        if plan == "study" and audit:
             for mode in MODES:
                 yield Job(73101, "base", mode, True)
 
@@ -212,7 +221,7 @@ def main():
         default=1,
         help="Concurrent markets for economic comparisons only",
     )
-    args = parser.parse_args()
+    args = batch_options(parser, ("smoke", "study"))
     budget = (
         max(1, (os.cpu_count() or 1) // 2) if os.name == "nt" else os.cpu_count() or 1
     )
@@ -236,6 +245,7 @@ def main():
     workers = 1 if args.plan == "smoke" else args.workers
     manifest = {
         "plan": args.plan,
+        "audit_controls": args.audit,
         "ticks": ticks,
         "workers": workers,
         "executable": sha,
@@ -274,7 +284,7 @@ def main():
         }
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for row in pool.map(run, jobs(args.plan)):
+        for row in pool.map(run, jobs(args.plan, audit=args.audit)):
             job = Job(**row["job"])
             if job.audit and args.plan == "study":
                 regular = dest / job.name().removeprefix("audit-")

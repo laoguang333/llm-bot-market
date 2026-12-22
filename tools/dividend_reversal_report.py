@@ -142,7 +142,9 @@ def collect(root, plans, baseline=None):
         manifest = read(work / "manifest.json")
         binary = binary or manifest["binary"]
         batch = list(
-            forks(root, binary, PAIR_FROM[plan]) if plan in PAIR_FROM else jobs(plan)
+            forks(root, binary, PAIR_FROM[plan])
+            if plan in PAIR_FROM
+            else jobs(plan, audit=manifest.get("audit_controls", True))
         )
         names = [m.name for m in batch]
         require(

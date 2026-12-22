@@ -67,7 +67,7 @@ class PriceTests(unittest.TestCase):
 
     def test_job_matrices_are_unique(self):
         for plan, n in {
-            "study": 85,
+            "study": 80,
             "check": 80,
             "sensitivity": 112,
             "clocks": 32,
@@ -76,6 +76,7 @@ class PriceTests(unittest.TestCase):
             "smoke": 2,
         }.items():
             self.assertEqual(len({j.name() for j in jobs(plan)}), n)
+        self.assertEqual(len(list(jobs("study", audit=True))), 85)
 
 
 if __name__ == "__main__":

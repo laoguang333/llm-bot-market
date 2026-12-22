@@ -252,6 +252,8 @@ $lab = ".\target\release\dividend-lab.exe"
 
 ### 复现整组研究
 
+现在 `dividend_reversals.py` 默认保留成交归属对照，关闭逐账户审计。复验本轮的审计结果时，仅对 `--plan checks` 批次显式加 `--audit`。
+
 [批量运行](../tools/dividend_reversals.py) · [指标和确认规则](../tools/dividend_turn_metrics.py) · [逐局核对与汇总](../tools/dividend_reversal_report.py) · [离线数据](../tools/dividend_reversal_charts.py) · [静态图](../tools/dividend_reversal_preview.py)
 
 ```powershell

@@ -1,5 +1,9 @@
 # 私人分红股票世界
 
+**第六轮实验**　[10 局长时间运行后，还有哪些自发行情](dividend-horizon.md) · [多周期 K 线、MACD 和成交归因](dividend-lab/horizon.html) · [全部路径](dividend-lab/horizon/atlas.png)。每局 15,000 tick，每只股票 3,000 根基础 K 线。
+
+股票研究的 Python 批次均默认关闭逐账户审计。长局保留分组成交和压力统计。第一轮如需重建当年的学习样本，在 `dividend_lab.py --plan study` 后显式加 `--audit`。其他批次的开关见[复现说明](dividend-horizon.md#复现与核对)。
+
 **第五轮实验**　[套牢盘如何影响反弹，趋势后段怎样形成 A 杀](dividend-pressure.md) · [打开同起点 K 线与持仓成本分布](dividend-lab/pressure.html)。新增行为均为显式选项，复用了第四轮的限价簿和个人活跃窗口。
 
 **第四轮实验**　[分步报价、趋势止盈与接盘](dividend-reversals.md) · [离线 K 线与成交对手](dividend-lab/turns.html)。显式 `--population adaptive` 运行，默认入口仍为第三轮。

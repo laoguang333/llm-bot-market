@@ -142,7 +142,7 @@ class StatisticalTests(unittest.TestCase):
 
     def test_matrices_are_unique_and_s3_variants_preserve_other_events(self):
         for name, n in {
-            "smoke": 3,
+            "smoke": 1,
             "development": 66,
             "evaluation": 176,
             "events": 64,
@@ -150,6 +150,7 @@ class StatisticalTests(unittest.TestCase):
             "cost": 18,
         }.items():
             self.assertEqual(len({m.name() for m in plan(name)}), n)
+        self.assertEqual(len(list(plan("smoke", audit=True))), 3)
 
         def other(case):
             return [

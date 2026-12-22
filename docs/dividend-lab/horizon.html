@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>长局复盘 · 私人分红市场</title>
+    <link rel="stylesheet" href="horizon.css" />
+  </head>
+  <body>
+    <main>
+      <header class="row">
+        <div class="symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <h1>长局复盘</h1>
+        <span class="kicker">私人分红 · TIER 0</span>
+        <span class="spacer"></span>
+        <span class="context">10 局　/　100 条路径　/　无外部事件</span>
+        <a href="../dividend-horizon.md">研究报告 ↗</a>
+        <a href="horizon/paths.csv" download>数据 ↓</a>
+      </header>
+      <noscript>请启用 JavaScript 以显示离线图表。</noscript>
+      <p id="loading" role="status">正在载入本地行情…</p>
+      <section id="study" hidden>
+        <div class="row line choose">
+          <label>种子<select id="seed" aria-label="选择市场"></select></label>
+          <div id="stocks" class="buttons" aria-label="股票"></div>
+          <button id="matrix" title="打开所有种子和股票的对照表">全部路径</button>
+          <span class="spacer"></span>
+          <label>案例<select id="cases" aria-label="精选案例"></select></label>
+        </div>
+        <div id="directory" hidden>
+          <p>
+            每格上方为终局 20 tick 成交均价相对开局的涨跌，下方为高位 A 杀次数。点击任意一格切换股票。S5
+            的基础分红中心为负。
+          </p>
+          <div class="scroll"><table id="universe" aria-label="一百条路径"></table></div>
+        </div>
+        <div class="row jumps">
+          <div class="buttons">
+            <button id="prev" title="上一个时点" aria-label="上一个时点">‹</button>
+            <select id="events" aria-label="本股时点"></select>
+            <button id="next" title="下一个时点" aria-label="下一个时点">›</button>
+          </div>
+          <span id="note" aria-live="polite"></span>
+          <span class="spacer"></span>
+          <div class="buttons">
+            <button id="back" title="上一根主图 K 线" aria-label="上一根">−</button>
+            <label class="go"
+              >T<input id="at" type="number" step="5" min="4" max="14999" aria-label="定位到个人 tick"
+            /></label>
+            <button id="forward" title="下一根主图 K 线" aria-label="下一根">＋</button>
+          </div>
+          <label class="check"><input type="checkbox" id="asof" />仅看定位前</label>
+        </div>
+        <div id="board">
+          <article class="panel primary">
+            <div class="row toolbar">
+              <strong id="subject"></strong>
+              <div class="buttons" id="periods" aria-label="主图周期"></div>
+              <span class="spacer"></span>
+              <label class="check"><input type="checkbox" id="avg" checked />均线</label>
+              <button id="fit">定位</button><button id="whole">全程</button><button id="single">单图</button>
+            </div>
+            <div id="read0" class="quote"></div>
+            <div id="chart0" class="plot" role="img" aria-label="主图，含 K 线、成交量、MACD 与行为归因"></div>
+            <div class="row measures">
+              <select id="attribute" aria-label="选择研究归因">
+                <option value="rush">追价与快退</option>
+                <option value="inventory">待回本持仓</option>
+                <option value="income">群体净买入</option>
+                <option value="dividend">平均分红中心</option>
+              </select>
+              <span id="reading"></span>
+            </div>
+          </article>
+          <aside>
+            <article class="panel small">
+              <div class="row toolbar">
+                <select id="period1" aria-label="第一张副图周期"></select>
+                <strong id="label1"></strong><span class="spacer"></span
+                ><button id="promote1">切为主图 ↖</button>
+              </div>
+              <div class="quote" id="read1"></div>
+              <div id="chart1" class="plot" role="img" aria-label="第一张副图的 K 线与 MACD"></div>
+            </article>
+            <article class="panel small">
+              <div class="row toolbar">
+                <select id="period2" aria-label="第二张副图周期"></select>
+                <strong id="label2"></strong><span class="spacer"></span
+                ><button id="promote2">切为主图 ↖</button>
+              </div>
+              <div class="quote" id="read2"></div>
+              <div id="chart2" class="plot" role="img" aria-label="第二张副图的 K 线与 MACD"></div>
+            </article>
+          </aside>
+        </div>
+        <section class="timeline">
+          <div class="row">
+            <strong>每千 tick 的走势</strong><span id="footnote"></span> <span class="spacer"></span
+            ><span class="hint">滚轮缩放　拖动平移　点击 K 线定位三图　方向键逐根移动</span>
+          </div>
+          <div class="scroll"><div id="segments"></div></div>
+        </section>
+        <details id="legend">
+          <summary>读图方法与统计口径</summary>
+          <p>
+            每局独立交易 15,000 tick。每只股票的基础数据包含 3,000 根 5 tick 成交 K
+            线，价格单位为元，成交量单位为股。红色上涨，青色下跌。较长周期使用组内第一笔、最高价、最低价、最后一笔和成交量之和。
+          </p>
+          <p>
+            每个周期均用本周期收盘价从第一根开始计算。MA 为 5、20、60 根简单移动平均。DIF 为 EMA12 减 EMA26，DEA
+            为 DIF 的 EMA9，柱高为 2 × (DIF − DEA)。首根收盘价初始化两条 EMA，首个 DEA 为零。缩放不重置历史。
+          </p>
+          <p>
+            金色竖线和联动读数指向不晚于定位 tick
+            的最近已收线价格。默认可看后续走势，勾选「仅看定位前」会截断所有 K
+            线和指标，保留定位当根。案例名称和事件清单仍属事后索引。每张图可独立缩放，点击任意周期的 K
+            线重新对齐。副图可以各自选周期，选到另一张副图的周期时两图互换。“切为主图”保留三个周期，主图周期按钮恢复推荐组合。
+          </p>
+          <p>
+            顶部事件、下方千 tick 分段与总涨跌用 20 tick 成交均价，可能不同于 K 线收盘价。高位 A
+            杀为事后确认的峰值。加速只使用当时及之前的价格，至少间隔 240
+            tick。分段标题是事后描述，振幅为区间最高均价除以最低均价再减一。详见研究报告。
+          </p>
+          <p>
+            最下方研究归因由模拟器额外记录。追价包含主动买入和挂买成交，快退以负值显示。待回本股数为期末仍在等首次回本的已确认持仓。平均分红中心为
+            1,600
+            名领息者当期每股中心的均值，单位为千分之一分。普通交易者无法查看后台的角色、他人持仓和真实中心。
+          </p>
+        </details>
+        <footer class="row">
+          <span id="source"></span><span class="spacer"></span><a href="horizon/peaks.csv">A 杀明细</a
+          ><a href="horizon/triggers.csv">加速明细</a><a href="horizon/windows.csv">分段明细</a>
+        </footer>
+      </section>
+    </main>
+    <script src="../../tools/debugger/vendor/echarts-5.6.0.min.js"></script>
+    <script src="shared-bars.js"></script>
+    <script src="horizon/data.js"></script>
+    <script src="horizon.js"></script>
+  </body>
+</html>

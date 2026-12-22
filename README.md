@@ -2,6 +2,8 @@
 
 ## Tier 0 · 私人分红股票世界
 
+**[10 局长时间运行的研究结论](docs/dividend-horizon.md)**　[打开多周期 K 线和 MACD](docs/dividend-lab/horizon.html) · [100 条路径同尺度对照](docs/dividend-lab/horizon/atlas.png)。每股 3,000 根基础 K 线。无外部事件，保留私人分红变化、止盈、解套和追价。研究批次默认关闭逐账户审计。
+
 **[套牢成本、解套卖压与 A 杀](docs/dividend-pressure.md)**　[查看 K 线、成本分布与同起点对照](docs/dividend-lab/pressure.html)。在 `--population adaptive` 下加 `--holders-pct 50 --release sell` 观察回本卖出，加 `--rush-pct 100 --rush-breakout --rush-post-bps 50` 观察追价挂单。两个实验可以分开运行，默认都关闭。
 
 **[趋势止盈与内生反转](docs/dividend-reversals.md)**　[打开离线 K 线，查看实际接盘者](docs/dividend-lab/turns.html)。用 `--population adaptive --trader-pct 60 --trend-share 65 --variant fixed --seed 85201 --threads 1` 运行固定私人分红实验。趋势与逆向按 65∶35 分配，零分红做市者使用自有资金。加 `--attribution` 输出成交归属。省略新参数仍使用原来的混合策略。
