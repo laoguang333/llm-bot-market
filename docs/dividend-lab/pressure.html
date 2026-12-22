@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>解套与 A 杀 · 私人分红研究</title>
+    <link rel="stylesheet" href="pressure.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="title">
+          <span class="stamp">TIER 0</span>
+          <h1>解套与 A 杀</h1>
+          <span class="dim">私人分红市场 · 实验回看</span>
+        </div>
+        <nav>
+          <a href="../dividend-pressure.md">研究报告</a><a href="pressure/effects.csv" download>同起点对照 ↓</a
+          ><a href="pressure/frequency.csv" download>发生次数 ↓</a><a href="turns.html">上轮研究</a>
+        </nav>
+      </header>
+      <noscript>请允许 JavaScript 在本地显示图表。</noscript>
+      <p id="loading" role="status">正在解压本地成交记录…</p>
+      <section id="study" hidden>
+        <div class="menu">
+          <label>实验<select id="studyGroup" aria-label="实验"></select></label>
+          <label>股票 · 种子<select id="path" aria-label="股票与种子"></select></label>
+          <div class="buttons">
+            <button id="prev" aria-label="上一例" title="上一例">←</button>
+            <button id="next" aria-label="下一例" title="下一例">→</button>
+          </div>
+          <span id="index" class="dim"></span>
+          <span class="spacer"></span>
+          <div class="buttons" id="period" aria-label="K 线周期">
+            <button value="5">5 tick</button><button value="20">20 tick</button
+            ><button value="50">50 tick</button>
+          </div>
+        </div>
+        <p class="description" id="note"></p>
+        <div class="board">
+          <div class="row top">
+            <div class="buttons" id="strategies"></div>
+            <span class="spacer"></span>
+            <label class="check"><input type="checkbox" id="overlay" checked />叠加对照均价</label>
+            <select aria-label="对照策略" id="compare"></select>
+            <button id="focus">定位事件</button>
+            <button id="reset">全程</button>
+          </div>
+          <div class="ticket" id="ticket"></div>
+          <div
+            id="chart"
+            role="img"
+            aria-label="成交 K 线、成交量及账户行为。可用滚轮缩放，按住拖动平移。"
+          ></div>
+          <div class="row bottom">
+            <div class="buttons" id="mode">
+              <button value="rush">追涨与退出</button><button value="cost">套牢与解套</button>
+              <button value="net">群体净买入</button><button value="book">盘口深度</button
+              ><button value="dividend">私人分红</button>
+            </div>
+            <span class="spacer"></span><span class="dim small">滚轮缩放 · 拖动平移 · 横轴为个人 tick</span>
+          </div>
+          <p id="hint"></p>
+        </div>
+        <div id="hist" hidden>
+          <div class="row">
+            <h2>切换时仍被套的持仓</h2>
+            <span class="spacer"></span><span id="pool"></span>
+          </div>
+          <p class="dim">
+            横轴为原始含费买入成本，每 0.05 元一档。两条折线固定比较全市场采用回本卖和多等 2% 时，这批持仓随后
+            200 tick 通过解套指令卖出的股数。
+          </p>
+          <div id="distribution" role="img" aria-label="切换时持仓成本分布与后续真实解套卖量"></div>
+        </div>
+        <section class="stats">
+          <div class="row">
+            <h2>窗口对照</h2>
+            <span id="interval" class="dim"></span><span class="spacer"></span
+            ><button id="pair">切换后 200 tick</button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>规则</th>
+                  <th>开 → 收（元）</th>
+                  <th>最高 / 最低</th>
+                  <th>成交量</th>
+                  <th>追价买入</th>
+                  <th>其中挂买</th>
+                  <th>快速退出</th>
+                  <th>解套卖出</th>
+                  <th>趋势止盈</th>
+                  <th>分红组净买入</th>
+                </tr>
+              </thead>
+              <tbody id="stats"></tbody>
+            </table>
+          </div>
+        </section>
+        <footer>
+          <p>
+            红涨绿跌。开高低收来自实际成交。蓝线与金色虚线按当前周期成交金额除以成交量计算，无成交留空。事件标记始终以
+            20 tick 成交均价识别，落在包含该时刻的 K 线上。
+          </p>
+          <p>
+            成交量按单边股数统计。追价挂买可能恰好接到快速退出或解套卖单，各行为列不能相加当作总成交。分红组包括四类普通收息账户。所有数字仅来自本地模拟。
+          </p>
+          <p id="source"></p>
+        </footer>
+      </section>
+    </main>
+    <script src="../../tools/debugger/vendor/echarts-5.6.0.min.js"></script>
+    <script src="shared-bars.js"></script>
+    <script src="pressure-data.js"></script>
+    <script src="pressure.js"></script>
+  </body>
+</html>

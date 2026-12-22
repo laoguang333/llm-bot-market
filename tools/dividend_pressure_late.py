@@ -10,7 +10,16 @@ from statistics import mean
 
 from dividend_lab import SCENARIO, digest
 from dividend_pressure import LATE_SEEDS, jobs, validate_run
-from dividend_pressure_metrics import UNIVERSE, locked
+from dividend_pressure_metrics import (
+    MAIN,
+    OPEN,
+    UNIVERSE,
+    accelerating,
+    confirm,
+    locked,
+    prices,
+    sustained,
+)
 from dividend_pressure_report import raw, segments
 from dividend_reversal_report import grouped, seed_interval, summarize, write_csv
 from dividend_reversals import check_files
@@ -110,6 +119,65 @@ def common(pairs, m, histories):
                 ("pre4000", m.case, m.seed, label),
                 [col[:800] for col in columns],
             )
+
+
+def stages(p):
+    """Use the same possible crests at every step. No splicing different rises."""
+    require(len(p) == 100 and all(p), "need one full block")
+    trend = [i for i in range(18, len(p) - MAIN.horizon) if sustained(p, i)]
+    high = [
+        i
+        for i in trend
+        if p[i - 3] >= OPEN and 100 * min(p[i - 12 : i - 2]) >= 97 * OPEN
+    ]
+    ready = [
+        i
+        for i in high
+        if 100 * p[i - 3] >= (100 + MAIN.prior) * p[i - 12]
+        and sum(p[j + 1] > p[j] for j in range(i - 12, i - 3)) >= 5
+    ]
+    surge = [i for i in ready if accelerating(p, i)]
+    peaks = [i for i in surge if confirm(p, i) is not None]
+    erased = [i for i in peaks if min(p[i + 1 : i + 3]) <= p[i - 3]]
+    return {
+        "trend": int(bool(trend)),
+        "high_level": int(bool(high)),
+        "ready": int(bool(ready)),
+        "surge": int(bool(surge)),
+        "lead300": int(bool(peaks)),
+        "lead300_retraced": int(bool(erased)),
+    }
+
+
+def formation(folder, segments):
+    """Additional descriptive breakdown of the last block, checked against the main counts."""
+    market = {
+        (r["case"], r["arm"], int(r["seed"])): r
+        for r in segments
+        if int(r["block"]) == 3
+    }
+    manifest = read(folder / "manifest.json")
+    for m in jobs("late"):
+        tape = folder / m.name / "bars.json"
+        require(
+            digest(tape) == manifest["runs"][m.name]["hashes"]["bars.json"],
+            "late tape changed",
+        )
+        bars = read(tape)["bars"]
+        group = [
+            {
+                "case": m.case,
+                "arm": m.arm,
+                "seed": m.seed,
+                "stock": s + 1,
+                **stages(prices(bars[s][800:])),
+            }
+            for s in UNIVERSE
+        ]
+        row = market[m.case, m.arm, m.seed]
+        for k in ("lead300", "lead300_retraced"):
+            require(sum(x[k] for x in group) == int(row[k]), "late stages do not match")
+        yield from group
 
 
 def select_stock(log):

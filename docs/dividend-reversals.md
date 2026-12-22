@@ -1,5 +1,7 @@
 # 固定私人分红，股价能自己冲高、回落和反弹吗？
 
+下一轮继续追踪[前期被套的股份和趋势后段的追价者](dividend-pressure.md)，附[解套与 A 杀的成交 K 线](dividend-lab/pressure.html)。
+
 [打开离线 K 线与实际接盘者](dividend-lab/turns.html) · [上轮混合策略](dividend-profiles.md) · [活跃窗口](dividend-windows.md) · [私人分红的生成和结算](dividend-lab.md)
 
 **能。** 把每个账户对每只股票每一期的分红固定，关掉个人重抽、支付噪声和全部外部事件，仍然能看到急涨、回落和再上涨。即使再关闭新增的止盈，反转也会出现。止盈最稳定的作用是少追一段、早一点回头。有时它直接抑制了整次急涨。

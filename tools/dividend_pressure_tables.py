@@ -11,6 +11,7 @@ from statistics import mean
 from dividend_lab import digest
 from dividend_pressure import FORKS, main_arms
 from dividend_pressure_charts import rows
+from dividend_pressure_late import formation
 from dividend_reversal_report import grouped, write_csv
 from dividend_turn_metrics import require
 from dividend_windows import read
@@ -301,6 +302,7 @@ def publish(
             "late_summary",
         ):
             tables[name] = rows(late / f"{name}.csv")
+        tables["late_stages"] = list(formation(late, tables["late_segments"]))
         stamp["late"] = meta
     out.mkdir(parents=True, exist_ok=False)
     if "diffusion" in stamp["plans"]:

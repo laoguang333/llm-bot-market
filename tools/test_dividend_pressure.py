@@ -406,6 +406,18 @@ class Observation(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "paired inputs"):
             common(book, switch, (log, log, log))
 
+    def test_sustained_lead_and_last_surge_must_join_at_the_same_point(self):
+        from dividend_pressure_late import stages
+
+        prices_ = [1200 + 5 * i for i in range(16)]
+        flat = stages(prices_ + [1275] * 84)
+        self.assertEqual((flat["trend"], flat["ready"], flat["surge"]), (1, 1, 0))
+        ramp = prices_ + [1290, 1310, 1360]
+        no_fall = stages(ramp + [1360] * 81)
+        self.assertEqual((no_fall["surge"], no_fall["lead300"]), (1, 0))
+        plunge = stages(ramp + [1240] * 81)
+        self.assertEqual((plunge["lead300"], plunge["lead300_retraced"]), (1, 1))
+
     def test_active_sales_use_shares_and_exclude_the_passive_buyer(self):
         from dividend_pressure_tables import active_sellers
 
