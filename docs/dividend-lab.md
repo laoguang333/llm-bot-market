@@ -1,5 +1,7 @@
 # 私人分红股票世界
 
+**2026-12-22 第一版封板**　[机制、策略、实测表现与复现方法](dividend-v1.md) · [冻结清单](../archive/dividend-lab-v1/manifest.json)。本阶段以十局长跑的 `quiet / protect` 作为研究基线，保留各轮默认入口。
+
 **第六局 S2 复盘**　[横盘后的急涨急跌和随机分红对照](dividend-s2.md) · [逐 tick 观察冲顶](dividend-lab/s2/sequence.png) · [止盈和追价加仓上限](dividend-lab/s2/limits.png)。[多周期页面](dividend-lab/horizon.html)默认在价格图下方显示平均分红中心。
 
 **第六轮实验**　[10 局长时间运行后，还有哪些自发行情](dividend-horizon.md) · [多周期 K 线、MACD 和成交归因](dividend-lab/horizon.html) · [全部路径](dividend-lab/horizon/atlas.png)。每局 15,000 tick，每只股票 3,000 根基础 K 线。

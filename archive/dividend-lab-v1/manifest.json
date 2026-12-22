@@ -1,0 +1,204 @@
+{
+  "tag": "dividend-lab-v1",
+  "code_commit": "b6ded3ede2a2c278ac77fb44449f558411824d3c",
+  "plan": "horizon",
+  "scenario": "quiet.toml",
+  "scenario_sha256_lf": "033a0de78f86526d115e9ee1728050f3691e2660a58faf70693996da462e8f3d",
+  "windows_sha256": "f4a65e34f470d5e57c48b236b5821baa8ad147e98f764bff8065cf2ee23d1f3c",
+  "args_after_seed": [
+    "--threads",
+    "1",
+    "--variant",
+    "quiet",
+    "--population",
+    "adaptive",
+    "--trader-pct",
+    "60",
+    "--trend-share",
+    "65",
+    "--maker-pct",
+    "25",
+    "--take-profit-bps",
+    "150",
+    "--attribution",
+    "--pressure-log",
+    "--holders-pct",
+    "50",
+    "--release",
+    "hold",
+    "--rush-pct",
+    "100",
+    "--rush-post-bps",
+    "50",
+    "--rush-cap-bps",
+    "300",
+    "--rush-budget-pct",
+    "100",
+    "--rush-exit",
+    "fast",
+    "--rush-breakout"
+  ],
+  "original_manifest_sha256": "19ee3e6240847187dcf56ee7c327c691dc8e77d7c77ef2a12387fb56a5b965cb",
+  "runs": [
+    {
+      "seed": 37200001,
+      "trades": 9120778,
+      "cohorts": {
+        "chasers": 600,
+        "fast": 600,
+        "holders": 1195
+      },
+      "economic_sha256": {
+        "bars.json": "596e48e5add12995e274c5ea876c9b7bcc7d58a3e15ffea38c86a1b3a25d9ced",
+        "flows.json": "076c1b05cdf69542e942b27970e63078409b8e9096cd9a6fd776074b213db92a",
+        "pressure.json": "dec1b92e20cf75ca2bb9974dcb8f3f500ed7ecf2663f5d4eea28d09c3700ed7a",
+        "activity.json": "ba76fc47e5eb78774d547673c70250fa465cb2fd48258bcff190195edcec1c16",
+        "accounts.jsonl": "fffc3c93141e0143a770771cf25ee5b41d5975fe5431505dc3484dbf6c86d273"
+      }
+    },
+    {
+      "seed": 37200002,
+      "trades": 9279764,
+      "cohorts": {
+        "chasers": 600,
+        "fast": 600,
+        "holders": 1197
+      },
+      "economic_sha256": {
+        "bars.json": "775d2e01805cf9614541bae959e02718f1544245ff5d80a057d21b522fb652f8",
+        "flows.json": "20a7ebab87b9fdae38bda0326ced17a0b40c55a9c50ccc35201bce5fd5ba5ca6",
+        "pressure.json": "17c0d2a79f22ff3f730f598f72b96f97ce1dd14f0ac80420bf79a4c09a688024",
+        "activity.json": "36f4e01967d4341f8e8cfa868fa87792769f77ee55c476cc5e94150a69d6053e",
+        "accounts.jsonl": "150be77d105f6295489c199e2b6ee120e34616e88cf6f5ad3fe705dd6d4cf177"
+      }
+    },
+    {
+      "seed": 37200003,
+      "trades": 9420143,
+      "cohorts": {
+        "chasers": 600,
+        "fast": 600,
+        "holders": 1203
+      },
+      "economic_sha256": {
+        "bars.json": "0e6affebc708bfc466e4d8d535c3adb22f0e5d7f45536dcecc291415d5dcece6",
+        "flows.json": "2a6609b1d90344087cd5225500f45d9f445f1d1c6e1b8037aee5483ee7b23cf4",
+        "pressure.json": "45f8c11a56fa40f53f45f14c9e679e1f55d40cbb8b7c1f1c2e198d965fd8dd02",
+        "activity.json": "b5009a2e8354655f926e5600ea66a88ed2413ba3547ec22492f97a5f6561a32f",
+        "accounts.jsonl": "2835d919905fd492d657ade3e04eca4d9eae2502962da6d85f8ef5a6b9adcc0c"
+      }
+    },
+    {
+      "seed": 37200004,
+      "trades": 9370084,
+      "cohorts": {
+        "chasers": 600,
+        "fast": 600,
+        "holders": 1202
+      },
+      "economic_sha256": {
+        "bars.json": "6ac1df94c6d7bbcfa19678cc3efe2a4e199e5c5638b5ecdab98a28beb5d11c2d",
+        "flows.json": "71dc5bfaabc13b3e0a2d4b793d03aec87afad3ec09e29b43928561eec10166b7",
+        "pressure.json": "c5f4fee4062118209050541fa4f92f768b5ba39fbd97c2f973e197a1f790620c",
+        "activity.json": "1bf58280b3a20f43bb7590efac2666be60464a2e7b7f86e4990958d33574bfd3",
+        "accounts.jsonl": "fa31f6f3ae9ac3884b2f1ea05617577df2386b582ad479c18140f5406e11938b"
+      }
+    },
+    {
+      "seed": 37200005,
+      "trades": 8934304,
+      "cohorts": {
+        "chasers": 600,
+        "fast": 600,
+        "holders": 1189
+      },
+      "economic_sha256": {
+        "bars.json": "6ed506c5bde03db6464f2a226924a1c8059b7fd2adaa11b485e9baf52acd8596",
+        "flows.json": "75708d2b37220604030fc8fcb23c33a68299df6b6a4842010e24c1b8e51f177a",
+        "pressure.json": "4f6c9ecbb43d50fbb68cbe6c7d2bba74eae96b8d0f2985f116058996f77c5f27",
+        "activity.json": "c770c43d6aaf3ddb34b49a432ee711886d22ab9f74b099eb6645ca7064ba7fd6",
+        "accounts.jsonl": "b437be097f503212016f5c3ee15fc29046162a5f3abe553ddcb747e691562046"
+      }
+    },
+    {
+      "seed": 37200006,
+      "trades": 9234486,
+      "cohorts": {
+        "chasers": 600,
+        "fast": 600,
+        "holders": 1194
+      },
+      "economic_sha256": {
+        "bars.json": "f5706d9c15bdcaada92c77b6c4416d000dfcef1253c0abc4f104f4dd08c90206",
+        "flows.json": "edce2caa719fb87eec8f7876671e9cdfd0a4ff255291568888d5c41cd2410ff3",
+        "pressure.json": "98ab8a022d2befe80085829483a40334e06a132c5f84cef1ef5a7b98eb2833a4",
+        "activity.json": "497181cc4f575621a54ce000221fb54a07f4bf32964a31c65af1e9b06dd63f3d",
+        "accounts.jsonl": "612aa2a25e17f065f691e45274822a0538cf38a6496fb12cbe5a255ecfa91594"
+      }
+    },
+    {
+      "seed": 37200007,
+      "trades": 9338045,
+      "cohorts": {
+        "chasers": 600,
+        "fast": 600,
+        "holders": 1236
+      },
+      "economic_sha256": {
+        "bars.json": "97f4b772ef78653ec64c9a80b69bb66875edd7529629d258cd69e5736577e6de",
+        "flows.json": "4e55d3d577f981125474214340a52aacbec8f6ae99684a060e23e8e4c836589b",
+        "pressure.json": "10eb7c8dc2a942874f0310f7634b0be07b13240eccb68731d46f1909293f1ef6",
+        "activity.json": "61c085b5f7ae169bf47f22fc6296f549eb9edcd191e3098956f16ed681eac427",
+        "accounts.jsonl": "58b727126f095b21ba8783de7840478899539435c0cc14a468cd82861824a4f3"
+      }
+    },
+    {
+      "seed": 37200008,
+      "trades": 9114415,
+      "cohorts": {
+        "chasers": 600,
+        "fast": 600,
+        "holders": 1181
+      },
+      "economic_sha256": {
+        "bars.json": "42cb2a61b5b998fede4b08e5323bf18abdf7091885e1f1c885013e54f930a93c",
+        "flows.json": "f6278be0d6483a8c7427d611db8a9a8e2315ac9f28dc584ce97934b05c63296f",
+        "pressure.json": "cfc0c524df4fbc5c82e4f7432b6b936d317ad3dcdaf130de15031d481d9e17d3",
+        "activity.json": "07163ec63fb6256f42d3f4c6619223a3b6cc16544e69f23c438441ec7accd30c",
+        "accounts.jsonl": "2346fe23389be0145d78d9f5d657c91dd56de79ae506b4fcd37fd9a68ce971d6"
+      }
+    },
+    {
+      "seed": 37200009,
+      "trades": 9334936,
+      "cohorts": {
+        "chasers": 600,
+        "fast": 600,
+        "holders": 1201
+      },
+      "economic_sha256": {
+        "bars.json": "59dbd7ee8556b6e5b0e7646c4a9c7a7e72a69eb299fc16edbb3cb2ad7aafd6e4",
+        "flows.json": "cf07027f16b2dc31c3b03acab511a87654d0bbcad053db4093d655ba5fa65c0d",
+        "pressure.json": "379e5ae5bc6512f3bdc7b20dc9e3779e34770b2e03106944ade039530789035b",
+        "activity.json": "59d375ca831b0528be376b2c88a5079336b253638c372df1a5112f269f69f0b2",
+        "accounts.jsonl": "ae007694dde1a7b83148c466cf865aca7d6e89fc45850db0e0520031713dbcdb"
+      }
+    },
+    {
+      "seed": 37200010,
+      "trades": 9006083,
+      "cohorts": {
+        "chasers": 600,
+        "fast": 600,
+        "holders": 1286
+      },
+      "economic_sha256": {
+        "bars.json": "a1d006208dcc8b3036a5ca9b1fceada669a985beba995ed8df1688379579863e",
+        "flows.json": "a2be9de9778194be29fedcb9a061c00e1082af91016d1edb47da7acc41d43352",
+        "pressure.json": "bc4fa90a65b459b7e78d317fbd12b304092c23f87437368c1037108300a6fe3f",
+        "activity.json": "e475439480bb4d9638cdd542bbaac36664eeef3764276be8d054bdd92dc9d26f",
+        "accounts.jsonl": "234733d3cf5b5a80c63543f7bc127ae77eb90c392b242e43d37a3dbcc545a920"
+      }
+    }
+  ]
+}
