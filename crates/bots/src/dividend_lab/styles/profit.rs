@@ -8,6 +8,31 @@ use bot_api::Fill;
 pub const PROFIT_TAG: u64 = 1 << 63;
 const UNIT: i128 = 1_000_000;
 
+/// Include pro-rata buy fees even when only a part of the fill is tracked.
+pub(super) fn bought(average: i128, old: Qty, f: &Fill, added: Qty) -> i128 {
+    let qty = i128::from(f.qty);
+    let price = i128::from(f.price) * UNIT + (i128::from(f.fee) * UNIT + qty - 1) / qty;
+    let total = average * i128::from(old) + price * i128::from(added);
+    let n = i128::from(old + added);
+    (total + n - 1) / n
+}
+
+pub(super) fn cents(average: i128) -> Price {
+    ((average + UNIT - 1) / UNIT) as Price
+}
+
+pub(super) fn outside_bid(o: &Observation, s: usize) -> Option<Price> {
+    let own = o
+        .open_orders
+        .iter()
+        .find(|a| a.stock == s && a.side == Side::Buy);
+    o.books[s]
+        .bids
+        .iter()
+        .find(|b| !own.is_some_and(|a| a.price == b.price && a.remaining >= b.qty))
+        .map(|b| b.price)
+}
+
 #[derive(Default, Clone, Copy)]
 pub(super) struct TrendLot {
     /// Signed displacement from the shares held before the first trade.
@@ -27,10 +52,7 @@ impl TrendLot {
         } else if self.net > prior {
             // A buy crossing from underweight first restores the endowment.
             // Only the excess, with its pro-rata share of fees, opens a lot.
-            let qty = i128::from(f.qty);
-            let unit_cost = i128::from(f.price) * UNIT + (i128::from(f.fee) * UNIT + qty - 1) / qty;
-            let total = self.average * i128::from(prior) + unit_cost * i128::from(self.net - prior);
-            self.average = (total + i128::from(self.net) - 1) / i128::from(self.net);
+            self.average = bought(self.average, prior, f, self.net - prior);
         }
     }
 }
@@ -61,16 +83,8 @@ impl Profile {
         }
 
         // Cancelling our own resting bid cannot supply exit liquidity.
-        let own = o
-            .open_orders
-            .iter()
-            .find(|a| a.stock == s && a.side == Side::Buy);
-        let bid = o.books[s]
-            .bids
-            .iter()
-            .find(|b| !own.is_some_and(|a| a.price == b.price && a.remaining >= b.qty))
-            .map(|b| b.price);
-        let cost = ((lot.average + UNIT - 1) / UNIT) as Price;
+        let bid = outside_bid(o, s);
+        let cost = cents(lot.average);
         let minimum = i128::from(cost) * i128::from(self.profit_threshold);
         if let Some(bid) = bid {
             // Worst-case sell fee, even if each share matches separately.

@@ -1,6 +1,8 @@
 //! Standalone entry point. No changes to the futures world or baseline runner.
 #[path = "dividend_lab/flows.rs"]
 mod flows;
+#[path = "dividend_lab/pressure.rs"]
+mod pressure;
 #[path = "dividend_lab/timing.rs"]
 mod timing;
 use anyhow::{bail, ensure, Context, Result};
@@ -26,6 +28,10 @@ fn main() -> Result<()> {
     let mut immediate = false;
     let mut maker_pct = None;
     let mut attribution = false;
+    let mut behavior = pressure::Options::default();
+    let mut pressure_log = false;
+    let mut inspect_stock = None;
+    let mut existing_stock = None;
     let mut profile_seed = None;
     let mut common_prices = false;
     let mut risk = true;
@@ -51,6 +57,24 @@ fn main() -> Result<()> {
             "--immediate" => immediate = true,
             "--maker-pct" => maker_pct = Some(next()?.parse::<u32>()?),
             "--attribution" => attribution = true,
+            "--pressure-log" => pressure_log = true,
+            "--inspect-stock" => inspect_stock = Some(next()?),
+            "--holders-pct" => behavior.holders = Some(next()?.parse()?),
+            "--freeze-locked" => behavior.freeze = true,
+            "--release" => behavior.release = Some(next()?),
+            "--release-from" => behavior.release_from = Some(next()?.parse()?),
+            "--release-existing" => existing_stock = Some(next()?),
+            "--release-premium-bps" => behavior.premium = Some(next()?.parse()?),
+            "--rush-pct" => behavior.rush = Some(next()?.parse()?),
+            "--rush-breakout" => behavior.breakout = true,
+            "--rush-ioc" => behavior.ioc = true,
+            "--rush-cap-bps" => behavior.cap_bps = Some(next()?.parse()?),
+            "--rush-budget-pct" => behavior.budget_pct = Some(next()?.parse()?),
+            "--rush-post-bps" => behavior.post_bps = Some(next()?.parse()?),
+            "--rush-from" => behavior.rush_from = Some(next()?.parse()?),
+            "--rush-exit" => behavior.exit = Some(next()?),
+            "--rush-exit-from" => behavior.exit_from = Some(next()?.parse()?),
+            "--rush-fast-pct" => behavior.fast_pct = Some(next()?.parse()?),
             "--profile-seed" => profile_seed = Some(next()?.parse::<u64>()?),
             "--common-prices" => common_prices = true,
             "--no-drawdown" => risk = false,
@@ -69,6 +93,13 @@ fn main() -> Result<()> {
                 println!("Population: --population classic|control|memory|mixed|adaptive (default mixed) --trader-pct 0..99 (mixed/adaptive 40, others 0) --profile-seed N --common-prices --no-drawdown");
                 println!("Mixed/adaptive: --trend-share 0..100 (% of trend + fade, default 50) --attribution (full tape and matched counterparties)");
                 println!("Adaptive: --take-profit-bps 0..10000 (default 150, 0 disables) --take-profit-from T --immediate --maker-pct 0..100 (% of spread desks, default 25)");
+                println!("Adaptive loss aversion: --holders-pct 0..100 (carry, rotation, discount, trend, fade) --release hold|sell --release-from T --release-premium-bps 0..1000 --freeze-locked");
+                println!("--release-existing NAME limits relief sales to already-qualified shares of one stock at the start of --release-from.");
+                println!("Adaptive late entry: --rush-pct 0..100 (flow desks) --rush-post-bps 0..100 (0 IOC, positive GTC) --rush-breakout --rush-from T --rush-exit rotate|fast --rush-exit-from T");
+                println!("Rush controls: --rush-cap-bps 100..600 (central premium over public mark, default 300) --rush-ioc (same bid, cancel remainder) --rush-budget-pct 1..200 (default 100)");
+                println!("--rush-fast-pct 0..100 chooses a fixed subset of chasers in fast mode (default all). Other chasers rotate normally.");
+                println!("--pressure-log samples the book and records cost events and actual fills. Implies --attribution. Both cohorts default to 0 percent.");
+                println!("--inspect-stock NAME also follows each protected pool and the per-tick tape for one stock. Implies --pressure-log.");
                 return Ok(());
             }
             _ => bail!("unknown option {key}"),
@@ -183,6 +214,31 @@ fn main() -> Result<()> {
         });
     }
     let learning = dividend_lab::LearningAudit::default();
+    behavior.existing_stock = existing_stock
+        .map(|name| {
+            cfg.stocks
+                .iter()
+                .position(|s| s.name == name)
+                .context("unknown recovery stock")
+        })
+        .transpose()?;
+    let pressure = behavior.resolve(cfg.ticks)?;
+    let inspect = inspect_stock
+        .as_ref()
+        .map(|name| {
+            cfg.stocks
+                .iter()
+                .position(|s| s.name == *name)
+                .context("unknown inspection stock")
+        })
+        .transpose()?;
+    pressure_log |= inspect.is_some();
+    ensure!(
+        population == "adaptive" || (pressure.is_none() && !pressure_log),
+        "pressure settings require --population adaptive"
+    );
+    pressure_log |= attribution && pressure.is_some();
+    attribution |= pressure_log;
     ensure!(
         population == "adaptive"
             || !(maker_pct.is_some() || immediate || profit.is_some() || profit_from.is_some()),
@@ -215,6 +271,7 @@ fn main() -> Result<()> {
                 two_sided: maker_pct > 0,
                 take_profit_bps: profit.unwrap_or(Adaptive::default().take_profit_bps),
                 take_profit_from: profit_from.unwrap_or(0),
+                pressure,
             };
             ensure!(
                 opts.take_profit_bps <= 10_000
@@ -261,7 +318,15 @@ fn main() -> Result<()> {
     });
     let ordinary = Recorder::with_audit(cfg.ticks, trace);
     let seats = Recorder::new(cfg.ticks);
-    let flows = flows::Attribution::new(audit.then_some(&learning));
+    let study = pressure_log.then(|| {
+        pressure::Study::new(
+            cfg.stocks.len(),
+            cfg.ticks,
+            members.as_ref().unwrap().len(),
+            inspect,
+        )
+    });
+    let flows = flows::Attribution::new(audit.then_some(&learning), study.as_ref());
     let mut shared = Shared::new_dividend_lab(&cfg, seed, &|name, start| {
         if let (Some(family), Some(m)) = (
             family,
@@ -275,7 +340,7 @@ fn main() -> Result<()> {
             } else {
                 family
             };
-            return Some(bots::dividend_lab::participant(
+            return Some(bots::dividend_lab::participant_with_log(
                 start,
                 timing,
                 &ordinary,
@@ -287,6 +352,7 @@ fn main() -> Result<()> {
                     common_prices,
                     risk,
                 },
+                study.as_ref().map(|x| &x.costs),
             ));
         }
         bots::dividend_lab::timed_factory(name, start, timing, &ordinary, &seats)
@@ -316,6 +382,15 @@ fn main() -> Result<()> {
             &dir,
         )?;
         summary["attribution"] = true.into();
+        if let Some(study) = study.as_ref() {
+            summary["pressure_log"] = true.into();
+            let (holders, chasers, fast) = study.costs.counts();
+            summary["cohorts"] =
+                serde_json::json!({"holders":holders,"chasers":chasers,"fast":fast});
+            if let Some(stock) = inspect_stock {
+                summary["inspected_stock"] = stock.into();
+            }
+        }
     }
     drop(shared);
     timing::save(&mut summary, &dir, timing, &ordinary, &seats)?;

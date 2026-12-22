@@ -136,6 +136,19 @@ fn all_four_public_strategies_ignore_both_held_and_flat_income() {
     for family in [
         styles::Family::Mixed,
         styles::Family::Adaptive(styles::Adaptive::default()),
+        styles::Family::Adaptive(styles::Adaptive {
+            pressure: Some(styles::Pressure {
+                holders_pct: 100,
+                release: true,
+                rush_pct: 100,
+                post_bps: 50,
+                cap_bps: 300,
+                budget_pct: 100,
+                fast_exit: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
     ] {
         for slot in 0..4 {
             let (mut a, mut obs, _) = learner(80);
@@ -170,6 +183,55 @@ fn all_four_public_strategies_ignore_both_held_and_flat_income() {
                 assert!(b.dividend_estimate(1).is_none());
             }
         }
+    }
+}
+
+#[test]
+fn chase_and_relief_obey_cash_sellable_size_and_the_existing_lot() {
+    let (bot, mut o, _) = learner(100);
+    o.account.buying_power = 0;
+    let bid = || Proposal::Cross {
+        side: Side::Buy,
+        limit: 10000,
+        qty: 100,
+        rest: true,
+        tag: styles::CHASE_TAG,
+    };
+    assert!(bot.quote(&o, 0, None, bid()).0.is_empty());
+    o.open_orders.push(OpenOrder {
+        order_id: 9,
+        stock: 0,
+        side: Side::Buy,
+        price: 10000,
+        remaining: 3,
+        placed_tick: 0,
+    });
+    let (orders, _) = bot.quote(&o, 0, None, bid());
+    assert!(matches!(
+        orders.as_slice(),
+        [
+            Action::Cancel { order_id: 9 },
+            Action::Limit {
+                side: Side::Buy,
+                qty: 3,
+                tif: Tif::Gtc,
+                ..
+            }
+        ]
+    ));
+    let exit = || Proposal::Cross {
+        side: Side::Sell,
+        limit: 10200,
+        qty: 80,
+        rest: false,
+        tag: styles::RELEASE_TAG | 10000,
+    };
+    for (held, n) in [(4, 4), (20, 8)] {
+        o.account.shares[0] = held;
+        let (orders, _) = bot.quote(&o, 0, None, exit());
+        assert!(
+            matches!(orders.as_slice(),[Action::Cancel{order_id:9},Action::Limit{side:Side::Sell,qty,tif:Tif::Ioc,..}] if *qty==n)
+        );
     }
 }
 

@@ -1,9 +1,13 @@
 //! Independent policy state. Every public-only strategy can run with the
 //! dividend field erased. Holdings, pending orders and money stay in Learner.
 use super::{Belief, Intent};
+mod cost;
 mod execution;
 mod profit;
 mod quotes;
+mod rush;
+pub use cost::{CostLog, Episode, LockChanges, RELEASE_TAG};
+pub use rush::{CHASE_TAG, EXIT_TAG};
 #[cfg(test)]
 mod strategy_tests;
 use profit::TrendLot;
@@ -30,6 +34,34 @@ pub struct Adaptive {
     pub two_sided: bool,
     pub take_profit_bps: u32,
     pub take_profit_from: Tick,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pressure: Option<Pressure>,
+}
+
+/// Opt-in experiments. Percentages refer to independent draws within the
+/// eligible styles. The two cohorts do not overlap.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Pressure {
+    pub holders_pct: u32,
+    pub release: bool,
+    pub release_from: Tick,
+    /// Research intervention restricted to already qualified shares of
+    /// this stock, one instant before release_from. No cross-agent state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub existing_stock: Option<usize>,
+    pub premium_bps: u32,
+    pub freeze: bool,
+    pub rush_pct: u32,
+    pub post_bps: u32,
+    pub cap_bps: u32,
+    pub ioc: bool,
+    pub budget_pct: u32,
+    pub breakout: bool,
+    pub rush_from: Tick,
+    pub fast_exit: bool,
+    pub fast_exit_from: Tick,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fast_pct: Option<u32>,
 }
 
 impl Default for Adaptive {
@@ -39,6 +71,7 @@ impl Default for Adaptive {
             two_sided: true,
             take_profit_bps: 150,
             take_profit_from: 0,
+            pressure: None,
         }
     }
 }
@@ -153,6 +186,13 @@ pub(super) enum Proposal {
     Original,
     Wait,
     Limit(Side, Price, Qty),
+    Cross {
+        side: Side,
+        limit: Price,
+        qty: Qty,
+        tag: u64,
+        rest: bool,
+    },
     TakeProfit {
         bid: Price,
         quantity: Qty,
@@ -179,6 +219,8 @@ pub(super) struct Profile {
     adaptive: Option<Adaptive>,
     profit_threshold: u32,
     longs: Vec<TrendLot>,
+    holders: Option<Box<cost::Holder>>,
+    rush: Option<Box<rush::Rush>>,
     source: Source,
     state: Vec<Signal>,
     working: Vec<RoundTrip>,
@@ -302,10 +344,13 @@ impl Profile {
         } else {
             0
         };
+        let pressure = adaptive.and_then(|p| p.pressure);
         Self {
             style,
             adaptive,
             profit_threshold,
+            holders: pressure.and_then(|settings| cost::Holder::new(start, a, style, settings)),
+            rush: pressure.and_then(|settings| rush::Rush::new(start, a, style, settings)),
             longs: if profit_threshold > 0 {
                 vec![TrendLot::default(); start.shares.len()]
             } else {
@@ -376,6 +421,11 @@ impl Profile {
     }
 
     pub fn fills(&mut self, fills: &[bot_api::Fill]) {
+        if let Some(holder) = &mut self.holders {
+            for fill in fills {
+                holder.fill(fill);
+            }
+        }
         if !self.longs.is_empty() {
             for fill in fills {
                 self.longs[fill.stock].fill(fill);
@@ -398,6 +448,37 @@ impl Profile {
             lot.qty += q;
             lot.cash -= i128::from(q) * i128::from(fill.price) + i128::from(fill.fee);
         }
+    }
+
+    pub(super) fn log_costs(&mut self, log: &std::sync::Arc<CostLog>) {
+        log.register(
+            self.holders.is_some(),
+            self.rush.is_some(),
+            self.rush.as_ref().is_some_and(|r| r.fast_exit()),
+        );
+        if let Some(rush) = &mut self.rush {
+            rush.log = Some(std::sync::Arc::clone(log));
+        }
+        if let Some(holder) = &mut self.holders {
+            holder.log = Some(std::sync::Arc::clone(log));
+        }
+    }
+
+    pub(super) fn cost_decision(
+        &mut self,
+        o: &Observation,
+        s: usize,
+        ordinary: Proposal,
+    ) -> Proposal {
+        if let Some(holder) = &mut self.holders {
+            holder.decide(o, s, self.defensive, ordinary)
+        } else {
+            ordinary
+        }
+    }
+
+    pub(super) fn chase(&mut self, o: &Observation, left: Tick) -> Option<(usize, Proposal)> {
+        self.rush.as_mut()?.decide(o, left, self.defensive)
     }
 
     fn risk_check(&mut self, t: Tick, equity: i64, benchmark_pnl: i64) {

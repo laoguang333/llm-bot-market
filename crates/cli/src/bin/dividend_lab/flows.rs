@@ -24,6 +24,7 @@ struct Sale {
 
 pub struct Attribution<'a> {
     audit: Option<&'a LearningAudit>,
+    study: Option<&'a super::pressure::Study>,
     sales: Mutex<Vec<Sale>>,
 }
 
@@ -38,6 +39,9 @@ impl MatchObserver for Attribution<'_> {
     ) {
         if let Some(audit) = self.audit {
             audit.step(a, tick, observation, actions, gross);
+        }
+        if let (Some(study), Some(o)) = (self.study, observation) {
+            study.observe(a.idx, o, actions);
         }
         for action in actions {
             if let Action::Limit {
@@ -64,6 +68,9 @@ impl MatchObserver for Attribution<'_> {
     }
 
     fn finish(&self, a: &Account) {
+        if let Some(study) = self.study {
+            study.receive(a.idx, &a.inbox.acks, &a.inbox.fills);
+        }
         if let Some(audit) = self.audit {
             audit.finish(a);
         }
@@ -158,9 +165,13 @@ impl Flow {
 }
 
 impl<'a> Attribution<'a> {
-    pub fn new(audit: Option<&'a LearningAudit>) -> Self {
+    pub fn new(
+        audit: Option<&'a LearningAudit>,
+        study: Option<&'a super::pressure::Study>,
+    ) -> Self {
         Self {
             audit,
+            study,
             sales: Mutex::default(),
         }
     }
@@ -177,6 +188,9 @@ impl<'a> Attribution<'a> {
             .zip(makers)
             .map(|(m, &dealer)| if dealer { 9 } else { slot(m) })
             .collect();
+        if let Some(study) = self.study {
+            study.save(shared, &slots, dir)?;
+        }
         let mut bars = vec![
             vec![Flow::default(); shared.cfg.ticks.div_ceil(5) as usize];
             shared.markets.len()

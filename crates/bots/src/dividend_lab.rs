@@ -20,9 +20,23 @@ pub fn participant(
     ordinary: &Arc<Recorder>,
     a: styles::Assignment,
 ) -> Box<dyn Bot> {
+    participant_with_log(start, timing, ordinary, a, None)
+}
+
+pub fn participant_with_log(
+    start: &Start,
+    timing: Settings,
+    ordinary: &Arc<Recorder>,
+    a: styles::Assignment,
+    log: Option<&Arc<styles::CostLog>>,
+) -> Box<dyn Bot> {
     let clock = Clock::new(start, timing, false, Arc::clone(ordinary));
     let mut agent = Learner::new(start, Some(clock));
-    agent.profile = Some(Profile::new(start, a));
+    let mut profile = Profile::new(start, a);
+    if let Some(log) = log {
+        profile.log_costs(log);
+    }
+    agent.profile = Some(profile);
     Box::new(agent)
 }
 
@@ -228,6 +242,46 @@ impl Learner {
         };
         let old = o.open_orders.iter().find(|ord| ord.stock == s);
         let mut actions = Vec::new();
+        let reserve = |price: Price| price + self.min_fee.max((price * self.fee + 9999) / 10000);
+        let affordable = |p| {
+            let release = old
+                .filter(|ord| ord.side == Side::Buy)
+                .map_or(0, |ord| reserve(ord.price) * ord.remaining);
+            let afford = (o.account.buying_power + release) / reserve(p);
+            let limit = b.limit(o.account.equity, p, self.assets.len(), self.capital);
+            afford.min(limit - q)
+        };
+        if let Proposal::Cross {
+            side,
+            limit,
+            qty,
+            tag,
+            rest,
+        } = proposal
+        {
+            if let Some(order) = old {
+                actions.push(Action::Cancel {
+                    order_id: order.order_id,
+                });
+            }
+            let qty = qty.min(self.lot).min(if side == Side::Sell {
+                q
+            } else {
+                affordable(limit)
+            });
+            if qty <= 0 {
+                return (actions, None);
+            }
+            actions.push(Action::Limit {
+                stock: s,
+                side,
+                price: limit,
+                qty,
+                tif: if rest { Tif::Gtc } else { Tif::Ioc },
+                cid: tag,
+            });
+            return (actions, Some((side, qty)));
+        }
         if let Proposal::TakeProfit {
             bid,
             quantity,
@@ -274,18 +328,7 @@ impl Learner {
             }
         };
         if let Proposal::Limit(Side::Buy, p, amount) = proposal {
-            let reserve =
-                |price: Price| price + self.min_fee.max((price * self.fee + 9999) / 10000);
-            let release = old
-                .filter(|ord| ord.side == Side::Buy)
-                .map_or(0, |ord| reserve(ord.price) * ord.remaining);
-            let afford = (o.account.buying_power + release) / reserve(p);
-            let limit = b.limit(o.account.equity, p, self.assets.len(), self.capital);
-            replace(
-                Side::Buy,
-                p,
-                amount.min(self.lot).min(afford).min(limit - q),
-            );
+            replace(Side::Buy, p, amount.min(self.lot).min(affordable(p)));
         } else if let Proposal::Limit(Side::Sell, p, amount) = proposal {
             replace(Side::Sell, p, amount.min(self.lot).min(q));
         } else if let Some(order) = old {
@@ -357,13 +400,22 @@ impl Bot for Learner {
         if let Some(p) = &mut self.profile {
             p.fills(&o.fills);
         }
-        let Some((s, budget, plan)) = self.select(o) else {
+        let Some((mut s, budget, mut plan)) = self.select(o) else {
             return Vec::new();
         };
+        let mut focused = false;
         let proposal = if let Some(p) = &mut self.profile {
             p.update(o, &mut self.assets);
-            let request = p.proposal(o, &self.assets, s, plan);
-            p.stage(o, s, budget, plan, request)
+            if let Some((stock, proposal)) = p.chase(o, budget.left) {
+                s = stock;
+                plan = None;
+                focused = true;
+                proposal
+            } else {
+                let request = p.proposal(o, &self.assets, s, plan);
+                let decision = p.cost_decision(o, s, request);
+                p.stage(o, s, budget, plan, decision)
+            }
         } else {
             Proposal::Original
         };
@@ -411,7 +463,7 @@ impl Bot for Learner {
                 clock.inspect(o, budget, s, plan.is_some(), goal, &actions);
             }
             clock.record(o.tick, !actions.is_empty(), repriced);
-            if clock.follow && budget.left > 1 {
+            if !focused && clock.follow && budget.left > 1 {
                 if let Some((side, qty)) = desired {
                     let q = o.account.shares[s];
                     // Spend part of the remaining time on this idea. Keep the
