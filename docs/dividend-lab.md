@@ -1,5 +1,7 @@
 # 私人分红股票世界
 
+**[封版调查与第二版建议](dividend-v1-review.md)**　十局逐户核算、做市库存损失、趋势退出时序和收益门槛参数复验。[分组数据](dividend-lab/v1-review.csv) · [损益与后续价格](dividend-lab/v1-review.png)
+
 **2026-12-22 第一版封板**　[机制、策略、实测表现与复现方法](dividend-v1.md) · [冻结清单](../archive/dividend-lab-v1/manifest.json)。本阶段以十局长跑的 `quiet / protect` 作为研究基线，保留各轮默认入口。
 
 **第六局 S2 复盘**　[横盘后的急涨急跌和随机分红对照](dividend-s2.md) · [逐 tick 观察冲顶](dividend-lab/s2/sequence.png) · [止盈和追价加仓上限](dividend-lab/s2/limits.png)。[多周期页面](dividend-lab/horizon.html)默认在价格图下方显示平均分红中心。
