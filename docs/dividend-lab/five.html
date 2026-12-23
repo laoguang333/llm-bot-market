@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>五股分红市场 · 实验回放</title>
+    <link rel="stylesheet" href="five.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <div class="eyebrow">DIVIDEND LAB　 /　五股实验</div>
+          <h1>分红、盘口与交易员去留</h1>
+        </div>
+        <div class="sub" id="caption"></div>
+      </header>
+      <noscript>打开 JavaScript 才能显示离线行情。</noscript>
+      <div hidden id="problem" role="alert"></div>
+      <section class="control" aria-label="市场选择">
+        <label>种子<select id="seed"></select></label>
+        <label>实验<select id="arm"></select></label>
+        <label>每根 K 线<select id="period"></select></label>
+        <label
+          >观察<select id="metric">
+            <option value="centers">各股分红中心</option>
+            <option value="average">全市场平均中心</option>
+            <option value="pairs" id="pairChoice">组合持仓</option>
+          </select></label
+        >
+        <label class="inline"><input type="checkbox" id="sample" />当期样本</label>
+        <button id="reset">查看全局</button>
+        <button id="stress">定位人数低点</button>
+      </section>
+      <nav id="stocks" aria-label="查看个股"></nav>
+      <section class="chart">
+        <div id="status"></div>
+        <div id="plot" role="img" aria-label="成交 K 线、成交量、分红中心或组合持仓、普通交易员人数"></div>
+        <div class="caption" id="note"></div>
+      </section>
+      <section class="tiles" id="stats" aria-label="全局指标"></section>
+      <div class="caption" id="exitNote"></div>
+      <section class="ledger">
+        <div class="row">
+          <h2>账户表现</h2>
+          <span>均值，元／户　·　含历次换人和空缺期</span>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>策略</th>
+                <th>账户</th>
+                <th>退出人次</th>
+                <th>净值变化</th>
+                <th>现金变化</th>
+                <th>组合收付</th>
+                <th>交易毛利</th>
+                <th>手续费</th>
+                <th>原仓超额</th>
+                <th>跑赢原仓</th>
+              </tr>
+            </thead>
+            <tbody id="ledger"></tbody>
+          </table>
+        </div>
+        <p>
+          原仓超额按同一账户始终持有开局股份、逐期结算个人及组合收付计算。交易毛利按偏离原仓的成交及期末标记计算，未扣费。研究席位的起始规模为普通户的五倍。
+        </p>
+      </section>
+      <section class="ledger">
+        <div class="row">
+          <h2>同种子对照</h2>
+          <span>选择实验可切换行情</span>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>实验</th>
+                <th>奖励组数</th>
+                <th>扣款组数</th>
+                <th>最低在岗</th>
+                <th>退出</th>
+                <th>补员</th>
+                <th>双边报价</th>
+                <th>最大回撤</th>
+                <th>分红户超额</th>
+                <th>纯交易户超额</th>
+              </tr>
+            </thead>
+            <tbody id="controls"></tbody>
+          </table>
+        </div>
+        <p>
+          组数按有资格账户和结算期平均，含空缺。双边报价按定时盘口抽样计算。最大回撤取五股中最深的一次，基于 5 tick
+          收盘价。人数排除 4 个固定研究席位。涨跌颜色采用红涨绿跌。
+        </p>
+      </section>
+      <footer>离线回放　·　五股模拟市场　·　图中真实中心只在事后显示，普通交易员无法读取。</footer>
+    </main>
+    <script src="../../tools/debugger/vendor/echarts-5.6.0.min.js"></script>
+    <script src="five/data.js"></script>
+    <script src="five.js"></script>
+  </body>
+</html>

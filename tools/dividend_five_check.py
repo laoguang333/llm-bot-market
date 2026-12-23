@@ -1,0 +1,543 @@
+"""Independent, offline checks of a five-stock dividend-lab run.
+
+All monetary comparisons use cents. The simulated market has already
+finished when we open the output. No policy can read this module's results.
+"""
+
+import json
+from collections import Counter
+from hashlib import sha256
+from itertools import groupby
+from pathlib import Path
+
+import numpy as np
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def read(path):
+    return json.loads(Path(path).read_bytes())
+
+
+def matched(reference, arm, people, bars):
+    """Check the counterfactual opportunity set before comparing strategies.
+
+    Retain only fingerprints, even for a batch with many distinct seeds.
+    """
+
+    def same(key, values):
+        fingerprint = sha256(
+            json.dumps(values, separators=(",", ":")).encode()
+        ).digest()
+        require(
+            reference.setdefault(key, fingerprint) == fingerprint, f"unmatched {key}"
+        )
+
+    same(
+        "mandates",
+        [
+            (
+                p["id"],
+                p["eligible"],
+                p["group"],
+                p.get("slot"),
+                p["initial_cash"],
+                p["opening_shares"],
+            )
+            for p in people
+        ],
+    )
+    if arm != "flat":
+        same("passive stock payments", [p["passive_stock_dividends"] for p in people])
+        same(
+            "private panels",
+            [[(b["mean_center"], b["mean_sample"]) for b in series] for series in bars],
+        )
+
+
+def div0(value, divisor):
+    """Signed integer quotient, truncating toward zero as in the ledger."""
+    return (-1 if value < 0 else 1) * (abs(value) // divisor)
+
+
+def centers(result, path, bars):
+    """Reconstruct the cross-sectional SUM from the segment endpoints."""
+    ticks = result["ticks"]
+    n = result["earners"]
+    base = result["settings"]["centers"]
+    rule = result["settings"]["five"]["regimes"]
+    total = np.zeros((5, ticks), dtype=np.int64)
+    direction = np.zeros((5, ticks), dtype=np.int8)
+    tail = [(0, x) for x in base]
+    for r in path["segments"]:
+        s, t, end, start, finish = (
+            r[k] for k in ("stock", "start", "end", "from", "to")
+        )
+        require(tail[s] == (t, start) and end > t and t < ticks, "broken segment chain")
+        duration = end - t
+        delta = finish - start
+        if rule:
+            lo, hi = rule["duration"]
+            require(
+                lo <= duration <= hi and abs(finish - base[s]) <= rule["amplitude"],
+                "segment bounds",
+            )
+            require(delta == 0 or abs(delta) >= rule["min_move"], "small drift")
+        else:
+            require(delta == 0, "flat control changed center")
+        dt = np.arange(min(ticks, end) - t, dtype=np.int64)
+        total[s, t:end] = start * n + np.sign(delta) * (abs(delta) * dt * n // duration)
+        direction[s, t:end] = np.sign(delta)
+        tail[s] = (end, finish)
+    require(min(t for t, _ in tail) >= ticks, "uncovered center tail")
+    moving = np.sum(direction != 0, axis=0)
+    if rule:
+        require(int(moving.min()) >= rule["min_moving"], "gap in moving centers")
+    for i, series in enumerate(bars):
+        for row in series:
+            expected = total[i, row["end"]] / n
+            require(
+                abs(expected - row["mean_center"]) < 1e-9,
+                "realized mean center != hidden segment",
+            )
+    return total / n, direction
+
+
+def accounts(result, path, people, bars):
+    """Reconcile every mandate and counterparty, including discontinued operators."""
+    ticks = result["ticks"]
+    scale = result["scale"]
+    opening = path["opening"]
+    rules = path["pairs"]
+    marks = [r["mark"] for r in result["stocks"]]
+    require(
+        len(people) == result["accounts"] and len(marks) == 5,
+        "wrong headcount or width",
+    )
+    require([a["id"] for a in people] == list(range(len(people))), "non-unique account")
+    require(sum(a["eligible"] for a in people) == result["earners"], "earner count")
+    require(scale == path["scale"], "scale")
+
+    def value(q, p):
+        return sum(a * b for a, b in zip(q, p, strict=True))
+
+    for row in people:
+        start = row["opening_shares"]
+        end = row["closing_shares"]
+        diff = [b - a for a, b in zip(start, end, strict=True)]
+        require(
+            len(start) == 5 and min(end) >= 0 and row["inventory_change"] == diff,
+            "share position",
+        )
+        require(
+            row["initial"] == row["initial_cash"] + value(start, opening),
+            "opening wealth",
+        )
+        require(row["marked"] == row["cash"] + value(end, marks), "closing wealth")
+        require(row["residual_mark"] == value(diff, marks), "mark on active shares")
+        require(row["cash_change"] == row["cash"] - row["initial_cash"], "cash change")
+        require(
+            row["passive"]
+            == row["initial_cash"] + row["passive_dividends"] + value(start, marks),
+            "hold value",
+        )
+        require(row["excess"] == row["marked"] - row["passive"], "excess")
+        if "policy" in row:
+            require(row["eligible"] != row["policy"]["trading_only"], "policy mismatch")
+        for p in ("", "passive_"):
+            paired = row[p + "pairs"]
+            require(
+                row[p + "dividends"]
+                == row[p + "stock_dividends"] + row[p + "combo_dividends"],
+                "dividend total",
+            )
+            require(
+                sum(b["paid"] for b in paired) == row[p + "combo_dividends"],
+                "pair total",
+            )
+            if not row["eligible"]:
+                require(
+                    not paired
+                    and not row[p + "dividends"]
+                    and not row[p + "stock_dividends"],
+                    "paid ineligible",
+                )
+                continue
+            for rule, item in zip(rules, paired, strict=True):
+                sets = item["set_ticks"]
+                units = sets * rule["bonus"]
+                require(
+                    sets >= 0
+                    and item["paid"] == div0(units, scale)
+                    and units == item["paid"] * scale + item["remainder"],
+                    "signed pair ledger",
+                )
+                if p:
+                    baseline = min(start[rule["a"]], start[rule["b"]])
+                    require(sets == baseline * (ticks - 1), "passive paired sets")
+
+    def sums(key):
+        return sum(a[key] for a in people)
+
+    require(
+        sums("trades")
+        == 2 * result["trades"]
+        == 2 * sum(b["trades"] for series in bars for b in series),
+        "two-sided trade count",
+    )
+    require(
+        sums("cash_change")
+        == -result["treasury"]
+        == sums("dividends") - sums("fees") + sums("bad_debt"),
+        "treasury",
+    )
+    require(
+        sums("excess") == sums("cash_change") - sums("passive_dividends"),
+        "aggregate P&L",
+    )
+    for i, series in enumerate(bars):
+        for key in ("opening_shares", "closing_shares"):
+            require(
+                sum(a[key][i] for a in people) == result["stocks"][i]["initial_shares"],
+                "float",
+            )
+        require(len(series) == (ticks + 4) // 5, "bar count")
+        net = Counter()
+        for a in people:
+            net[a.get("slot", a["group"])] += a["inventory_change"][i]
+        for j, b in enumerate(series):
+            require(b["end"] == min(5 * (j + 1), ticks) - 1, "bar clock")
+            if b["trades"]:
+                require(
+                    0
+                    < b["low"]
+                    <= min(b["open"], b["close"])
+                    <= max(b["open"], b["close"])
+                    <= b["high"]
+                    and b["volume"] >= b["trades"]
+                    and b["low"] * b["volume"]
+                    <= b["turnover_cents"]
+                    <= b["high"] * b["volume"],
+                    "OHLCV",
+                )
+            else:
+                require(b["close"] is None and not b["volume"], "fabricated candle")
+            require(
+                sum(b["net_slots"]) + b["net_oracle"] + b["net_chart"] == 0,
+                "net buyer/seller flow",
+            )
+            require(
+                sum(b["net_slots"][4:]) == b["net_public"]
+                and sum(b["net_slots"][:4])
+                == b["net_early"] + b["net_late"] + b["net_resilient"],
+                "trader eligibility in flows",
+            )
+            for k, x in enumerate(b["net_slots"]):
+                net[k] -= x
+            for key in ("chart", "oracle"):
+                net[key] -= b["net_" + key]
+        require(not any(net.values()), "ending share changes differ from actual fills")
+
+
+def roster(result, log, people, balances=None):
+    """Replay transitions in personal-tick order, checking each generation."""
+    summary = result["roster"]
+    rule = result["settings"]["five"]["turnover"]
+    seats = {a["id"]: a for a in people if "policy" in a}
+    size = len(seats)
+    floor = (size * rule["floor_pct"] + 99) // 100 if rule else size
+    require((summary["initial"], summary["floor"]) == (size, floor), "roster capacity")
+    phase = {i: "trading" for i in seats}
+    gen = Counter()
+    opening = {i: (0, a["initial"]) for i, a in seats.items()}
+    reference = opening.copy()
+    recent_only = 0
+    observed = {}
+    absent = Counter()
+    changes = [{"tick": 0, "trading": size, "unwinding": 0, "vacant": 0}]
+    counts = Counter()
+    pulses = log["events"]
+    require(not pulses or rule, "changes in fixed roster")
+    current = (-1, -1)
+    for t, batch in groupby(pulses, key=lambda e: e["tick"]):
+        changed = False
+        for e in batch:
+            i = e["account"]
+            k = e["kind"]
+            changed |= k != "review"
+            require(
+                current < (t, i) and 0 <= t < result["ticks"], "transition sequence"
+            )
+            current = t, i
+            require(i in seats and seats[i]["group"] == e["group"], "group identity")
+            require(min(e["shares"]) >= 0 and len(e["shares"]) == 5, "invalid custody")
+            require(
+                rule["loss_bps"][0] <= e["loss_bps"] <= rule["loss_bps"][1], "loss draw"
+            )
+            soft = rule["active_loss_bps"]
+            if soft:
+                require(soft[0] <= e["active_loss_bps"] <= soft[1], "active draw")
+            if k == "review":
+                window = rule["review_ticks"]
+                require(
+                    phase[i] == "trading"
+                    and window
+                    and t >= reference[i][0] + window[0],
+                    "unexpected risk review",
+                )
+                require(
+                    e["breached"] is None
+                    and window[0] <= e["deadline"] - t <= window[1],
+                    "pending loss silently reset",
+                )
+                reference[i] = (t, e["equity"])
+            elif k == "stop":
+                require(
+                    phase[i] == "trading" and t + rule["unwind_ticks"] == e["deadline"],
+                    "invalid stop",
+                )
+                require(
+                    e["entered"] + rule["min_tenure"]
+                    <= e["breached"]
+                    <= t - rule["confirm_ticks"],
+                    "early stop",
+                )
+                capital = max(e["entry_equity"], 1)
+                loss = (e["entry_equity"] - e["equity"]) * 10000
+                shortfall = (e["reference"] - e["equity"]) * 10000
+                past, wealth = reference[i]
+                active = max(1, wealth) * (e["active_loss_bps"] or 0)
+                recent = (wealth - e["equity"]) * 10000
+                require(
+                    loss >= capital * e["loss_bps"]
+                    or (
+                        soft
+                        and recent * 4 >= active
+                        and shortfall >= active
+                        and t >= past + rule["min_tenure"]
+                    ),
+                    "premature turnover",
+                )
+                recent_only += int(loss <= 0)
+                phase[i] = "unwind"
+            elif k == "exit":
+                require(phase[i] == "unwind" and e["deadline"] > t, "invalid departure")
+                require(
+                    rule["vacancy_ticks"][0]
+                    <= e["deadline"] - t
+                    <= rule["vacancy_ticks"][1],
+                    "vacancy draw",
+                )
+                require(
+                    0 <= e["sold"] <= e["offered"] and e["fees"] >= 0,
+                    "sale was not executable",
+                )
+                prev = observed[i]
+                require(
+                    (prev["loss_bps"], prev["active_loss_bps"], prev["breached"])
+                    == (e["loss_bps"], e["active_loss_bps"], e["breached"]),
+                    "exit changed risk terms",
+                )
+                if (
+                    result["threads"] == 1
+                    and not result["groups"][e["group"]]["liquidations"]
+                ):
+                    cap = [
+                        max(0, q - (base if rule["retain_core"] else 0))
+                        * rule["unwind_pct"]
+                        // 100
+                        for q, base in zip(
+                            prev["shares"], seats[i]["opening_shares"], strict=True
+                        )
+                    ]
+                    sold = [
+                        q - last
+                        for q, last in zip(prev["shares"], e["shares"], strict=True)
+                    ]
+                    require(
+                        sum(sold) == e["sold"]
+                        and all(0 <= s <= c for s, c in zip(sold, cap, strict=True)),
+                        "unwind crossed inventory floor",
+                    )
+                    require(t >= prev["deadline"] or sold == cap, "early handoff")
+                phase[i] = "vacant"
+            elif k == "entry":
+                require(
+                    phase[i] == "vacant" and observed[i]["deadline"] <= t,
+                    "early replacement",
+                )
+                before = observed[i]
+                require(
+                    e["equity"] == e["entry_equity"] and e["entered"] == t,
+                    "fictitious new basis",
+                )
+                if not result["groups"][e["group"]]["liquidations"]:
+                    require(before["shares"] == e["shares"], "vacancy changed holdings")
+                    if not seats[i]["eligible"]:
+                        require(
+                            before["cash"] == e["cash"],
+                            "public replacement received cash",
+                        )
+                absent[i] += t - before["tick"] - 1
+                phase[i] = "trading"
+                gen[i] += 1
+                opening[i] = (t, e["equity"])
+                reference[i] = opening[i]
+            else:
+                raise ValueError("unknown transition")
+            require(
+                gen[i] == e["generation"]
+                and opening[i] == (e["entered"], e["entry_equity"]),
+                "generation mismatch",
+            )
+            observed[i] = e
+            require(
+                (e["reviewed"], e["review_equity"]) == reference[i],
+                "wrong assessment period",
+            )
+            counts[k] += 1
+        if not changed:
+            continue
+        closing = counts["stop"] - counts["exit"]
+        vacant = counts["exit"] - counts["entry"]
+        trading = size - vacant - closing
+        require(
+            floor <= trading <= size and closing >= 0 and vacant >= 0,
+            "roster out of bounds",
+        )
+        changes.append(
+            {"tick": t, "trading": trading, "unwinding": closing, "vacant": vacant}
+        )
+    require(changes == log["changes"], "headcount path")
+    require(
+        counts["review"] == summary["reviews"]
+        and recent_only == summary["recent_only"],
+        "review count",
+    )
+    require(
+        (counts["stop"], counts["exit"], counts["entry"])
+        == (summary["stops"], summary["exits"], summary["entries"]),
+        "event totals",
+    )
+    require(
+        min(x["trading"] for x in changes) == summary["min_trading"]
+        and size - max(x["vacant"] for x in changes) == summary["min_present"],
+        "minimum headcount",
+    )
+    for i, a in seats.items():
+        meta = a["policy"].get("tenure")
+        if not rule:
+            require(not meta, "fixed roster unexpectedly tracked")
+            continue
+        require(
+            meta["generation"] == gen[i] and meta["state"] == phase[i], "closing status"
+        )
+        require(
+            (meta["reviewed"], meta["review_equity"]) == reference[i],
+            "closing risk basis",
+        )
+        if phase[i] == "vacant":
+            absent[i] += result["ticks"] - observed[i]["tick"] - 1
+            if not result["groups"][a["group"]]["liquidations"]:
+                require(
+                    observed[i]["shares"] == a["closing_shares"], "trade while vacant"
+                )
+        require(meta["vacant"] <= absent[i], "invented vacancy callbacks")
+    activity = result["activity"]["ordinary"]
+    require(
+        activity["vacant"]
+        <= sum(absent.values())
+        <= activity["vacant"] + activity["skipped"],
+        "vacant time",
+    )
+    require(
+        sum(activity[k] for k in ("callbacks", "rested", "vacant", "skipped"))
+        == size * result["ticks"],
+        "lost account time",
+    )
+    decisions = activity["active"] + activity["vacant_decisions"]
+    require(
+        decisions <= activity["planned"] <= decisions + activity["skipped"],
+        "decision budget",
+    )
+    if balances is not None:
+        pos = 0
+        for t, rows in groupby(balances, key=lambda b: b["tick"]):
+            while pos + 1 < len(changes) and changes[pos + 1]["tick"] <= t:
+                pos += 1
+            snap = changes[pos]
+            batch = list(rows)
+            require(sum(r["count"] for r in batch) == size, "balance population")
+            for key in ("trading", "unwind", "vacant"):
+                target = "unwinding" if key == "unwind" else key
+                require(sum(r[key] for r in batch) == snap[target], "balance timeline")
+    return changes
+
+
+def samples(result, path, people, balances):
+    """Sampling clocks, group sizes and matched shares, without assuming
+    that asynchronous maker notifications have already cleared."""
+    cadence = result["balances_every"]
+    ticks = result["ticks"]
+    expected = list(range(cadence - 1, ticks - 1, cadence)) + [ticks - 1]
+    population = Counter(a["group"] for a in people if "policy" in a)
+    eligible = {a["group"] for a in people if a["eligible"]}
+    seen = []
+    for t, rows in groupby(balances, key=lambda b: b["tick"]):
+        seen.append(t)
+        batch = list(rows)
+        require(
+            len(batch) == len(population)
+            and {r["group"]: r["count"] for r in batch} == population,
+            "unbalanced sample cohort",
+        )
+        for r in batch:
+            require(
+                r["count"] == r["trading"] + r["unwind"] + r["vacant"]
+                and 0 <= r["fully_reserved"] <= r["count"]
+                and r["available"] >= 0,
+                "invalid sampled balance",
+            )
+            require(
+                len(r["shares"]) == 5 and min(r["shares"]) >= 0,
+                "invalid sampled shares",
+            )
+            for pairs, rule in zip(r["sets"], path["pairs"], strict=True):
+                limit = (
+                    min(r["shares"][rule["a"]], r["shares"][rule["b"]])
+                    if r["group"] in eligible
+                    else 0
+                )
+                require(0 <= pairs <= limit, "impossible sampled pairs")
+    require(seen == expected, "incomplete balance timeline")
+
+
+def load_run(folder, *, verify=True):
+    folder = Path(folder)
+    result = read(folder / "summary.json")
+    path = read(folder / "regimes.json")
+    log = read(folder / "roster.json")
+    raw = read(folder / "bars.json")
+    bars = raw["bars"]
+    require(raw["width"] == 5 and len(bars) == 5, "not a five-stock study")
+    people = [
+        json.loads(row) for row in (folder / "accounts.jsonl").read_bytes().splitlines()
+    ]
+    balances = read(folder / "balances.json") if "balances_every" in result else None
+    levels, direction = centers(result, path, bars)
+    if verify:
+        accounts(result, path, people, bars)
+        roster(result, log, people, balances)
+        if balances is not None:
+            samples(result, path, people, balances)
+    return result, path, bars, people, log, levels, direction, balances
+
+
+if __name__ == "__main__":
+    import sys
+
+    for name in sys.argv[1:]:
+        print(name, load_run(name)[0]["roster"])

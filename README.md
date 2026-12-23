@@ -2,6 +2,8 @@
 
 ## Tier 0 · 私人分红股票世界
 
+**[五股分红市场](docs/dividend-five.md)**　[打开实验回放](docs/dividend-lab/five.html) · [查看总览](docs/dividend-lab/five/overview.png)。用 `dividend-lab --five --out 新目录` 启动。S1 和 S2 配对奖励，S3 和 S4 配对扣款，S5 独立。至少两只股票的分红中心持续移动，亏损交易员离场后由新人接管原账户。省略 `--five` 保留十股入口。
+
 **[第一版已封板 · dividend-lab-v1](docs/dividend-v1.md)**　保留十局长跑的场景、参数和重放指纹。查看 [第 6 局 S2 逐笔复盘](docs/dividend-s2.md) 和 [多周期行情](docs/dividend-lab/horizon.html)。不带参数的历史默认配置与封版配置不同。
 
 **[10 局长时间运行的研究结论](docs/dividend-horizon.md)**　[打开多周期 K 线和 MACD](docs/dividend-lab/horizon.html) · [100 条路径同尺度对照](docs/dividend-lab/horizon/atlas.png)。每股 3,000 根基础 K 线。无外部事件，保留私人分红变化、止盈、解套和追价。研究批次默认关闭逐账户审计。
