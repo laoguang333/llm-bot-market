@@ -221,6 +221,21 @@ impl Holder {
         }))
     }
 
+    pub(super) fn retire(&mut self, tick: Tick) {
+        let Some(log) = &self.log else { return };
+        for (s, lot) in self.lots.iter_mut().enumerate() {
+            if let Some(lock) = lot.lock.take().filter(|l| !l.selling) {
+                if lock.qualified {
+                    log.event(self.account, s, tick, lock, "risk");
+                }
+                log.record(s, tick, |b| {
+                    b.remove(lock);
+                    b.interrupted += lock.qty;
+                });
+            }
+        }
+    }
+
     pub(super) fn fill(&mut self, f: &Fill) {
         let lot = &mut self.lots[f.stock];
         if f.side == Side::Buy {

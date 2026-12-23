@@ -28,6 +28,7 @@ struct Focus {
 }
 
 pub(super) struct Rush {
+    pub(super) rolling: bool,
     pub(super) log: Option<std::sync::Arc<super::CostLog>>,
     watch: Vec<Watch>,
     settings: Pressure,
@@ -63,6 +64,7 @@ impl Rush {
         }
         let fraction = rng.gen_range(40..=95);
         let mut desk = Box::new(Self {
+            rolling: false,
             log: None,
             watch: start
                 .rules
@@ -125,6 +127,9 @@ impl Rush {
             // A higher watermark belongs to this account's *observed*
             // smoothed prices. Long-memory desks ignore weak recoveries
             // even if a fast rebound looks large against the recent low.
+            if self.rolling {
+                w.high += slow * (w.quick - w.high);
+            }
             w.high = w.high.max(w.quick);
             if !can_enter || (breakout && p < w.high) {
                 continue;

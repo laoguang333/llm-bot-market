@@ -1,6 +1,7 @@
 //! Strategies exclusively for the private-dividend study. No dependency on the
 //! engine, scheduled shocks, dividend groups, or latent individual paths.
 pub mod activity;
+pub mod five;
 mod paired_quotes;
 pub mod styles;
 use styles::{Profile, Proposal};
@@ -406,6 +407,27 @@ impl Bot for Learner {
         let mut focused = false;
         let proposal = if let Some(p) = &mut self.profile {
             p.update(o, &mut self.assets);
+            if self.clock.as_ref().is_some_and(|c| !c.is_fixed()) {
+                p.window_left = budget.left;
+            }
+            if p.guard_quotes
+                && budget.left == 1
+                && self.clock.as_ref().is_some_and(|c| !c.is_fixed())
+            {
+                // One real cancellation on the last available tick. Orders
+                // still trade through an unexpected lag skip or a lost race.
+                let actions = if o.open_orders.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![Action::CancelAll { stock: None }]
+                };
+                let clock = self.clock.as_ref().unwrap();
+                clock.record(o.tick, !actions.is_empty(), false);
+                if clock.trace {
+                    clock.inspect(o, budget, s, false, None, &actions);
+                }
+                return actions;
+            }
             if let Some((stock, proposal)) = p.chase(o, budget.left) {
                 s = stock;
                 plan = None;
@@ -437,6 +459,7 @@ impl Bot for Learner {
         };
         let repriced = plan.is_some() && actions.len() == 2;
         if let Some(p) = &mut self.profile {
+            p.withdraw(o, s, &mut actions, self.max_actions);
             match desired {
                 Some((Side::Buy, _)) => p.stats.bid_ticks += 1,
                 Some((Side::Sell, _)) => p.stats.ask_ticks += 1,

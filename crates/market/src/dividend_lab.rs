@@ -1,6 +1,8 @@
 //! Private, noisy per-share cash flows. Exogenous values depend on the world
 //! seed and personal tick, never on holdings, decision order, or worker count.
 mod evidence;
+mod five;
+pub use five::{Five, Regimes};
 mod learning;
 mod pool;
 pub use learning::LearningAudit;
@@ -34,6 +36,8 @@ pub fn load(path: &Path) -> Result<(Config, Settings)> {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub five: Option<Five>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<Pool>,
     pub centers: Vec<i32>,
@@ -119,6 +123,7 @@ struct Contract {
 
 pub(crate) struct Wallet {
     remainder: Vec<i64>,
+    pairs: Vec<five::Payment>,
     pub(crate) observed: Vec<Money>,
     rest_marks: Vec<Money>,
     rested: Tick,
@@ -130,17 +135,20 @@ struct Audit {
     truth: Vec<(DividendSample, usize, bool)>,
     units: Vec<i128>,
     paid: Vec<i128>,
+    pairs: Vec<i128>,
     next: Tick,
 }
 
 pub fn enable_audit(shared: &mut crate::engine::Shared<'_>) -> Result<()> {
     ensure!(shared.dividends.is_some(), "not a private market");
     let n = shared.markets.len();
+    let pairs = shared.rules.combos.len();
     for lock in &mut shared.accounts {
         lock.get_mut().private.as_mut().unwrap().audit = Some(Box::new(Audit {
             truth: vec![(DividendSample::default(), 0, false); n],
             units: vec![0; n],
             paid: vec![0; n],
+            pairs: vec![0; pairs],
             next: 0,
         }));
     }
@@ -151,6 +159,7 @@ impl Wallet {
     pub(crate) fn new(n: usize) -> Self {
         Self {
             remainder: vec![0; n],
+            pairs: Vec::new(),
             observed: vec![0; n],
             rest_marks: vec![0; n],
             rested: 0,
@@ -235,6 +244,7 @@ impl Frame {
 
 pub(crate) struct DividendWorld {
     settings: Settings,
+    five: Option<five::Path>,
     flow_slot: Option<Vec<Option<usize>>>,
     scale: i64,
     roles: Vec<Role>,
@@ -267,10 +277,10 @@ impl Settings {
             && cfg.market.opening_spread.is_none() && cfg.world.dividend_period == 1
             && cfg.world.dividend_risk.is_none() && !cfg.world.dragon.enabled
             && cfg.stocks.iter().all(|st| st.dividend == 0)
-            && cfg.combos.is_empty() && cfg.fees.idle_rate == 0.0
+            && (s.five.is_some() || cfg.combos.is_empty()) && cfg.fees.idle_rate == 0.0
             && cfg.terminal_payments_range() == (0,0) && cfg.terminal_hints().is_empty()
             && [&news.market,&news.sector,&news.stock].iter().all(|n| n.events_per_1000_ticks == 0.0),
-            "dividend-lab requires one-cent ticks, no borrowing, fixed openings, per-tick private payments only, no news, idle fees, redistribution, combos or terminal payment");
+            "dividend-lab requires one-cent ticks, no borrowing, fixed openings, per-tick private payments only, no news, idle fees, redistribution or terminal payment; combos require five");
         ensure!(
             s.centers.len() == width
                 && (1..=64).contains(&width)
@@ -409,6 +419,11 @@ impl Settings {
             .unwrap()
             .max(i128::from(s.resilient_floor))
             + i128::from(s.permanent + s.changing + s.noise);
+        let peak = if let Some(v) = &s.five {
+            v.validate(cfg, s, earners, peak)?
+        } else {
+            peak
+        };
         let supply = i128::from(float.iter().sum::<i64>());
         let scale = i128::from(cfg.world.dividend_scale);
         ensure!(
@@ -438,7 +453,7 @@ impl Settings {
 impl DividendWorld {
     pub(crate) fn new(cfg: &Config, s: &Settings, seed: u64) -> Result<Self> {
         let Layout {
-            paths,
+            mut paths,
             roles,
             mut ids,
             members,
@@ -497,6 +512,10 @@ impl DividendWorld {
                 });
             }
         }
+        let five = s
+            .five
+            .as_ref()
+            .map(|v| five::Path::new(cfg, s, v, &roles, &contracts, seed, &mut paths));
         let frames = (0..slots)
             .map(|_| {
                 RwLock::new(Frame {
@@ -509,6 +528,7 @@ impl DividendWorld {
             .collect();
         Ok(Self {
             settings: s.clone(),
+            five,
             flow_slot: members.map(|list| {
                 list.into_iter()
                     .map(|m| m.map(|x| x.style_slot + 4 * usize::from(x.trading_only)))
@@ -577,6 +597,9 @@ impl DividendWorld {
                 totals.centers += i64::from(cell.center);
                 totals.realized += i64::from(cell.realized);
             }
+        }
+        if let Some(path) = &self.five {
+            path.center(f, t);
         }
         f.tick = t;
     }
@@ -662,6 +685,9 @@ impl DividendWorld {
             a.cash += total;
             a.stats.dividends += total;
             treasury.fetch_sub(total, Ordering::Relaxed);
+        }
+        if let Some(path) = &self.five {
+            path.pay(a, tick, eligible, self.scale, treasury);
         }
     }
 }

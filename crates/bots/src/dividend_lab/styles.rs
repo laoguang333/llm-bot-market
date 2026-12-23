@@ -153,6 +153,7 @@ struct Signal {
     bias: i8,
     high: f64,
     stopped: bool,
+    biased_since: Tick,
 }
 impl Signal {
     fn trend(self) -> f64 {
@@ -216,6 +217,12 @@ struct RoundTrip {
 
 pub(super) struct Profile {
     style: Style,
+    pairs: Vec<(usize, usize, f64)>,
+    lot: Qty,
+    pub(super) guard_quotes: bool,
+    confirm_value: bool,
+    pub(super) window_left: Tick,
+    protect_income: bool,
     adaptive: Option<Adaptive>,
     profit_threshold: u32,
     longs: Vec<TrendLot>,
@@ -347,6 +354,12 @@ impl Profile {
         let pressure = adaptive.and_then(|p| p.pressure);
         Self {
             style,
+            pairs: Vec::new(),
+            lot: start.param("lot", 8.) as Qty,
+            guard_quotes: false,
+            confirm_value: false,
+            window_left: Tick::MAX,
+            protect_income: false,
             adaptive,
             profit_threshold,
             holders: pressure.and_then(|settings| cost::Holder::new(start, a, style, settings)),
@@ -417,6 +430,56 @@ impl Profile {
             hurdle: start.param("hurdle", 25.),
             fee: start.rules.trade_fee_bps,
             minimum: start.rules.min_fee_per_share,
+        }
+    }
+
+    pub(super) fn five(&mut self, start: &Start, a: Assignment, behavior: super::five::Behavior) {
+        let super::five::Behavior {
+            aware,
+            guard_quotes: guard,
+            confirm_pct,
+            short_trend_pct,
+        } = behavior;
+        if aware && !self.stats.trading_only {
+            self.pairs = start
+                .rules
+                .combos
+                .iter()
+                .map(|c| (c.a, c.b, c.bonus as f64))
+                .collect();
+        }
+        self.guard_quotes = guard && self.style == Spread;
+        if matches!(self.style, Discount | Fade) {
+            let mut draw = ChaCha8Rng::seed_from_u64(
+                a.seed
+                    ^ 0x6674_029e_6f0f_faa7
+                    ^ (start.account_index as u64).wrapping_mul(0x888f_31dc_f8d4_84af),
+            );
+            self.confirm_value = draw.gen_range(0u32..100) < confirm_pct;
+            self.stats.confirm_value = Some(self.confirm_value);
+        }
+        self.protect_income = self.style == Shield;
+        if self.style == Trend {
+            let mut draw = ChaCha8Rng::seed_from_u64(
+                a.seed
+                    ^ 0x3194_5ee7_18de_a48b
+                    ^ (start.account_index as u64).wrapping_mul(0x4212_a576_0089_4247),
+            );
+            self.stats.short_trend = Some(draw.gen_range(0u32..100) < short_trend_pct);
+        }
+        if let Some(rush) = &mut self.rush {
+            rush.rolling = true;
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn forecast(&self, s: usize) -> f64 {
+        self.state[s].income
+    }
+
+    pub(super) fn retire(&mut self, tick: Tick) {
+        if let Some(h) = &mut self.holders {
+            h.retire(tick);
         }
     }
 
@@ -560,7 +623,11 @@ impl Profile {
                         / x.slow
                         * 10_000.;
                 }
-                if self.style == Flow {
+                if self.style == Flow
+                    || self.guard_quotes
+                    || self.confirm_value
+                    || self.stats.short_trend == Some(true)
+                {
                     let b = &o.books[s];
                     let bid = b.bids.iter().map(|l| l.qty as f64).sum::<f64>();
                     let ask = b.asks.iter().map(|l| l.qty as f64).sum::<f64>();
@@ -575,6 +642,16 @@ impl Profile {
                     }
                     x.flow = 0.55 * net / vol.max(1.) + 0.45 * (bid - ask) / (bid + ask).max(1.);
                 }
+            }
+            // The smaller leg earns (or costs) the next set. Average the two
+            // one-lot marginal values around a tie, so a single fill does
+            // not switch the full premium from one stock to its partner.
+            for &(a, b, rate) in &self.pairs {
+                let diff = (o.account.shares[b] - o.account.shares[a]).clamp(-self.lot, self.lot);
+                let weight = 0.5 + 0.5 * diff as f64 / self.lot as f64;
+                let premium = rate * self.horizon / self.scale * 10_000.;
+                self.state[a].income += weight * premium / self.state[a].slow;
+                self.state[b].income += (1. - weight) * premium / self.state[b].slow;
             }
         }
         if self.style == Memory && !self.common {

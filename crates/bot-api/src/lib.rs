@@ -748,10 +748,51 @@ pub struct DividendRest<'a> {
     pub panel: Option<DividendPanel<'a>>,
 }
 
+/// Public risk limits for the optional revolving mandates in dividend-lab.
+/// Individual cutoffs, balances, and the roster are not strategy inputs.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DividendTurnover {
+    pub floor_pct: u32,
+    pub loss_bps: [u32; 2],
+    #[serde(default)]
+    pub active_loss_bps: Option<[u32; 2]>,
+    #[serde(default)]
+    pub review_ticks: Option<[Tick; 2]>,
+    #[serde(default)]
+    pub retain_core: bool,
+    pub unwind_pct: u32,
+    pub min_tenure: Tick,
+    pub confirm_ticks: Tick,
+    pub unwind_ticks: Tick,
+    pub vacancy_ticks: [Tick; 2],
+}
+
+/// Terminal status. Counts of missed windows are cumulative for the mandate.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct DividendTenure {
+    pub generation: u32,
+    pub entered: Tick,
+    pub initial_equity: Money,
+    pub reviewed: Tick,
+    pub review_equity: Money,
+    pub loss_bps: u32,
+    pub active_loss_bps: Option<u32>,
+    pub state: &'static str,
+    pub vacant: Tick,
+    pub vacant_decisions: Tick,
+}
+
 /// Private-market policy metadata, collected only when writing the terminal
 /// account report. Price signals are private to the policy during trading.
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct DividendPolicy {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tenure: Option<DividendTenure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirm_value: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub short_trend: Option<bool>,
     pub style: &'static str,
     pub source: &'static str,
     pub trading_only: bool,

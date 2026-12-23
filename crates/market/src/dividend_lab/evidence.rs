@@ -195,10 +195,18 @@ struct Cohort {
     hold_marked: i64,
     paid: i64,
     passive_paid: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    combo_paid: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    passive_combo_paid: Option<i64>,
     fees: i64,
     active: u64,
     decisions: u64,
     rested: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vacant: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vacant_decisions: Option<u64>,
     skipped: u64,
     over_budget: u64,
     orders: u64,
@@ -349,7 +357,23 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
             let value =
                 |shares: &[Qty], p: &[Money]| shares.iter().zip(p).map(|(q, p)| q * p).sum::<i64>();
             let start = a.initial_cash + value(&a.initial_shares, &opening);
-            let passive = a.initial_cash + hold[idx] + value(&a.initial_shares, &marks);
+            let mut passive_pairs = Vec::new();
+            if let Some(path) = &w.five {
+                if w.roles[idx] == Role::Earner {
+                    for pair in &path.pairs {
+                        passive_pairs.push(five::Payment::passive(
+                            pair.sets(&a.initial_shares),
+                            pair.bonus,
+                            cfg.ticks - 1,
+                            w.scale,
+                        ));
+                    }
+                }
+            }
+            let baseline_pairs = passive_pairs.iter().map(|p| p.paid).sum::<Money>();
+            let baseline = hold[idx] + baseline_pairs;
+            let paid = st.dividends + st.combo_dividends;
+            let passive = a.initial_cash + baseline + value(&a.initial_shares, &marks);
             let marked = a.cash + value(&a.shares, &marks);
             let residual: Vec<_> = a
                 .shares
@@ -361,9 +385,27 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
                 "initial_cash":a.initial_cash, "marked":marked,"passive":passive,
                 "excess":marked-passive, "cash_change":a.cash-a.initial_cash,
                 "residual_abs_shares":residual.iter().map(|x|x.abs()).sum::<i64>(),
-                "dividends":st.dividends, "passive_dividends":hold[idx],
+                "dividends":paid, "passive_dividends":baseline,
                 "fees":st.trade_fees,"trades":st.trades,"inventory_change":residual,
                 "residual_mark":value(&residual,&marks),"bad_debt":st.bad_debt});
+            if w.five.is_some() {
+                let pairs = &a.private.as_ref().unwrap().pairs;
+                ensure!(
+                    pairs.iter().map(|p| p.paid).sum::<Money>() == st.combo_dividends,
+                    "pair ledger mismatch"
+                );
+                row["opening_shares"] = json!(a.initial_shares);
+                row["closing_shares"] = json!(a.shares);
+                row["eligible"] = (w.roles[idx] == Role::Earner).into();
+                row["stock_dividends"] = st.dividends.into();
+                row["passive_stock_dividends"] = hold[idx].into();
+                row["pairs"] = json!(pairs);
+                row["passive_pairs"] = json!(passive_pairs);
+                row["combo_dividends"] = st.combo_dividends.into();
+                row["passive_combo_dividends"] = baseline_pairs.into();
+                *g.combo_paid.get_or_insert(0) += st.combo_dividends;
+                *g.passive_combo_paid.get_or_insert(0) += baseline_pairs;
+            }
             if let Some(p) = policy {
                 ensure!(
                     p.trading_only == (w.roles[idx] == Role::Public),
@@ -373,9 +415,9 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
                 row["slot"] = w.flow_slot.as_ref().and_then(|slots| slots[idx]).into();
                 row["notional"] = st.volume_notional.into();
             }
-            if w.roles[idx] == Role::Public {
+            if w.roles[idx] != Role::Earner {
                 ensure!(
-                    st.dividends == 0 && hold[idx] == 0,
+                    paid == 0 && baseline == 0 && st.combo_dividends == 0,
                     "unexpected dividend for trading-only account"
                 );
             }
@@ -387,12 +429,19 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
             g.start += start;
             g.marked += marked;
             g.hold_marked += passive;
-            g.paid += st.dividends;
-            g.passive_paid += hold[idx];
+            g.paid += paid;
+            g.passive_paid += baseline;
             g.fees += st.trade_fees;
             g.active += u64::from(st.trades > 0);
             g.decisions += st.decisions;
-            g.rested += u64::from(a.private.as_ref().unwrap().rested);
+            let tenure = policy.and_then(|p| p.tenure);
+            let vacant = tenure.map_or(0, |r| r.vacant);
+            g.rested += u64::from(a.private.as_ref().unwrap().rested - vacant);
+            if w.five.is_some() {
+                *g.vacant.get_or_insert(0) += u64::from(vacant);
+                *g.vacant_decisions.get_or_insert(0) +=
+                    u64::from(tenure.map_or(0, |r| r.vacant_decisions));
+            }
             g.skipped += st.skipped;
             g.over_budget += st.over_budget_decisions;
             g.orders += st.orders;
@@ -403,6 +452,14 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
         }
     }
     file.flush()?;
+    if let Some(path) = &w.five {
+        std::fs::write(
+            dir.join("regimes.json"),
+            serde_json::to_vec(&json!({
+                "segments":path.segments, "pairs":path.pairs, "scale":w.scale, "opening":opening,
+            }))?,
+        )?;
+    }
     std::fs::write(
         dir.join("bars.json"),
         serde_json::to_vec(&json!({"stocks":names,"width":BAR,"bars":bars}))?,

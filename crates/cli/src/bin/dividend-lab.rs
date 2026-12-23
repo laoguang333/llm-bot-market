@@ -1,4 +1,8 @@
 //! Standalone entry point. No changes to the futures world or baseline runner.
+#[path = "dividend_lab/balances.rs"]
+mod balances;
+#[path = "dividend_lab/five.rs"]
+mod five;
 #[path = "dividend_lab/flows.rs"]
 mod flows;
 #[path = "dividend_lab/pressure.rs"]
@@ -12,15 +16,17 @@ use market::{dividend_lab, engine::Shared};
 use std::{path::PathBuf, time::Instant};
 
 fn main() -> Result<()> {
-    let mut path = PathBuf::from("scenarios/dividend-lab.toml");
+    let mut scenario = None;
+    let mut five = five::Options::default();
     let mut out = None;
     let mut audit = false;
     let mut full_tape = false;
+    let mut balances = false;
     let mut seed = None;
     let mut threads = None;
     let mut learners = None;
     let mut variant = String::from("base");
-    let mut population = String::from("mixed");
+    let mut population = None;
     let mut trader_pct = None;
     let mut trend_share = None;
     let mut profit = None;
@@ -43,13 +49,25 @@ fn main() -> Result<()> {
                 .with_context(|| format!("missing value for {key}"))
         };
         match key.as_str() {
-            "--scenario" => path = next()?.into(),
+            "--scenario" => scenario = Some(PathBuf::from(next()?)),
+            "--five" => five.enabled = true,
+            "--balances" => balances = true,
+            "--ticks" => five.ticks = Some(next()?.parse()?),
+            "--flat-centers" => five.flat = true,
+            "--fixed-roster" => five.fixed = true,
+            "--entry-risk" => five.entry_risk = true,
+            "--unwind-pct" => five.unwind_pct = Some(next()?.parse()?),
+            "--no-pairs" => five.no_pairs = true,
+            "--ignore-pairs" => five.blind = true,
+            "--legacy-quotes" => five.legacy = true,
+            "--confirm-pct" => five.confirm_pct = Some(next()?.parse()?),
+            "--short-trend-pct" => five.short_trend_pct = Some(next()?.parse()?),
             "--out" => out = Some(PathBuf::from(next()?)),
             "--seed" => seed = Some(next()?.parse::<u64>()?),
             "--threads" => threads = Some(next()?.parse::<usize>()?),
             "--learners" => learners = Some(next()?.parse::<usize>()?),
             "--variant" => variant = next()?,
-            "--population" => population = next()?,
+            "--population" => population = Some(next()?),
             "--trader-pct" => trader_pct = Some(next()?.parse::<u32>()?),
             "--trend-share" => trend_share = Some(next()?.parse::<u32>()?),
             "--take-profit-bps" => profit = Some(next()?.parse::<u32>()?),
@@ -88,6 +106,11 @@ fn main() -> Result<()> {
             "--audit" => audit = true,
             "--full-tape" => full_tape = true,
             "--help" | "-h" => {
+                println!("Five stocks: --five --out NEW_DIR [--ticks N] [--flat-centers] [--fixed-roster | --unwind-pct 0..100] [--no-pairs | --ignore-pairs] [--legacy-quotes] [--confirm-pct 0..100]");
+                println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
+                println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in --audit.");
+                println!("Five risk: --entry-risk always measures from operator entry, disabling staggered reviews.");
+                println!("Five timing: --confirm-pct 55 uses tape confirmation for this % of discount and fade accounts. --short-trend-pct 70 limits exposure before rest on this % of trend accounts.");
                 println!("dividend-lab --out NEW_DIR [--scenario FILE] [--seed N] [--threads N] [--learners N] [--audit] [--full-tape] [--variant base|quiet|instant|clear|equal-view|static|fixed|quiet-clear|chart-only|swap|memory|capital|yield|combined|rotate-base|rotate|samples|quiet-samples|clear-samples]");
                 println!("Timing: --activity fixed|independent|clustered (default clustered) --execution rotate|follow (default follow for windows) --window-min 20 --window-max 80 --clusters 8 --activity-seed N --continuous-seats");
                 println!("Population: --population classic|control|memory|mixed|adaptive (default mixed) --trader-pct 0..99 (mixed/adaptive 40, others 0) --profile-seed N --common-prices --no-drawdown");
@@ -107,7 +130,23 @@ fn main() -> Result<()> {
     }
     let dir = out.context("--out NEW_DIR required")?;
     let start = Instant::now();
+    let path = five.path(scenario)?;
     let (mut cfg, mut settings) = dividend_lab::load(&path)?;
+    let is_five = settings.five.is_some();
+    ensure!(
+        !balances || is_five,
+        "--balances requires the five-stock scenario"
+    );
+    balances |= is_five && audit;
+    let population =
+        population.unwrap_or_else(|| if is_five { "adaptive" } else { "mixed" }.into());
+    five.configure(
+        &mut cfg,
+        &mut settings,
+        &population,
+        &mut behavior,
+        &variant,
+    )?;
     if let Some(n) = threads {
         cfg.schedule.threads = n;
     }
@@ -288,7 +327,9 @@ fn main() -> Result<()> {
         _ => bail!("unknown population {population}"),
     };
     let defaults = settings.pool.unwrap_or(dividend_lab::Pool {
-        trader_pct: if matches!(family, Some(Family::Mixed | Family::Adaptive(_))) {
+        trader_pct: if is_five {
+            50
+        } else if matches!(family, Some(Family::Mixed | Family::Adaptive(_))) {
             40
         } else {
             0
@@ -307,6 +348,17 @@ fn main() -> Result<()> {
         .as_ref()
         .map(|m| pool.makers(&cfg, m, maker_pct))
         .transpose()?;
+    let count = cfg
+        .bots
+        .iter()
+        .filter(|g| g.bot == "learner")
+        .map(|g| g.count)
+        .sum::<usize>();
+    let roster = settings
+        .five
+        .as_ref()
+        .and_then(|v| v.turnover)
+        .map(|rule| bots::dividend_lab::five::Roster::new(rule, count));
     cfg.dividend_lab = Some(settings);
     let timing = timing.settings(seed, cfg.ticks, cfg.bots.iter().map(|g| g.count).sum())?;
     let trace = audit.then(|| {
@@ -327,6 +379,17 @@ fn main() -> Result<()> {
         )
     });
     let flows = flows::Attribution::new(audit.then_some(&learning), study.as_ref());
+    let pairs = balances.then(|| cfg.rules(&[0; 5]).combos);
+    let samples = pairs.as_ref().map(|rules| {
+        let next: Option<&dyn market::engine::MatchObserver> = if attribution {
+            Some(&flows)
+        } else if audit {
+            Some(&learning)
+        } else {
+            None
+        };
+        balances::Samples::new(cfg.ticks, rules, audit, next)
+    });
     let mut shared = Shared::new_dividend_lab(&cfg, seed, &|name, start| {
         if let (Some(family), Some(m)) = (
             family,
@@ -340,20 +403,28 @@ fn main() -> Result<()> {
             } else {
                 family
             };
-            return Some(bots::dividend_lab::participant_with_log(
-                start,
-                timing,
-                &ordinary,
-                Assignment {
-                    family,
-                    trading_only: m.trading_only,
-                    slot: m.style_slot,
-                    seed: pool.seed,
-                    common_prices,
-                    risk,
-                },
-                study.as_ref().map(|x| &x.costs),
-            ));
+            let assignment = Assignment {
+                family,
+                trading_only: m.trading_only,
+                slot: m.style_slot,
+                seed: pool.seed,
+                common_prices,
+                risk,
+            };
+            let log = study.as_ref().map(|x| &x.costs);
+            return Some(if is_five {
+                bots::dividend_lab::five::participant(
+                    start,
+                    timing,
+                    &ordinary,
+                    assignment,
+                    five.behavior(),
+                    roster.as_ref(),
+                    log,
+                )
+            } else {
+                bots::dividend_lab::participant_with_log(start, timing, &ordinary, assignment, log)
+            });
         }
         bots::dividend_lab::timed_factory(name, start, timing, &ordinary, &seats)
     })?;
@@ -365,6 +436,9 @@ fn main() -> Result<()> {
         shared.observer = Some(&flows);
     } else if !audit && !full_tape {
         dividend_lab::enable_compaction(&mut shared)?;
+    }
+    if let Some(observer) = samples.as_ref() {
+        shared.observer = Some(observer);
     }
     if let Some(parent) = dir.parent() {
         std::fs::create_dir_all(parent)?;
@@ -387,12 +461,19 @@ fn main() -> Result<()> {
             let (holders, chasers, fast) = study.costs.counts();
             summary["cohorts"] =
                 serde_json::json!({"holders":holders,"chasers":chasers,"fast":fast});
+            if roster.is_some() {
+                summary["cohort_basis"] = "operator starts, including successors".into();
+            }
             if let Some(stock) = inspect_stock {
                 summary["inspected_stock"] = stock.into();
             }
         }
     }
     drop(shared);
+    if let Some(observer) = samples {
+        observer.save(&dir)?;
+        summary["balances_every"] = 50.into();
+    }
     timing::save(&mut summary, &dir, timing, &ordinary, &seats)?;
     if audit {
         learning.save(&dir)?;
@@ -405,6 +486,9 @@ fn main() -> Result<()> {
     }
     if trend_share.is_some() || pool.trend_share != 50 || population == "adaptive" {
         summary["population"]["trend_share"] = pool.trend_share.into();
+    }
+    if is_five {
+        five.save(&mut summary, &dir, roster.as_deref(), count)?;
     }
     summary["through_match_seconds"] = elapsed.into();
     summary["through_report_seconds"] = start.elapsed().as_secs_f64().into();

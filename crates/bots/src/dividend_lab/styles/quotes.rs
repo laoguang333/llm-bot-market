@@ -26,7 +26,14 @@ impl Profile {
         let exit = f64::from(self.stats.exit_bps);
         if self.defensive && self.style == Shield {
             // A defensive account prioritizes reducing absolute exposure.
-            let trim = q - (0.55 * base).floor() as Qty;
+            let keep = if self.protect_income {
+                // Protect income on stronger holdings instead of liquidating
+                // the entire basket at the same percentage on a market drop.
+                0.75 + 0.25 * (self.state[s].income / entry / 2.).clamp(-1., 1.)
+            } else {
+                0.55
+            };
+            let trim = q - (keep * base).floor() as Qty;
             if trim <= 0 {
                 return Proposal::Wait;
             }
@@ -40,6 +47,9 @@ impl Profile {
         if self.style == Spread {
             if self.bilateral() {
                 return self.maker(o, s, assets[s].initial);
+            }
+            if self.guard_quotes {
+                return self.guarded_post(o, s, entry);
             }
             if self.defensive && (position - 1.).abs() < 0.01 {
                 return Proposal::Wait;
@@ -67,9 +77,18 @@ impl Profile {
                 let rank = (worse as f64 - better as f64) / self.state.len() as f64;
                 220. * rank + 0.3 * quality(x)
             }
+            // A price discount is not self-confirming on a persistent
+            // decline. Limit the gap contribution and look at the live tape.
+            Discount if self.confirm_value => {
+                x.income + 0.42 * x.gap().clamp(-150., 150.) + 0.22 * x.trend() + 30. * x.flow
+            }
             Discount => x.gap() + 0.80 * x.income,
             Shield => 0.65 * x.income + 0.75 * x.trend().min(0.) - 0.3 * x.gap().abs(),
+            Trend if self.stats.short_trend == Some(true) => {
+                0.65 * x.trend() + 0.35 * 10_000. * (x.spot / x.fast - 1.) + 42. * x.flow
+            }
             Trend => x.trend(),
+            Fade if self.confirm_value => 0.72 * x.gap() + 0.65 * x.trend() + 55. * x.flow,
             Fade => x.gap() + 0.2 * x.trend(),
             Flow => x.flow * 110. + 0.12 * x.trend(),
             _ => unreachable!(),
@@ -88,7 +107,20 @@ impl Profile {
             state.bias = 0;
             state.stopped = true;
         }
-        let direction = f64::from(state.bias);
+        let mut direction = f64::from(state.bias);
+        if self.stats.short_trend == Some(true) {
+            if state.bias != x.bias {
+                state.biased_since = o.tick;
+            }
+            let elapsed = o.tick.saturating_sub(state.biased_since);
+            let horizon = (self.span * 2 / 3).clamp(35, 110);
+            // A fading signal cannot renew its own clock. Close the
+            // deviation through actual orders over the remaining decisions.
+            let life = 1.
+                - f64::from(elapsed.saturating_sub(horizon / 2)) / f64::from(horizon - horizon / 2);
+            let room = self.window_left as f64 / assets.len() as f64;
+            direction *= life.min((room - 1.) / 2.).clamp(0., 1.);
+        }
         let size = (score.abs() / entry).clamp(1., 4.);
         let target = match self.style {
             Carry => 1. + direction * (0.25 + 0.32 * size),

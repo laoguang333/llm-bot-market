@@ -1,0 +1,4 @@
+# Keep the five-stock replay scenario byte-identical across platforms.
+scenarios/dividend-five.toml text eol=lf
+# Generated, compressed tapes share a single long line. Review their CSVs instead.
+docs/dividend-lab/five/data.js -diff

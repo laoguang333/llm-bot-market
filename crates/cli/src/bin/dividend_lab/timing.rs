@@ -86,12 +86,19 @@ pub fn save(
         let skipped = select("skipped");
         let active = timing[label]["active"].as_u64().unwrap();
         let planned = timing[label]["planned"].as_u64().unwrap();
+        let (vacant, unstaffed) = if summary["settings"]["five"].is_object() {
+            (select("vacant"), select("vacant_decisions"))
+        } else {
+            (0, 0)
+        };
         ensure!(
-            calls + rested + skipped == people.len() as u64 * select("count"),
+            calls + rested + vacant + skipped == people.len() as u64 * select("count"),
             "missing account time"
         );
         ensure!(
-            active <= planned && planned - active <= skipped,
+            unstaffed <= vacant
+                && active + unstaffed <= planned
+                && planned - active - unstaffed <= skipped,
             "incorrect decision budget"
         );
         if settings.mode != Mode::Fixed {
@@ -99,6 +106,10 @@ pub fn save(
         }
         timing[label]["callbacks"] = calls.into();
         timing[label]["rested"] = rested.into();
+        if summary["settings"]["five"].is_object() {
+            timing[label]["vacant"] = vacant.into();
+            timing[label]["vacant_decisions"] = unstaffed.into();
+        }
         timing[label]["skipped"] = skipped.into();
     }
     summary["activity"] = timing;

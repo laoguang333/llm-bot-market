@@ -3,8 +3,54 @@ use super::*;
 use crate::dividend_lab::activity::Budget;
 
 impl Profile {
-    pub(super) fn bilateral(&self) -> bool {
+    pub(in crate::dividend_lab) fn bilateral(&self) -> bool {
         self.style == Spread && self.adaptive.is_some_and(|x| x.two_sided)
+    }
+
+    /// The normal decision can also pull stale sides in the other books.
+    /// Leave a quote in place if it still pays for the next fee. Do not
+    /// replace it or assume the cancellation succeeded before rechecking.
+    pub(in crate::dividend_lab) fn withdraw(
+        &self,
+        o: &Observation,
+        stock: usize,
+        actions: &mut Vec<bot_api::Action>,
+        max: usize,
+    ) {
+        if !self.guard_quotes || !self.bilateral() || self.switched {
+            return;
+        }
+        for order in &o.open_orders {
+            if actions.len() >= max {
+                break;
+            }
+            let s = order.stock;
+            if s == stock {
+                continue;
+            }
+            let b = &o.books[s];
+            let x = self.state[s];
+            let touch = match (b.best_bid(), b.best_ask()) {
+                (Some(bid), Some(ask)) => 0.5 * (bid + ask) as f64,
+                _ => b.mark as f64,
+            };
+            let fair = touch * (1. + Self::tilt(x));
+            let edge = if order.side == Side::Buy {
+                fair - order.price as f64
+            } else {
+                order.price as f64 - fair
+            };
+            let fee = self.minimum.max((order.price * self.fee + 9999) / 10_000);
+            if edge < fee as f64 {
+                actions.push(bot_api::Action::Cancel {
+                    order_id: order.order_id,
+                });
+            }
+        }
+    }
+
+    fn tilt(x: Signal) -> f64 {
+        (0.45 * x.trend() + 65. * x.flow).clamp(-70., 70.) / 10_000.
     }
 
     /// A maker has real inventory and never crosses the observed book. A new
@@ -12,7 +58,7 @@ impl Profile {
     pub(super) fn maker(&self, o: &Observation, s: usize, initial: Qty) -> Proposal {
         let b = &o.books[s];
         let x = self.state[s];
-        let band = (initial / 2).max(1);
+        let band = (initial / if self.guard_quotes { 5 } else { 2 }).max(1);
         let inventory = (o.account.shares[s] - initial) as f64 / band as f64;
         // Keep half-cent midpoints. Integer truncation would systematically
         // move quotes down when the spread is one cent.
@@ -20,14 +66,25 @@ impl Profile {
             (Some(bid), Some(ask)) => 0.5 * (bid + ask) as f64,
             _ => b.mark as f64,
         };
-        let center = 0.55 * touch + 0.30 * b.mark as f64 + 0.15 * x.fast;
+        let center = if self.guard_quotes {
+            // Anticipate the next sweep from public depth, recent aggressors
+            // and the account's own moving averages. Never inspect identities.
+            touch * (1. + Self::tilt(x))
+        } else {
+            0.55 * touch + 0.30 * b.mark as f64 + 0.15 * x.fast
+        };
         let mid = center * (1. - 0.004 * inventory.clamp(-1., 1.));
         let fee = self
             .minimum
             .max((self.fee * mid.ceil() as i64 + 9999) / 10_000);
         let deviation = (touch - x.fast).abs().min(center * 0.04);
-        let half = (mid * f64::from(self.stats.entry_bps) / 30_000.).max(fee as f64 + 0.5)
-            + 0.18 * deviation;
+        let space = if self.guard_quotes {
+            1.5 * fee as f64 + 0.5
+        } else {
+            fee as f64 + 0.5
+        };
+        let half = (mid * f64::from(self.stats.entry_bps) / 30_000.).max(space)
+            + if self.guard_quotes { 0.32 } else { 0.18 } * deviation;
         let bid = ((mid - half).floor() as Price).min(b.best_ask().unwrap_or(100_000_001) - 1);
         let ask = ((mid + half).ceil() as Price).max(b.best_bid().unwrap_or(0) + 1);
         Proposal::Both {
@@ -35,6 +92,80 @@ impl Profile {
             ask,
             band: if self.defensive { 0 } else { band },
         }
+    }
+
+    /// Work a single lot. Entry is passive, a closing order may cross
+    /// only after the observed move runs against the position.
+    pub(super) fn guarded_post(&self, o: &Observation, s: usize, entry: f64) -> Proposal {
+        let b = &o.books[s];
+        let lot = self.working[s];
+        let x = self.state[s];
+        let pressure = 0.45 * x.trend() + 65. * x.flow;
+        let (Some(bid), Some(ask)) = (b.best_bid(), b.best_ask()) else {
+            return Proposal::Wait;
+        };
+        let mid = (bid + ask) as f64 * 0.5;
+        let fee = self.minimum.max((ask * self.fee + 9999) / 10_000);
+        if lot.qty == 0 {
+            if self.defensive || (pressure.abs() < entry * 0.5 && ask - bid <= 2 * fee) {
+                return Proposal::Wait;
+            }
+            let half = (mid * entry / 20_000.).max(fee as f64 + 0.5);
+            let center = mid * (1. + pressure.clamp(-30., 30.) / 10_000.);
+            let buy = if pressure.abs() < entry * 0.5 {
+                !self.prefer_ask
+            } else {
+                pressure > 0.
+            };
+            if buy {
+                let price = ((center - half).floor() as Price).min(ask - 1);
+                if price > 0 {
+                    return Proposal::Limit(Side::Buy, price, self.lot);
+                }
+            } else {
+                let price = ((center + half).ceil() as Price).max(bid + 1);
+                if price <= 100_000_000 {
+                    return Proposal::Limit(Side::Sell, price, self.lot);
+                }
+            }
+            return Proposal::Wait;
+        }
+        let cost = -(lot.cash as f64) / lot.qty as f64;
+        let sign = lot.qty.signum() as f64;
+        let long = lot.qty > 0;
+        let side = if long { Side::Sell } else { Side::Buy };
+        let touch = if long { bid } else { ask };
+        let stale = o.tick.saturating_sub(lot.since) >= self.span;
+        let adverse = sign * pressure < -entry && sign * (mid - cost) < 0.;
+        if (adverse || self.defensive) && (touch - b.mark).abs() * 100 <= 2 * b.mark {
+            return Proposal::Cross {
+                side,
+                limit: touch,
+                qty: lot.qty.abs(),
+                tag: 0,
+                rest: false,
+            };
+        }
+        let margin = fee as f64 + 1.;
+        let price = if long {
+            let at = (bid + 1).max(ask - 1);
+            if stale {
+                at
+            } else {
+                at.max((cost + margin).ceil() as Price)
+            }
+        } else {
+            let at = (ask - 1).min(bid + 1);
+            if stale {
+                at
+            } else {
+                at.min((cost - margin).floor() as Price)
+            }
+        };
+        if !(1..=100_000_000).contains(&price) {
+            return Proposal::Wait;
+        }
+        Proposal::Limit(side, price, lot.qty.abs())
     }
 
     /// Reserve is a willingness bound. A patient order starts at the near
