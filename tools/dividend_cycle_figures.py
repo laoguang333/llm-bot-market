@@ -963,6 +963,97 @@ def retention_path(record):
     return price, events
 
 
+def fixed_cash_windows(trials, ticks, seeds, dst):
+    """Compare the same time windows for income, price and actual holdings."""
+    if ticks != 600000:
+        return
+    runs = [
+        trials[ticks, seed, "closed", 10]["table"]["windows"]
+        for seed in seeds
+        if all((ticks, seed, "closed", m) in trials for m in (1, 10))
+    ]
+    if not runs:
+        return
+    x = np.array([r["end"] + 1 for r in runs[0]])
+    require(
+        all([r["end"] + 1 for r in run] == x.tolist() for run in runs),
+        "window alignment",
+    )
+    if any(r[k] is None for run in runs for r in run for k in ("vwap", "others_vwap")):
+        return
+    fig, axes = plt.subplots(
+        3,
+        1,
+        figsize=(11.2, 8.9),
+        sharex=True,
+        gridspec_kw={"height_ratios": [1, 1.32, 1]},
+    )
+    fig.subplots_adjust(left=0.093, right=0.91, top=0.806, bottom=0.1, hspace=0.48)
+    heading(
+        fig,
+        "分红中心升至十倍时，S5 的成交价与持股变化",
+        f"60 万 tick　/　净分红全部提走、成交费全部返还　/　{len(runs)} 个开局等权，浅色带为开局间范围",
+    )
+    series = [
+        (0, "center_mean", "分红中心", TEAL),
+        (1, "vwap", "S5", BLUE),
+        (1, "others_vwap", "其余四股均值", GOLD),
+        (2, "public_pct", "纯交易户占比", VIOLET),
+    ]
+    for index, k, tag, c in series:
+        ax = axes[index]
+        a = np.array([[r[k] for r in run] for run in runs], dtype=float)
+        y = a.mean(axis=0)
+        ax.fill_between(x, a.min(axis=0), a.max(axis=0), color=c, alpha=0.14, lw=0)
+        ax.plot(x, y, lw=2.0, color=c, marker="o", ms=4.0, label=tag)
+        ax.annotate(
+            f"{y[-1]:.2f}" + ("%" if index == 2 else ""),
+            (x[-1], y[-1]),
+            xytext=(9, 0),
+            textcoords="offset points",
+            color=c,
+            weight="bold",
+            va="center",
+            annotation_clip=False,
+        )
+        if k == "vwap":
+            peak = int(np.argmax(y))
+            if 0 < peak < len(x) - 1:
+                ax.annotate(
+                    f"{y[peak]:.2f} 元",
+                    (x[peak], y[peak]),
+                    xytext=(0, 10),
+                    textcoords="offset points",
+                    ha="center",
+                    weight="bold",
+                    color=c,
+                )
+    for ax, text in zip(
+        axes,
+        (
+            "S5 平均分红中心　每股每期，千分之一分",
+            "区间成交均价　元",
+            "纯交易普通户持有的 S5 占全部 S5 股数　%",
+        ),
+        strict=True,
+    ):
+        label(ax, text)
+        ax.set_xlim(0, ticks + 5000)
+        ax.set_xticks(np.arange(0, ticks + 1, 60000))
+        ax.xaxis.set_major_formatter(FuncFormatter(short_num))
+        ax.yaxis.set_major_locator(MaxNLocator(5))
+        ax.margins(y=0.15)
+        ax.axvline(ticks * 0.95, ls="--", color=FADE, lw=0.9)
+    axes[0].set_ylim(0, 282)
+    axes[1].margins(y=0.225)
+    axes[1].legend(loc="lower right", bbox_to_anchor=(1, 1.02), ncol=2, borderaxespad=0)
+    caption(
+        fig,
+        "横轴为完成的 tick 数。每点覆盖此前 3 万 tick，持股取段末。虚线之后中心固定为 250，均价不能反映段内最高与最低成交。",
+    )
+    finish(fig, dst)
+
+
 def retention(trials, ticks, seeds, dst):
     modes = [
         ("baseline", "分红留在交易账户"),
@@ -1184,6 +1275,7 @@ def generate(cache, book, out):
         capital_comparison(trials, t, seeds, out / f"capital-{t}.png")
         plateau(trials, t, seeds, out / f"plateau-{t}.png")
         retention(trials, t, seeds, out / f"retention-{t}.png")
+        fixed_cash_windows(trials, t, seeds, out / f"cash-path-{t}.png")
         if seeds:
             seed = seeds[0]
             chart_pair(
