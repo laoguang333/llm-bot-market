@@ -82,5 +82,29 @@ fn personal_clocks_and_ledgers_survive_audits_and_matched_controls() {
         .unwrap()
         .iter()
         .all(|r| r["from"] == r["to"]));
+    let learning = tmp.join("learning");
+    let checked = tmp.join("learning-audit");
+    let learn = run(&learning, &["--learn-quotes", "both", "--balances"]);
+    let inspected = run(&checked, &["--learn-quotes", "both", "--audit"]);
+    assert_eq!(learn["population"]["learn_quotes"], "both");
+    assert!(first["population"].get("learn_quotes").is_none());
+    assert_eq!(learn["trades"], inspected["trades"]);
+    for name in [
+        "accounts.jsonl",
+        "activity.json",
+        "regimes.json",
+        "bars.json",
+        "roster.json",
+        "balances.json",
+    ] {
+        assert!(
+            fs::read(learning.join(name)).unwrap() == fs::read(checked.join(name)).unwrap(),
+            "{name}"
+        );
+    }
+    assert!(
+        fs::read(simple.join("regimes.json")).unwrap()
+            == fs::read(learning.join("regimes.json")).unwrap()
+    );
     fs::remove_dir_all(tmp).unwrap();
 }

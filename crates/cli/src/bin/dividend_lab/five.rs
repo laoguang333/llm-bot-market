@@ -2,7 +2,7 @@
 //! defaults and keeps the original output schema.
 use super::pressure;
 use anyhow::{ensure, Result};
-use bots::dividend_lab::five::{Behavior, Roster};
+use bots::dividend_lab::five::{Behavior, LearnQuotes, Roster};
 use market::{config::Config, dividend_lab::Settings};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -22,6 +22,7 @@ pub struct Options {
     pub no_pairs: bool,
     pub blind: bool,
     pub legacy: bool,
+    pub learn: LearnQuotes,
     pub confirm_pct: Option<u32>,
     pub short_trend_pct: Option<u32>,
 }
@@ -68,6 +69,7 @@ impl Options {
                     && !self.no_pairs
                     && !self.blind
                     && !self.legacy
+                    && self.learn == LearnQuotes::Off
                     && self.confirm_pct.is_none()
                     && self.short_trend_pct.is_none(),
                 "these controls require the five-stock scenario"
@@ -77,6 +79,10 @@ impl Options {
         ensure!(
             matches!(population, "mixed" | "adaptive"),
             "five uses mixed or adaptive strategies"
+        );
+        ensure!(
+            !self.legacy || self.learn == LearnQuotes::Off,
+            "choose --learn-quotes or --legacy-quotes"
         );
         let supported = matches!(
             variant,
@@ -145,6 +151,7 @@ impl Options {
         Behavior {
             aware: !self.blind && !self.no_pairs,
             guard_quotes: !self.legacy,
+            learn_quotes: self.learn,
             confirm_pct: self.confirm_pct.unwrap_or(55),
             short_trend_pct: self.short_trend_pct.unwrap_or(70),
         }
@@ -209,6 +216,9 @@ impl Options {
         summary["roster"] = stats;
         summary["population"]["pair_aware"] = self.behavior().aware.into();
         summary["population"]["guard_quotes"] = self.behavior().guard_quotes.into();
+        if self.learn != LearnQuotes::Off {
+            summary["population"]["learn_quotes"] = json!(self.learn);
+        }
         summary["population"]["confirm_pct"] = self.behavior().confirm_pct.into();
         summary["population"]["short_trend_pct"] = self.behavior().short_trend_pct.into();
         #[derive(Serialize)]

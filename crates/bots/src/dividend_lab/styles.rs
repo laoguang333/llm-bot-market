@@ -3,6 +3,7 @@
 use super::{Belief, Intent};
 mod cost;
 mod execution;
+mod feedback;
 mod profit;
 mod quotes;
 mod rush;
@@ -220,6 +221,7 @@ pub(super) struct Profile {
     pairs: Vec<(usize, usize, f64)>,
     lot: Qty,
     pub(super) guard_quotes: bool,
+    feedback: Option<Box<feedback::Feedback>>,
     confirm_value: bool,
     pub(super) window_left: Tick,
     protect_income: bool,
@@ -357,6 +359,7 @@ impl Profile {
             pairs: Vec::new(),
             lot: start.param("lot", 8.) as Qty,
             guard_quotes: false,
+            feedback: None,
             confirm_value: false,
             window_left: Tick::MAX,
             protect_income: false,
@@ -437,6 +440,7 @@ impl Profile {
         let super::five::Behavior {
             aware,
             guard_quotes: guard,
+            learn_quotes,
             confirm_pct,
             short_trend_pct,
         } = behavior;
@@ -449,6 +453,9 @@ impl Profile {
                 .collect();
         }
         self.guard_quotes = guard && self.style == Spread;
+        if self.guard_quotes && learn_quotes.applies(self.bilateral()) {
+            self.feedback = Some(Box::new(feedback::Feedback::new(self.state.len())));
+        }
         if matches!(self.style, Discount | Fade) {
             let mut draw = ChaCha8Rng::seed_from_u64(
                 a.seed
@@ -484,6 +491,9 @@ impl Profile {
     }
 
     pub fn fills(&mut self, fills: &[bot_api::Fill]) {
+        if let Some(feedback) = &mut self.feedback {
+            feedback.fills(fills);
+        }
         if let Some(holder) = &mut self.holders {
             for fill in fills {
                 holder.fill(fill);
@@ -582,6 +592,9 @@ impl Profile {
     /// All signals are current or historical and local to the decision.
     /// Valuation is sample-and-hold. A long absence never replays missed books.
     pub fn update(&mut self, o: &Observation, assets: &mut [Belief]) {
+        if let Some(feedback) = &mut self.feedback {
+            feedback.update(o);
+        }
         let benchmark_pnl = self
             .benchmark
             .as_ref()

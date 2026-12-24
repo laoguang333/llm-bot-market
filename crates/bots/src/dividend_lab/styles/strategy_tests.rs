@@ -243,3 +243,70 @@ fn two_sided_quotes_respect_the_live_touch_inventory_and_defense() {
     p.defensive = true;
     assert!(matches!(p.maker(&o, 0, 20), Proposal::Both { band: 0, .. }));
 }
+
+#[test]
+fn adverse_selection_learning_is_scoped_to_the_requested_desks() {
+    use crate::dividend_lab::five::{Behavior, LearnQuotes::*};
+    for mode in [Off, Maker, Spread, Both] {
+        for two_sided in [true, false] {
+            for slot in [0, 2] {
+                let assignment = Assignment {
+                    family: Family::Adaptive(Adaptive {
+                        two_sided,
+                        ..Adaptive::default()
+                    }),
+                    trading_only: true,
+                    slot,
+                    seed: 121,
+                    common_prices: false,
+                    risk: true,
+                };
+                let mut p = Profile::new(&start(), assignment);
+                p.five(
+                    &start(),
+                    assignment,
+                    Behavior {
+                        aware: true,
+                        guard_quotes: true,
+                        learn_quotes: mode,
+                        confirm_pct: 55,
+                        short_trend_pct: 70,
+                    },
+                );
+                assert_eq!(
+                    p.feedback.is_some(),
+                    slot == 2 && (mode == Both || mode == if two_sided { Maker } else { Spread })
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn widening_does_not_prevent_an_inventory_reduction() {
+    let mut p = profile(2);
+    p.guard_quotes = true;
+    let mut o = observation(8, true);
+    o.books[0].bids[0].price = 9999;
+    o.books[0].asks[0].price = 10001;
+    let mut history = feedback::Feedback::new(2);
+    for (side, price) in [(Side::Buy, 10020), (Side::Sell, 9980)] {
+        let mut f = trade(side, price, 6, 6);
+        f.maker = true;
+        history.fills(&[f; 48]);
+    }
+    history.update(&o);
+    let prices = |p: &Profile, o: &Observation| {
+        let Proposal::Both { bid, ask, .. } = p.maker(o, 0, 20) else {
+            panic!()
+        };
+        (bid, ask)
+    };
+    for (q, db, da) in [(19, 0, 3), (20, -3, 3), (21, -3, 0)] {
+        o.account.shares[0] = q;
+        let (bid, ask) = prices(&p, &o);
+        p.feedback = Some(Box::new(history));
+        assert_eq!(prices(&p, &o), (bid + db, ask + da));
+        history = *p.feedback.take().unwrap();
+    }
+}

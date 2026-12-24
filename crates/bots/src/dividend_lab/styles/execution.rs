@@ -3,6 +3,11 @@ use super::*;
 use crate::dividend_lab::activity::Budget;
 
 impl Profile {
+    fn retreat(&self, s: usize, side: Side, now: Tick) -> Price {
+        self.feedback
+            .as_ref()
+            .map_or(0, |f| f.retreat(s, side, now))
+    }
     pub(in crate::dividend_lab) fn bilateral(&self) -> bool {
         self.style == Spread && self.adaptive.is_some_and(|x| x.two_sided)
     }
@@ -85,8 +90,15 @@ impl Profile {
         };
         let half = (mid * f64::from(self.stats.entry_bps) / 30_000.).max(space)
             + if self.guard_quotes { 0.32 } else { 0.18 } * deviation;
-        let bid = ((mid - half).floor() as Price).min(b.best_ask().unwrap_or(100_000_001) - 1);
-        let ask = ((mid + half).ceil() as Price).max(b.best_bid().unwrap_or(0) + 1);
+        let mut bid = ((mid - half).floor() as Price).min(b.best_ask().unwrap_or(100_000_001) - 1);
+        let mut ask = ((mid + half).ceil() as Price).max(b.best_bid().unwrap_or(0) + 1);
+        // Do not obstruct the side that brings an existing position back.
+        if inventory >= 0. {
+            bid -= self.retreat(s, Side::Buy, o.tick);
+        }
+        if inventory <= 0. {
+            ask += self.retreat(s, Side::Sell, o.tick);
+        }
         Proposal::Both {
             bid,
             ask,
@@ -118,12 +130,14 @@ impl Profile {
                 pressure > 0.
             };
             if buy {
-                let price = ((center - half).floor() as Price).min(ask - 1);
+                let price = ((center - half).floor() as Price).min(ask - 1)
+                    - self.retreat(s, Side::Buy, o.tick);
                 if price > 0 {
                     return Proposal::Limit(Side::Buy, price, self.lot);
                 }
             } else {
-                let price = ((center + half).ceil() as Price).max(bid + 1);
+                let price = ((center + half).ceil() as Price).max(bid + 1)
+                    + self.retreat(s, Side::Sell, o.tick);
                 if price <= 100_000_000 {
                     return Proposal::Limit(Side::Sell, price, self.lot);
                 }

@@ -11,6 +11,7 @@ mod pressure;
 mod timing;
 use anyhow::{bail, ensure, Context, Result};
 use bots::dividend_lab::activity::Recorder;
+use bots::dividend_lab::five::LearnQuotes;
 use bots::dividend_lab::styles::{Adaptive, Assignment, Family};
 use market::{dividend_lab, engine::Shared};
 use std::{path::PathBuf, time::Instant};
@@ -60,6 +61,14 @@ fn main() -> Result<()> {
             "--no-pairs" => five.no_pairs = true,
             "--ignore-pairs" => five.blind = true,
             "--legacy-quotes" => five.legacy = true,
+            "--learn-quotes" => {
+                five.learn = match next()?.as_str() {
+                    "maker" => LearnQuotes::Maker,
+                    "spread" => LearnQuotes::Spread,
+                    "both" => LearnQuotes::Both,
+                    _ => bail!("--learn-quotes requires maker|spread|both"),
+                }
+            }
             "--confirm-pct" => five.confirm_pct = Some(next()?.parse()?),
             "--short-trend-pct" => five.short_trend_pct = Some(next()?.parse()?),
             "--out" => out = Some(PathBuf::from(next()?)),
@@ -110,6 +119,7 @@ fn main() -> Result<()> {
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in --audit.");
                 println!("Five risk: --entry-risk always measures from operator entry, disabling staggered reviews.");
+                println!("Five pricing: --learn-quotes maker|spread|both uses delayed observations after the desk's own passive fills.");
                 println!("Five timing: --confirm-pct 55 uses tape confirmation for this % of discount and fade accounts. --short-trend-pct 70 limits exposure before rest on this % of trend accounts.");
                 println!("dividend-lab --out NEW_DIR [--scenario FILE] [--seed N] [--threads N] [--learners N] [--audit] [--full-tape] [--variant base|quiet|instant|clear|equal-view|static|fixed|quiet-clear|chart-only|swap|memory|capital|yield|combined|rotate-base|rotate|samples|quiet-samples|clear-samples]");
                 println!("Timing: --activity fixed|independent|clustered (default clustered) --execution rotate|follow (default follow for windows) --window-min 20 --window-max 80 --clusters 8 --activity-seed N --continuous-seats");

@@ -11,10 +11,32 @@ use std::{cmp::Reverse, collections::BinaryHeap, sync::Mutex};
 #[path = "five_tests.rs"]
 mod tests;
 
+#[derive(Default, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LearnQuotes {
+    #[default]
+    Off,
+    Maker,
+    Spread,
+    Both,
+}
+
+impl LearnQuotes {
+    pub(super) fn applies(self, bilateral: bool) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Maker => bilateral,
+            Self::Spread => !bilateral,
+            Self::Both => true,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Behavior {
     pub aware: bool,
     pub guard_quotes: bool,
+    pub learn_quotes: LearnQuotes,
     pub confirm_pct: u32,
     pub short_trend_pct: u32,
 }
