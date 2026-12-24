@@ -55,6 +55,7 @@ struct Sale {
 pub struct Samples<'a> {
     pub next: Option<&'a dyn MatchObserver>,
     pub flows: Option<&'a market::dividend_lab::RoleFlows>,
+    pub defense: Option<super::defense::Study>,
     pub pairs: &'a [ComboRule],
     pub ticks: Tick,
     pub audit: bool,
@@ -85,6 +86,9 @@ impl<'a> Samples<'a> {
             &self.bins.lock().unwrap().values().collect::<Vec<_>>(),
         )?;
         writer.flush()?;
+        if let Some(study) = &self.defense {
+            study.save(dir, self.ticks)?;
+        }
         if self.audit {
             let mut rows = self.sales.lock().unwrap();
             rows.sort_unstable_by_key(|r| (r.tick, r.account));
@@ -169,6 +173,9 @@ impl MatchObserver for Samples<'_> {
         };
         let phase = policy.tenure.map_or("trading", |r| r.state);
         if self.audit {
+            if let Some(study) = &self.defense {
+                study.step(a, t, obs, policy);
+            }
             match phase {
                 "vacant" => assert!(actions.is_empty() && a.orders.is_empty()),
                 "unwind" => self.audit_sale(a, obs, actions, policy.tenure.unwrap().generation),

@@ -48,7 +48,22 @@ fn personal_clocks_and_ledgers_survive_audits_and_matched_controls() {
     assert!(first["roster"]["exits"].as_u64().unwrap() > 0);
     assert!(!simple.join("balances.json").exists());
     assert!(!simple.join("unwind.json").exists());
-    let other = run(&audit, &["--audit", "--full-tape"]);
+    let other = run(&audit, &["--audit", "--full-tape", "--defense-study"]);
+    assert!(!simple.join("defense.jsonl").exists());
+    assert_eq!(other["defense_horizons"], serde_json::json!([30, 90]));
+    let tracking = fs::read_to_string(audit.join("defense.jsonl")).unwrap();
+    assert!(!tracking.is_empty());
+    for row in tracking.lines() {
+        let e: Value = serde_json::from_str(row).unwrap();
+        for (k, offset) in [30u64, 90].iter().enumerate() {
+            let t = e["tick"].as_u64().unwrap() + offset;
+            if t < 1250 {
+                assert_eq!(e["later"][k]["tick"], t);
+            } else {
+                assert!(e["later"][k].is_null());
+            }
+        }
+    }
     assert_eq!(other["balances_every"], 50);
     assert_eq!(other["unwind_audit"], true);
     let sales: Vec<Value> =
@@ -254,6 +269,7 @@ fn capital_is_role_neutral_and_only_installed_on_entry() {
 #[test]
 fn reject_invalid_growth_and_conflicting_fixed_membership() {
     for (i, flags) in [
+        vec!["--five", "--defense-study"],
         vec!["--five", "--entry-cash", "10001"],
         vec!["--five", "--growth", "S6=10"],
         vec!["--five", "--growth", "S5=11"],

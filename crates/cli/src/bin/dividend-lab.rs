@@ -1,6 +1,8 @@
 //! Standalone entry point. No changes to the futures world or baseline runner.
 #[path = "dividend_lab/balances.rs"]
 mod balances;
+#[path = "dividend_lab/defense.rs"]
+mod defense;
 #[path = "dividend_lab/five.rs"]
 mod five;
 #[path = "dividend_lab/flows.rs"]
@@ -25,6 +27,7 @@ fn main() -> Result<()> {
     let mut audit = false;
     let mut full_tape = false;
     let mut balances = false;
+    let mut watch_defense = false;
     let mut seed = None;
     let mut threads = None;
     let mut learners = None;
@@ -57,6 +60,7 @@ fn main() -> Result<()> {
             "--scenario" => scenario = Some(PathBuf::from(next()?)),
             "--five" => five.enabled = true,
             "--balances" => balances = true,
+            "--defense-study" => watch_defense = true,
             "--ticks" => five.ticks = Some(next()?.parse()?),
             "--growth" => five.growth = Some(next()?),
             "--cycle" => five.cycle = true,
@@ -143,6 +147,7 @@ fn main() -> Result<()> {
                 println!("Five recruitment: --succession inherit|lottery|merit preserves dividend eligibility. Implies --cycle.");
                 println!("Five growth: --ticks 240000 --growth S5=10 ends at 10x the starting center. Match with --growth S5=1. No price target.");
                 println!("Five risk: --entry-risk always measures from operator entry, disabling staggered reviews.");
+                println!("Five defense: --audit --defense-study follows actual inventory 30 and 90 personal ticks after risk triggers.");
                 println!("Five risk: --pace-sales limits defensive sell size on thin visible bids, excluding mandatory exit orders.");
                 println!("Five pricing: --learn-quotes maker|spread|both uses delayed observations after the desk's own passive fills.");
                 println!("Five timing: --confirm-pct 55 uses tape confirmation for this % of discount and fade accounts. --short-trend-pct 70 limits exposure before rest on this % of trend accounts.");
@@ -171,6 +176,10 @@ fn main() -> Result<()> {
     ensure!(
         !balances || is_five,
         "--balances requires the five-stock scenario"
+    );
+    ensure!(
+        !watch_defense || (is_five && audit),
+        "--defense-study requires five stocks and --audit"
     );
     balances |= is_five && audit;
     let population =
@@ -463,6 +472,8 @@ fn main() -> Result<()> {
         };
         let mut samples = balances::Samples::new(cfg.ticks, rules, audit, next);
         samples.flows = role_flows.as_ref();
+        samples.defense =
+            watch_defense.then(|| defense::Study::new(members.as_ref().unwrap().len()));
         samples
     });
     let book = experiment
@@ -565,6 +576,9 @@ fn main() -> Result<()> {
     if let Some(observer) = samples {
         observer.save(&dir)?;
         summary["balances_every"] = 50.into();
+        if watch_defense {
+            summary["defense_horizons"] = serde_json::json!([30, 90]);
+        }
         if audit {
             summary["unwind_audit"] = true.into();
         }
