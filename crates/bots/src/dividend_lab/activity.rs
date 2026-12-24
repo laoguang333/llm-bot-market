@@ -182,6 +182,7 @@ pub struct Counts {
 }
 
 pub struct Recorder {
+    calendar: Option<Tick>,
     planned: AtomicU64,
     trace: Option<(usize, Mutex<Vec<Decision>>)>,
     ticks: usize,
@@ -213,8 +214,17 @@ impl Recorder {
     }
 
     pub fn with_audit(ticks: Tick, account: Option<usize>) -> Arc<Self> {
+        Self::with_calendar(ticks, account, None)
+    }
+
+    /// A short order-book audit can sample a prefix of a longer personal
+    /// calendar. Count only the observed part, without clipping the budget
+    /// inside a window that continues beyond the recording.
+    pub fn with_calendar(ticks: Tick, account: Option<usize>, calendar: Option<Tick>) -> Arc<Self> {
+        assert!(calendar.is_none_or(|n| n >= ticks));
         let shards = (200_000 / ticks.max(1) as usize).clamp(1, 16);
         Arc::new(Self {
+            calendar,
             planned: AtomicU64::new(0),
             trace: account.map(|id| (id, Mutex::new(Vec::new()))),
             shards,
@@ -278,15 +288,27 @@ impl Clock {
         };
         let ticks = start.rules.ticks_total;
         let phase = start.account_index as Tick;
-        recording
-            .planned
-            .fetch_add(u64::from(quota(ticks, every, phase)), Relaxed);
+        let spans = if fixed {
+            Vec::new()
+        } else {
+            intervals(
+                settings,
+                start.account_index,
+                recording.calendar.unwrap_or(ticks),
+                every,
+            )
+        };
+        let planned = if recording.calendar.is_some() && !fixed {
+            spans
+                .iter()
+                .map(|s| s.end.min(ticks).saturating_sub(s.start))
+                .sum()
+        } else {
+            quota(ticks, every, phase)
+        };
+        recording.planned.fetch_add(u64::from(planned), Relaxed);
         Self {
-            spans: if fixed {
-                Vec::new()
-            } else {
-                intervals(settings, start.account_index, ticks, every)
-            },
+            spans,
             current: 0,
             fixed,
             next_slot: phase.div_ceil(every),

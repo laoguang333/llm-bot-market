@@ -176,6 +176,25 @@ fn book_observer_preserves_the_path_and_filters_only_after_the_cut() {
     };
     let a = read(&book);
     let b = read(&controlled);
+    let prefix = tmp.join("prefix");
+    let shorter = run(
+        &prefix,
+        &[
+            "--ticks",
+            "1000",
+            "--audit",
+            "--book-study",
+            "S5:100:799",
+            "--calendar-ticks",
+            "1250",
+        ],
+    );
+    assert_eq!(shorter["calendar_ticks"], 1250);
+    assert_eq!(shorter["ticks"], 1000);
+    let replay = read(&prefix);
+    for key in ["opening", "points", "events"] {
+        assert!(a[key] == replay[key], "audit changed {key}");
+    }
     assert_eq!(a["opening"], b["opening"]);
     assert_eq!(a["points"].as_array().unwrap().len(), 700);
     assert!(a["points"].as_array().unwrap()[..400] == b["points"].as_array().unwrap()[..400]);
@@ -275,6 +294,15 @@ fn capital_is_role_neutral_and_only_installed_on_entry() {
 fn reject_invalid_growth_and_conflicting_fixed_membership() {
     for (i, flags) in [
         vec!["--five", "--defense-study"],
+        vec!["--five", "--calendar-ticks", "240000"],
+        vec![
+            "--five",
+            "--audit",
+            "--book-study",
+            "S5:100:799",
+            "--calendar-ticks",
+            "100",
+        ],
         vec!["--five", "--entry-cash", "10001"],
         vec!["--five", "--growth", "S6=10"],
         vec!["--five", "--growth", "S5=11"],

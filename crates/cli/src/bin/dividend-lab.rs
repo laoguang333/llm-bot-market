@@ -44,6 +44,7 @@ fn main() -> Result<()> {
     let mut pressure_log = false;
     let mut inspect_stock = None;
     let mut book_window = None;
+    let mut calendar_ticks = None;
     let mut intervention = None;
     let mut existing_stock = None;
     let mut profile_seed = None;
@@ -110,6 +111,7 @@ fn main() -> Result<()> {
             "--pressure-log" => pressure_log = true,
             "--inspect-stock" => inspect_stock = Some(next()?),
             "--book-study" => book_window = Some(next()?),
+            "--calendar-ticks" => calendar_ticks = Some(next()?.parse::<u32>()?),
             "--intervene" => intervention = Some(next()?),
             "--holders-pct" => behavior.holders = Some(next()?.parse()?),
             "--freeze-locked" => behavior.freeze = true,
@@ -144,6 +146,7 @@ fn main() -> Result<()> {
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in --audit.");
                 println!("Five order-book audit: --audit --threads 1 --book-study S5:5200:5574 [--intervene keep-bid:maker:5340:5374]");
+                println!("              --calendar-ticks N preserves the longer activity calendar during a short book audit.");
                 println!("Five capital: --cycle tracks investor cashflows, per-role fills and balances. --entry-cash 3000 (yuan), --harvest-pct 50 and --rebate-pct 50 imply --cycle.");
                 println!("Five recruitment: --succession inherit|lottery|merit preserves dividend eligibility. Implies --cycle.");
                 println!("Five growth: --ticks 240000 --growth S5=10 ends at 10x the starting center. Match with --growth S5=1. No price target.");
@@ -229,6 +232,10 @@ fn main() -> Result<()> {
     ensure!(
         book_window.is_none() || (is_five && audit && population == "adaptive"),
         "--book-study requires --five --audit and adaptive participants"
+    );
+    ensure!(
+        calendar_ticks.is_none_or(|n| book_window.is_some() && n >= cfg.ticks && n <= 600_000),
+        "--calendar-ticks requires a book audit and ticks <= calendar <= 600000"
     );
     let experiment = book_window
         .as_deref()
@@ -442,7 +449,11 @@ fn main() -> Result<()> {
         )
     });
     cfg.dividend_lab = Some(settings);
-    let timing = timing.settings(seed, cfg.ticks, cfg.bots.iter().map(|g| g.count).sum())?;
+    let timing = timing.settings(
+        seed,
+        calendar_ticks.unwrap_or(cfg.ticks),
+        cfg.bots.iter().map(|g| g.count).sum(),
+    )?;
     let trace = audit.then(|| {
         cfg.bots
             .iter()
@@ -450,8 +461,8 @@ fn main() -> Result<()> {
             .map(|g| g.count)
             .sum()
     });
-    let ordinary = Recorder::with_audit(cfg.ticks, trace);
-    let seats = Recorder::new(cfg.ticks);
+    let ordinary = Recorder::with_calendar(cfg.ticks, trace, calendar_ticks);
+    let seats = Recorder::with_calendar(cfg.ticks, None, calendar_ticks);
     let study = pressure_log.then(|| {
         pressure::Study::new(
             cfg.stocks.len(),
@@ -572,6 +583,9 @@ fn main() -> Result<()> {
     if let Some(observer) = &book {
         observer.save(&shared, &dir)?;
         summary["book_study"] = serde_json::to_value(observer.plan)?;
+        if let Some(ticks) = calendar_ticks {
+            summary["calendar_ticks"] = ticks.into();
+        }
     }
     drop(shared);
     drop(book);
