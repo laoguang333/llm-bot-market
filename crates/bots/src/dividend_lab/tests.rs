@@ -187,6 +187,62 @@ fn all_four_public_strategies_ignore_both_held_and_flat_income() {
 }
 
 #[test]
+fn rebids_use_only_the_cash_left_after_cancelling_one_order() {
+    let (mut bot, mut o, _) = learner(240_000);
+    bot.fee = 2;
+    bot.min_fee = 1;
+    o.account.buying_power = 0;
+    // 601002, payout 10x. Map the stock being repriced to book 0 and
+    // the unrelated live bid, if any, to book 1.
+    for (tick, cash, reserved, old, bid, qty, expected) in [
+        (82_607, 2266, 2302, 1150, 1148, 2, 1),
+        (126_459, 12100, 12108, 1523, 1522, 5, 4),
+    ] {
+        o.tick = tick;
+        o.account.cash = cash;
+        o.account.reserved_buy = reserved;
+        o.open_orders = vec![OpenOrder {
+            order_id: 1,
+            stock: 0,
+            side: Side::Buy,
+            price: old,
+            remaining: qty,
+            ..OpenOrder::default()
+        }];
+        if tick == 126_459 {
+            o.open_orders.push(OpenOrder {
+                order_id: 2,
+                stock: 1,
+                side: Side::Buy,
+                price: 1121,
+                remaining: 4,
+                ..OpenOrder::default()
+            });
+        }
+        let cancel = Action::Cancel { order_id: 1 };
+        let limit = || Proposal::Limit(Side::Buy, bid, qty);
+        bot.cash_rebid = false;
+        assert_eq!(
+            bot.quote(&o, 0, None, limit()).0,
+            vec![cancel.clone(), Action::limit(0, Side::Buy, bid, qty)]
+        );
+        bot.cash_rebid = true;
+        let (orders, desired) = bot.quote(&o, 0, None, limit());
+        assert_eq!(
+            orders,
+            vec![cancel.clone(), Action::limit(0, Side::Buy, bid, expected)]
+        );
+        assert_eq!(desired, Some((Side::Buy, expected)));
+        let other = reserved - (old + 1) * qty;
+        assert!(expected * (bid + 1) <= cash - other && (expected + 1) * (bid + 1) > cash - other);
+        o.account.cash = other + (bid + 1) * qty;
+        assert_eq!(bot.quote(&o, 0, None, limit()).1, Some((Side::Buy, qty)));
+        o.account.cash = other - 1;
+        assert_eq!(bot.quote(&o, 0, None, limit()), (vec![cancel], None));
+    }
+}
+
+#[test]
 fn chase_and_relief_obey_cash_sellable_size_and_the_existing_lot() {
     let (bot, mut o, _) = learner(100);
     o.account.buying_power = 0;

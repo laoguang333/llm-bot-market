@@ -155,6 +155,8 @@
 
 两户在撤单前的现金都低于已冻结的买单金额，看到的购买力已经按零显示。原策略把释放额直接加回零，忽略了原有缺口。第二户撤掉 S1 后仍有 S3 的委托占用 4,488 分。撮合器按真实可用资金拒绝了两笔新委托，原有撤单成功，未多扣现金。记录能确定这两笔的直接原因，不能单凭决策快照还原缺口形成的每一笔收支。其余 42 笔只核对了数量和策略归属。
 
+**后续修正**　在五股场景使用 `--cash-rebid`，改价前只按本人撤单后实际可以动用的现金计算股数。用表中的两个账户状态做订单级测试，收息户改报 1 股，防守户改报 4 股。两笔新委托的成交仍取决于当时的盘口。此开关不参与已发布的 116 局，不能据此推断修正后的全局价格、拒单总数或收益。
+
 [两笔原始回执](dividend-lab/cycle/rejections/rejections.json) · [各局数量与重放校验](dividend-lab/cycle/rejections/evidence.json) · [专用审计方法](dividend-cycle-reproduce.md#单独追踪拒单)
 
 [分段成交和波动](dividend-lab/cycle/late_periods.csv) · [逐局现金和财富分布](dividend-lab/cycle/markets.csv) · [逐期急跌](dividend-lab/cycle/selloffs.csv) · [长局换人](dividend-succession.md)

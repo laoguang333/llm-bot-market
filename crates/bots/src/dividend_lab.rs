@@ -139,6 +139,7 @@ struct Learner {
     scale: f64,
     capital: bool,
     yield_hurdle: bool,
+    cash_rebid: bool,
 }
 
 impl Learner {
@@ -175,6 +176,7 @@ impl Learner {
             min_fee: s.rules.min_fee_per_share,
             capital: s.param("value_inventory", 0.) == 1.,
             yield_hurdle: s.param("yield_hurdle", 0.) == 1.,
+            cash_rebid: false,
         }
     }
 
@@ -226,6 +228,15 @@ impl Learner {
         }
     }
 
+    // Private-dividend desks cannot borrow. Displayed buying power has a
+    // zero floor, so releasing a bid may first cover a shortfall on old bids.
+    fn cash_after_cancel(o: &Observation, released: Money) -> Money {
+        let remaining = (o.account.reserved_buy - released).max(0);
+        (o.account.cash - remaining)
+            .max(0)
+            .min(o.account.buying_power + released)
+    }
+
     fn quote(
         &self,
         o: &Observation,
@@ -248,7 +259,12 @@ impl Learner {
             let release = old
                 .filter(|ord| ord.side == Side::Buy)
                 .map_or(0, |ord| reserve(ord.price) * ord.remaining);
-            let afford = (o.account.buying_power + release) / reserve(p);
+            let budget = if self.cash_rebid {
+                Self::cash_after_cancel(o, release)
+            } else {
+                o.account.buying_power + release
+            };
+            let afford = budget / reserve(p);
             let limit = b.limit(o.account.equity, p, self.assets.len(), self.capital);
             afford.min(limit - q)
         };

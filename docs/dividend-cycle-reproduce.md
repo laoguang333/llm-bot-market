@@ -89,6 +89,10 @@ Get-Content -Encoding utf8 -Raw "$root/reject-replay/payout-10x-601002/rejection
 
 在 [checksums.json](dividend-lab/cycle/checksums.json) 中选 601002、24 万 tick、`payout`、10 倍一行，对照场景、五股行情、账户、活跃记录、分红路径、资金快照和任期档案共七份文件。单独比对 `summary.json` 时排除输出目录、运行耗时及各组的 `over_budget` 计时次数。将每个实际决策中的 `rejected` 条数加总，与按策略统计的 `rejects` 对照。记录中的金额单位为分，股票编号从零开始。账户和委托只用于事后核查。
 
+单独检查修正后的委托数量可运行 `cargo test --locked --offline -p bots -j 1 rebids_use_only_the_cash_left_after_cancelling_one_order`。也可以用普通构建的 `dividend-lab --five --cash-rebid` 加上实验参数使用新预算。新委托可能改变实际成交。复验本文历史实验保持此开关关闭。
+
+另用 607700、400 名普通户、单线程、12,500 tick、十倍、择优补位、带资 3,000 元、提取一半，比较默认组、加 `--cash-rebid` 组、再加专用拒单构建与 `--audit` 组。三组都记录余额，均有 517,976 笔成交，七份文件完全相同，审计核对了 5,050,000 个账户 tick。该短局原本就没有拒单，用于检查不需要缩量时的交易路径。两笔需要缩量的决策另用上面的订单级测试。
+
 ## 表格怎么读
 
 - `markets.csv` 记市场总账，`stocks.csv` 逐股列实际成交、回撤和恢复，`windows.csv` 按全局进度每 5% 列 S5 及其他四股成交均价。

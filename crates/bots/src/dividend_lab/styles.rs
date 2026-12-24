@@ -445,6 +445,7 @@ impl Profile {
         let super::five::Behavior {
             aware,
             guard_quotes: guard,
+            cash_rebid: _,
             pace_sales,
             maker_reserve,
             learn_quotes,

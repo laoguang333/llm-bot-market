@@ -24,13 +24,13 @@ impl Learner {
         let position = o.account.shares[s];
         let reserve = |p: Price| p + self.min_fee.max((p * self.fee + 9999) / 10000);
         let released = old_bid.map_or(0, |a| a.remaining * reserve(a.price));
-        let cash = (o.account.cash - (o.account.reserved_buy - released).max(0)).max(0);
+        let cash = Self::cash_after_cancel(o, released);
         let available = o.account.sellable[s] + old_ask.map_or(0, |a| a.remaining);
         let bid_qty = if (1..=100_000_000).contains(&bid) && bid < ask {
             let cap = self.assets[s].limit(o.account.equity, bid, self.assets.len(), self.capital);
             self.lot
                 .min((initial + band).min(cap) - position)
-                .min(cash.min(o.account.buying_power + released) / reserve(bid))
+                .min(cash / reserve(bid))
         } else {
             0
         };

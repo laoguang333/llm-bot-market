@@ -273,6 +273,7 @@ fn capital_is_role_neutral_and_only_installed_on_entry() {
         "50",
         "--rebate-pct",
         "37",
+        "--cash-rebid",
     ];
     let ordinary = tmp.join("ordinary");
     let audited = tmp.join("audited");
@@ -282,6 +283,8 @@ fn capital_is_role_neutral_and_only_installed_on_entry() {
     let check = run(&audited, &checked);
     assert_eq!(trial["trades"], check["trades"]);
     assert_eq!(trial["population"]["succession"], "merit");
+    assert_eq!(trial["population"]["cash_rebid"], true);
+    assert!(a["population"].get("cash_rebid").is_none());
     assert!(trial["roster"]["entries"].as_u64().unwrap() > 0);
     for file in [
         "accounts.jsonl",
@@ -345,6 +348,7 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
             "keep-bid,skip-replace:all:200:300",
         ],
         vec!["--five", "--defense-study"],
+        vec!["--cash-rebid"],
         vec!["--five", "--calendar-ticks", "240000"],
         vec![
             "--five",
