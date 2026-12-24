@@ -1,0 +1,72 @@
+{
+  "seeds": [
+    556204
+  ],
+  "exe_sha256": "74c96240dc3ba06da60bab0a9a2f76af14474a1b7e54f9c2709df92d4cfb1778",
+  "scenario_sha256": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+  "workers": 1,
+  "commands": {
+    "556204-base": [
+      "--five",
+      "--threads",
+      "1",
+      "--learners",
+      "4000",
+      "--ticks",
+      "6000",
+      "--seed",
+      "556204",
+      "--balances",
+      "--audit",
+      "--defense-study"
+    ],
+    "556204-paced": [
+      "--five",
+      "--threads",
+      "1",
+      "--learners",
+      "4000",
+      "--ticks",
+      "6000",
+      "--seed",
+      "556204",
+      "--balances",
+      "--audit",
+      "--defense-study",
+      "--pace-sales"
+    ],
+    "556204-learn": [
+      "--five",
+      "--threads",
+      "1",
+      "--learners",
+      "4000",
+      "--ticks",
+      "6000",
+      "--seed",
+      "556204",
+      "--balances",
+      "--audit",
+      "--defense-study",
+      "--learn-quotes",
+      "both"
+    ],
+    "556204-pacelearn": [
+      "--five",
+      "--threads",
+      "1",
+      "--learners",
+      "4000",
+      "--ticks",
+      "6000",
+      "--seed",
+      "556204",
+      "--balances",
+      "--audit",
+      "--defense-study",
+      "--learn-quotes",
+      "both",
+      "--pace-sales"
+    ]
+  }
+}

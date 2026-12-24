@@ -1,0 +1,46 @@
+{
+  "556204-base": {
+    "input.toml": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+    "bars.json": "31481db789094fa54757763ff6eb9a285a44300da9dae48dc7cb30a3f36f075a",
+    "accounts.jsonl": "89c4364536aec30cedf4625789f15838257c6c3576e10ed7eca9d3bb6551d637",
+    "roster.json": "9ce6da6f1e5f9b3db0913b831c6af4556dc0b470ed6333fd3244e82513872c60",
+    "activity.json": "49cf52b01b20288c16a5b5ec5b3e8c3fd2fe8c2d4681829a2da53691e657607d",
+    "regimes.json": "b652c28a7810b717cabbc3c7070352fb116dfcec21acb176dee21c2c245f2536",
+    "balances.json": "19e76ad272f181e07daa23f97e3ce40257a5c631869eb5d5f778a95bd54b9ebd",
+    "unwind.json": "8dab3fcfad50f0341fc815f4b52a7748e02d2f599dbdf6a347d664a615768eff",
+    "defense.jsonl": "73deb3565756955ed2c7c7936ca068620411e19d2c374d01f408280e0e384c1f"
+  },
+  "556204-paced": {
+    "input.toml": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+    "bars.json": "da3981273a2dc576648cbd97dc0addb386736a3cc72670a863f963e88ed6e541",
+    "accounts.jsonl": "32e42e229988521a9ae868fd25b741a408831ce9a6c460406d5a1f030934a162",
+    "roster.json": "6e648a72f128eb310ce3b48d17d6ebe932907e1dc1b160c765c22dbd2c451677",
+    "activity.json": "31105798415d3e452218a61cf837c3e4ada6582e955359ba2a607511d842aa45",
+    "regimes.json": "b652c28a7810b717cabbc3c7070352fb116dfcec21acb176dee21c2c245f2536",
+    "balances.json": "7668b2a8135a22686cdbcdb1b8ff055e8da25b04f2ec053400e48ec6eecaf0e7",
+    "unwind.json": "74f65e3ed793e674122dc0af15babfba5c924a8d2852e958ae278105e9ede579",
+    "defense.jsonl": "addc108c123c1a507364329fade63002b469814ce1981d817803b058eb3c2549"
+  },
+  "556204-learn": {
+    "input.toml": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+    "bars.json": "8160bfd7066edc3459c2b3fb1a8321a23bb8bee810d953224429ee3c093d38cb",
+    "accounts.jsonl": "739a35ff78eed7372b4a573feffebafc1a0e75d43bfbc26ac6c8b88bbca97d22",
+    "roster.json": "1ad404f2a4e07f589523ae9b07dbaccd51262c404e08bba54d24b6701fd8d44a",
+    "activity.json": "c4fd38ee8cec9402172640617b611c8b42204d6d656a98830823df2824e452ab",
+    "regimes.json": "b652c28a7810b717cabbc3c7070352fb116dfcec21acb176dee21c2c245f2536",
+    "balances.json": "c60cea70c4fc9e75688ab5ea68783343805afad13b070f72ed991d4edc5dd9ba",
+    "unwind.json": "4ca3513383756240696570e9653d09c9269676f05d5b25e0129dce5d1b26987a",
+    "defense.jsonl": "d5842ff904b5ba48f8936747096a1ec5be978b7aa18856aa69dc9dd835c4ce32"
+  },
+  "556204-pacelearn": {
+    "input.toml": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+    "bars.json": "337e9512b229d79af34271db3d2c29a2f6e345791f445ad34800af261542ed51",
+    "accounts.jsonl": "2694a4c5d3fc31840286b410082a441dc711c3b51c8986dc1ff9e162c12c5bf1",
+    "roster.json": "c33422e6fd2e64f22d929911833389089ad0aec9724455c6608a6091d9b346b3",
+    "activity.json": "aa1ca39f904d729c2d39ea4ad25ab67f5540652c9ee049e903797897faf5a112",
+    "regimes.json": "b652c28a7810b717cabbc3c7070352fb116dfcec21acb176dee21c2c245f2536",
+    "balances.json": "c6f49207083c6339341cb04a7eba1043b0a1b20544958bcc4f0066f0333bb8a5",
+    "unwind.json": "fc8cc65d69838efcf79d2981443f76d96dba12754ba0d1b48d537a3742d6c330",
+    "defense.jsonl": "353e68af651c460c9f7e367ed4565f3a3bf776afbc3c2e94b752fea667fbd09e"
+  }
+}

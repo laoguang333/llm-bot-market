@@ -323,6 +323,105 @@ def summarize(src, out):
         )
 
 
+def draw_confirmation(folder):
+    from dividend_cycle_figures import (
+        BLUE,
+        FADE,
+        INK,
+        LINE,
+        TEAL,
+        MaxNLocator,
+        caption,
+        finish,
+        heading,
+        plt,
+        rows,
+        setup,
+    )
+
+    setup()
+    values = {
+        (r["seed"], r["arm"]): r
+        for r in rows(folder / "markets.csv")
+        if not r["development"]
+    }
+    seeds = sorted({k for k, _ in values})
+    require(
+        seeds and all((k, a) in values for k in seeds for a in ARMS),
+        "incomplete confirmation",
+    )
+    axes_info = [
+        ("worst_dd", "最差单股回撤变化", "百分点，左侧改善"),
+        ("events", "急跌次数变化", "次，左侧减少"),
+        ("all_trim_90", "90 tick 后净减仓率变化", "百分点，右侧减仓更多"),
+    ]
+    fig, axes = plt.subplots(1, 3, figsize=(12.6, 4.2 + len(seeds) * 0.27), sharey=True)
+    fig.subplots_adjust(left=0.125, right=0.963, top=0.723, bottom=0.14, wspace=0.23)
+    heading(
+        fig,
+        "薄盘时分批卖出，对两种报价策略的影响不同",
+        f"每个开局各跑四局　/　每局 6,000 tick　/　{len(seeds)} 个独立开局　/　变化为开启分批卖出减去关闭时的结果",
+    )
+    positions = list(range(len(seeds), 0, -1))
+    for ax, (metric, title, unit) in zip(axes, axes_info, strict=True):
+        ax.set_title(title, loc="left", fontsize=12, color=INK, pad=10)
+        ax.set_ylim(-0.8, len(seeds) + 0.6)
+        ax.set_xlabel(unit, fontsize=9.3, labelpad=6)
+        ax.axhline(0.55, c=LINE, lw=1.5)
+        ax.axvline(0, c=FADE, lw=0.85, ls="--")
+        for n in positions[::2]:
+            ax.axhspan(n - 0.49, n + 0.49, facecolor="#f0f5f6", zorder=-5)
+        for control, treatment, lbl, color, off, marker in [
+            ("base", "paced", "原报价", TEAL, 0.13, "o"),
+            ("learn", "pacelearn", "两类报价户都调价", BLUE, -0.13, "D"),
+        ]:
+            diff = [
+                values[k, treatment][metric] - values[k, control][metric] for k in seeds
+            ]
+            mu = mean(diff)
+            ax.hlines(
+                [p + off for p in positions], 0, diff, color=color, lw=1.65, alpha=0.53
+            )
+            ax.scatter(
+                diff,
+                [p + off for p in positions],
+                s=26,
+                marker=marker,
+                c=color,
+                zorder=3,
+                label=lbl,
+            )
+            ax.scatter([mu], [off], s=49, marker=marker, c=color, zorder=3)
+            ax.annotate(
+                f"{mu:+.2f}",
+                (mu, off),
+                xytext=(9 if mu >= 0 else -9, 3 if off > 0 else -3),
+                textcoords="offset points",
+                ha="left" if mu >= 0 else "right",
+                va="center",
+                color=color,
+                fontsize=10,
+                weight="bold",
+            )
+        ax.margins(x=0.20)
+        ax.xaxis.set_major_locator(MaxNLocator(5, integer=metric == "events"))
+    axes[0].set_yticks(positions + [0], [str(s) for s in seeds] + ["均值"])
+    fig.legend(
+        *axes[0].get_legend_handles_labels(),
+        loc="center left",
+        bbox_to_anchor=(0.051, 0.838),
+        ncol=2,
+        handletextpad=0.3,
+        columnspacing=1.8,
+        fontsize=11,
+    )
+    caption(
+        fig,
+        "每行是一组配对结果。最差单股按当局五股中最大收盘回撤计算。净减仓率按触发时价格计算，包含仍然持有或增持的账户。",
+    )
+    finish(fig, folder / "paired.png")
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--exe", type=Path, default=DEFAULT)
@@ -330,8 +429,15 @@ if __name__ == "__main__":
     p.add_argument("--workers", type=int, default=1)
     p.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
     p.add_argument("--report", type=Path)
+    p.add_argument(
+        "--plot",
+        action="store_true",
+        help="Chart confirmation rows already in --out, or plot after --report",
+    )
     args = p.parse_args()
     if args.report:
         summarize(args.report, args.out)
-    else:
+    elif not args.plot:
         run(args.exe, args.workers, args.out, args.seeds)
+    if args.plot:
+        draw_confirmation(args.out)
