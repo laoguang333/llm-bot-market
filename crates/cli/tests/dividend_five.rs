@@ -47,6 +47,7 @@ fn personal_clocks_and_ledgers_survive_audits_and_matched_controls() {
     assert!((32..40).contains(&first["roster"]["min_trading"].as_u64().unwrap()));
     assert!(first["roster"]["exits"].as_u64().unwrap() > 0);
     assert!(!simple.join("balances.json").exists());
+    assert!(!simple.join("rejections.json").exists());
     assert!(!simple.join("unwind.json").exists());
     let other = run(&audit, &["--audit", "--full-tape", "--defense-study"]);
     assert!(!simple.join("defense.jsonl").exists());
@@ -66,6 +67,23 @@ fn personal_clocks_and_ledgers_survive_audits_and_matched_controls() {
     }
     assert_eq!(other["balances_every"], 50);
     assert_eq!(other["unwind_audit"], true);
+    let rejected = audit.join("rejections.json");
+    assert_eq!(rejected.exists(), cfg!(feature = "dividend-reject-audit"));
+    #[cfg(feature = "dividend-reject-audit")]
+    {
+        let trace: Vec<Value> = serde_json::from_slice(&fs::read(rejected).unwrap()).unwrap();
+        let count: usize = trace
+            .iter()
+            .map(|row| row["rejected"].as_array().unwrap().len())
+            .sum();
+        let reported: u64 = other["groups"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|g| g["rejects"].as_u64().unwrap())
+            .sum();
+        assert_eq!(count as u64, reported);
+    }
     let sales: Vec<Value> =
         serde_json::from_slice(&fs::read(audit.join("unwind.json")).unwrap()).unwrap();
     assert!(!sales.is_empty());

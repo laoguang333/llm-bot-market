@@ -1,0 +1,178 @@
+{
+  "by_withdraw_percent": {
+    "0": {
+      "markets": 82,
+      "markets_with_rejects": 0,
+      "rejects": 0,
+      "accepted_orders": 16498839065,
+      "trades": 9104089269
+    },
+    "50": {
+      "markets": 16,
+      "markets_with_rejects": 0,
+      "rejects": 0,
+      "accepted_orders": 3065418166,
+      "trades": 1690318032
+    },
+    "100": {
+      "markets": 18,
+      "markets_with_rejects": 13,
+      "rejects": 44,
+      "accepted_orders": 5184258399,
+      "trades": 2938243272
+    }
+  },
+  "roles_with_rejects": {
+    "shield": 39,
+    "carry": 5
+  },
+  "affected_runs": [
+    {
+      "batch": "long-withdraw",
+      "run": "closed-1x-601001",
+      "ticks": 240000,
+      "roles": {
+        "shield": 2
+      }
+    },
+    {
+      "batch": "long-withdraw",
+      "run": "closed-10x-601001",
+      "ticks": 240000,
+      "roles": {
+        "shield": 1
+      }
+    },
+    {
+      "batch": "long-withdraw",
+      "run": "payout-1x-601001",
+      "ticks": 240000,
+      "roles": {
+        "carry": 2
+      }
+    },
+    {
+      "batch": "long-withdraw",
+      "run": "closed-1x-601002",
+      "ticks": 240000,
+      "roles": {
+        "shield": 1
+      }
+    },
+    {
+      "batch": "long-withdraw",
+      "run": "payout-1x-601002",
+      "ticks": 240000,
+      "roles": {
+        "shield": 1
+      }
+    },
+    {
+      "batch": "long-withdraw",
+      "run": "payout-10x-601002",
+      "ticks": 240000,
+      "roles": {
+        "carry": 1,
+        "shield": 1
+      }
+    },
+    {
+      "batch": "growth-timing",
+      "run": "earlyclosed-1x-601001",
+      "ticks": 240000,
+      "roles": {
+        "shield": 1
+      }
+    },
+    {
+      "batch": "cash-60-check2",
+      "run": "closed-1x-603002",
+      "ticks": 600000,
+      "roles": {
+        "shield": 9
+      }
+    },
+    {
+      "batch": "cash-60-check2",
+      "run": "closed-10x-603002",
+      "ticks": 600000,
+      "roles": {
+        "shield": 2
+      }
+    },
+    {
+      "batch": "cash-60-pilot",
+      "run": "closed-1x-601501",
+      "ticks": 600000,
+      "roles": {
+        "shield": 4
+      }
+    },
+    {
+      "batch": "cash-60-pilot",
+      "run": "closed-10x-601501",
+      "ticks": 600000,
+      "roles": {
+        "shield": 2
+      }
+    },
+    {
+      "batch": "cash-60-check1",
+      "run": "closed-1x-603001",
+      "ticks": 600000,
+      "roles": {
+        "carry": 1,
+        "shield": 14
+      }
+    },
+    {
+      "batch": "cash-60-check1",
+      "run": "closed-10x-603001",
+      "ticks": 600000,
+      "roles": {
+        "carry": 1,
+        "shield": 1
+      }
+    }
+  ],
+  "replay": {
+    "source_batch": "long-withdraw",
+    "run": "payout-10x-601002",
+    "exe_sha256": "00af409cb9e794a836f8bd7eb9a0379edce1b08793a2c639a848c21483646e45",
+    "market_args": [
+      "--five",
+      "--threads",
+      "1",
+      "--ticks",
+      "240000",
+      "--learners",
+      "4000",
+      "--seed",
+      "601002",
+      "--balances",
+      "--growth",
+      "S5=10",
+      "--harvest-pct",
+      "100"
+    ],
+    "wall_seconds": 910.7255680999951,
+    "trades": 108787687,
+    "identical_sha256": {
+      "accounts.jsonl": "e75fa2eed757252cd91c4430b567c921d9bc13e088ed513661a398eaa4645214",
+      "activity.json": "02a4d7b0b2bac0339a2ee81fcda9c216cf2d9c1a5b5c4ec7ef0e296a412ff979",
+      "balances.json": "528a23b141114c10291ddef4e9eeaf78708ee6258d2cd24c9a89675c4b5071f4",
+      "bars.json": "f9904e43224296f6b1ee8fe1f257d94acc99ba08b2f905a01c7de044484305bc",
+      "input.toml": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+      "regimes.json": "1dfb8d608a4cb672af27f1a88680e9eb35c9f1cba591dbb31978a53a0689d5cc",
+      "roster.json": "9f848c4e1007cda8be521cdedda799b3f13b4d1fd26c732d47af841c3f96f1b6"
+    },
+    "summary_exact_except": [
+      "args (output directory)",
+      "engine_seconds",
+      "through_report_seconds",
+      "through_match_seconds",
+      "groups.*.over_budget"
+    ],
+    "reject_trace_sha256": "e821b5e38f20b9c4783f51e5decd6b7a41a18d3be199ac3c1ef42e7647b18b35"
+  }
+}

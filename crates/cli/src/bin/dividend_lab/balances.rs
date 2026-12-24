@@ -51,6 +51,24 @@ struct Sale {
     fees: Money,
 }
 
+// A diagnostic build can examine rejections without paying for a full
+// settlement audit. Normal builds have no fields or branches for this trace.
+#[cfg(feature = "dividend-reject-audit")]
+#[derive(Serialize)]
+struct RejectedStep {
+    tick: Tick,
+    account: usize,
+    group: Option<&'static str>,
+    cash: Money,
+    reserved: Money,
+    power: Money,
+    previous: Vec<bot_api::OpenOrder>,
+    submitted: Vec<Action>,
+    rejected: Vec<bot_api::Reject>,
+    cash_after: Money,
+    reserved_after: Money,
+}
+
 #[derive(Default)]
 pub struct Samples<'a> {
     pub next: Option<&'a dyn MatchObserver>,
@@ -61,6 +79,8 @@ pub struct Samples<'a> {
     pub audit: bool,
     bins: Mutex<BTreeMap<(Tick, &'static str), Row>>,
     sales: Mutex<Vec<Sale>>,
+    #[cfg(feature = "dividend-reject-audit")]
+    rejected: Mutex<Vec<RejectedStep>>,
 }
 
 impl<'a> Samples<'a> {
@@ -88,6 +108,14 @@ impl<'a> Samples<'a> {
         writer.flush()?;
         if let Some(study) = &self.defense {
             study.save(dir, self.ticks)?;
+        }
+        #[cfg(feature = "dividend-reject-audit")]
+        {
+            let mut rows = self.rejected.lock().unwrap();
+            rows.sort_unstable_by_key(|r| (r.tick, r.account));
+            let mut file = BufWriter::new(std::fs::File::create(dir.join("rejections.json"))?);
+            serde_json::to_writer(&mut file, &*rows)?;
+            file.flush()?;
         }
         if self.audit {
             let mut rows = self.sales.lock().unwrap();
@@ -163,6 +191,27 @@ impl MatchObserver for Samples<'_> {
         }
         if let (Some(r), Some(o)) = (self.flows, obs) {
             r.observe(a, o, !actions.is_empty());
+        }
+        #[cfg(feature = "dividend-reject-audit")]
+        if let Some(o) = obs.filter(|_| !a.inbox.rejects.is_empty()) {
+            // observation() drains earlier rejections before apply_actions().
+            self.rejected.lock().unwrap().push(RejectedStep {
+                tick: t,
+                account: a.idx,
+                group: a
+                    .bot
+                    .as_ref()
+                    .and_then(|b| b.dividend_policy())
+                    .map(|p| p.style),
+                cash: o.account.cash,
+                reserved: o.account.reserved_buy,
+                power: o.account.buying_power,
+                previous: o.open_orders.clone(),
+                submitted: actions.to_vec(),
+                rejected: a.inbox.rejects.clone(),
+                cash_after: a.cash,
+                reserved_after: a.reserved_buy,
+            });
         }
         let sample = (t + 1).is_multiple_of(50) || t + 1 == self.ticks;
         if !sample && !self.audit {
