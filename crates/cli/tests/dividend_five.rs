@@ -121,3 +121,44 @@ fn personal_clocks_and_ledgers_survive_audits_and_matched_controls() {
     );
     fs::remove_dir_all(tmp).unwrap();
 }
+
+#[test]
+fn book_observer_preserves_the_path_and_filters_only_after_the_cut() {
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let tmp = std::env::temp_dir().join(format!("dividend-book-{}-{nonce}", std::process::id()));
+    fs::create_dir(&tmp).unwrap();
+    let base = tmp.join("base");
+    let book = tmp.join("book");
+    let controlled = tmp.join("controlled");
+    run(&base, &["--audit"]);
+    let flags = ["--audit", "--book-study", "S5:100:799"];
+    let before = run(&book, &flags);
+    let after = run(
+        &controlled,
+        &[
+            flags[0],
+            flags[1],
+            flags[2],
+            "--intervene",
+            "join-ask,keep-bid:all:500:699",
+        ],
+    );
+    assert_eq!(before["book_study"]["changed"], 0);
+    assert!(after["book_study"]["changed"].as_u64().unwrap() > 0);
+    for file in ["bars.json", "accounts.jsonl", "roster.json", "unwind.json"] {
+        assert!(fs::read(base.join(file)).unwrap() == fs::read(book.join(file)).unwrap());
+    }
+    let read = |path: &Path| {
+        serde_json::from_slice::<Value>(&fs::read(path.join("book.json")).unwrap()).unwrap()
+    };
+    let a = read(&book);
+    let b = read(&controlled);
+    assert_eq!(a["opening"], b["opening"]);
+    assert_eq!(a["points"].as_array().unwrap().len(), 700);
+    assert!(a["points"].as_array().unwrap()[..400] == b["points"].as_array().unwrap()[..400]);
+    assert_ne!(a["points"][699]["prefix"], b["points"][699]["prefix"]);
+    fs::remove_dir_all(tmp).unwrap();
+}

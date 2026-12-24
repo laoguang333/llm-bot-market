@@ -1,0 +1,572 @@
+//! Explicit single-worker order-book audit. Only the optional order filter
+//! can change behaviour. The observer consumes actual acknowledgements and
+//! receipts, never the unexecuted portion of a proposed order.
+use anyhow::{ensure, Context, Result};
+use bot_api::{
+    AckStatus, Action, Bot, DividendPolicy, DividendRest, Money, Observation, OrderId, Price, Qty,
+    Side, Tick, Tif,
+};
+use market::{
+    account::Account,
+    config::{Config, MAX_PRICE},
+    engine::{MatchObserver, Shared},
+};
+use serde::Serialize;
+use std::{
+    collections::BTreeMap,
+    hash::{DefaultHasher, Hash, Hasher},
+    io::{BufWriter, Write},
+    path::Path,
+    sync::{
+        atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
+        Arc, Mutex,
+    },
+};
+
+const GROUPS: &[&str] = &[
+    "carry", "rotation", "discount", "shield", "trend", "fade", "spread", "maker", "flow",
+];
+
+#[derive(Serialize)]
+pub struct Plan {
+    stock: usize,
+    start: Tick,
+    end: Tick,
+    rules: Vec<String>,
+    groups: Vec<String>,
+    first: Tick,
+    last: Tick,
+    changed: AtomicU64,
+    first_change: AtomicU32,
+}
+
+fn fields(s: &str, n: usize) -> Result<Vec<&str>> {
+    let v: Vec<_> = s.split(':').collect();
+    ensure!(v.len() == n, "wrong number of fields in {s}");
+    Ok(v)
+}
+
+impl Plan {
+    pub fn parse(cfg: &Config, spec: &str, gate: Option<&str>) -> Result<Arc<Self>> {
+        let v = fields(spec, 3)?;
+        let stock = cfg.stock_index(v[0])?;
+        let (start, end): (Tick, Tick) = (v[1].parse()?, v[2].parse()?);
+        ensure!(
+            start <= end && end < cfg.ticks && cfg.schedule.threads == 1,
+            "book study requires a valid inclusive window and --threads 1"
+        );
+        let mut plan = Plan {
+            stock,
+            start,
+            end,
+            rules: vec![],
+            groups: vec![],
+            first: start,
+            last: end,
+            changed: AtomicU64::new(0),
+            first_change: AtomicU32::new(Tick::MAX),
+        };
+        if let Some(change) = gate {
+            let fields = fields(change, 4)?;
+            for rule in fields[0].split(',') {
+                ensure!(
+                    matches!(
+                        rule,
+                        "keep-bid" | "join-ask" | "post-sell" | "no-sell" | "no-buy"
+                    ),
+                    "unknown intervention {rule}"
+                );
+                plan.rules.push(rule.into());
+            }
+            for g in fields[1].split(',') {
+                ensure!(
+                    GROUPS.contains(&g) || matches!(g, "all" | "exit" | "defensive"),
+                    "unknown desk {g}"
+                );
+                plan.groups.push(g.into());
+            }
+            ensure!(
+                !plan.has_group("exit") || (plan.groups.len() == 1 && plan.rules == ["post-sell"]),
+                "use post-sell:exit to keep protected exit IOCs off bids"
+            );
+            plan.first = fields[2].parse()?;
+            plan.last = fields[3].parse()?;
+            ensure!(
+                start <= plan.first && plan.first <= plan.last && plan.last <= end,
+                "intervention must be inside the order-book audit"
+            );
+        }
+        Ok(Arc::new(plan))
+    }
+
+    fn has_group(&self, group: &str) -> bool {
+        self.groups.iter().any(|g| g == group)
+    }
+    fn has(&self, rule: &str) -> bool {
+        self.rules.iter().any(|x| x == rule)
+    }
+
+    pub fn wrap(self: &Arc<Self>, bot: Box<dyn Bot>) -> Box<dyn Bot> {
+        if self.rules.is_empty() {
+            return bot;
+        }
+        Box::new(Filter {
+            bot,
+            plan: Arc::clone(self),
+        })
+    }
+
+    fn apply(
+        &self,
+        o: &Observation,
+        after: DividendPolicy,
+        defensive: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        let phase = after.tenure.map_or("trading", |x| x.state);
+        if phase == "unwind" {
+            if !self.has_group("exit") {
+                return;
+            }
+        } else if phase != "trading"
+            || !(self.has_group("all")
+                || self.has_group(after.style)
+                || (defensive && self.has_group("defensive")))
+        {
+            return;
+        }
+        let s = self.stock;
+        let book = &o.books[s];
+        let bid = book.best_bid().unwrap_or(0);
+        let ask = book.best_ask();
+        let mut changed = false;
+        // Do not interfere with a blanket risk/window cancellation or an
+        // exit. While retaining a buy, also forgo its replacement. The cash
+        // stays encumbered and the original order keeps its queue priority.
+        if self.has("keep-bid")
+            && !actions
+                .iter()
+                .any(|a| matches!(a, Action::CancelAll { .. }))
+        {
+            if let Some(old) = o.open_orders.iter().find(|r| {
+                r.stock == s
+                    && r.side == Side::Buy
+                    && o.tick.saturating_sub(r.placed_tick) < 12
+                    && actions
+                        .iter()
+                        .any(|a| matches!(a, Action::Cancel {order_id} if *order_id == r.order_id))
+            }) {
+                actions.retain(|a| match a {
+                    Action::Cancel { order_id } => *order_id != old.order_id,
+                    Action::Limit { stock, .. } | Action::Market { stock, .. } => *stock != s,
+                    _ => true,
+                });
+                changed = true;
+            }
+        }
+        actions.retain_mut(|a| {
+            let (stock, side) = match a {
+                Action::Limit { stock, side, .. } | Action::Market { stock, side, .. } => {
+                    (*stock, *side)
+                }
+                _ => return true,
+            };
+            if stock != s {
+                return true;
+            }
+            if (side == Side::Buy && self.has("no-buy"))
+                || (side == Side::Sell && self.has("no-sell"))
+            {
+                changed = true;
+                return false;
+            }
+            if let Action::Limit {
+                price,
+                side: Side::Sell,
+                tif,
+                ..
+            } = a
+            {
+                if *price <= bid && self.has("post-sell") && bid < MAX_PRICE {
+                    // An IOC remains IOC and expires, never becomes a GTC.
+                    *price = ask.unwrap_or(bid + 1);
+                    changed = true;
+                } else if *tif == Tif::Gtc && *price > bid && self.has("join-ask") {
+                    if let Some(best) = ask.filter(|v| *v > *price) {
+                        *price = best;
+                        changed = true;
+                    }
+                }
+            }
+            true
+        });
+        if changed {
+            self.changed.fetch_add(1, Relaxed);
+            self.first_change.fetch_min(o.tick, Relaxed);
+        }
+    }
+}
+
+// Only wraps ordinary participants in the selected experimental market.
+// Research seats stay untouched, and nobody receives an extra observation.
+struct Filter {
+    bot: Box<dyn Bot>,
+    plan: Arc<Plan>,
+}
+
+impl Bot for Filter {
+    fn dividend_policy(&self) -> Option<DividendPolicy> {
+        self.bot.dividend_policy()
+    }
+    fn dividend_estimate(&self, s: usize) -> Option<f64> {
+        self.bot.dividend_estimate(s)
+    }
+    fn dividend_waiting(&mut self, t: Tick) -> bool {
+        self.bot.dividend_waiting(t)
+    }
+    fn on_dividend_rest(&mut self, r: DividendRest<'_>) {
+        self.bot.on_dividend_rest(r)
+    }
+    fn on_tick(&mut self, o: &Observation) -> Vec<Action> {
+        if !(self.plan.first..=self.plan.last).contains(&o.tick) {
+            return self.bot.on_tick(o);
+        }
+        let before = self.bot.dividend_policy().unwrap();
+        let mut actions = self.bot.on_tick(o);
+        let p = self.bot.dividend_policy().unwrap();
+        let defensive = p.defensive_ticks > before.defensive_ticks;
+        self.plan.apply(o, p, defensive, &mut actions);
+        actions
+    }
+}
+
+#[derive(Default)]
+struct Levels {
+    bids: BTreeMap<Price, Qty>,
+    asks: BTreeMap<Price, Qty>,
+}
+impl Levels {
+    fn touch(&self, side: Side) -> (Price, Qty) {
+        match side {
+            Side::Buy => self.bids.last_key_value(),
+            Side::Sell => self.asks.first_key_value(),
+        }
+        .map_or((0, 0), |(&p, &q)| (p, q))
+    }
+    fn change(&mut self, side: Side, price: Price, amount: Qty) {
+        let levels = if side == Side::Buy {
+            &mut self.bids
+        } else {
+            &mut self.asks
+        };
+        let q = levels.entry(price).or_default();
+        *q += amount;
+        assert!(*q >= 0);
+        if *q == 0 {
+            levels.remove(&price);
+        }
+    }
+    fn point(&self, tick: Tick, last: Price, prefix: u64) -> Point {
+        let (bid, bid_qty) = self.touch(Side::Buy);
+        let (ask, ask_qty) = self.touch(Side::Sell);
+        // Keep the two depth definitions distinct. A wide spread can
+        // leave the midpoint band empty, even with a large resting bid.
+        let (mut bid_2pct, mut ask_2pct) = (0, 0);
+        if bid > 0 && ask > 0 {
+            let mid2 = bid + ask;
+            bid_2pct = self
+                .bids
+                .range((mid2 * 98 + 199) / 200..)
+                .map(|(_, q)| q)
+                .sum();
+            ask_2pct = self.asks.range(..=mid2 * 102 / 200).map(|(_, q)| q).sum();
+        }
+        Point {
+            tick,
+            last,
+            bid,
+            bid_qty,
+            ask,
+            ask_qty,
+            bid_5c: self.bids.range(bid - 5..).map(|(_, q)| q).sum(),
+            ask_5c: self.asks.range(..=ask + 5).map(|(_, q)| q).sum(),
+            bid_2pct,
+            ask_2pct,
+            prefix: format!("{prefix:016x}"),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Point {
+    tick: Tick,
+    last: Price,
+    bid: Price,
+    bid_qty: Qty,
+    ask: Price,
+    ask_qty: Qty,
+    bid_5c: Qty,
+    ask_5c: Qty,
+    bid_2pct: Qty,
+    ask_2pct: Qty,
+    prefix: String,
+}
+
+#[derive(Serialize)]
+struct Change {
+    tick: Tick,
+    account: usize,
+    order: OrderId,
+    kind: &'static str,
+    // Side of the *resting* order. A hit to a bid is an aggressive sell.
+    side: Side,
+    price: Price,
+    qty: Qty,
+    before: Price,
+    after: Price,
+    held: Qty,
+    age: Tick,
+    defensive: bool,
+    phase: &'static str,
+    fill_index: Option<usize>,
+    maker: Option<u32>,
+}
+
+struct Log {
+    book: Levels,
+    events: Vec<Change>,
+    points: Vec<Point>,
+    opening: Option<Point>,
+    defensive: Vec<(u32, Tick)>,
+    fills: usize,
+    last: Price,
+    prefix: DefaultHasher,
+}
+
+impl Log {
+    fn apply(&mut self, plan: &Plan, mut change: Change) {
+        let (price, _) = self.book.touch(change.side);
+        change.before = price;
+        let amount = match change.kind {
+            "post" => change.qty,
+            "hit" => {
+                assert_eq!(change.price, price);
+                change.fill_index = Some(self.fills);
+                self.fills += 1;
+                self.last = change.price;
+                -change.qty
+            }
+            "cancel" | "pull" => -change.qty,
+            _ => unreachable!(),
+        };
+        self.book.change(change.side, change.price, amount);
+        change.after = self.book.touch(change.side).0;
+        (
+            change.tick,
+            change.account,
+            change.order,
+            change.kind,
+            change.side,
+            change.price,
+            change.qty,
+        )
+            .hash(&mut self.prefix);
+        if change.tick >= plan.start {
+            self.events.push(change);
+        }
+    }
+
+    fn decision(&mut self, plan: &Plan, a: &Account, o: &Observation, actions: &[Action]) {
+        let s = plan.stock;
+        let b = &o.books[s];
+        // Check displayed prices and quantities at every actual observation.
+        assert_eq!(self.last, b.last);
+        for (side, levels) in [(Side::Buy, &b.bids), (Side::Sell, &b.asks)] {
+            let mut it = self.book.bids.iter().rev();
+            let mut jt = self.book.asks.iter();
+            for x in levels {
+                let item = if side == Side::Buy {
+                    it.next()
+                } else {
+                    jt.next()
+                };
+                assert_eq!(item, Some((&x.price, &x.qty)));
+            }
+            assert_eq!(levels.is_empty(), self.book.touch(side).0 == 0);
+        }
+        let p = a.bot.as_ref().and_then(|bot| bot.dividend_policy());
+        let tenure = p.and_then(|p| p.tenure);
+        let phase = tenure.map_or("trading", |r| r.state);
+        let gen = tenure.map_or(0, |r| r.generation);
+        let old = &mut self.defensive[a.idx];
+        let count = p.map_or(0, |p| p.defensive_ticks);
+        let defensive = count > if old.0 == gen { old.1 } else { 0 };
+        *old = (gen, count);
+        if a.inbox.acks.is_empty() {
+            return;
+        }
+        let t = o.tick;
+        let make = |order, kind, side, price, qty, age| Change {
+            tick: t,
+            account: a.idx,
+            order,
+            kind,
+            side,
+            price,
+            qty,
+            age,
+            before: 0,
+            after: 0,
+            held: o.account.shares[s],
+            defensive,
+            phase,
+            fill_index: None,
+            maker: None,
+        };
+        for ack in &a.inbox.acks {
+            let id = ack.order_id;
+            if ack.status == AckStatus::Cancelled {
+                let old = o
+                    .open_orders
+                    .iter()
+                    .find(|x| x.order_id == id)
+                    .expect("cancelled unknown order");
+                if old.stock == s {
+                    let blanket = actions
+                        .iter()
+                        .any(|x| matches!(x,Action::CancelAll{stock} if stock.is_none_or(|i|i==s)));
+                    self.apply(
+                        plan,
+                        make(
+                            id,
+                            if blanket { "pull" } else { "cancel" },
+                            old.side,
+                            old.price,
+                            old.remaining,
+                            t - old.placed_tick,
+                        ),
+                    );
+                }
+                continue;
+            }
+            for f in a
+                .inbox
+                .fills
+                .iter()
+                .filter(|f| f.order_id == id && f.stock == s)
+            {
+                assert!(!f.maker && f.tick == t);
+                self.apply(plan, make(id, "hit", f.side.opposite(), f.price, f.qty, 0));
+            }
+            if let Some(r) = a.orders.get(&id).filter(|x| x.live && x.stock == s) {
+                assert_eq!(ack.remaining, r.remaining);
+                self.apply(plan, make(id, "post", r.side, r.price, r.remaining, 0));
+            }
+        }
+    }
+}
+
+pub struct Study<'a> {
+    pub plan: &'a Plan,
+    n: usize,
+    next: &'a dyn MatchObserver,
+    log: Mutex<Log>,
+}
+
+impl<'a> Study<'a> {
+    pub fn new(plan: &'a Plan, cfg: &Config, next: &'a dyn MatchObserver) -> Self {
+        let n = cfg.bots.iter().map(|b| b.count).sum();
+        Self {
+            plan,
+            n,
+            next,
+            log: Mutex::new(Log {
+                book: Levels::default(),
+                events: Vec::new(),
+                points: Vec::new(),
+                opening: None,
+                defensive: vec![(0, 0); n],
+                fills: 0,
+                last: cfg.stocks[plan.stock].initial_price,
+                prefix: DefaultHasher::new(),
+            }),
+        }
+    }
+
+    pub fn save(&self, shared: &Shared<'_>, dir: &Path) -> Result<()> {
+        let mut log = self.log.lock().unwrap();
+        let market = shared.markets[self.plan.stock].read();
+        ensure!(
+            market.tape.partition_point(|f| f.tick <= self.plan.end) == log.fills,
+            "missing executions"
+        );
+        for change in &mut log.events {
+            if let Some(i) = change.fill_index {
+                let f = market.tape[i];
+                ensure!(
+                    f.tick == change.tick
+                        && f.taker as usize == change.account
+                        && f.aggressor != change.side
+                        && f.qty == change.qty
+                        && f.price == change.price,
+                    "receipt differs from actual trade"
+                );
+                change.maker = Some(f.maker);
+            }
+        }
+        #[derive(Serialize)]
+        struct Data<'a> {
+            plan: &'a Plan,
+            opening: &'a Point,
+            points: &'a [Point],
+            events: &'a [Change],
+        }
+        let mut w = BufWriter::new(std::fs::File::create(dir.join("book.json"))?);
+        serde_json::to_writer(
+            &mut w,
+            &Data {
+                plan: self.plan,
+                opening: log.opening.as_ref().context("missing opening depth")?,
+                points: &log.points,
+                events: &log.events,
+            },
+        )?;
+        w.flush()?;
+        Ok(())
+    }
+}
+
+impl MatchObserver for Study<'_> {
+    fn step(
+        &self,
+        a: &Account,
+        t: Tick,
+        o: Option<&Observation>,
+        actions: &[Action],
+        gross: Money,
+    ) {
+        self.next.step(a, t, o, actions, gross);
+        if t > self.plan.end {
+            return;
+        }
+        let first = a.idx == 0 && t == self.plan.start;
+        let last = a.idx + 1 == self.n && t >= self.plan.start;
+        if o.is_none() && !first && !last {
+            return;
+        }
+        let mut log = self.log.lock().unwrap();
+        if first {
+            log.opening = Some(log.book.point(t, log.last, log.prefix.finish()));
+        }
+        if let Some(o) = o {
+            log.decision(self.plan, a, o, actions);
+        }
+        if last {
+            let end = log.book.point(t, log.last, log.prefix.finish());
+            log.points.push(end);
+        }
+    }
+    fn finish(&self, a: &Account) {
+        self.next.finish(a);
+    }
+}

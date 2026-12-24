@@ -5,6 +5,8 @@ mod balances;
 mod five;
 #[path = "dividend_lab/flows.rs"]
 mod flows;
+#[path = "dividend_lab/micro.rs"]
+mod micro;
 #[path = "dividend_lab/pressure.rs"]
 mod pressure;
 #[path = "dividend_lab/timing.rs"]
@@ -38,6 +40,8 @@ fn main() -> Result<()> {
     let mut behavior = pressure::Options::default();
     let mut pressure_log = false;
     let mut inspect_stock = None;
+    let mut book_window = None;
+    let mut intervention = None;
     let mut existing_stock = None;
     let mut profile_seed = None;
     let mut common_prices = false;
@@ -87,6 +91,8 @@ fn main() -> Result<()> {
             "--attribution" => attribution = true,
             "--pressure-log" => pressure_log = true,
             "--inspect-stock" => inspect_stock = Some(next()?),
+            "--book-study" => book_window = Some(next()?),
+            "--intervene" => intervention = Some(next()?),
             "--holders-pct" => behavior.holders = Some(next()?.parse()?),
             "--freeze-locked" => behavior.freeze = true,
             "--release" => behavior.release = Some(next()?),
@@ -119,6 +125,7 @@ fn main() -> Result<()> {
                 println!("Five stocks: --five --out NEW_DIR [--ticks N] [--flat-centers] [--fixed-roster | --unwind-pct 0..100] [--no-pairs | --ignore-pairs] [--legacy-quotes] [--confirm-pct 0..100]");
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in --audit.");
+                println!("Five order-book audit: --audit --threads 1 --book-study S5:5200:5574 [--intervene keep-bid:maker:5340:5374]");
                 println!("Five growth: --ticks 240000 --growth S5=10 ends at 10x the starting center. Match with --growth S5=1. No price target.");
                 println!("Five risk: --entry-risk always measures from operator entry, disabling staggered reviews.");
                 println!("Five pricing: --learn-quotes maker|spread|both uses delayed observations after the desk's own passive fills.");
@@ -182,6 +189,18 @@ fn main() -> Result<()> {
         }
     }
     let seed = seed.unwrap_or(cfg.seed);
+    ensure!(
+        intervention.is_none() || book_window.is_some(),
+        "--intervene requires --book-study"
+    );
+    ensure!(
+        book_window.is_none() || (is_five && audit && population == "adaptive"),
+        "--book-study requires --five --audit and adaptive participants"
+    );
+    let experiment = book_window
+        .as_deref()
+        .map(|spec| micro::Plan::parse(&cfg, spec, intervention.as_deref()))
+        .transpose()?;
     if audit {
         cfg.schedule.check_interval = 200;
     }
@@ -402,6 +421,9 @@ fn main() -> Result<()> {
         };
         balances::Samples::new(cfg.ticks, rules, audit, next)
     });
+    let book = experiment
+        .as_ref()
+        .map(|p| micro::Study::new(p, &cfg, samples.as_ref().unwrap()));
     let mut shared = Shared::new_dividend_lab(&cfg, seed, &|name, start| {
         if let (Some(family), Some(m)) = (
             family,
@@ -425,7 +447,7 @@ fn main() -> Result<()> {
             };
             let log = study.as_ref().map(|x| &x.costs);
             return Some(if is_five {
-                bots::dividend_lab::five::participant(
+                let bot = bots::dividend_lab::five::participant(
                     start,
                     timing,
                     &ordinary,
@@ -433,7 +455,12 @@ fn main() -> Result<()> {
                     five.behavior(),
                     roster.as_ref(),
                     log,
-                )
+                );
+                if let Some(p) = &experiment {
+                    p.wrap(bot)
+                } else {
+                    bot
+                }
             } else {
                 bots::dividend_lab::participant_with_log(start, timing, &ordinary, assignment, log)
             });
@@ -450,6 +477,9 @@ fn main() -> Result<()> {
         dividend_lab::enable_compaction(&mut shared)?;
     }
     if let Some(observer) = samples.as_ref() {
+        shared.observer = Some(observer);
+    }
+    if let Some(observer) = book.as_ref() {
         shared.observer = Some(observer);
     }
     if let Some(parent) = dir.parent() {
@@ -481,7 +511,12 @@ fn main() -> Result<()> {
             }
         }
     }
+    if let Some(observer) = &book {
+        observer.save(&shared, &dir)?;
+        summary["book_study"] = serde_json::to_value(observer.plan)?;
+    }
     drop(shared);
+    drop(book);
     if let Some(observer) = samples {
         observer.save(&dir)?;
         summary["balances_every"] = 50.into();
