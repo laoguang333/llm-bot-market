@@ -220,3 +220,90 @@ def inventories(j, path, balances, bars, people, focus):
                 }
             )
     return out
+
+
+def timeline(j, log, windows, snapshots, selloffs):
+    """Track how often fresh money and operators can still arrive late in a run.
+
+    Transitions use the roster's exact event time. The cash sample is the last
+    post-step personal balance at or before the end of the window. These can
+    have outstanding receipts, unlike the final market settlement.
+    """
+    from bisect import bisect_left, bisect_right
+    from collections import Counter
+
+    ends = [w["end"] for w in windows]
+    dates = [b[0] for b in snapshots]
+    require(ends[-1] == j["ticks"] - 1 and dates[-1] == ends[-1], "period bounds")
+    counts = [Counter() for w in windows]
+    for e in log["events"]:
+        k = e["kind"]
+        if k in ("exit", "entry", "stop"):
+            counts[bisect_left(ends, e["tick"])][k] += 1
+    for e in selloffs:
+        counts[bisect_left(ends, e["tick"])]["selloffs"] += 1
+    # Changes record membership after all transitions for the tick.
+    changes = log["changes"]
+    i = 0
+    active = j["roster"]["initial"]
+    out = []
+    for w, count in zip(windows, counts, strict=True):
+        start, end = w["start"], w["end"]
+        low = active
+        cursor = start
+        weighted = 0
+        while i < len(changes) and changes[i]["tick"] <= end:
+            t = changes[i]["tick"]
+            require(t >= cursor, "out of order membership")
+            if cursor == start and t == start:
+                low = changes[i]["trading"]
+            weighted += (t - cursor) * active
+            active = changes[i]["trading"]
+            low = min(low, active)
+            cursor = t
+            i += 1
+        weighted += (end + 1 - cursor) * active
+        slot = bisect_right(dates, end) - 1
+        b = snapshots[slot] if slot >= 0 and dates[slot] >= start else None
+        out.append(
+            {
+                "fraction_pct": w["fraction_pct"],
+                "start": start,
+                "end": end,
+                "stops": count["stop"],
+                "exits": count["exit"],
+                "entries": count["entry"],
+                "per_100k_exits": 100000 * count["exit"] / (end - start + 1),
+                "min_trading": low,
+                "mean_trading": weighted / (end - start + 1),
+                "end_trading": active,
+                "selloffs": count["selloffs"],
+                "focus_vwap": w["vwap"],
+                "focus_volume": w["volume"],
+                "focus_trades": w["trades"],
+                "public_pct": w["public_pct"],
+                "sample_tick": b[0] if b else None,
+                "fully_reserved": b[-1] if b else None,
+                **{
+                    k: b[ix] / 100 if b else None
+                    for ix, k in enumerate(
+                        (
+                            "cash",
+                            "available",
+                            "paid_base",
+                            "paid_combo",
+                            "fees",
+                            "deposited",
+                            "withdrawn",
+                            "rebates",
+                        ),
+                        10,
+                    )
+                },
+            }
+        )
+    for name in ("exits", "entries", "stops"):
+        require(sum(r[name] for r in out) == j["roster"][name], "period " + name)
+    require(sum(r["selloffs"] for r in out) == len(selloffs), "period selloffs")
+    require(active == j["roster"]["end_trading"], "terminal trading population")
+    return out

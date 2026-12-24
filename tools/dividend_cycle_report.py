@@ -17,7 +17,7 @@ from statistics import mean
 import dividend_cycle_events as events
 import numpy as np
 from dividend_cycle import SCENARIO, jobs
-from dividend_cycle_dynamics import dynamics, inventories
+from dividend_cycle_dynamics import dynamics, inventories, timeline
 from dividend_cycle_economy import financing, hiring, opening_groups, operator_accounts
 from dividend_cycle_effects import comparisons
 from dividend_cycle_prices import phases, prices, series_data, squeeze_balances
@@ -25,13 +25,14 @@ from dividend_five_check import load_run, read, require
 from dividend_five_report import compact, csv_file, packed, proof
 from dividend_lab import digest
 
-SCHEMA = 4
+SCHEMA = 5
 TABLES = (
     "markets",
     "stocks",
     "windows",
     "mandates",
     "dynamics",
+    "timeline",
     "inventory",
     "financing",
     "operators",
@@ -273,6 +274,7 @@ def extract(folder, ident, files, exe):
     snapshots = squeeze_balances(
         balances, bars, focus, 500 if j["ticks"] >= 5000 else 50
     )
+    table["timeline"] = timeline(j, log, table["windows"], snapshots, crashes)
     return {
         "schema": SCHEMA,
         "ident": ident,

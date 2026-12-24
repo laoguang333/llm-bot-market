@@ -60,6 +60,7 @@ python -B tools/dividend_pacing.py --report "$root/risk" --out "$root/risk-summa
 ## 表格怎么读
 
 - `markets.csv` 记市场总账，`stocks.csv` 逐股列实际成交、回撤和恢复，`windows.csv` 按全局进度每 5% 列 S5 及其他四股成交均价。
+- `timeline.csv` 每 5% 统计停手、正式离场、实际补位和急跌次数。在岗人数按逐次变更后持续的 tick 加权。资金取窗口内最后一份个人时钟快照，可能有在途成交，`markets.csv` 的终局资金已经结清。
 - `matched.csv` 同种子同机制比较一倍和十倍。`contrasts.csv` 在同期限、同倍数、同种子比较两种机制。变化均为实验减对照，比例列之差为百分点。种子等权，保留方向计数。
 - `dynamics.csv` 用不重叠的 500 tick 区间，统计分红中心变动与价格对数收益的相关性。每段从该段起点中心开始计，固定中心不报相关系数。缺失收盘时跳过与它相连的两段收益。全局极值信息在各行重复。
 - `mandates.csv` 按开局策略追踪原账户，`operators.csv` 按实际任期切分损益，`financing.csv` 按事后补位次数归类。`hiring.csv` 比较实际抽签和固定空缺机会下的随机抽签，`transitions.csv` 记录前任与新任。交接不当成成交。

@@ -405,6 +405,94 @@ def finances(records, dst):
     finish(fig, dst)
 
 
+def capital_comparison(trials, ticks, seeds, dst):
+    policies = [
+        ("baseline", "原机制"),
+        ("funded", "新人带资"),
+        ("rebate", "返费一半"),
+        ("harvest", "提取一半"),
+        ("recycle", "带资和提取"),
+        ("combined", "再加择优"),
+        ("payout", "全额提取"),
+        ("closed", "全提与全返"),
+    ]
+    shared = [
+        s
+        for s in seeds
+        if all((ticks, s, k, m) in trials for k, _ in policies for m in (1, 10))
+    ]
+    if not shared:
+        return
+    fig, axes = plt.subplots(1, 3, figsize=(13, 7.1), sharey=True)
+    fig.subplots_adjust(left=0.145, right=0.963, top=0.797, bottom=0.131, wspace=0.16)
+    heading(
+        fig,
+        "留在市场里的现金怎样改变十倍分红的价格反应",
+        f"{ticks:,} tick　/　{len(shared)} 个共同开局　/　大点为种子等权均值，横线为各开局结果的最小值至最大值",
+    )
+    y = np.arange(len(policies))[::-1]
+    axes[0].set_yticks(y, [p[1] for p in policies])
+    for ax in axes:
+        ax.set_ylim(-0.6, len(y) - 0.4)
+        ax.xaxis.set_major_locator(MaxNLocator(5))
+        ax.axvline(1, color="#98aab4", lw=1, ls="--", zorder=1)
+        for s in y[::2]:
+            ax.axhspan(s - 0.46, s + 0.46, color="#f2f6f6", zorder=-1)
+
+    def pair(series):
+        base, growth = series
+        return [
+            growth["cash_multiple"],
+            growth["focus_tail"] / base["focus_tail"],
+            growth["focus_relative"] / base["focus_relative"],
+        ]
+
+    rows = []
+    for k, _ in policies:
+        rows.append(
+            [
+                pair([trials[ticks, s, k, m]["table"]["markets"][0] for m in (1, 10)])
+                for s in shared
+            ]
+        )
+    values = np.array(rows)
+    for i, (ax, title, color) in enumerate(
+        zip(
+            axes,
+            [
+                "十倍组现金 / 开局现金（倍）",
+                "S5 成交均价比（倍）",
+                "相对其他四股的均价比（倍）",
+            ],
+            [GOLD, TEAL, BLUE],
+            strict=True,
+        )
+    ):
+        ax.set_title(title, loc="left", pad=14, color=color, fontsize=12)
+        v = values[:, :, i]
+        xmax = max(v.max(), 1) * 1.25
+        ax.set_xlim(0, xmax)
+        for t, vec in zip(y, v, strict=True):
+            ax.plot([min(vec), max(vec)], [t, t], lw=2.6, color=color, alpha=0.58)
+            ax.scatter(
+                vec, np.repeat(t, len(vec)), s=22, color=color, alpha=0.45, zorder=3
+            )
+            ax.scatter(np.mean(vec), t, s=67, color=color, zorder=4, ec="white", lw=0.8)
+            ax.text(
+                max(vec) + xmax * 0.045,
+                t,
+                f"{np.mean(vec):.2f}",
+                color=INK,
+                va="center",
+                fontsize=10,
+            )
+    caption(
+        fig,
+        "各价格比先用最后 5% 成交均价计算十倍组 / 一倍组。右图再除以其他四股的均价比。虚线为 1 倍。全提与全返按累计净分红高点提取，并返还全部实际成交费。",
+    )
+    finish(fig, dst)
+
+
 def generate(cache, book, out):
     setup()
     out.mkdir(parents=True, exist_ok=True)
@@ -422,7 +510,14 @@ def generate(cache, book, out):
     comparison(pairs, out / "paired.png")
     shock(book, out / "shock.png")
     for t in sorted({x[0] for x in trials}):
-        seeds = sorted({s for n, s, p, m in trials if t == n and p == "baseline"})
+        seeds = sorted(
+            {
+                s
+                for n, s, p, m in trials
+                if t == n and p == "baseline" and m == 10 and (t, s, p, 1) in trials
+            }
+        )
+        capital_comparison(trials, t, seeds, out / f"capital-{t}.png")
         if seeds:
             seed = seeds[0]
             chart_pair(

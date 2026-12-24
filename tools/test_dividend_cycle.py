@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 from dividend_book_study import count_flows, phase_stats
 from dividend_cycle_check import ROLES, probabilities, verify_choice
-from dividend_cycle_dynamics import attribution, dynamics
+from dividend_cycle_dynamics import attribution, dynamics, timeline
 from dividend_cycle_economy import budget, distribution, operator_accounts
 from dividend_cycle_effects import estimates
 from dividend_cycle_events import detect
@@ -39,6 +39,47 @@ class CycleTest(unittest.TestCase):
         same_history([[1, 2, 3]], [[1, 2, 9]], 10)
         with self.assertRaises((ValueError, AssertionError)):
             same_history([[1, 2, 3]], [[1, 2, 9]], 15)
+
+    def test_timeline_keeps_events_at_the_right_boundary_without_future_cash(self):
+        summary = {
+            "ticks": 20,
+            "roster": {
+                "initial": 5,
+                "end_trading": 5,
+                "stops": 1,
+                "exits": 1,
+                "entries": 1,
+            },
+        }
+        log = {
+            "events": [
+                {"kind": "stop", "tick": 8},
+                {"kind": "exit", "tick": 9},
+                {"kind": "entry", "tick": 10},
+            ],
+            "changes": [
+                {"tick": 0, "trading": 5},
+                {"tick": 8, "trading": 4},
+                {"tick": 10, "trading": 5},
+            ],
+        }
+        common = {"vwap": 1, "volume": 4, "trades": 1, "public_pct": 25}
+        windows = [
+            {"start": t, "end": t + 9, "fraction_pct": 50 + t * 5, **common}
+            for t in (0, 10)
+        ]
+        sample = [19] + [0] * 19
+        sample[10] = 410
+        a, b = timeline(summary, log, windows, [sample], [{"tick": 9}])
+        self.assertEqual(
+            (a["selloffs"], a["exits"], a["entries"], a["end_trading"]), (1, 1, 0, 4)
+        )
+        self.assertEqual(
+            (b["selloffs"], b["exits"], b["entries"], b["min_trading"]), (0, 0, 1, 5)
+        )
+        self.assertIsNone(a["cash"])
+        self.assertEqual(b["cash"], 4.1)
+        self.assertEqual(a["mean_trading"], 4.8)
 
     def test_one_difference_per_seed_with_equal_weight(self):
         row = estimates([12, 100, 8], [16, 102, 3])
