@@ -469,6 +469,16 @@ def summarize(cache, out):
     out.mkdir(parents=True)
     csv_file(out / "matched.csv", pairs)
     csv_file(out / "contrasts.csv", comparisons(records))
+    csv_file(
+        out / "selloff_phases.csv",
+        [
+            row
+            for r in records
+            for row in events.by_phase(
+                r, growth_calendar(r["ident"]["ticks"], r["ident"]["policy"])
+            )
+        ],
+    )
     for key in TABLES:
         csv_file(
             out / (key + ".csv"),

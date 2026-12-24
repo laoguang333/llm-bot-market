@@ -102,7 +102,15 @@ def centers(result, path, bars):
         multiple = growth["multiple"]
         require(
             rule
-            and 100 <= calendar <= ticks
+            and 100 <= calendar <= result.get("calendar_ticks", ticks)
+            and (
+                calendar <= ticks
+                or (
+                    "book_study" in result
+                    and result.get("audited_account_ticks")
+                    == ticks * result["accounts"]
+                )
+            )
             and 0 <= i < 5
             and 1 <= multiple <= 10
             and base[i] > 0,

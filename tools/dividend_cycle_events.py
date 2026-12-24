@@ -5,6 +5,7 @@ identity or inventory of the eventual seller, recovery, or dividend regime.
 """
 
 from collections import Counter
+from statistics import median
 
 import numpy as np
 from dividend_cycle_check import ROLES
@@ -104,6 +105,60 @@ def study(result, bars, levels):
             }
         )
     return episodes, by_stock
+
+
+def by_phase(record, calendar):
+    """Assign each S5 trigger once. The follow-up can cross a phase boundary."""
+    ident = record["ident"]
+    data = record["table"]
+    focus = data["markets"][0]["focus"]
+    events = [v for v in data["selloffs"] if v["stock"] == focus]
+    splits = (
+        0,
+        calendar // 10,
+        9 * calendar // 10,
+        19 * calendar // 20,
+        ident["ticks"],
+    )
+    rows = []
+    for name, start, stop in zip(
+        ("pre", "ramp", "taper", "tail"), splits[:-1], splits[1:], strict=True
+    ):
+        selected = [v for v in events if start <= v["tick"] < stop]
+        seen = [v for v in selected if v["complete"]]
+        n = len(selected)
+        rows.append(
+            {
+                **ident,
+                "stock": focus,
+                "phase": name,
+                "start": start,
+                "end": stop - 1,
+                "events": n,
+                "n_complete": len(seen),
+                "n_recovered": sum(v["back_ticks"] is not None for v in seen),
+                "n_flat_or_rising": sum(v["center_delta"] >= 0 for v in selected),
+                "n_worse20": sum(v["worst_pct"] >= 20 - 1e-8 for v in selected),
+                "median_worst_pct": median(v["worst_pct"] for v in seen)
+                if seen
+                else None,
+                "median_pre_volume": median(v["pre_volume"] for v in selected)
+                if n
+                else None,
+                "median_fall_volume": median(v["fall_volume"] for v in selected)
+                if n
+                else None,
+                **{
+                    f"fall_{k}_net": sum(v["fall_" + k] for v in selected)
+                    for k in SLOTS
+                },
+                **{
+                    f"fall_{k}_selling": sum(v["fall_" + k] < 0 for v in selected)
+                    for k in SLOTS
+                },
+            }
+        )
+    return rows
 
 
 def aggregate(stock_counts):

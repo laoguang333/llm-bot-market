@@ -59,6 +59,32 @@ fn growth_is_a_paired_change_of_one_hidden_center_with_an_exact_endpoint() {
 }
 
 #[test]
+fn audited_prefix_keeps_samples_from_the_full_ramp_but_does_not_relax_normal_limits() {
+    let (mut cfg, mut s) = scenario();
+    s.five.as_mut().unwrap().growth = Some(Growth {
+        stock: 4,
+        multiple: 10,
+    });
+    let full = DividendWorld::new(&cfg, &s, 9091).unwrap();
+    s.five.as_mut().unwrap().growth_ticks = Some(cfg.ticks);
+    let calendar = cfg.ticks;
+    cfg.ticks = 2_100;
+    assert!(s.validate(&cfg).is_err());
+    s.five.as_mut().unwrap().allow_book_prefix(calendar - 1);
+    assert!(s.validate(&cfg).is_err());
+    s.five.as_mut().unwrap().allow_book_prefix(calendar);
+    let audit = DividendWorld::new(&cfg, &s, 9091).unwrap();
+    for t in 0..cfg.ticks {
+        assert_eq!(full.frame(t).rows, audit.frame(t).rows);
+    }
+    s.five
+        .as_mut()
+        .unwrap()
+        .allow_book_prefix(MAX_FIVE_TICKS + 1);
+    assert!(s.validate(&cfg).is_err());
+}
+
+#[test]
 fn early_plateau_survives_the_growth_calendar_without_shortening_the_world() {
     let (mut cfg, mut s) = scenario();
     cfg.ticks = 8_000;

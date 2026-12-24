@@ -195,6 +195,28 @@ fn book_observer_preserves_the_path_and_filters_only_after_the_cut() {
     for key in ["opening", "points", "events"] {
         assert!(a[key] == replay[key], "audit changed {key}");
     }
+    let full = tmp.join("full-growth");
+    let short = tmp.join("growth-prefix");
+    let mut growth = flags.to_vec();
+    growth.extend(["--growth", "S5=10"]);
+    run(&full, &growth);
+    growth.extend([
+        "--ticks",
+        "1000",
+        "--calendar-ticks",
+        "1250",
+        "--growth-ticks",
+        "1250",
+    ]);
+    let partial = run(&short, &growth);
+    assert_eq!(partial["settings"]["five"]["growth_ticks"], 1250);
+    let (full_book, short_book) = (read(&full), read(&short));
+    for key in ["opening", "points", "events"] {
+        assert!(
+            full_book[key] == short_book[key],
+            "growth prefix changed {key}"
+        );
+    }
     assert_eq!(a["opening"], b["opening"]);
     assert_eq!(a["points"].as_array().unwrap().len(), 700);
     assert!(a["points"].as_array().unwrap()[..400] == b["points"].as_array().unwrap()[..400]);
@@ -304,6 +326,18 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
             "100",
         ],
         vec!["--five", "--entry-cash", "10001"],
+        vec![
+            "--five",
+            "--audit",
+            "--book-study",
+            "S5:100:799",
+            "--growth",
+            "S5=10",
+            "--calendar-ticks",
+            "7000",
+            "--growth-ticks",
+            "7001",
+        ],
         vec!["--five", "--growth-ticks", "400"],
         vec!["--five", "--growth", "S5=1", "--growth-ticks", "99"],
         vec!["--five", "--growth", "S5=10", "--growth-ticks", "6001"],

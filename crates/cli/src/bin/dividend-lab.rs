@@ -147,7 +147,7 @@ fn main() -> Result<()> {
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in --audit.");
                 println!("Five order-book audit: --audit --threads 1 --book-study S5:5200:5574 [--intervene keep-bid:maker:5340:5374]");
-                println!("              --calendar-ticks N preserves the longer activity calendar during a short book audit.");
+                println!("              --calendar-ticks N preserves activity during a short book audit. Use --growth-ticks N to preserve a long dividend ramp.");
                 println!("Five capital: --cycle tracks investor cashflows, per-role fills and balances. --entry-cash 3000 (yuan), --harvest-pct 50 and --rebate-pct 50 imply --cycle.");
                 println!("Five recruitment: --succession inherit|lottery|merit preserves dividend eligibility. Implies --cycle.");
                 println!("Five growth: --ticks 240000 --growth S5=10 ends at 10x the starting center. Match with --growth S5=1. --growth-ticks 60000 holds the final center from tick 57000 until market close. No price target.");
@@ -238,6 +238,11 @@ fn main() -> Result<()> {
         calendar_ticks.is_none_or(|n| book_window.is_some() && n >= cfg.ticks && n <= 600_000),
         "--calendar-ticks requires a book audit and ticks <= calendar <= 600000"
     );
+    if let Some(calendar) = calendar_ticks {
+        // The calendar limit can exceed actual ticks only after the book,
+        // scenario, duration and audit prerequisites above have passed.
+        settings.five.as_mut().unwrap().allow_book_prefix(calendar);
+    }
     let experiment = book_window
         .as_deref()
         .map(|spec| micro::Plan::parse(&cfg, spec, intervention.as_deref()))

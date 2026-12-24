@@ -13,7 +13,7 @@ from dividend_cycle_economy import (
     operator_accounts,
 )
 from dividend_cycle_effects import estimates
-from dividend_cycle_events import detect
+from dividend_cycle_events import SLOTS, by_phase, detect
 from dividend_cycle_prices import drawdown
 from dividend_cycle_replay import first_event, plan, same_history
 from dividend_cycle_report import compare
@@ -92,6 +92,8 @@ class CycleTest(unittest.TestCase):
         self.assertEqual(
             first_event({"ident": ident, "table": {"selloffs": events}}), x
         )
+        with self.assertRaises(ValueError):
+            plan(ident, x, True)
         commands = plan(ident, x)
         self.assertEqual(commands["post"][-1], "post-sell:all:1485:1514")
         self.assertEqual(commands["rebound"][-1], "no-buy:carry,discount:1515:1564")
@@ -99,6 +101,39 @@ class CycleTest(unittest.TestCase):
         same_history([[1, 2, 3]], [[1, 2, 9]], 10)
         with self.assertRaises((ValueError, AssertionError)):
             same_history([[1, 2, 3]], [[1, 2, 9]], 15)
+
+    def test_ramp_replay_requires_the_whole_s5_window_in_the_lift(self):
+        j = {
+            "policy": "baseline",
+            "multiple": 10,
+            "learners": 4000,
+            "ticks": 240000,
+            "seed": 601001,
+        }
+        candidates = [
+            {"stock": k, "tick": t}
+            for k, t in [
+                ("S5", 23999),
+                ("S4", 24204),
+                ("S5", 24084),
+                ("S5", 25014),
+                ("S5", 215804),
+            ]
+        ]
+        event = first_event({"ident": j, "table": {"selloffs": candidates}})
+        self.assertEqual(event, candidates[3])
+        extra = plan(j, event, True)
+        self.assertEqual(extra["trend"][-1], "no-sell:trend:24985:25014")
+        self.assertEqual(extra["shield"][-1], "no-sell:shield:24985:25014")
+        self.assertEqual({k: extra[k] for k in plan(j, event)}, plan(j, event))
+        for cmd in plan(j, event).values():
+            self.assertEqual(cmd[cmd.index("--growth") + 1], "S5=10")
+            self.assertEqual(cmd[cmd.index("--growth-ticks") + 1], "240000")
+            self.assertEqual(cmd[cmd.index("--calendar-ticks") + 1], "240000")
+            self.assertLess(int(cmd[cmd.index("--ticks") + 1]), 240000)
+        self.assertIsNone(
+            first_event({"ident": j, "table": {"selloffs": candidates[4:]}})
+        )
 
     def test_timeline_keeps_events_at_the_right_boundary_without_future_cash(self):
         summary = {
@@ -178,6 +213,38 @@ class CycleTest(unittest.TestCase):
         self.assertEqual(tail["fall_500_pct"], 0)
         self.assertIsNone(ramp["global_first_close_10x"])
         self.assertEqual(ramp["rise"], 14)
+
+    def test_falls_belong_to_trigger_phase_and_recovery_requires_full_followup(self):
+        base = {
+            **{"fall_" + k: 0 for k in SLOTS},
+            "stock": "S5",
+            "complete": 1,
+            "back_ticks": 40,
+            "center_delta": 1,
+            "worst_pct": 21,
+            "fall_volume": 10,
+            "pre_volume": 3,
+            "fall_trend": -4,
+            "fall_discount": 4,
+        }
+        record = {
+            "ident": {"ticks": 240000},
+            "table": {
+                "markets": [{"focus": "S5"}],
+                "selloffs": [
+                    {**base, "tick": 5999},
+                    {**base, "tick": 6000},
+                    {**base, "tick": 6500, "stock": "S4"},
+                    {**base, "tick": 239999, "complete": 0},
+                ],
+            },
+        }
+        phases = by_phase(record, 60000)
+        self.assertEqual([r["events"] for r in phases], [1, 1, 0, 1])
+        self.assertEqual([r["n_recovered"] for r in phases], [1, 1, 0, 0])
+        self.assertEqual(phases[1]["fall_trend_net"], -4)
+        self.assertEqual(phases[1]["fall_trend_selling"], 1)
+        self.assertIsNone(phases[-1]["median_worst_pct"])
 
     def test_growth_calendar_preserves_long_run_and_measures_full_plateau(self):
         self.assertEqual(growth_calendar(240000, "early"), 60000)
@@ -465,6 +532,20 @@ class CycleTest(unittest.TestCase):
         self.assertEqual(desk["shield"]["risk_offer"], 3)
         self.assertEqual(desk["shield"]["bid_empty_hit"], 1)
         self.assertEqual(desk["shield"]["undercuts"], 1)
+        self.assertEqual(desk["shield"]["bid_lower_fill_events"], 0)
+        steps = [
+            {**hit, "after": 1193},
+            {**hit, "kind": "pull", "before": 1193, "after": 1192},
+            {**hit, "kind": "cancel", "before": 1192, "after": 1186},
+            {**hit, "kind": "cancel", "before": 1186, "after": 1186},
+        ]
+        totals = count_flows(steps, labels)["shield"]
+        self.assertEqual(
+            (totals["bid_lower_fill_events"], totals["bid_lower_fill"]), (1, 7)
+        )
+        self.assertEqual(
+            (totals["bid_lower_cancel_events"], totals["bid_lower_cancel"]), (2, 7)
+        )
 
         def point(t, bid):
             return {

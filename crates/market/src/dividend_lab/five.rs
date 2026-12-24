@@ -22,6 +22,10 @@ pub struct Five {
     /// Optional growth calendar. Trading and background paths keep their full duration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub growth_ticks: Option<Tick>,
+    // Only the audited prefix runner can raise the horizon bound above cfg.ticks.
+    // Never accepted from a scenario or included in an ordinary observation.
+    #[serde(skip)]
+    replay_calendar: Option<Tick>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capital: Option<super::Capital>,
 }
@@ -63,6 +67,10 @@ pub struct Regimes {
 }
 
 impl Five {
+    pub fn allow_book_prefix(&mut self, calendar: Tick) {
+        self.replay_calendar = Some(calendar);
+    }
+
     pub(super) fn validate(
         &self,
         cfg: &Config,
@@ -96,10 +104,13 @@ impl Five {
         );
         let mut seen = std::collections::BTreeSet::new();
         let mut extra = 0i128;
+        let calendar = self.replay_calendar.unwrap_or(cfg.ticks);
         ensure!(
-            self.growth_ticks
-                .is_none_or(|n| self.growth.is_some() && (100..=cfg.ticks).contains(&n)),
-            "growth_ticks requires growth and 100..=ticks"
+            (cfg.ticks..=MAX_FIVE_TICKS).contains(&calendar)
+                && self
+                    .growth_ticks
+                    .is_none_or(|n| self.growth.is_some() && (100..=calendar).contains(&n)),
+            "growth_ticks requires growth and 100..=calendar"
         );
         if let Some(g) = self.growth {
             ensure!(

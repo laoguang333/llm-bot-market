@@ -213,8 +213,12 @@ def count_flows(changes, labels):
             d[f"{side}_restored"] += 1
         if before and after and before != after:
             if is_bid and k in ("pull", "cancel"):
+                # Store both the number of downward revisions and the total
+                # distance in cents. Empty sides have no observed next price.
+                d["bid_lower_cancel_events"] += 1
                 d["bid_lower_cancel"] += before - after
             if is_bid and k == "hit":
+                d["bid_lower_fill_events"] += 1
                 d["bid_lower_fill"] += before - after
             if is_bid and k == "post":
                 d["bid_raise"] += after - before
@@ -238,6 +242,8 @@ COLUMNS = [
     "cancel_ask",
     "blanket_bid",
     "risk_offer",
+    "bid_lower_cancel_events",
+    "bid_lower_fill_events",
     "bid_lower_cancel",
     "bid_lower_fill",
     "bid_raise",

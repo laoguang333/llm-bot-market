@@ -32,22 +32,28 @@ def intervals(t):
 def first_event(record):
     j = record["ident"]
     require(
-        j["policy"] == "baseline" and j["multiple"] == 1 and j["learners"] == 4000,
-        "use the stationary long reference",
+        j["policy"] == "baseline"
+        and j["multiple"] in (1, 10)
+        and j["learners"] == 4000,
+        "use the 1x or 10x long reference",
     )
+    ramp = j["multiple"] == 10
+    start, end = (j["ticks"] // 10, 9 * j["ticks"] // 10) if ramp else (0, j["ticks"])
     available = [
         e
         for e in record["table"]["selloffs"]
-        if e["tick"] >= 89 and e["tick"] + 200 < j["ticks"]
+        if e["tick"] >= start + 89
+        and e["tick"] + 200 < end
+        and (not ramp or e["stock"] == "S5")
     ]
     return min(available, key=lambda r: (r["tick"], r["stock"]), default=None)
 
 
-def plan(j, event):
+def plan(j, event, sellers=False):
     stock, t = event["stock"], event["tick"]
     start, end = t - 89, t + 200
-    # The stationary S5 has exactly its original path until the final taper.
-    # Verify equality against the entire tape through 'end' after the replay.
+    # The 1x reference is unchanged until tapering. The growing reference
+    # also needs the original dividend calendar to keep the correct slope.
     ticks = min(j["ticks"], max(2000, ((end + 900) // 900 + 1) * 1000))
     flags = [
         "--five",
@@ -61,7 +67,8 @@ def plan(j, event):
         str(j["seed"]),
         "--balances",
         "--growth",
-        "S5=1",
+        f"S5={j['multiple']}",
+        *(["--growth-ticks", str(j["ticks"])] if j["multiple"] == 10 else []),
         "--audit",
         "--calendar-ticks",
         str(j["ticks"]),
@@ -69,7 +76,7 @@ def plan(j, event):
         f"{stock}:{start}:{end}",
     ]
     out = {"replay": flags}
-    for arm, rule in (
+    filters = [
         ("keep", "keep-bid:all"),
         ("join", "join-ask:all"),
         ("post", "post-sell:all"),
@@ -77,7 +84,13 @@ def plan(j, event):
         ("exit", "post-sell:exit"),
         ("risk", "no-sell:defensive"),
         ("rebound", "no-buy:carry,discount"),
-    ):
+    ]
+    if sellers:
+        require(
+            j["multiple"] == 10 and stock == "S5", "seller checks use the growing S5"
+        )
+        filters.extend([("trend", "no-sell:trend"), ("shield", "no-sell:shield")])
+    for arm, rule in filters:
         left, right = intervals(t)["recovery" if arm == "rebound" else "fall"]
         out[arm] = [*flags, "--intervene", f"{rule}:{left}:{right}"]
     return out
@@ -112,6 +125,12 @@ def audit_arm(path, flags, arm, j, event, original, reference):
     require(
         summary["seed"] == j["seed"]
         and summary["calendar_ticks"] == j["ticks"]
+        and summary["settings"]["five"]["growth"]
+        == {"stock": 4, "multiple": j["multiple"]}
+        and (
+            j["multiple"] == 1
+            or summary["settings"]["five"]["growth_ticks"] == j["ticks"]
+        )
         and summary["threads"] == 1
         and summary["audited_account_ticks"] == summary["ticks"] * summary["accounts"],
         "audit scope",
@@ -197,14 +216,16 @@ def audit_arm(path, flags, arm, j, event, original, reference):
     return details, row, list(moments.values()), desks, inventory
 
 
-def replay(exe, cache, source, out):
+def replay(exe, cache, source, out, sellers=False):
     summary = read(source / "summary.json")
-    file = f"4000-{summary['ticks']}-baseline-1x-{summary['seed']}.json"
+    multiple = summary["settings"]["five"]["growth"]["multiple"]
+    file = f"4000-{summary['ticks']}-baseline-{multiple}x-{summary['seed']}.json"
     record = read(cache / file)
     validate_source(source, record)
     j = record["ident"]
     event = first_event(record)
-    commands = plan(j, event) if event else {}
+    require(not sellers or multiple == 10, "--sellers requires a 10x reference")
+    commands = plan(j, event, sellers) if event else {}
     out.mkdir(parents=True, exist_ok=True)
     meta = {
         "source": j,
@@ -216,7 +237,17 @@ def replay(exe, cache, source, out):
     }
     path = out / "manifest.json"
     if path.exists():
-        require(meta == read(path), "cannot mix revisions or inputs in a replay")
+        old = read(path)
+        if old != meta:
+            # Explicitly extending the same batch is safe only if every
+            # original intervention, source and binary is unchanged. Existing
+            # simulations are re-audited, never deleted or run over.
+            require(
+                sellers and event and old == {**meta, "commands": plan(j, event)},
+                "cannot mix revisions or inputs in a replay",
+            )
+            write(out / "manifest-initial.json", old)
+            write(path, meta)
     else:
         write(path, meta)
     reference = {}
@@ -305,7 +336,7 @@ def summarize(batches, out):
                 continue
             data = read(p.parent / "evidence.json")
             require(
-                meta["commands"] == plan(j, event)
+                meta["commands"] == plan(j, event, "trend" in meta["commands"])
                 and set(data) == set(meta["commands"]),
                 "missing arm",
             )
@@ -316,6 +347,7 @@ def summarize(batches, out):
                     "seed": j["seed"],
                     "ticks": j["ticks"],
                     "cohort": cohort(j["ticks"], j["seed"]),
+                    "multiple": j["multiple"],
                     "stock": event["stock"],
                     "tick": event["tick"],
                     "center_delta": event["center_delta"],
@@ -324,6 +356,14 @@ def summarize(batches, out):
                 for key, rows in stats.items():
                     rows.extend({**tag, **r} for r in summary[key])
     require(stats["case"], "no events")
+    require(
+        len({v["source"]["multiple"] for v in receipts.values()}) == 1,
+        "separate general first falls from ramp S5 cases",
+    )
+    require(
+        len({frozenset(v["commands"]) for v in receipts.values() if v["event"]}) == 1,
+        "all replays must have the same interventions",
+    )
     out.mkdir(parents=True)
     for key, rows in stats.items():
         csv_file(out / f"{key}.csv", rows)
@@ -337,6 +377,11 @@ if __name__ == "__main__":
     parser.add_argument("--exe", type=Path, default=DEFAULT)
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--sellers",
+        action="store_true",
+        help="Also suspend either trend or shield sales during each growing S5 fall",
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--sources", type=Path, nargs="+")
     mode.add_argument("--report", type=Path, nargs="+")
@@ -346,6 +391,8 @@ if __name__ == "__main__":
             parser.error("--sources requires --cache")
         for source in args.sources:
             seed = read(source / "summary.json")["seed"]
-            replay(args.exe, args.cache, source, args.out / str(seed))
+            replay(args.exe, args.cache, source, args.out / str(seed), args.sellers)
     else:
+        if args.sellers:
+            parser.error("--sellers is a --sources option")
         summarize(args.report, args.out)

@@ -53,11 +53,13 @@ python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$ro
 ```powershell
 python -B tools/dividend_cycle_replay.py --cache "$root/verified" --sources "$root/main/baseline-1x-601001" --out "$root/first"
 python -B tools/dividend_cycle_replay.py --report "$root/first" --out "$root/first-summary"
+python -B tools/dividend_cycle_replay.py --cache "$root/verified" --sources "$root/main/baseline-10x-601001" --sellers --out "$root/ramp"
+python -B tools/dividend_cycle_replay.py --report "$root/ramp" --out "$root/ramp-summary"
 python -B tools/dividend_pacing.py --workers 1 --out "$root/risk"
 python -B tools/dividend_pacing.py --report "$root/risk" --plot --out "$root/risk-summary"
 ```
 
-第一组命令选择每个原始长局中最早符合条件的急跌。短审计通过 `--calendar-ticks` 保留完整个人日历，并在提前收盘影响交易前结束窗口。复核五股 K 线、成交量、成交额、角色净买卖和完整的人员事件。开始干预前还核对所有盘口动作。后两条命令包含一个开发开局和十个复核开局，添加 `--seeds` 可自行指定。每次触发后都按触发时的同一组价格重估持仓，并记录 30 与 90 tick 后的实际变化。原始 S5 特例的 27 条分支另见[订单复盘](dividend-book.md#复现和证据)。
+使用一倍组时，选择每个原始长局中最早符合条件的急跌。使用十倍组时，选择抬升段内首个具有完整前后窗口的 S5 急跌。带上 `--sellers` 时，还会分别屏蔽趋势户和防守户的卖出。每次汇总只合并相同的分红倍数和干预集合。短审计通过 `--calendar-ticks` 保留完整个人日历，抬升段另用 `--growth-ticks` 锁定原分红时长，并在提前收盘影响交易前结束窗口。复核五股 K 线、成交量、成交额、角色净买卖和完整的人员事件。开始干预前还核对所有盘口动作。后两条命令包含一个开发开局和十个复核开局，添加 `--seeds` 可自行指定。每次触发后都按触发时的同一组价格重估持仓，并记录 30 与 90 tick 后的实际变化。原始 S5 特例的 27 条分支另见[订单复盘](dividend-book.md#复现和证据)。
 
 ## 表格怎么读
 
@@ -69,4 +71,5 @@ python -B tools/dividend_pacing.py --report "$root/risk" --plot --out "$root/ris
 - `mandates.csv` 按开局策略追踪原账户，`operators.csv` 按实际任期切分损益，`financing.csv` 按事后补位次数归类。`hiring.csv` 比较实际抽签和固定空缺机会下的随机抽签，`transitions.csv` 记录前任与新任。交接不当成成交。
 - `probation.csv` 追踪已能用历史业绩抽签的新人。按资格池比较首轮考核的两套权重，`lottery` 和 `merit` 分别代表随机与择优概率，`effective_n` 为权重和的平方除以权重平方和。它只描述权重的集中度，各账户共用盘口，不能拿这个数字当独立市场数。
 - `inventory.csv` 仅分析策略大类不变的账户。用上一时点实际持仓减原仓，再乘下一段价格变动，按账户平均。50、500、2,000 tick 采用个人时钟快照，可能有在途成交。有分策略逐笔归属时，另按 5 tick 的实际净成交重建持仓。最后使用结算标记。无成交区间沿用前价仅用于持仓估值。毛利扣掉持仓贡献的剩余项包含区间内交易及重估。
+- `selloff_phases.csv` 按 S5 触发时刻分段。每次的后续 200 tick 可跨段。`fall_*_net` 为各角色在该段所有急跌窗口合计净买入股数，`fall_*_selling` 为其中该角色净卖出的窗口数。
 - `selloffs.csv` 列出五股每次急跌与后续 200 tick，`checksums.json` 保留原始文件、开局和已配对路径的校验值。还在运行时可给汇总脚本传 `--completed-only`，回放页仅发布一倍和十倍都已经验证的组合。
