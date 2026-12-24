@@ -1,6 +1,6 @@
 # 私人分红股票世界
 
-**[五股实验与实测](dividend-five.md)**　[五股回放](dividend-lab/five.html) · [场景](../scenarios/dividend-five.toml)。显式使用 `--five` 开启分段分红中心、同时持仓的奖励与扣款、亏损退场和补位。下文的历史命令与十股默认配置保留。
+**[五股实验与实测](dividend-five.md)**　[五股回放](dividend-lab/five.html) · [报价策略与 S5 急跌复盘](dividend-five-quotes.md) · [场景](../scenarios/dividend-five.toml)。显式使用 `--five` 开启分段分红中心、同时持仓的奖励与扣款、亏损退场和补位。下文的历史命令与十股默认配置保留。
 
 **[封版调查与第二版建议](dividend-v1-review.md)**　十局逐户核算、做市库存损失、趋势退出时序和收益门槛参数复验。[分组数据](dividend-lab/v1-review.csv) · [损益与后续价格](dividend-lab/v1-review.png)
 
