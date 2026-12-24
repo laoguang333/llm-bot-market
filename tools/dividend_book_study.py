@@ -14,6 +14,7 @@ from statistics import mean
 from dividend_five_check import load_run, read, require
 from dividend_five_report import csv_file, proof
 from dividend_lab import DEFAULT, ROOT, digest
+from dividend_selloff_inventory import holdings
 
 PHASES = {
     "before": (5200, 5289),
@@ -40,6 +41,18 @@ SWITCHES = {
     "fade-rebound": "no-buy:fade:5375:5424",
     "private-rebound": "no-buy:carry,discount:5375:5424",
     "quotes-rebound": "no-buy:maker,spread:5375:5424",
+    "risk-join": "join-ask:defensive:5345:5374",
+    "risk-post": "post-sell:defensive:5345:5374",
+    "risk-both": "post-sell,join-ask:defensive:5345:5374",
+    "early-keep": "keep-bid:all:5290:5344",
+    "early-makers": "keep-bid:maker:5290:5344",
+    "only-shield": "no-sell:shield:5345:5374",
+    "only-rotation": "no-sell:rotation:5345:5374",
+    "only-trend": "no-sell:trend:5345:5374",
+    "only-flow": "no-sell:flow:5345:5374",
+    "only-carry": "no-buy:carry:5375:5424",
+    "only-discount": "no-buy:discount:5375:5424",
+    "early-risk": "no-sell:defensive:5290:5344",
 }
 
 
@@ -287,7 +300,7 @@ def summarize(folders, out):
     base_book = read(base_path / "book.json")
     base_bars = read(base_path / "bars.json")["bars"]
     base_log = read(base_path / "roster.json")
-    summary, flows, depth, phases = [], [], [], []
+    summary, flows, depth, phases, inventory = [], [], [], [], []
     for name, (path, flags) in info.items():
         j, _, bars, people, log, _, _, _ = load_run(path)
         require(
@@ -338,6 +351,17 @@ def summarize(folders, out):
             phases.append({"arm": name, **stat})
             flows.extend({"arm": name, **g} for g in by_desk)
             windows[k] = stat
+        if name == "replay":
+            inventory = holdings(book, people, PHASES, ROLES)
+            by_role = {
+                (e["stage"], e["group"]): e for e in flows if e["arm"] == "replay"
+            }
+            for r in inventory:
+                other = by_role[r["stage"], r["group"]]
+                require(
+                    r["net"] == other["net"] and r["cancel_qty"] == other["cancel_bid"],
+                    "inventory and order evidence disagree",
+                )
 
         def low(a, b, events=book["events"]):
             return min(
@@ -382,6 +406,7 @@ def summarize(folders, out):
         ("phases", phases),
         ("flows", flows),
         ("points", depth),
+        ("inventory", inventory),
     ]:
         csv_file(out / (key + ".csv"), rows)
     for key, data in [("batches", batches), ("checksums", evidence)]:
