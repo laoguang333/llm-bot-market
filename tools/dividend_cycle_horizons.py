@@ -154,3 +154,98 @@ def paired_scales(records):
                 }
             )
     return out
+
+
+def period_prices(view, end):
+    """Use identical 500-tick endpoints regardless of the stored candle width."""
+    raw = np.asarray(
+        json.loads(gzip.decompress(base64.b64decode(view["candles"]))), dtype=float
+    )
+    width = view["width"]
+    require(
+        500 % width == 0
+        and np.array_equal(
+            raw[:, FIELDS.index("end")], np.arange(width - 1, end, width)
+        ),
+        "incomplete market calendar",
+    )
+    return raw
+
+
+def late_periods(record, boundary=240000):
+    """Describe activity on either side of the shorter experiment's length."""
+    j, view, table = record["ident"], record["view"], record["table"]
+    n = j["ticks"]
+    if n <= boundary or n % 500 or boundary % 500 or boundary <= 0:
+        return []
+    windows = table["windows"]
+    if not any(w["start"] == boundary for w in windows):
+        return []
+    raw = period_prices(view, n)
+    width = view["width"]
+    focus = table["markets"][0]["focus"]
+    events = [v for v in table["selloffs"] if v["stock"] == focus]
+    results = []
+    for start, end in ((0, boundary), (boundary, n)):
+        wins = [v for v in windows if start <= v["start"] < end]
+        require(
+            wins[0]["start"] == start and wins[-1]["end"] == end - 1, "segment limits"
+        )
+        coverage = sum((v["end"] - v["start"] + 1) * v["active_pct"] for v in wins) / (
+            end - start
+        )
+        series = raw[start // width : end // width]
+
+        volume, trades, turnover = (
+            int(series[:, FIELDS.index(k)].sum())
+            for k in ("volume", "trades", "turnover")
+        )
+        require(
+            trades == sum(w["trades"] for w in wins)
+            and volume == sum(w["volume"] for w in wins),
+            "volume or trades",
+        )
+        observed = [e for e in events if start <= e["tick"] < end]
+        complete = [e for e in observed if e["complete"]]
+        # The coarser view could end on a trade preceding the final 5-tick
+        # bar. Do not present an exact-endpoint volatility if there are gaps.
+        valid = all(w["active_pct"] == 100 for w in windows if w["start"] < end)
+        vol = cash_vol = worst = None
+        if valid:
+            prev = (
+                view["begin"]
+                if not start
+                else raw[start // width - 1, FIELDS.index("close")]
+            )
+            prices = np.r_[
+                prev, series[500 // width - 1 :: 500 // width, FIELDS.index("close")]
+            ]
+            require(
+                np.all(prices > 0) and len(prices) == 1 + (end - start) // 500,
+                "price endpoints",
+            )
+            vol = volatility(100 * np.diff(np.log(prices)))
+            cash_vol = volatility(np.diff(prices) / 100)
+            worst = float(100 * np.min(prices[1:] / prices[:-1] - 1))
+        results.append(
+            {
+                **j,
+                "stock": focus,
+                "start": start,
+                "end": end - 1,
+                "active_pct": coverage,
+                "volume": volume,
+                "trades": trades,
+                "vwap": turnover / (volume * 100) if volume else None,
+                "trades_per_tick": trades / (end - start),
+                "events": len(observed),
+                "complete": len(complete),
+                "recovered": sum(e["back_ticks"] is not None for e in complete),
+                "last_trigger": max((v["tick"] for v in observed), default=None),
+                "vol_500_pct": vol,
+                "vol_500_yuan": cash_vol,
+                "worst_500_pct": worst,
+            }
+        )
+    require(sum(r["events"] for r in results) == len(events), "unassigned trigger")
+    return results

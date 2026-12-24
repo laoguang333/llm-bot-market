@@ -15,7 +15,7 @@ from dividend_cycle_economy import (
 from dividend_cycle_effects import estimates
 from dividend_cycle_events import SLOTS, by_phase, detect
 from dividend_cycle_funding import bridge, matching_pair, quantity_path, verify_cash
-from dividend_cycle_horizons import horizon
+from dividend_cycle_horizons import horizon, late_periods
 from dividend_cycle_prices import drawdown
 from dividend_cycle_publish import append_book_event
 from dividend_cycle_replay import contrasts, first_event, first_low, plan, same_history
@@ -68,6 +68,72 @@ class CycleTest(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 append_book_event(books, roots, "a", *study(second))
+
+    def test_late_period_counts_crossing_triggers_once_and_reuses_boundary_price(self):
+        from dividend_cycle_prices import FIELDS
+        from dividend_five_report import packed
+
+        events = [
+            {
+                "tick": t,
+                "stock": s,
+                "complete": 1,
+                "back_ticks": 32 if t == 999 else None,
+            }
+            for t, s in [(999, "S5"), (1004, "S5"), (1504, "S4")]
+        ]
+        windows = [
+            {
+                "start": t,
+                "end": t + 999,
+                "active_pct": 100,
+                "trades": 200,
+                "volume": 200,
+            }
+            for t in (0, 1000)
+        ]
+        view = {"begin": 1000}
+        rec = {
+            "ident": {"ticks": 2000},
+            "view": view,
+            "table": {
+                "selloffs": events,
+                "markets": [{"focus": "S5"}],
+                "windows": windows,
+            },
+        }
+        self.assertFalse(late_periods(rec))
+        for size in [5, 50]:
+            tape = []
+            for end in range(size - 1, 2000, size):
+                p = (1000, 1200, 900, 1300)[end // 500]
+                block = {
+                    "end": end,
+                    "close": p,
+                    "trades": size // 5,
+                    "volume": size // 5,
+                    "turnover": p * (size // 5),
+                }
+                tape.append([block.get(k, 0) for k in FIELDS])
+            view.update(width=size, candles=packed(tape))
+            a, b = late_periods(rec, 1000)
+            self.assertEqual([a["last_trigger"], b["last_trigger"]], [999, 1004])
+            self.assertEqual([a["events"], b["events"]], [1, 1])
+            self.assertEqual([a["recovered"], b["recovered"]], [1, 0])
+            self.assertAlmostEqual(b["worst_500_pct"], -25)
+            self.assertAlmostEqual(b["vwap"], 11)
+            self.assertAlmostEqual(b["vol_500_yuan"], np.std([-3, 4], ddof=1))
+            self.assertAlmostEqual(
+                b["vol_500_pct"], np.std(np.diff(np.log([12, 9, 13])) * 100, ddof=1)
+            )
+        windows[-1]["active_pct"] = 99
+        a, b = late_periods(rec, 1000)
+        self.assertIsNotNone(a["vol_500_pct"])
+        self.assertIsNone(b["vol_500_pct"])
+        self.assertEqual(b["active_pct"], 99)
+        view.update(candles=packed(tape[:-1]))
+        with self.assertRaises(ValueError):
+            late_periods(rec, 1000)
 
     def test_fixed_plateau_example_uses_only_complete_matched_fills(self):
         from copy import deepcopy

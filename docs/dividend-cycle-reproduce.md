@@ -27,10 +27,11 @@ node tools/test_dividend_cycle.js "$root/portable/data.js" "$root/portable/cycle
 
 ```powershell
 python -B tools/dividend_cycle.py --ticks 600000 --seeds 601501 603001 603002 --workers 1 --out "$root/extended"
+python -B tools/dividend_cycle.py --ticks 600000 --seeds 601501 603001 603002 --workers 1 --policies closed --out "$root/extended-cash"
 python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies lottery merit funded harvest rebate recycle combined closed payout --out "$root/capital"
 python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies maker horizon reserve adaptive paced pacelearn --out "$root/quotes"
 python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies early earlyclosed --out "$root/timing"
-python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$root/main" "$root/extended" "$root/capital" "$root/quotes" "$root/timing" --out "$root/comparison"
+python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$root/main" "$root/extended" "$root/extended-cash" "$root/capital" "$root/quotes" "$root/timing" --out "$root/comparison"
 python -B tools/dividend_cycle_funding.py --batches "$root/main" "$root/capital" --cache "$root/verified" --out "$root/comparison"
 python -B tools/dividend_cycle_plateau.py --source "$root/timing/early-10x-601001" --record "$root/verified/4000-240000-early-10x-601001.json" --out "$root/comparison"
 ```
@@ -74,6 +75,7 @@ python -B tools/dividend_pacing.py --report "$root/risk" --plot --out "$root/ris
 - `matched.csv` 同种子同机制比较一倍和十倍。`contrasts.csv` 在同期限、同倍数、同种子比较两种机制。变化均为实验减对照，比例列之差为百分点。种子等权，保留方向计数。
 - 提前进入平台期的实验沿用全局最后 5% 成交均价。分红开始抬升之前的共同成交期和 `dynamics.csv` 里的 `pre`、`ramp`、`tail` 按实际分红进度划分。`tail` 覆盖真正固定中心的整个时段。
 - `dynamics.csv` 用不重叠的 500 tick 区间，统计分红中心变动与价格对数收益的相关性。每段从该段起点中心开始计，固定中心不报相关系数。缺失收盘时跳过与它相连的两段收益。全局极值信息在各行重复。
+- `late_periods.csv` 把 60 万 tick 的市场按前 24 万和后 36 万分开，列出 S5 的实际成交、5 tick 成交覆盖、急跌数量和每 500 tick 的波动。后段用第 239,999 期收盘计算第一段收益。事件归到触发期所在段，跟踪窗口可跨段。只有从开局到统计段结束每根 5 tick 都有成交时才用回放数据计算波动。分别列出对数收益的样本标准差、价格差的样本标准差和普通收益的最小值。
 - `horizons.csv` 对原机制 S5 抬升段用不同长度的区间重算波动率。每个可用的 5 tick 收盘都能作为起点。每条记录的 `origin_vol_pct` 从抬升开始前一根收盘起算，后续各段不重叠。`vol_pct` 合并所有起点，`adjacent_corr` 比较首尾相接、长度相同的两段对数收益。跌幅至少 10% 的占比用实际价格，并保留等号。
 - `mandates.csv` 按开局策略追踪原账户，`operators.csv` 按实际任期切分损益，`ticks` 为全局期数，`seat_ticks` 为该策略全部任期的累计期数，`financing.csv` 按事后补位次数归类。`hiring.csv` 比较实际抽签和固定空缺机会下的随机抽签，`transitions.csv` 记录前任与新任。交接不当成成交。
 - `probation.csv` 追踪已能用历史业绩抽签的新人。按资格池比较首轮考核的两套权重，`lottery` 和 `merit` 分别代表随机与择优概率，`effective_n` 为权重和的平方除以权重平方和。它只描述权重的集中度，各账户共用盘口，不能拿这个数字当独立市场数。
