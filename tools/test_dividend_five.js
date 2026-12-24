@@ -13,19 +13,23 @@ const read = (name) => fs.readFileSync(path.join(base, name), "utf8");
 const pack = JSON.parse(
   fs.readFileSync(path.join(source, "data.js"), "utf8").trim().slice("window.fivePack=".length, -1),
 );
+const caseSource = fs.readFileSync(path.join(source, "cases.js"), "utf8").trim();
+const records = JSON.parse(caseSource.slice("window.fiveCases=".length, -1));
+assert.deepEqual(Object.keys(records), pack.keys);
 const app = require(path.join(base, "five.js"));
 const html = read("five.html");
 if (process.argv[3]) {
   const portable = fs.readFileSync(path.resolve(process.argv[3]), "utf8").replaceAll("\r\n", "\n");
   assert.doesNotMatch(portable, /<script\s+src=|<link\s+rel="stylesheet"/i);
   const inline = Array.from(portable.matchAll(/<script>([\s\S]*?)<\/script>/gi), (m) => m[1]);
-  assert.equal(inline.length, 3);
+  assert.equal(inline.length, 4);
   const embedded = (source) => source.replaceAll("\r\n", "\n").replaceAll("</script>", "<\\/script>");
   assert.ok(inline[0] === embedded(read("../../tools/debugger/vendor/echarts-5.6.0.min.js")));
   assert.ok(inline[1] === fs.readFileSync(path.join(source, "data.js"), "utf8").trim());
-  assert.ok(inline[2] === embedded(read("five.js")));
+  assert.ok(inline[2] === embedded(caseSource));
+  assert.ok(inline[3] === embedded(read("five.js")));
   assert.ok(portable.includes("<style>" + read("five.css").replaceAll("\r\n", "\n") + "</style>"));
-  console.log("Verified self-contained HTML against all four local resources");
+  console.log("Verified self-contained HTML against all five local resources");
 }
 
 async function evidence() {
@@ -34,6 +38,28 @@ async function evidence() {
     const market = pack.markets[key];
     const row = market.row;
     const raw = await app.inflate(market.tape);
+    const book = records[key];
+    assert.equal(book.complete, row.entries);
+    assert.ok(book.opening.length === 5 && book.opening.every((x) => x > 0));
+    assert.equal(book.examples.length > 0, book.complete > 0);
+    const visited = new Set();
+    for (const c of book.examples) {
+      const id = c.account + "-" + c.generation;
+      assert.ok(!visited.has(id));
+      visited.add(id);
+      const { stop, exit, entry } = c;
+      assert.ok(c.entered <= c.reviewed && c.reviewed <= c.breached && c.breached < stop.tick);
+      assert.ok(stop.tick < exit.tick && exit.tick < entry.tick && entry.tick < row.ticks);
+      assert.ok(exit.tick < exit.deadline && exit.deadline <= entry.tick);
+      assert.ok(raw.people[Math.floor(exit.tick / 5)][3] > 0 && raw.people[Math.floor(entry.tick / 5)][4] > 0);
+      assert.ok(stop.equity < c.entry_equity || (stop.equity < c.review_equity && stop.equity < c.reference));
+      if (c.tag === "first_sale") assert.ok(exit.sold >= 10);
+      if (c.tag === "again") assert.ok(c.generation > 0);
+      if (c.tag === "recent") assert.ok(stop.equity >= c.entry_equity);
+      if (!row.liquidations) assert.deepEqual(exit.shares, entry.shares);
+      for (const e of [stop, exit, entry])
+        assert.ok(e.shares.length === 5 && e.shares.every(Number.isSafeInteger));
+    }
     assert.equal(raw.series.length, 5);
     assert.equal(raw.people.length, Math.ceil(row.ticks / 5));
     bars += raw.people.length * 5;
@@ -151,7 +177,7 @@ async function exercise(mobile) {
     Response,
     DecompressionStream,
     document: { getElementById: (id) => el[id] },
-    window: { fivePack: pack, innerWidth: width, addEventListener: () => {} },
+    window: { fivePack: pack, fiveCases: records, innerWidth: width, addEventListener: () => {} },
     echarts: { init: () => chart },
   });
   async function check(fn) {
@@ -172,6 +198,19 @@ async function exercise(mobile) {
     assert.match(el.status.innerHTML, /S1/);
     assert.match(el.ledger.innerHTML, /全知席/);
     assert.match(el.exitNote.textContent, /在岗下限|固定人员/);
+    const first = records[pack.keys[0]];
+    assert.equal(el.handoff.hidden, !first.complete);
+    for (const [index, c] of first.examples.entries()) {
+      el.example.value = String(index);
+      el.example.onchange();
+      assert.ok(el.trigger.innerHTML.includes(c.account + " 号账户"));
+      assert.match(el.transfer.innerHTML, /确认停手.*完成离场.*新人接手/);
+      assert.doesNotMatch(el.trigger.innerHTML + el.transfer.innerHTML + el.custody.textContent, /NaN|undefined/);
+      el.locate.onclick();
+      const zoom = chart.getOption().dataZoom[0];
+      assert.ok(zoom.startValue <= Math.floor(c.breached / 20) && zoom.endValue >= Math.floor(c.entry.tick / 20));
+      el.reset.onclick();
+    }
     await check(() => el.stocks.items[4].onclick());
     assert.match(el.status.innerHTML, /S5/);
     el.period.value = "100";
@@ -205,7 +244,16 @@ async function exercise(mobile) {
       await check(() => fixed.onclick());
       assert.equal(el.arm.value, "fixed");
       assert.match(el.exitNote.textContent, /固定人员/);
+      assert.ok(el.handoff.hidden);
       assert.ok(chart.getOption().series.some((s) => s.name === "基准收盘"));
+    }
+    for (const k of ["learn-maker", "learn-spread", "learn"]) {
+      const btn = el.controls.items.find((b) => b.dataset.key === k);
+      if (btn) {
+        await check(btn.onclick);
+        assert.equal(el.arm.value, k);
+        assert.match(el.controls.innerHTML, /调整报价/);
+      }
     }
     el.stress.onclick();
     el.reset.onclick();

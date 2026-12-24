@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from statistics import mean
 
 import numpy as np
+from dividend_five_cases import casebook, liquidity
 from dividend_five_check import load_run, matched, read, require
 from dividend_lab import ROOT, digest
 
@@ -334,7 +335,16 @@ def proof(folder, j, commands):
     return {file: digest(folder / file) for file in files}
 
 
-def portable(destination, payload):
+def replay_data(folder, bundle, cases):
+    require(list(cases) == bundle["keys"], "handoffs refer to different markets")
+    payload = "window.fivePack=" + compact(bundle) + ";"
+    records = "window.fiveCases=" + compact(cases) + ";"
+    (folder / "data.js").write_text(payload, encoding="utf8")
+    (folder / "cases.js").write_text(records, encoding="utf8")
+    return payload, records
+
+
+def portable(destination, payload, records):
     """Single offline file with the repository's local chart library."""
     html = (VIEW / "five.html").read_text(encoding="utf8")
     for src, js in [
@@ -345,6 +355,7 @@ def portable(destination, payload):
             ),
         ),
         ("five/data.js", payload),
+        ("five/cases.js", records),
         ("five.js", (VIEW / "five.js").read_text(encoding="utf8")),
     ]:
         tag = f'<script src="{src}"></script>'
@@ -366,9 +377,11 @@ def summarize(folder, *, verify=False):
     moves = []
     cash = []
     changed = []
+    executions = []
     hashes = {}
     controls = defaultdict(dict)
     bundle = {"markets": {}, "keys": []}
+    cases = {}
     for name, cmd in manifest["commands"].items():
         arm, seed = name.rsplit("-", 1)
         data = load_run(folder / name, verify=verify)
@@ -395,6 +408,7 @@ def summarize(folder, *, verify=False):
         ident = {"seed": int(seed), "arm": arm}
         row = market_row(ident, data)
         markets.append(row)
+        executions.append(liquidity(ident, j, people, log))
         cohorts = list(style_rows(ident, people, log))
         strategies.extend(cohorts)
         moves.extend(post_trade(ident, bars))
@@ -420,6 +434,7 @@ def summarize(folder, *, verify=False):
         for c in log["changes"]:
             changed.append({**ident, **c})
         bundle["keys"].append(name)
+        cases[name] = casebook(log, path)
         bundle["markets"][name] = {
             "row": {**row, "seed": seed},
             "groups": cohorts,
@@ -435,6 +450,7 @@ def summarize(folder, *, verify=False):
             flush=True,
         )
     csv_file(folder / "markets.csv", markets)
+    csv_file(folder / "execution.csv", executions)
     csv_file(folder / "strategies.csv", strategies)
     csv_file(folder / "moves.csv", moves)
     csv_file(folder / "roster.csv", changed)
@@ -442,9 +458,7 @@ def summarize(folder, *, verify=False):
     (folder / "checksums.json").write_text(
         json.dumps(hashes, indent=2), encoding="utf8"
     )
-    payload = "window.fivePack=" + compact(bundle) + ";"
-    (folder / "data.js").write_text(payload, encoding="utf8")
-    portable(folder, payload)
+    portable(folder, *replay_data(folder, bundle, cases))
     (folder / "report.json").write_text(
         json.dumps(
             {
@@ -455,8 +469,10 @@ def summarize(folder, *, verify=False):
                         "manifest.json",
                         "checksums.json",
                         "markets.csv",
+                        "execution.csv",
                         "strategies.csv",
                         "data.js",
+                        "cases.js",
                         "moves.csv",
                         "balances.csv",
                         "roster.csv",

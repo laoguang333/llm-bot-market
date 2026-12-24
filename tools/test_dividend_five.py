@@ -4,13 +4,120 @@ import copy
 import unittest
 
 import numpy as np
-from dividend_five import jobs
+from dividend_five import OPTIONS, jobs
+from dividend_five_cases import casebook, handoffs, liquidity
 from dividend_five_check import accounts, centers, div0, matched, roster, samples
-from dividend_five_history import history
-from dividend_five_publish import quarters
+from dividend_five_history import PROVIDERS, QUOTE_ARMS, history, quote_paths
+from dividend_five_publish import continuity, quarters
 
 
 class FiveStudy(unittest.TestCase):
+    def test_continuity_cannot_switch_stock_half_way_or_combine_two_stocks(self):
+        # Every tick has a positive center. Only the second window has
+        # one stock that stays positive, and that one is flat.
+        levels = np.array([[1, 2, 0, 1], [0, 2, 2, 2], [-4, -3, -2, -1]])
+        stat = continuity(levels, 3)
+        self.assertEqual(stat["windows"], 2)
+        self.assertEqual(stat["positive"], 1)
+        self.assertEqual(stat["monotone"], 2)
+        self.assertEqual(stat["positive_monotone"], 0)
+        levels[1] = [0, 3, 2, 1]
+        self.assertEqual(continuity(levels, 3)["positive_monotone"], 1)
+
+    def test_quote_paths_require_the_same_seeds_at_every_observation(self):
+        observations = [
+            {
+                "seed": seed,
+                "through": tick,
+                "group": group,
+                "arm": arm,
+                "excess": seed * 10 + tick,
+            }
+            for group in PROVIDERS
+            for arm in QUOTE_ARMS
+            for seed in (1, 2)
+            for tick in (10, 20)
+        ]
+        n, points, paths = quote_paths(reversed(observations))
+        self.assertEqual((n, points), (2, [10, 20]))
+        self.assertEqual(paths["maker", "learn-spread"], [25, 35])
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            quote_paths(observations[1:])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            quote_paths([*observations, observations[0]])
+
+    def test_sales_use_the_starting_inventory_and_only_completed_exits(self):
+        result = {
+            "ticks": 24,
+            "settings": {
+                "five": {
+                    "turnover": {
+                        "retain_core": True,
+                        "unwind_pct": 20,
+                        "vacancy_ticks": [3, 5],
+                    }
+                }
+            },
+            "stocks": [
+                {"two_sided": n, "mean_spread_cents": sp, "mean_thinner_depth": shares}
+                for n, sp, shares in [(1, 3, 6), (3, 1, 2), (0, None, None)]
+            ],
+        }
+        people = [{"id": 3, "opening_shares": [100] * 5}]
+        log = {
+            "events": [
+                {
+                    "account": 3,
+                    "tick": 2,
+                    "kind": "stop",
+                    "shares": [111, 108, 80, 100, 104],
+                },
+                {
+                    "account": 3,
+                    "tick": 7,
+                    "kind": "exit",
+                    "sold": 2,
+                    "cash": 500,
+                    "deadline": 12,
+                },
+                {"account": 3, "tick": 15, "kind": "entry", "cash": 700},
+                {"account": 3, "tick": 23, "kind": "stop", "shares": [300] * 5},
+            ]
+        }
+        row = liquidity({}, result, people, log)
+        self.assertEqual(row["planned_sale"], 3)
+        self.assertEqual(row["incomplete"], 1)
+        self.assertEqual(row["processing_ticks"], 5)
+        self.assertEqual(row["pending"], 1)
+        self.assertEqual(row["vacancy_ticks"], 8)
+        self.assertEqual(row["scheduled_ticks"], 5)
+        self.assertEqual(row["wait_for_decision"], 3)
+        self.assertEqual(row["beyond_wait_limit"], 1)
+        self.assertEqual(row["mean_spread_cents"], 1.5)
+        self.assertEqual(row["mean_thinner_depth"], 3)
+
+    def test_only_completed_handoffs_link_successive_generations(self):
+        log = {"events": [], "changes": [{"tick": 2, "trading": 3}]}
+        path = {"opening": [1000] * 5, "pairs": [{"a": 0, "b": 4, "bonus": 7}]}
+        common = {"account": 5, "group": "trend", "generation": 0}
+        log["events"].extend(
+            [
+                {**common, "tick": 1, "kind": "stop"},
+                {**common, "tick": 2, "kind": "exit", "deadline": 5},
+            ]
+        )
+        book = casebook(log, path)
+        self.assertEqual(book["pairs"], [[0, 4, 7]])
+        self.assertEqual(book["examples"], [])
+        log["events"].append({**common, "tick": 7, "kind": "entry", "generation": 1})
+        self.assertEqual(next(handoffs(log))[1]["tick"], 2)
+        log["events"][-1]["generation"] = 2
+        with self.assertRaisesRegex(ValueError, "unmatched"):
+            list(handoffs(log))
+        log["events"][-1].update(tick=4, generation=1)
+        with self.assertRaisesRegex(ValueError, "invalid handoff"):
+            list(handoffs(log))
+
     def test_matched_controls_keep_the_same_people_and_private_shocks(self):
         p = {
             "id": 0,
@@ -156,6 +263,12 @@ class FiveStudy(unittest.TestCase):
 
     def test_holdout_experiments(self):
         primary = jobs("study")
+        self.assertEqual(len(primary), 78)
+        self.assertNotIn("learn", {arm for _, arm in primary})
+        self.assertEqual(OPTIONS["learn"], ("--learn-quotes", "both"))
+        self.assertEqual(
+            jobs("long", [5], ["base", "learn"]), [(5, "base"), (5, "learn")]
+        )
         self.assertEqual(len(primary), len(set(primary)))
         self.assertFalse({s for s, _ in primary} & {s for s, _ in jobs("long")})
         for seed in {s for s, _ in primary}:

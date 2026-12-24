@@ -8,6 +8,36 @@ from statistics import mean
 from dividend_five_check import require
 
 PROVIDERS = ("maker", "spread")
+QUOTE_ARMS = ("base", "learn-maker", "learn-spread", "learn")
+
+
+def quote_paths(providers):
+    """Equal weight by market, with all four switches at each observation."""
+    values = {}
+    seeds, times = set(), set()
+    for row in providers:
+        if row["arm"] not in QUOTE_ARMS:
+            continue
+        t = int(row["through"])
+        times.add(t)
+        seeds.add(row["seed"])
+        key = row["group"], t, row["arm"], row["seed"]
+        require(key not in values, "duplicate quote history")
+        values[key] = float(row["excess"])
+    require(seeds and times, "no quote histories")
+    require(
+        len(values) == len(seeds) * len(times) * len(PROVIDERS) * len(QUOTE_ARMS)
+        and all(k[0] in PROVIDERS for k in values),
+        "incomplete four-way quote history",
+    )
+    paths = {
+        (group, arm): [
+            mean(values[group, t, arm, s] for s in sorted(seeds)) for t in sorted(times)
+        ]
+        for group in PROVIDERS
+        for arm in QUOTE_ARMS
+    }
+    return len(seeds), sorted(times), paths
 
 
 def history(market, tape, people, balances, step=500):
@@ -229,6 +259,121 @@ def plot(tables, destination):
         "上排为定期考核组。局中每 500 tick 取一次账户快照并按收盘价估算，末点用结算完成的账本。下排可用现金扣除挂单占款。",
         color=muted,
         fontsize=10,
+    )
+    fig.savefig(destination, facecolor="white")
+    plt.close(fig)
+
+
+def plot_quotes(providers, destination):
+    """Use closing ledgers for the changes shown in the lower panels."""
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import StrMethodFormatter
+
+    count, timeline, paths = quote_paths(providers)
+    labels = ["五股基准", "仅双边做市调整", "仅单边价差调整", "两类都调整"]
+    ink, muted = "#193744", "#536e7b"
+    colors = ["#647784", "#345fa5", "#c4771d", "#008479"]
+    fig, axes = plt.subplots(
+        2, 2, figsize=(13.8, 8.3), dpi=140, gridspec_kw={"height_ratios": [1.6, 1]}
+    )
+    fig.subplots_adjust(
+        left=0.08, right=0.968, top=0.779, bottom=0.143, hspace=0.62, wspace=0.25
+    )
+    fig.text(
+        0.045,
+        0.927,
+        "成交后调整报价，谁的损益变了",
+        color=ink,
+        fontsize=21,
+        weight="bold",
+    )
+    fig.text(
+        0.045,
+        0.879,
+        f"{count} 组新种子，每组重开四局　·　{timeline[-1]:,} tick　·　每局按组内账户平均，再对种子等权",
+        color=muted,
+        fontsize=11,
+    )
+    fig.legend(
+        handles=[
+            Line2D([0], [0], color=c, ls="--" if i == 0 else "-", lw=2.2, label=label)
+            for i, (c, label) in enumerate(zip(colors, labels, strict=True))
+        ],
+        bbox_to_anchor=(0.975, 0.958),
+        loc="upper right",
+        ncol=2,
+        frameon=False,
+        fontsize=10,
+        columnspacing=1.6,
+        labelcolor=ink,
+    )
+
+    def style(ax):
+        ax.spines[:].set_visible(False)
+        ax.grid(axis="y", lw=0.85, color="#e7edef")
+        ax.axhline(0, color="#a7bac2", lw=1.0)
+        ax.set_axisbelow(True)
+        ax.tick_params(axis="both", length=0, pad=8, labelsize=10, colors=muted)
+        ax.locator_params(axis="y", nbins=5)
+        ax.yaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+
+    for j, (g, name) in enumerate(
+        zip(PROVIDERS, ["双边做市", "单边价差"], strict=True)
+    ):
+        ax, lower = axes[:, j]
+        values = [paths[g, k] for k in QUOTE_ARMS]
+        for i, line in enumerate(values):
+            ax.plot(
+                [0, *timeline],
+                [0, *line],
+                color=colors[i],
+                lw=2 if i in (0, 3) else 1.5,
+                ls="--" if i == 0 else "-",
+            )
+            ax.scatter(
+                timeline[-1], line[-1], color=colors[i], s=19, zorder=4, clip_on=False
+            )
+        ax.set_title(
+            name + "　·　累计原仓超额（元 / 户）",
+            loc="left",
+            pad=11,
+            fontsize=12,
+            color=ink,
+            weight="bold",
+        )
+        ax.set_xlim(0, timeline[-1])
+        ax.set_xticks([timeline[-1] * i / 4 for i in range(5)])
+        ax.xaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+        style(ax)
+        final = [line[-1] for line in values]
+        delta = [value - final[0] for value in final[1:]]
+        rects = lower.bar(range(3), delta, color=colors[1:], width=0.55)
+        lower.bar_label(
+            rects,
+            labels=[f"{v:+,.1f}" for v in delta],
+            fontsize=11,
+            padding=4,
+            color=ink,
+        )
+        lower.set_xticks(range(3), labels[1:])
+        ext = max(max(abs(v) for v in delta), 1)
+        lower.set_ylim(min(0, min(delta)) - 0.19 * ext, max(0, max(delta)) + 0.28 * ext)
+        lower.set_title(
+            f"{name}　·　期末相对基准的变化（元 / 户）",
+            loc="left",
+            pad=14,
+            fontsize=12,
+            color=ink,
+            weight="bold",
+        )
+        style(lower)
+    fig.text(
+        0.08,
+        0.048,
+        "上排每 500 tick 用账户快照与收盘价估算，期末按结算账本。下排为同种子的差，正值表示比基准改善，实际超额仍可能为负。",
+        fontsize=10,
+        color=muted,
     )
     fig.savefig(destination, facecolor="white")
     plt.close(fig)

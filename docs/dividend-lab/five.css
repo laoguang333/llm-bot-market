@@ -202,6 +202,16 @@ nav button[aria-pressed="true"] .down {
   margin: 16px 0;
   padding: 20px;
 }
+#complete {
+  margin-left: auto;
+}
+#trigger strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+#transfer td:first-child {
+  color: var(--accent);
+}
 .scroll {
   overflow-x: auto;
 }
@@ -282,6 +292,15 @@ footer {
   }
 }
 @media (max-width: 650px) {
+  #complete {
+    margin-left: 0;
+  }
+  #handoff h2 {
+    width: 100%;
+  }
+  #handoff select {
+    max-width: 154px;
+  }
   main {
     padding: 18px 10px;
   }

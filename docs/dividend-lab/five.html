@@ -40,6 +40,34 @@
       </section>
       <section class="tiles" id="stats" aria-label="全局指标"></section>
       <div class="caption" id="exitNote"></div>
+      <section class="ledger" id="handoff" hidden>
+        <div class="row">
+          <h2>交易员交接</h2>
+          <label>案例<select id="example"></select></label>
+          <button id="locate">定位这次交接</button>
+          <span id="complete"></span>
+        </div>
+        <p id="trigger"></p>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>阶段</th>
+                <th>个人 tick</th>
+                <th>净值 · 元</th>
+                <th>现金 · 元</th>
+                <th>S1</th>
+                <th>S2</th>
+                <th>S3</th>
+                <th>S4</th>
+                <th>S5</th>
+              </tr>
+            </thead>
+            <tbody id="transfer"></tbody>
+          </table>
+        </div>
+        <p id="custody"></p>
+      </section>
       <section class="ledger">
         <div class="row">
           <h2>账户表现</h2>
@@ -87,6 +115,8 @@
                 <th>最大回撤</th>
                 <th>分红户超额</th>
                 <th>纯交易户超额</th>
+                <th>双边做市超额</th>
+                <th>单边价差超额</th>
               </tr>
             </thead>
             <tbody id="controls"></tbody>
@@ -101,6 +131,7 @@
     </main>
     <script src="../../tools/debugger/vendor/echarts-5.6.0.min.js"></script>
     <script src="five/data.js"></script>
+    <script src="five/cases.js"></script>
     <script src="five.js"></script>
   </body>
 </html>

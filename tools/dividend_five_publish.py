@@ -10,15 +10,42 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from dividend_five_check import read, require
-from dividend_five_history import history, plot
-from dividend_five_report import compact, csv_file, portable
+import numpy as np
+from dividend_five_cases import casebook
+from dividend_five_check import centers, read, require
+from dividend_five_history import QUOTE_ARMS, history, plot, plot_quotes
+from dividend_five_report import csv_file, portable, replay_data
 from dividend_lab import digest
 
 
 def rows(path):
     with path.open(encoding="utf-8-sig", newline="") as f:
         yield from csv.DictReader(f)
+
+
+def continuity(levels, width):
+    """Every possible start. A single stock must meet a test for the whole window."""
+    require(2 <= width <= levels.shape[1], "invalid continuity window")
+
+    def whole(mask, size):
+        prefix = np.pad(np.cumsum(mask, axis=1), ((0, 0), (1, 0)))
+        return prefix[:, size:] - prefix[:, :-size] == size
+
+    def count(mask):
+        return int(np.count_nonzero(mask.any(axis=0)))
+
+    positive = whole(levels > 0, width)
+    delta = np.diff(levels, axis=1)
+    rising = whole(delta > 0, width - 1)
+    moving = rising | whole(delta < 0, width - 1)
+    return {
+        "width": width,
+        "windows": levels.shape[1] - width + 1,
+        "positive": count(positive),
+        "monotone": count(moving),
+        "positive_monotone": count(positive & moving),
+        "rising": count(rising),
+    }
 
 
 def quarters(market, tape, events, samples):
@@ -84,6 +111,7 @@ def collect(sources, history_ticks=None):
     combined = {"keys": [], "markets": {}}
     meta = {"batches": [], "commands": {}}
     hashes = {}
+    cases = {}
     tables = defaultdict(list)
     for folder in sources:
         report = read(folder / "report.json")
@@ -97,7 +125,9 @@ def collect(sources, history_ticks=None):
         }
         files = report["sha256"]
         require(required <= files.keys(), "incomplete verified report")
-        for name in required | ({"moves.csv", "balances.csv"} & files.keys()):
+        for name in required | (
+            {"moves.csv", "balances.csv", "execution.csv"} & files.keys()
+        ):
             require(
                 digest(folder / name) == report["sha256"][name],
                 f"report changed: {name}",
@@ -136,13 +166,45 @@ def collect(sources, history_ticks=None):
             hashes[name] = checks[name]
             path = folder / name / "roster.json"
             require(digest(path) == checks[name]["roster.json"], "roster changed")
+            log = read(path)
+            regimes = folder / name / "regimes.json"
+            require(digest(regimes) == checks[name]["regimes.json"], "regimes changed")
+            path_data = read(regimes)
+            cases[name] = casebook(log, path_data)
             market = pack["markets"][name]
             tape = json.loads(gzip.decompress(base64.b64decode(market["tape"])))
+            r = market["row"]
+            if r["arm"] in ("base", "flat"):
+                # A 5-tick chart cannot resolve a reversal within one bar.
+                # Reconstruct each tick from the verified regime file.
+                j = read(folder / name / "summary.json")
+                require(
+                    j["ticks"] == r["ticks"] and j["earners"] == r["earners"],
+                    "center dimensions",
+                )
+                spans = [
+                    [
+                        {"end": min((i + 1) * 5, j["ticks"]) - 1, "mean_center": b[7]}
+                        for i, b in enumerate(series)
+                    ]
+                    for series in tape["series"]
+                ]
+                levels, _ = centers(j, path_data, spans)
+                for width in (100, 320, 420):
+                    if r["ticks"] >= width:
+                        tables["continuity.csv"].append(
+                            {
+                                "seed": r["seed"],
+                                "arm": r["arm"],
+                                "ticks": r["ticks"],
+                                **continuity(levels, width),
+                            }
+                        )
             tables["quarters.csv"].extend(
-                quarters(market, tape, read(path)["events"], samples[name])
+                quarters(market, tape, log["events"], samples[name])
             )
             if market["row"]["ticks"] == history_ticks and market["row"]["arm"] in (
-                "base",
+                *QUOTE_ARMS,
                 "entry",
             ):
                 path = folder / name / "accounts.jsonl"
@@ -157,22 +219,25 @@ def collect(sources, history_ticks=None):
                 )
                 tables["providers.csv"].extend(providers)
                 tables["funds.csv"].extend(funds)
-        for name in ("markets.csv", "strategies.csv", "moves.csv"):
+        for name in ("markets.csv", "strategies.csv", "moves.csv", "execution.csv"):
             if name in files:
                 tables[name].extend(rows(folder / name))
     require(
         [f"{r['arm']}-{r['seed']}" for r in tables["markets.csv"]] == combined["keys"],
         "CSV and chart runs differ",
     )
-    return combined, meta, hashes, tables
+    if "execution.csv" in tables:
+        require(
+            [f"{r['arm']}-{r['seed']}" for r in tables["execution.csv"]]
+            == combined["keys"],
+            "incomplete exit data, recheck each batch with --report-only --verify",
+        )
+    return combined, meta, hashes, tables, cases
 
 
-def overview(folder, seed, destination):
-    """Use the first matched example, including actual time-varying pair positions."""
+def plot_font():
     import matplotlib as mpl
-    import matplotlib.pyplot as plt
     from matplotlib import font_manager
-    from matplotlib.ticker import StrMethodFormatter
 
     available = {f.name for f in font_manager.fontManager.ttflist}
     preferred = [
@@ -187,6 +252,13 @@ def overview(folder, seed, destination):
     mpl.rcParams.update(
         {"font.family": [font, "DejaVu Sans"], "axes.unicode_minus": False}
     )
+
+
+def overview(folder, seed, destination):
+    """Use the first matched example, including actual time-varying pair positions."""
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import StrMethodFormatter
+
     blue, green, red, ink = "#305fa3", "#008678", "#bb4536", "#193744"
     muted, pale = "#627783", "#edf1f2"
     palette = [red, "#bc7910", blue, "#81579c", green]
@@ -333,10 +405,10 @@ def main():
     parser.add_argument(
         "--history-ticks",
         type=int,
-        help="compare matched base/entry runs of this length, using --balances",
+        help="compare matched base/entry or four quote arms of this length, using --balances",
     )
     args = parser.parse_args()
-    pack, manifest, hashes, tables = collect(args.batches, args.history_ticks)
+    pack, manifest, hashes, tables, cases = collect(args.batches, args.history_ticks)
     if args.history_ticks is not None:
         require(
             tables.get("providers.csv"), "requested horizon is absent from the batches"
@@ -347,15 +419,19 @@ def main():
         csv_file(out / name, data)
     for name, data in {"manifest.json": manifest, "checksums.json": hashes}.items():
         (out / name).write_text(json.dumps(data, indent=2), encoding="utf8")
-    payload = "window.fivePack=" + compact(pack) + ";"
-    (out / "data.js").write_text(payload, encoding="utf8")
+    payload, records = replay_data(out, pack, cases)
     if args.portable:
         args.portable.mkdir(parents=True)
-        portable(args.portable, payload)
+        portable(args.portable, payload, records)
     if not args.skip_plot:
-        seed = pack["markets"][pack["keys"][0]]["row"]["seed"]
-        overview(args.batches[0], seed, out / "overview.png")
-        if args.history_ticks is not None:
+        plot_font()
+        arms = {r["arm"] for r in tables.get("providers.csv", [])}
+        if "blind" in {r["arm"] for r in tables["markets.csv"]}:
+            seed = pack["markets"][pack["keys"][0]]["row"]["seed"]
+            overview(args.batches[0], seed, out / "overview.png")
+        if set(QUOTE_ARMS) <= arms:
+            plot_quotes(tables["providers.csv"], out / "quotes.png")
+        if "entry" in arms:
             plot(tables, out / "history.png")
     print(
         len(pack["keys"]),

@@ -8,6 +8,9 @@ const labels = {
   fixed: "固定人数",
   flat: "固定分红中心",
   quotes: "旧价差与做市",
+  learn: "两类调整报价",
+  "learn-maker": "仅做市调整报价",
+  "learn-spread": "仅价差调整报价",
   original: "不确认反弹",
   all: "全部确认反弹",
   custody: "原仓托管",
@@ -28,7 +31,14 @@ const groups = {
   chart: "看盘席",
   oracle: "全知席",
 };
-const pairs = ["奖励", "奖励", "扣款", "扣款", "独立"];
+const caseNames = {
+  first_sale: "首次减仓达 10 股",
+  first: "最早离场",
+  low: "停手时间最接近人数低点",
+  recent: "任期未亏，近期亏损",
+  again: "接手人也离场",
+  largest: "减仓股数最多",
+};
 const palette = ["#bc4e3c", "#976115", "#3269ae", "#775795", "#008373"];
 const red = "#ce454e",
   green = "#058372",
@@ -223,7 +233,7 @@ function option(rows, stock, opts = {}) {
       { step: "end", lineStyle: { type: "dashed", width: 1.3 } },
     ),
   ];
-  const pairNames = ["S1+S2 奖励", "S3+S4 扣款"];
+  const pairNames = opts.pairNames || ["S1+S2 奖励", "S3+S4 扣款"];
   const averageNames = ["五股均值", "最高", "最低"];
   if (opts.average) {
     const edge = (f) => rows.map((r) => f(...r.stocks.map((s) => s.center)));
@@ -396,7 +406,7 @@ function option(rows, stock, opts = {}) {
 if (typeof module !== "undefined" && module.exports)
   module.exports = { aggregate, inflate, stressWindow, option, facts };
 
-function launch(pack) {
+function launch(pack, records) {
   const el = (id) => document.getElementById(id);
   const seed = el("seed"),
     arm = el("arm"),
@@ -432,6 +442,103 @@ function launch(pack) {
     selection,
     latest;
   const output = (values) => "<tr>" + values.map((x) => "<td>" + x + "</td>").join("") + "</tr>";
+  let lastKey;
+  function handoff(key) {
+    const { examples, complete } = records[key];
+    el("handoff").hidden = !examples.length;
+    if (!examples.length) {
+      lastKey = null;
+      el("transfer").innerHTML = "";
+      el("locate").onclick = null;
+      return;
+    }
+    const picker = el("example");
+    if (lastKey !== key) {
+      picker.innerHTML = examples.map((c, i) => choice(i, caseNames[c.tag])).join("");
+      lastKey = key;
+    }
+    el("complete").textContent = "本局完成 " + number(complete) + " 次交接，示例按离场顺序筛选并去重";
+    function show() {
+      const c = examples[+picker.value],
+        { stop, exit, entry } = c;
+      const yen = (v) => number(v / 100, 2);
+      const loss = c.entry_equity - stop.equity;
+      const hard = loss * 10000 >= Math.max(1, c.entry_equity) * c.loss_bps;
+      const why = hard
+        ? "上任时净值 " +
+          yen(c.entry_equity) +
+          " 元，累计亏损 " +
+          yen(loss) +
+          " 元，触及 " +
+          pct(c.loss_bps / 10000, 2) +
+          " 任期亏损线。"
+        : "较第 " +
+          number(c.reviewed) +
+          " 期考核起点亏损 " +
+          yen(c.review_equity - stop.equity) +
+          " 元，比考核期初原仓按现价重估少 " +
+          yen(c.reference - stop.equity) +
+          " 元，达到 " +
+          pct(c.active_loss_bps / 10000, 2) +
+          " 的相对亏损线。";
+      el("trigger").innerHTML =
+        "<strong>" +
+        c.account +
+        " 号账户　·　" +
+        groups[c.group] +
+        "　·　第 " +
+        number(c.generation + 1) +
+        " 任</strong>　从第 " +
+        number(c.breached) +
+        " 期观察到越线。确认停手时，" +
+        why;
+      el("transfer").innerHTML = [stop, exit, entry]
+        .map((e, i) =>
+          output([
+            ["确认停手", "完成离场", "新人接手"][i],
+            number(e.tick),
+            yen(e.equity),
+            yen(e.cash),
+            ...e.shares.map((q) => number(q)),
+          ]),
+        )
+        .join("");
+      el("custody").textContent =
+        "减仓卖出 " +
+        number(exit.sold) +
+        " 股，手续费 " +
+        yen(exit.fees) +
+        " 元。抽取等待 " +
+        number(exit.deadline - exit.tick) +
+        " tick，再等 " +
+        number(entry.tick - exit.deadline) +
+        " tick 才到可决策时点，共空缺 " +
+        number(entry.tick - exit.tick) +
+        " tick，期间现金变化 " +
+        yen(entry.cash - exit.cash) +
+        " 元，净值变化 " +
+        yen(entry.equity - exit.equity) +
+        " 元。交接沿用账户实际持仓和资金。";
+      el("locate").onclick = () => {
+        const from = rows.findIndex((r) => r.end >= c.breached);
+        const to = rows.findIndex((r) => r.end >= entry.tick);
+        const pad = Math.max(2, Math.round((to - from) / 10));
+        chart.dispatchAction({
+          type: "dataZoom",
+          startValue: Math.max(0, from - pad),
+          endValue: Math.min(rows.length - 1, to + pad),
+        });
+        chart.dispatchAction({
+          type: "showTip",
+          seriesIndex: 0,
+          dataIndex: rows.findIndex((r) => r.end >= stop.tick),
+        });
+        el("status").scrollIntoView?.({ block: "start" });
+      };
+    }
+    picker.onchange = show;
+    show();
+  }
   function updateTable(m) {
     el("ledger").innerHTML = m.groups
       .map((g) =>
@@ -452,6 +559,7 @@ function launch(pack) {
     el("controls").innerHTML = variants()
       .map((key) => {
         const r = data[key].row;
+        const desk = (name) => data[key].groups.find((g) => g.group === name)?.excess;
         const tag = '<button type="button" data-key="' + r.arm + '">' + (labels[r.arm] || r.arm) + "</button>";
         return output([
           tag,
@@ -464,6 +572,8 @@ function launch(pack) {
           pct(r.max_drawdown),
           money(r.earner_excess, 1),
           money(r.public_excess, 1),
+          money(desk("maker"), 1),
+          money(desk("spread"), 1),
         ]).replace("<tr>", r.arm === arm.value ? '<tr class="current">' : "<tr>");
       })
       .join("");
@@ -489,6 +599,17 @@ function launch(pack) {
         r = m.row,
         p = +period.value;
       const tape = await tapes(key);
+      const details = records[key];
+      const contracts = details.pairs;
+      const pairNames = contracts.map(
+        ([a, b, pay]) => symbol(a) + "+" + symbol(b) + (pay > 0 ? " 奖励" : " 扣款"),
+      );
+      const pairTitle = (positive) => {
+        const list = contracts.filter((v) => v[2] > 0 === positive);
+        const [a, b] = list[0] || [];
+        const title = positive ? "奖励组合" : "扣款组合";
+        return list.length === 1 ? title + " · " + symbol(a) + " ＋ " + symbol(b) : title;
+      };
       const other = key !== baseline && data[baseline] ? await tapes(baseline) : null;
       const showingPairs = metric.value === "pairs" && tape.holdings?.length > 0;
       const referenceKey = key === baseline ? "blind-" + seed.value : baseline;
@@ -509,7 +630,10 @@ function launch(pack) {
         " 户有分红资格";
       el("stocks").innerHTML = tape.marks
         .map((value, i) => {
-          const pctChange = value / 1200 - 1;
+          const pctChange = value / details.opening[i] - 1;
+          const roles = new Set(
+            contracts.filter(([a, b]) => a === i || b === i).map((r) => (r[2] > 0 ? "奖励" : "扣款")),
+          );
           return (
             '<button data-i="' +
             i +
@@ -521,7 +645,7 @@ function launch(pack) {
             symbol(i) +
             "</strong>" +
             "<small>" +
-            (arm.value === "none" ? "独立" : pairs[i]) +
+            ([...roles].join(" / ") || "独立") +
             "</small><b>" +
             number(value / 100, 2) +
             '<em class="' +
@@ -540,8 +664,8 @@ function launch(pack) {
         };
       }
       el("stats").innerHTML = [
-        tile("奖励组合 · S1 ＋ S2", number(r.reward_sets, 1), "户均每期组数"),
-        tile("扣款组合 · S3 ＋ S4", number(r.penalty_sets, 1), "户均每期组数"),
+        tile(pairTitle(true), number(r.reward_sets, 1), "户均每期组数"),
+        tile(pairTitle(false), number(r.penalty_sets, 1), "户均每期组数"),
         tile(
           "最低在岗",
           number(r.min_trading),
@@ -587,6 +711,7 @@ function launch(pack) {
           (reference ? "组合实线为当前实验，虚线为同种子的「" + referenceName + "」。" : "") +
           "下方全局组数按逐期实际结算计算。人数虚线包含减仓中的交易员。";
       updateTable(m);
+      handoff(key);
       const focus = (index) => {
         if (index === latest || !rows[index]) return;
         latest = index;
@@ -598,6 +723,7 @@ function launch(pack) {
         mobile: window.innerWidth < 650,
         sample: el("sample").checked,
         pairs: showingPairs,
+        pairNames,
         average: metric.value === "average",
         reference: reference ? (other === reference ? compare : aggregate(reference, p, r.ticks)) : null,
         referenceName,
@@ -642,7 +768,8 @@ function launch(pack) {
 if (typeof window !== "undefined" && typeof document !== "undefined") {
   try {
     if (!window.fivePack) throw Error("无法加载五股实验数据，请保留本地数据文件。");
-    launch(window.fivePack);
+    if (!window.fiveCases) throw Error("无法加载交接案例，请保留本地案例文件。");
+    launch(window.fivePack, window.fiveCases);
   } catch (e) {
     const problem = document.getElementById("problem");
     problem.hidden = false;

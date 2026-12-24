@@ -28,6 +28,13 @@ ARMS = {
     "custody": ("--unwind-pct", "0"),
     "trim": ("--unwind-pct", "100"),
 }
+# Keep the published 13-arm study reproducible when trying new controls.
+OPTIONS = {
+    **ARMS,
+    "learn": ("--learn-quotes", "both"),
+    "learn-maker": ("--learn-quotes", "maker"),
+    "learn-spread": ("--learn-quotes", "spread"),
+}
 
 
 def jobs(plan, seeds=None, arms=None):
@@ -89,7 +96,7 @@ def execute(args):
     if args.balances:
         common.append("--balances")
     commands = {
-        f"{arm}-{seed}": [*common, "--seed", str(seed), *ARMS[arm]]
+        f"{arm}-{seed}": [*common, "--seed", str(seed), *OPTIONS[arm]]
         for seed, arm in runs
     }
     manifest = {
@@ -127,7 +134,7 @@ def main():
         "--plan", choices=["single", "smoke", "study", "long"], default="single"
     )
     parser.add_argument("--seeds", nargs="+", type=int)
-    parser.add_argument("--arms", choices=ARMS, nargs="+")
+    parser.add_argument("--arms", choices=OPTIONS, nargs="+")
     parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--ticks", type=int)
