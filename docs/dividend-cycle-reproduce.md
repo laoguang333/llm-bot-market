@@ -32,6 +32,7 @@ python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --po
 python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies early earlyclosed --out "$root/timing"
 python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$root/main" "$root/extended" "$root/capital" "$root/quotes" "$root/timing" --out "$root/comparison"
 python -B tools/dividend_cycle_funding.py --batches "$root/main" "$root/capital" --cache "$root/verified" --out "$root/comparison"
+python -B tools/dividend_cycle_plateau.py --source "$root/timing/early-10x-601001" --record "$root/verified/4000-240000-early-10x-601001.json" --out "$root/comparison"
 ```
 
 把 240,000 tick 各批命令的 `--seeds` 统一换成 `601001 601002 602001 602002 602003` 可以复查种子差异。前两组用于观察，后三组用于复核。取时间更长的批次时，沿用 4,000 普通户和原规则，分红抬升用的 tick 也同比变多。不同期限另抽开局，因此期限之间不构成严格的同种子配对。
@@ -81,4 +82,5 @@ python -B tools/dividend_pacing.py --report "$root/risk" --plot --out "$root/ris
 - `funding_bridge.csv` 以带资组减原组，或以带资提取组减只提取组。两边必须有相同开局、分红路径、样本和原仓累计分红。签约资金、实际分红、费用、返还、提取、坏账与期末现金的差额按分核对。`holdings_income.csv` 按股重建三类人持仓，以每根 5 tick 成交前后的平均持有股数乘以同期分红中心之和，另列只用期初或期末持仓的估算。两种估算不是上下界。组合分红用实付值，剩余差额还含个人样本、成交与入账时点及取整，不能直接当作选股能力。
 - `desk_balances.csv` 每段末次个人时钟快照按当时策略汇总。`free_in_focus_shares` 等于该组普通账户的人均可用现金除以 S5 当期收盘，忽略费用与盘口，仅作购买力量级参考。资金和累计收付款跟随账户流转，不能据此推算当期策略的任内利润。
 - `selloff_phases.csv` 按 S5 触发时刻分段。每次的后续 200 tick 可跨段。`fall_*_net` 为各角色在该段所有急跌窗口合计净买入股数，`fall_*_selling` 为其中该角色净卖出的窗口数。
+- `plateau-case.csv` 只针对指定的提前抬升局，在中心固定、前后窗口完整的 S5 急跌中，事后选取相对触发前 30 tick 跌幅最深的一次。五股逐根列收盘、成交区间、成交量与策略净买入。`relative` 为该根收盘期相对于触发点的 tick 数。
 - `selloffs.csv` 列出五股每次急跌与后续 200 tick，`checksums.json` 保留原始文件、开局和已配对路径的校验值。还在运行时可给汇总脚本传 `--completed-only`，回放页仅发布一倍和十倍都已经验证的组合。

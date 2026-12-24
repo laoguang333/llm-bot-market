@@ -69,6 +69,62 @@ class CycleTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 append_book_event(books, roots, "a", *study(second))
 
+    def test_fixed_plateau_example_uses_only_complete_matched_fills(self):
+        from copy import deepcopy
+
+        from dividend_cycle_plateau import details, select
+
+        sample = {
+            "tick": 199,
+            "stock": "S5",
+            "complete": 1,
+            "worst_pct": 20,
+            "price_start": 10,
+            "price_trigger": 8,
+            "price_200": 10,
+            "price_low": 8,
+            "low_at": 199,
+        }
+        data = {
+            "dynamics": [{"phase": "tail", "start": 100, "end": 399}],
+            "selloffs": [
+                sample,
+                {**sample, "tick": 189, "worst_pct": 40},
+                {**sample, "stock": "S1", "worst_pct": 50},
+                {**sample, "tick": 204, "worst_pct": 30},
+            ],
+        }
+        self.assertEqual(select(data), sample)
+        bars = [
+            {
+                "end": t,
+                "net_roles": [-1, 1] + [0] * 7,
+                "net_chart": 0,
+                "net_oracle": 0,
+                "low": 780,
+                "high": 1020,
+                "close": 800 if t == 199 else 1000,
+                "volume": 3,
+                "mean_center": 250,
+            }
+            for t in range(4, 400, 5)
+        ]
+        tape = {
+            "width": 5,
+            "stocks": ["S1", "S2", "S3", "S4", "S5"],
+            "bars": [deepcopy(bars) for _ in range(5)],
+        }
+        rows = details(tape, sample)
+        self.assertEqual(len(rows), 5 * 59)
+        self.assertEqual(
+            [r["close"] for r in rows if r["stock"] == "S5" and r["relative"] == 0], [8]
+        )
+        for error in ({"net_chart": 1}, {"mean_center": 245}, {"close": 820}):
+            wrong = deepcopy(tape)
+            wrong["bars"][4][39].update(error)
+            with self.assertRaises(ValueError):
+                details(wrong, sample)
+
     def test_market_duration_and_seat_time_do_not_overwrite_each_other(self):
         trade = {"ticks": 120000000, "role": "carry"}
         case = {"ticks": 240000, "seed": 12}
