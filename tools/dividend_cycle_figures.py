@@ -1,0 +1,459 @@
+"""Offline charts for the five-stock experiments, with no external quotes."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import gzip
+import json
+from pathlib import Path
+
+import matplotlib as mpl
+import numpy as np
+
+mpl.use("Agg")
+import matplotlib.pyplot as plt
+from dividend_cycle_publish import rows
+from dividend_five_check import read, require
+from dividend_five_publish import plot_font
+from matplotlib.ticker import FuncFormatter, MaxNLocator
+
+INK, FADE, LINE = "#183745", "#566d76", "#dce6e8"
+TEAL, BLUE, GOLD, VIOLET, RED = "#06756e", "#4562b2", "#bd7922", "#8d56a2", "#bb493c"
+FINISH = "#e5f3eb"
+
+
+def setup():
+    plot_font()
+    mpl.rcParams.update(
+        {
+            "text.color": INK,
+            "axes.labelcolor": FADE,
+            "xtick.color": FADE,
+            "ytick.color": FADE,
+            "font.size": 10,
+            "axes.edgecolor": LINE,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.spines.left": False,
+            "axes.grid": False,
+            "axes.axisbelow": True,
+            "grid.color": LINE,
+            "grid.linewidth": 0.6,
+            "axes.titleweight": "bold",
+            "xtick.major.size": 0,
+            "ytick.major.size": 0,
+            "ytick.major.pad": 8,
+            "legend.frameon": False,
+            "legend.fontsize": 9.5,
+            "figure.facecolor": "white",
+        }
+    )
+
+
+def heading(fig, title, summary):
+    fig.text(0.061, 0.935, title, fontsize=21, weight="bold")
+    fig.text(0.061, 0.893, summary, fontsize=11, color=FADE)
+
+
+def caption(fig, text):
+    fig.text(0.061, 0.024, text, color=FADE, fontsize=9)
+
+
+def label(ax, title, color=INK):
+    ax.set_title(title, pad=9, loc="left", fontsize=11.2, color=color)
+    ax.grid(axis="y")
+
+
+def finish(fig, dst):
+    fig.savefig(dst, dpi=144)
+    plt.close(fig)
+
+
+def unpack(code):
+    return np.asarray(json.loads(gzip.decompress(base64.b64decode(code))), dtype=float)
+
+
+def short_num(x, _):
+    if abs(x) >= 10000:
+        return f"{x / 10000:g}万"
+    return f"{x:g}"
+
+
+def chart_pair(main, other, dst):
+    m, b = main["view"], other["view"]
+    j = main["ident"]
+    a, c = unpack(m["candles"]), unpack(b["candles"])
+    require(np.array_equal(a[:, 0], c[:, 0]), "misaligned candles")
+    x = a[:, 0] + 1
+    t = j["ticks"]
+    h = main["table"]["markets"][0]
+    ref = other["table"]["markets"][0]
+    fig, axes = plt.subplots(
+        4,
+        1,
+        figsize=(13, 9.6),
+        sharex=True,
+        gridspec_kw={"height_ratios": [2.8, 1.1, 1.1, 1.0]},
+    )
+    fig.subplots_adjust(left=0.076, right=0.967, bottom=0.085, top=0.819, hspace=0.56)
+    heading(
+        fig,
+        "S5 分红中心升至十倍，股价由订单撮合形成",
+        f"种子 {j['seed']}　/　{t:,} tick　/　同一开局　　最后 5% 成交均价　十倍 {h['focus_tail']:.2f} 元　　一倍 {ref['focus_tail']:.2f} 元　　两者之比 {h['focus_tail'] / ref['focus_tail']:.2f} 倍",
+    )
+    for ax in axes:
+        ax.axvspan(0.95 * t, t, color=FINISH, zorder=-1)
+        for cutoff in [0.1, 0.9]:
+            ax.axvline(t * cutoff, color="#879da0", lw=0.8, ls=(0, (4, 3)))
+        ax.set_xlim(0, t)
+        ax.yaxis.set_major_locator(MaxNLocator(5 if ax == axes[0] else 3))
+        ax.set_xticks(np.linspace(0, t, 11))
+        ax.xaxis.set_major_formatter(FuncFormatter(short_num))
+
+    def actual(z):
+        return np.where(z > 0, z / 100, np.nan)
+
+    def price(rows, color, name):
+        # Display the full range of real trades in each 250-tick band.
+        n = 250 // m["width"]
+        if len(x) % n == 0:
+            l = np.nanmin(actual(rows[:, 3]).reshape(-1, n), axis=1)
+            u = np.nanmax(actual(rows[:, 4]).reshape(-1, n), axis=1)
+            axes[0].fill_between(
+                x[n - 1 :: n], l, u, color=color, alpha=0.17, linewidth=0
+            )
+        axes[0].plot(x, actual(rows[:, 2]), lw=0.72, color=color, label=name)
+
+    price(c, BLUE, "1 倍组 S5")
+    price(a, TEAL, "10 倍组 S5")
+    axes[0].plot(x, actual(a[:, 11]), lw=0.93, color=GOLD, label="10 倍组其他四股均价")
+    label(axes[0], "成交价　元")
+    axes[0].legend(loc="lower right", bbox_to_anchor=(1, 1.0), ncol=3, borderaxespad=0)
+    label(axes[1], "分红中心　千分之一分 / 股 / 期")
+    axes[1].plot(x, c[:, 7], color=BLUE, lw=1.45)
+    axes[1].plot(x, a[:, 7], color=TEAL, lw=1.4)
+    axes[1].axhline(0, color=FADE, lw=0.6)
+    axes[1].set_yticks([0, 100, 200, 250])
+    label(axes[2], "相对历史最高收盘价的回撤　%")
+    label(axes[3], "纯交易普通户持有的 S5　占总股本 %")
+    for raw, color in [(c, BLUE), (a, TEAL)]:
+        closes = raw[:, 2].copy()
+        peak = np.maximum.accumulate(np.maximum(m["begin"], closes))
+        dd = np.where(closes > 0, 100 * (closes / peak - 1), np.nan)
+        axes[2].plot(x, dd, lw=0.78, color=color)
+        axes[3].plot(x, 100 * raw[:, 9] / m["supply"], lw=1.1, color=color)
+    caption(
+        fig,
+        "横轴为已完成的个人 tick 数。折线采用每 5 tick 最后成交，价格带覆盖 250 tick 内成交高低。两条虚线标出抬升开始和结束，浅绿色标出中心固定的最后 5%。",
+    )
+    finish(fig, dst)
+
+
+def shock(folder, dst):
+    points = list(rows(folder / "points.csv"))
+    fig, axes = plt.subplots(
+        3, 1, figsize=(12.8, 8.6), gridspec_kw={"height_ratios": [2.2, 1.0, 1.2]}
+    )
+    fig.subplots_adjust(left=0.083, right=0.965, bottom=0.104, top=0.819, hspace=0.63)
+    heading(
+        fig,
+        "S5 急跌与反弹　同一开局的订单对照",
+        "种子 556204　/　两类报价户都调整　/　限制时段以外按各自新形成的行情继续交易",
+    )
+    for ax in axes[:2]:
+        ax.axvspan(5345, 5374, color="#f9e8e2", zorder=-1)
+        ax.axvspan(5375, 5424, color=FINISH, zorder=-1)
+        ax.set_xlim(5250, 5510)
+        ax.set_xticks([5250, 5290, 5345, 5375, 5425, 5470, 5510])
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: str(round(x))))
+    cases = [
+        ("replay", "原始", INK),
+        ("keep", "缓撤买单", BLUE),
+        ("join", "不压卖价", GOLD),
+        ("risk-sells", "防御状态暂停卖出", TEAL),
+        ("post", "普通卖单不打买一", VIOLET),
+    ]
+    for key, name, color in reversed(cases):
+        active = [p for p in points if p["arm"] == key]
+        axes[0].plot(
+            [p["tick"] for p in active],
+            [p["last"] / 100 for p in active],
+            color=color,
+            lw=2 if key == "replay" else 1.35,
+            label=name,
+        )
+    label(axes[0], "每 tick 末最新成交　元")
+    axes[0].legend(
+        loc="lower right",
+        bbox_to_anchor=(1, 1.01),
+        ncol=5,
+        borderaxespad=0,
+        columnspacing=1,
+    )
+    raw = [p for p in points if p["arm"] == "replay"]
+    x = [p["tick"] for p in raw]
+    label(axes[1], "原始盘口　距离各侧最优价五分以内的股数")
+    for col, name, color in [("bid_5c", "买盘", TEAL), ("ask_5c", "卖盘", RED)]:
+        axes[1].plot(x, [p[col] for p in raw], color=color, lw=1.2, label=name)
+    axes[1].legend(loc="lower right", bbox_to_anchor=(1, 1), ncol=2, borderaxespad=0)
+    labels = {
+        "carry": "收息",
+        "rotation": "轮动",
+        "discount": "折价",
+        "shield": "防守",
+        "trend": "趋势",
+        "fade": "逆势",
+        "spread": "单边价差",
+        "flow": "订单流",
+        "maker": "双边做市",
+    }
+    flows = [
+        r
+        for r in rows(folder / "flows.csv")
+        if r["arm"] == "replay" and r["group"] in labels
+    ]
+    xs = np.arange(len(labels))
+    for k, (stage, stage_name, color) in enumerate(
+        [("fall", "急跌", GOLD), ("recovery", "反弹", TEAL)]
+    ):
+        y = [
+            next(r["net"] for r in flows if r["stage"] == stage and r["group"] == group)
+            for group in labels
+        ]
+        axes[2].bar(xs + (k - 0.5) * 0.36, y, width=0.35, color=color, label=stage_name)
+    axes[2].axhline(0, lw=0.7, color=FADE)
+    axes[2].set_xticks(xs, labels.values())
+    label(axes[2], "原始路径中各类普通户的净买入　股")
+    axes[2].legend(loc="lower right", bbox_to_anchor=(1, 1), ncol=2, borderaxespad=0)
+    caption(
+        fig,
+        "橙色区域为急跌期 5,345–5,374，绿色区域为反弹期 5,375–5,424。限制只作用于 S5。防守户是一类策略，防御状态覆盖触发回撤风控的多类账户。",
+    )
+    finish(fig, dst)
+
+
+def comparison(pairs, dst):
+    pairs = sorted(
+        (p for p in pairs if p["policy"] == "baseline"),
+        key=lambda r: (r["ticks"], r["seed"]),
+    )
+    require(pairs, "no paired markets")
+    names = [f"{p['ticks'] // 10000}万  ·  {p['seed']}" for p in pairs]
+    fig, axes = plt.subplots(
+        1, 3, figsize=(13.3, max(5.7, min(10.2, 3.1 + len(names) * 0.47))), sharey=True
+    )
+    fig.subplots_adjust(left=0.159, right=0.961, bottom=0.16, top=0.771, wspace=0.18)
+    heading(
+        fig,
+        "分红相同倍数下，各组股价走了多远",
+        f"{len(names)} 组独立开局　/　每行同一种子　/　末段取最后 5% 的成交量加权均价　/　原机制",
+    )
+    for k, (before, after, title, unit) in enumerate(
+        [
+            ("base_tail", "growth_tail", "S5 末段成交均价", "元"),
+            ("other_ratio", "tail_ratio", "十倍组 ÷ 一倍组", "倍"),
+            ("base_dd_pct", "growth_dd_pct", "最大收盘回撤", "%"),
+        ]
+    ):
+        ax = axes[k]
+        x1 = np.array([r[before] for r in pairs])
+        x2 = np.array([r[after] for r in pairs])
+        y = np.arange(len(pairs))[::-1]
+        ax.set_yticks(y, names)
+        ax.hlines(y, np.minimum(x1, x2), np.maximum(x1, x2), lw=2, color=LINE)
+        ax.scatter(
+            x1,
+            y,
+            color=GOLD if k == 1 else BLUE,
+            s=35,
+            zorder=3,
+            label="其他四股" if k == 1 else "一倍组",
+        )
+        ax.scatter(
+            x2, y, color=TEAL, s=38, zorder=4, label="S5" if k == 1 else "十倍组"
+        )
+        pad = 0.015 * max(x1.max(), x2.max())
+        for a, b in zip(x2, y):
+            ax.text(
+                a + pad,
+                b + 0.07,
+                f"{a:.2f}" if k == 1 else f"{a:.1f}",
+                fontsize=8.3,
+                color=TEAL,
+                va="bottom",
+            )
+        ax.set_xlim(0, max(x1.max(), x2.max()) * 1.21)
+        ax.set_ylim(-0.73, len(pairs) - 0.28)
+        ax.set_title(title + "　" + unit, fontsize=11, pad=27, weight="bold")
+        ax.grid(axis="x")
+        ax.legend(
+            loc="lower center",
+            bbox_to_anchor=(0.5, 0.994),
+            ncol=2,
+            fontsize=9,
+            borderaxespad=0,
+        )
+        ax.xaxis.set_major_locator(MaxNLocator(5))
+    caption(
+        fig,
+        "中图的其他四股取各自末段均价的算术平均，再比较两个分红组。右图按每 5 tick 收盘价计算。标签标出绿色点的数值。",
+    )
+    finish(fig, dst)
+
+
+def finances(records, dst):
+    # All eligible runs are equally weighted by seed. Require the same seeds
+    # in all arms, distinguishing the opening mandate from actual strategies.
+    fig, axes = plt.subplots(2, 2, figsize=(13, 8.9))
+    fig.subplots_adjust(
+        left=0.081, right=0.956, bottom=0.123, top=0.814, hspace=0.56, wspace=0.24
+    )
+    seeds = sorted({r["ident"]["seed"] for r in records})
+    ticks = records[0]["ident"]["ticks"]
+    heading(
+        fig,
+        "策略更替、交易费用与新增本金",
+        f"{ticks:,} tick　/　{len(seeds)} 个相同种子配对　/　每个种子等权　/　上排看在岗人数，下排看开局账户与全市场现金",
+    )
+    for ax, (name, tag) in zip(
+        axes[0], [("lottery", "随机补位"), ("merit", "择优补位")], strict=True
+    ):
+        trials = [
+            r
+            for r in records
+            if r["ident"]["policy"] == name and r["ident"]["multiple"] == 10
+        ]
+        trace = np.stack([unpack(r["view"]["balances"]) for r in trials]).mean(axis=0)
+        x = trace[:, 0] + 1
+        for k, role, color in [
+            (5, "趋势", TEAL),
+            (6, "逆势", BLUE),
+            (7, "价差", GOLD),
+            (8, "订单流", VIOLET),
+            (9, "做市", RED),
+        ]:
+            ax.plot(x, trace[:, k], label=role, color=color, lw=1.85)
+        ax.set_xlim(0, ticks)
+        ax.set_ylim(bottom=0)
+        ax.xaxis.set_major_formatter(FuncFormatter(short_num))
+        ax.xaxis.set_major_locator(MaxNLocator(6))
+        label(ax, tag + "　纯交易户在岗人数 · 十倍组")
+    for ax in axes[0]:
+        ax.set_ylim(0, max(q.get_ylim()[1] for q in axes[0]))
+    axes[0, 0].legend(loc="upper center", bbox_to_anchor=(1.12, -0.144), ncol=5)
+
+    def average(policy, m, key, group=None):
+        def val(r):
+            return (
+                next(a for a in r["table"]["mandates"] if a["group"] == group)[key]
+                if group
+                else r["table"]["markets"][0][key]
+            )
+
+        return sum(
+            val(r)
+            for r in records
+            if r["ident"]["policy"] == policy and r["ident"]["multiple"] == m
+        ) / len(seeds)
+
+    ax = axes[1, 0]
+    index = np.arange(4)
+    configs = [("baseline", 1), ("rebate", 1), ("baseline", 10), ("rebate", 10)]
+    for k, (metric, text, color) in enumerate(
+        [
+            ("trading_gross", "毛利", TEAL),
+            ("net_cost", "净费用", GOLD),
+            ("excess", "原仓超额", BLUE),
+        ]
+    ):
+        vals = [average(arm, m, metric, "maker") for arm, m in configs]
+        ax.bar(index + (k - 1) * 0.24, vals, label=text, width=0.23, color=color)
+    label(ax, "开局做市账户　元 / 户")
+    ax.set_xticks(index, ["一倍", "一倍返费", "十倍", "十倍返费"])
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.132), ncol=3)
+    ax.axhline(0, lw=0.9, color=FADE)
+    ax = axes[1, 1]
+    policies = [
+        ("baseline", "原机制"),
+        ("funded", "带资"),
+        ("harvest", "提取"),
+        ("combined", "择优等三项"),
+    ]
+    for k, (name, tag, color) in enumerate(
+        [
+            ("dividends", "分红", TEAL),
+            ("net_cash_from_outside", "净注资", VIOLET),
+            ("fees", "总费用", GOLD),
+        ]
+    ):
+        ax.bar(
+            index + (k - 1) * 0.24,
+            [average(p, 10, name) / 1e8 for p, _ in policies],
+            label=tag,
+            width=0.23,
+            color=color,
+        )
+    ax.set_xticks(index, [n for _, n in policies])
+    ax.axhline(0, lw=0.9, color=FADE)
+    label(ax, "十倍组累计收付　亿元")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.132), ncol=3)
+    caption(
+        fig,
+        "返费为累计手续费返还 50%。净注资为补位带来的资金减已取走的分红。择优等三项是择优补位、新人带资和分红提取。",
+    )
+    finish(fig, dst)
+
+
+def generate(cache, book, out):
+    setup()
+    out.mkdir(parents=True, exist_ok=True)
+    items = [read(f) for f in cache.glob("*.json")]
+    trials = {
+        (
+            r["ident"]["ticks"],
+            r["ident"]["seed"],
+            r["ident"]["policy"],
+            r["ident"]["multiple"],
+        ): r
+        for r in items
+    }
+    pairs = list(rows(out / "matched.csv"))
+    comparison(pairs, out / "paired.png")
+    shock(book, out / "shock.png")
+    for t in sorted({x[0] for x in trials}):
+        seeds = sorted({s for n, s, p, m in trials if t == n and p == "baseline"})
+        if seeds:
+            seed = seeds[0]
+            chart_pair(
+                trials[t, seed, "baseline", 10],
+                trials[t, seed, "baseline", 1],
+                out / f"path-{t}.png",
+            )
+        arms = [
+            "baseline",
+            "rebate",
+            "lottery",
+            "merit",
+            "funded",
+            "harvest",
+            "combined",
+        ]
+        shared = [
+            s
+            for s in seeds
+            if all((t, s, p, m) in trials for p in arms for m in (1, 10))
+        ]
+        if shared:
+            finances(
+                [trials[t, s, p, m] for s in shared for p in arms for m in (1, 10)],
+                out / f"funds-{t}.png",
+            )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for arg in ("cache", "book", "out"):
+        parser.add_argument("--" + arg, type=Path, required=True)
+    args = parser.parse_args()
+    generate(args.cache, args.book, args.out)

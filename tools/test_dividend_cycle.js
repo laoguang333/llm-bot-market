@@ -1,0 +1,261 @@
+"use strict";
+// Decode all local data, independently rebuild trades and exercise the real
+// ECharts renderer plus the UI's switches without a browser or a network.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const ec = require("./debugger/vendor/echarts-5.6.0.min.js");
+const app = require("../docs/dividend-lab/cycle.js");
+const view = path.resolve(__dirname, "../docs/dividend-lab");
+const file = process.argv[2] || path.join(view, "cycle", "data.js");
+const read = (f) => fs.readFileSync(f, "utf8").replaceAll("\r\n", "\n");
+const js = read(file).trim();
+assert.ok(js.startsWith("window.cycleStudy="));
+const data = JSON.parse(js.slice("window.cycleStudy=".length, -1));
+const { markets, book, pairs } = data;
+const html = read(path.join(view, "cycle.html"));
+
+function verifyPortable(portable) {
+  assert.doesNotMatch(portable, /<script\s+src=|<link\s+rel="stylesheet"/i);
+  const resources = Array.from(portable.matchAll(/<script>([\s\S]*?)<\/script>/gi), (m) => m[1]);
+  assert.equal(resources.length, 3);
+  const escape = (s) => s.replaceAll("</script>", "<\\/script>");
+  assert.ok(
+    resources[0] === escape(read(path.join(view, "../../tools/debugger/vendor/echarts-5.6.0.min.js"))),
+  );
+  assert.ok(resources[1] === escape(js));
+  assert.ok(resources[2] === escape(read(path.join(view, "cycle.js"))));
+  assert.ok(portable.includes("<style>" + read(path.join(view, "cycle.css")) + "</style>"));
+}
+
+async function evidence() {
+  assert.equal(markets.length, 2 * pairs.length);
+  for (const m of markets) {
+    const raw = await app.inflate(m.candles),
+      b = await app.inflate(m.balances);
+    assert.equal(raw.length, Math.ceil(m.ticks / m.width));
+    assert.equal(b[b.length - 1][0], m.ticks - 1);
+    assert.equal(raw.at(-1)[7], m.multiple * 25);
+    assert.equal(Math.max(...raw.slice(-5).map((r) => r[0])), m.ticks - 1);
+    assert.equal(
+      raw.reduce((sum, r) => sum + r[5], 0),
+      m.stock.volume,
+    );
+    assert.equal(
+      raw.reduce((sum, r) => sum + r[10], 0),
+      m.stock.trades,
+    );
+    assert.ok(raw.flatMap((r) => [r[9]]).every((q) => q >= 0 && q <= m.supply));
+    const tail = raw.filter((r, i) => i * m.width >= m.ticks * 0.95);
+    if (tail.length && (m.ticks * 0.95) % m.width === 0 && m.market.focus_tail) {
+      const price = tail.reduce((t, r) => t + r[6], 0) / tail.reduce((t, r) => t + r[5], 0) / 100;
+      assert.ok(Math.abs(price - m.market.focus_tail) < 1e-8);
+    }
+    for (const width of [50, 500, 1000, 5000]) {
+      if (width < m.width) continue;
+      const bars = app.aggregate(raw, m.width, width);
+      assert.equal(bars.length, Math.ceil(m.ticks / width));
+      for (let i = 0; i < bars.length; i++) {
+        const n = width / m.width;
+        const part = raw.slice(i * n, (i + 1) * n);
+        const trades = part.filter((r) => r[10]);
+        const row = bars[i];
+        assert.equal(row[0], Math.min((i + 1) * width, m.ticks) - 1);
+        assert.equal(row[7], part.at(-1)[7]);
+        assert.equal(row[9], part.at(-1)[9]);
+        for (const k of [5, 6, 10, 12, 13, 14, 15])
+          assert.equal(
+            row[k],
+            part.reduce((sum, r) => sum + r[k], 0),
+          );
+        assert.equal(row[1], trades[0]?.[1] || 0);
+        assert.equal(row[2], trades.at(-1)?.[2] || 0);
+        assert.equal(row[3], trades.length ? Math.min(...trades.map((r) => r[3])) : 0);
+        assert.equal(row[4], trades.length ? Math.max(...trades.map((r) => r[4])) : 0);
+      }
+    }
+  }
+  for (const pair of pairs) {
+    const [a, b] = app.selectPair(markets, pair.ticks, pair.seed, pair.policy, 10);
+    assert.equal(b.multiple, 1);
+    assert.equal(a.width, b.width);
+    assert.ok(Math.abs(a.market.focus_tail / b.market.focus_tail - pair.tail_ratio) < 1e-8);
+    const first = await app.inflate(a.candles),
+      second = await app.inflate(b.candles);
+    for (let i = 0; i < first.length && first[i][0] < a.ticks / 10; i++)
+      assert.deepEqual(first[i], second[i]);
+  }
+  for (const c of book.cases) {
+    const points = await app.inflate(book.points[c.arm]);
+    assert.equal(points.length, 375);
+    assert.equal(points[174][1], c.at_5374);
+    assert.equal(points.at(-1)[1], c.at_5574);
+    assert.ok(app.filters[c.arm]);
+  }
+  const dry = [4, 0, 0, 0, 0, 0, 0, 25, 21, 90, 0, 0, 0, 0, 0, 0];
+  const wet = [9, 100, 95, 90, 102, 7, 665, 27, 19, 95, 1, 50, -5, 0, 0, 0];
+  assert.deepEqual(app.aggregate([dry, wet], 5, 10)[0], [...wet.slice(0, 8), 20, ...wet.slice(9)]);
+  assert.deepEqual(
+    app.aggregate([dry, dry.map((x, k) => (k === 0 ? 9 : x))], 5, 10)[0].slice(1, 7),
+    [0, 0, 0, 0, 0, 0],
+  );
+  console.log("Verified all OHLC, volume, matched prefixes, terminal centers and book interventions.");
+}
+
+function render(v, width, save) {
+  const mock = global.document;
+  delete global.document;
+  const chart = ec.init(null, null, { renderer: "svg", ssr: true, width, height: 545 });
+  try {
+    const config = app.option(v, width < 650);
+    assert.equal(config.grid.length, 3);
+    chart.setOption(config);
+    const svg = chart.renderToSVGString();
+    assert.doesNotMatch(svg, /font-family:"/);
+    assert.ok(svg.includes("<path") && svg.includes("<text") && !/NaN|Infinity|undefined/.test(svg));
+    if (save) fs.writeFileSync(save, svg);
+  } finally {
+    chart.dispose();
+    global.document = mock;
+  }
+}
+class El {
+  constructor(data = {}) {
+    this.dataset = data;
+    this.value = "";
+    this.checked = false;
+    this.listeners = {};
+    this.hidden = false;
+    this.clientWidth = 1100;
+    this.textContent = "";
+    this.innerHTML = "";
+    this.attrs = {};
+  }
+  setAttribute(k, v) {
+    this.attrs[k] = v;
+  }
+  addEventListener(k, cb) {
+    this.listeners[k] = cb;
+  }
+}
+async function controls() {
+  const nodes = {};
+  for (const m of html.matchAll(/\bid="([^"]+)"/g)) nodes[m[1]] = new El();
+  const pages = Array.from(html.matchAll(/data-page="([^"]+)"/g), (m) => new El({ page: m[1] }));
+  const ranges = Array.from(html.matchAll(/data-range="([^"]+)"/g), (m) => new El({ range: m[1] }));
+  let resize;
+  global.ResizeObserver = class {
+    constructor(cb) {
+      resize = cb;
+    }
+    observe() {}
+  };
+  global.document = {
+    body: new El(),
+    getElementById: (id) => nodes[id],
+    querySelector: () => new El(),
+    querySelectorAll: (key) => (key === "[data-page]" ? pages : ranges),
+  };
+  nodes.metric.value = "volume";
+  nodes.arm.value = "10";
+  nodes.population.value = "public";
+  const handlers = {};
+  let config;
+  const fake = {
+    init: () => ({
+      on: (name, fn) => {
+        handlers[name] = fn;
+      },
+      resize() {},
+      dispatchAction: (e) => handlers.datazoom(e),
+      setOption: (o) => {
+        config = o;
+      },
+    }),
+  };
+  const machine = app.mount(data, fake);
+  await machine.ready;
+  const check = () => {
+    assert.ok(nodes.problem.hidden, nodes.problem.textContent);
+    for (const id of ["numbers", "readout", "legend", "tableA", "tableB"]) {
+      assert.ok(nodes[id].innerHTML.length > 10, id);
+      assert.doesNotMatch(nodes[id].innerHTML, /NaN|undefined|Infinity/);
+    }
+    if (!nodes.comparison.hidden) {
+      assert.ok(nodes.tableC.innerHTML.includes("S5 价格比"));
+      assert.doesNotMatch(nodes.tableC.innerHTML, /NaN|undefined|Infinity/);
+    }
+    assert.ok(config.series.length >= 3);
+    return machine.state();
+  };
+  const select = async (id, val) => {
+    nodes[id].value = String(val);
+    await nodes[id].listeners.change();
+    return check();
+  };
+  let v = check();
+  const svg = process.argv[4];
+  const pathFor = (page) => (svg ? path.join(svg, page + ".svg") : undefined);
+  if (svg) fs.mkdirSync(svg, { recursive: true });
+  render(v, 1220, pathFor("price"));
+  render(v, 400, pathFor("small"));
+  assert.equal(v.page, "price");
+  handlers.updateAxisPointer({ axesInfo: [{ axisDim: "x", value: 0 }] });
+  assert.ok(nodes.readout.innerHTML.includes("涨跌"));
+  handlers.datazoom({ batch: [{ start: 10, end: 15 }] });
+  const span = machine.state().zoom.slice();
+  v = await select("width", 250);
+  assert.deepEqual(v.zoom, span);
+  for (const k of ["public", "quotes", "private_net", "volume"]) {
+    v = await select("metric", k);
+    assert.equal(v.metric, k);
+  }
+  nodes.others.checked = true;
+  await nodes.others.listeners.change();
+  assert.ok(config.series.some((s) => s.name === "其他四股均价"));
+  for (const k of ["draw", "tail", "start", "all"]) {
+    ranges.find((e) => e.dataset.range === k).listeners.click();
+    assert.ok(machine.state().zoom[0] <= machine.state().zoom[1]);
+  }
+  v = await select("arm", "1");
+  assert.equal(v.b.multiple, 10);
+  for (const p of [pairs.at(-1), pairs[0]]) {
+    await select("ticks", p.ticks);
+    await select("seed", p.seed);
+    v = await select("policy", p.policy);
+    assert.equal(v.a.seed, p.seed);
+    assert.equal(v.a.policy, p.policy);
+  }
+  const page = async (name) => {
+    pages.find((e) => e.dataset.page === name).listeners.click();
+    for (let i = 0; i < 1000 && machine.state().page !== name && nodes.problem.hidden; i++)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(check().page, name);
+  };
+  await page("funds");
+  v = await select("population", "private");
+  assert.deepEqual(v.visible, app.roles.slice(0, 4));
+  assert.equal(config.yAxis[1].axisLabel.formatter(10000), "10,000");
+  render(v, 1210, pathFor("funds"));
+  await page("shock");
+  await select("filter", "keep");
+  v = await select("stage", "recovery");
+  assert.equal(v.stage.start, 5375);
+  render(v, 1210, pathFor("shock"));
+  nodes.plot.clientWidth = 375;
+  resize();
+  assert.ok(config.grid[0].left < 60);
+  await page("price");
+  check();
+  console.log(
+    "Switched seed, policy, period, metric, zoom and all three pages. Real ECharts SVG output verified.",
+  );
+}
+(async () => {
+  if (process.argv[3]) verifyPortable(read(process.argv[3]));
+  await evidence();
+  await controls();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

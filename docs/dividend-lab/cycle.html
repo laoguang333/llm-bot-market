@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>十倍分红与股价 · 五股市场长局</title>
+    <link rel="stylesheet" href="cycle.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="wordmark"><span></span>私人分红股票研究　/　五股市场</div>
+        <div class="small" id="scope"></div>
+      </header>
+      <section class="intro">
+        <div>
+          <h1>当 S5 的分红中心升到十倍</h1>
+          <p id="subtitle">同一开局，两次独立交易。价格由实际成交形成。</p>
+        </div>
+        <nav aria-label="研究视图">
+          <button type="button" data-page="price" aria-pressed="true">行情对照</button>
+          <button type="button" data-page="funds" aria-pressed="false">资金与策略</button>
+          <button type="button" data-page="shock" aria-pressed="false">急跌复盘</button>
+        </nav>
+      </section>
+      <noscript>请启用 JavaScript 查看离线实验。</noscript>
+      <div hidden role="alert" id="problem"></div>
+      <div class="controls" id="marketFilters">
+        <label>局长<select id="ticks"></select></label>
+        <label>种子<select id="seed"></select></label>
+        <label>机制<select id="policy"></select></label>
+        <label
+          >主图<select id="arm">
+            <option value="10">10 倍</option>
+            <option value="1">1 倍</option>
+          </select></label
+        >
+        <label class="priceOnly">每根 K 线<select id="width"></select></label>
+        <label class="priceOnly"
+          >下栏<select id="metric">
+            <option value="volume">成交股数</option>
+            <option value="public">纯交易户持股比例</option>
+            <option value="private_net">分红户净买入</option>
+            <option value="quotes">价差与做市净买入</option>
+          </select></label
+        >
+        <label class="priceOnly inline"><input type="checkbox" id="others" />其他四股均价</label>
+        <label class="fundOnly"
+          >策略组<select id="population">
+            <option value="public">纯交易户</option>
+            <option value="private">分红户</option>
+          </select></label
+        >
+      </div>
+      <div class="controls" id="shockFilters" hidden>
+        <label>局部对照<select id="filter"></select></label>
+        <label>阶段<select id="stage"></select></label>
+        <span class="small">种子 556204　·　S5　·　6,000 tick　·　两类报价户都调价</span>
+      </div>
+      <section id="numbers" class="numbers" aria-label="本局核心统计"></section>
+      <section class="panel">
+        <div class="bar">
+          <div id="legend"></div>
+          <div class="quick">
+            <button type="button" data-range="all">全局</button>
+            <button type="button" class="priceOnly" data-range="start">起点附近</button>
+            <button type="button" class="priceOnly" data-range="draw">最大回撤</button>
+            <button type="button" class="priceOnly" data-range="tail">中心稳定期</button>
+            <button type="button" class="shockOnly" data-range="collapse">急跌段</button>
+          </div>
+        </div>
+        <div id="readout" aria-live="off"></div>
+        <div id="plot" role="img" aria-label="可缩放的行情、分红和交易数据"></div>
+        <p id="chartNote"></p>
+      </section>
+      <section class="panel tablePanel">
+        <div class="bar">
+          <h2 id="titleA"></h2>
+          <p id="unitA"></p>
+        </div>
+        <div class="scroll"><table id="tableA"></table></div>
+        <p id="noteA"></p>
+      </section>
+      <section class="panel tablePanel">
+        <div class="bar">
+          <h2 id="titleB"></h2>
+          <p id="unitB"></p>
+        </div>
+        <div class="scroll"><table id="tableB"></table></div>
+        <p id="noteB"></p>
+      </section>
+      <section id="comparison" class="panel tablePanel" hidden>
+        <div class="bar">
+          <h2 id="titleC"></h2>
+          <p id="unitC"></p>
+        </div>
+        <div class="scroll"><table id="tableC"></table></div>
+        <p id="noteC"></p>
+      </section>
+      <details>
+        <summary>实验规则和读图方法</summary>
+        <p>
+          每股开局为 12 元，除普通户外另有 4 个研究席位。每对行情只改变 S5 的分红中心。S5
+          不参与配对分红。普通账户看不到图中的真实中心和未来路径。
+        </p>
+        <p>
+          起始 10% 的路径相同，之后十倍组在共同波动上逐步增加分红。90% 后停止抬升，95% 后两边的中心分别稳定在
+          250 和 25。单位是每股每期的千分之一分。1 倍组也有波动。
+        </p>
+        <p>
+          拖动图下方的时间条或滚轮缩放，移动光标读取同一时刻的价格和分红。红涨绿跌。K
+          线只采用真实成交。尾段成交均价按最后 5% 的成交股数加权。最大回撤按 5 tick
+          收盘价计算，包含开盘价。价格和账户结算标记价可能不同。
+        </p>
+        <p>
+          资金变化以元计。分红包含关联持仓奖惩。策略在原有分红资格内更换，只有正式补位时才能获得政策规定的新本金。分红提取只用未冻结现金，返费按个人累计交易费计算。没有跨账户共享的私人行情。
+        </p>
+        <p>
+          急跌页采用独立的短局。限制仅在选中的时间和交易群体中发生，除屏蔽指定下单行为外，所有人仍自行选择如何交易。期间及其后的价格差都包含其他参与者的反应。
+        </p>
+      </details>
+      <footer>五股模拟市场　·　离线数据　·　个人时钟以 tick 计　·　可直接在本地打开</footer>
+    </main>
+    <script src="../../tools/debugger/vendor/echarts-5.6.0.min.js"></script>
+    <script src="cycle/data.js"></script>
+    <script src="cycle.js"></script>
+  </body>
+</html>
