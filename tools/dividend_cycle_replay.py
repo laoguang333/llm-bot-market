@@ -314,7 +314,7 @@ def contrasts(cases):
         if "skip" in arms:
             pairs.append(("keep_vs_skip", "skip", "keep"))
         for label, control, arm in pairs:
-            for k in ("trigger_pct", "worst_pct", "after200_pct"):
+            for k in ("trigger_pct", "worst_pct", "after50_pct", "after200_pct"):
                 comparisons = [
                     (matched[s, control][k], matched[s, arm][k])
                     for s in seeds
@@ -328,6 +328,19 @@ def contrasts(cases):
                     {"cohort": split, "arm": label, "metric": k, **estimates(a, b)}
                 )
     return rows
+
+
+def first_low(events, t):
+    """The first execution of the minimum, including hits inside a tick."""
+    best = min(
+        (
+            (e["price"], e["tick"])
+            for e in events
+            if e["kind"] == "hit" and t - 29 <= e["tick"] <= t + 200
+        ),
+        default=None,
+    )
+    return best if best is not None else (None, None)
 
 
 def observations(path, checksum, case, t):
@@ -353,7 +366,12 @@ def observations(path, checksum, case, t):
         (289, "next200"),
     ]:
         require(tape[offset]["last"] == round(case[name] * 100), "event close mismatch")
-    return (cfg["first_change"] if cfg["changed"] else None), tape
+    cents, tick = first_low(book["events"], t)
+    require(
+        (cents / 100 if cents is not None else None) == case["low"],
+        "intraday low mismatch",
+    )
+    return (cfg["first_change"] if cfg["changed"] else None), tick, tape
 
 
 def summarize(batches, out, with_points=False):
@@ -392,14 +410,17 @@ def summarize(batches, out, with_points=False):
                     "center_delta": event["center_delta"],
                     "arm": arm,
                 }
+                case = summary["case"][0]
+                case["after50_pct"] = 100 * (case["next50"] / case["start"] - 1)
                 if with_points:
-                    first, tape = observations(
+                    first, low_tick, tape = observations(
                         p.parent / arm / "book.json",
                         summary["proof"]["book.json"],
                         summary["case"][0],
                         event["tick"],
                     )
-                    summary["case"][0]["first_change"] = first
+                    case["first_change"] = first
+                    case["low_tick"] = low_tick
                     points.extend(
                         {"seed": j["seed"], "arm": arm, **point} for point in tape
                     )

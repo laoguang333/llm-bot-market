@@ -17,7 +17,7 @@ from dividend_cycle_events import SLOTS, by_phase, detect
 from dividend_cycle_horizons import horizon
 from dividend_cycle_prices import drawdown
 from dividend_cycle_publish import append_book_event
-from dividend_cycle_replay import contrasts, first_event, plan, same_history
+from dividend_cycle_replay import contrasts, first_event, first_low, plan, same_history
 from dividend_cycle_report import compare
 from dividend_cycle_resources import backing, desk_balances, endowment_groups
 from dividend_selloff_inventory import reconstruct
@@ -265,6 +265,22 @@ class CycleTest(unittest.TestCase):
         with self.assertRaises((ValueError, AssertionError)):
             same_history([[1, 2, 3]], [[1, 2, 9]], 15)
 
+    def test_earliest_intraday_low_is_a_real_fill_within_the_observation_window(self):
+        events = [
+            {"tick": t, "kind": k, "price": p}
+            for t, k, p in [
+                (70, "hit", 1),
+                (71, "hit", 90),
+                (101, "cancel", 2),
+                (104, "hit", 40),
+                (105, "hit", 95),
+                (300, "hit", 40),
+                (301, "hit", 3),
+            ]
+        ]
+        self.assertEqual(first_low(events, 100), (40, 104))
+        self.assertEqual(first_low(events, 500), (None, None))
+
     def test_quote_control_distinguishes_retaining_the_bid_from_skipping_replacement(
         self,
     ):
@@ -275,6 +291,7 @@ class CycleTest(unittest.TestCase):
                 "arm": arm,
                 "trigger_pct": x,
                 "worst_pct": None,
+                "after50_pct": x,
                 "after200_pct": x,
             }
             for seed in [601001, 601002]

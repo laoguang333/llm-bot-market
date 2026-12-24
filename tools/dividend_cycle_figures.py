@@ -767,7 +767,7 @@ def maker_reserves(trials, dst):
                 plotted.append((y[-1], color))
             if row == 0:
                 ax.set_ylim(bottom=0, top=ceiling)
-                ax.legend(loc="lower left", ncol=2)
+                ax.legend(loc="upper right", ncol=2)
             if row == 1:
                 ax.axhline(100, lw=0.8, color=FADE, ls="--")
                 ax.margins(y=0.12)

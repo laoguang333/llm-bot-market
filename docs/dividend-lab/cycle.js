@@ -880,6 +880,7 @@ const Cycle = (() => {
         ["首次改变", "first_change"],
         [num(t), "trigger_cent", "price"],
         ["全段最低", "lowest_cent", "price"],
+        ...(book.cases.some((r) => r.low_tick != null) ? [["低点时刻", "low_tick"]] : []),
         ["后 50 tick 最低", "low50_cent", "price"],
         [num(t + 50), "at50_cent", "price"],
         [num(t + 200), "at200_cent", "price"],
