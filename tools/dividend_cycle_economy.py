@@ -298,6 +298,82 @@ def operator_accounts(result, path, people, log):
     return [outcome(name, stats[name]) for name in (*ROLES, "vacancy")]
 
 
+def first_assessments(ticks, hires, events):
+    """Compare the first assessment for different draws on the observed vacancies.
+
+    Only draws with completed history and a full 5,000-tick follow-up qualify.
+    Use self-normalised weights within the same dividend pool. No attempt is
+    made to predict the book, later hiring or equilibrium after a policy change.
+    """
+    # keys are (account, generation); a second review never replaces the first.
+    pending = {
+        k: v.copy()
+        for k, v in hires.items()
+        if v["cutoff"] and v["tick"] + 5000 < ticks
+    }
+    if not pending:
+        return []
+    for e in events:
+        if "assessment" not in e:
+            continue
+        v = pending.get((e["account"], e["generation"]))
+        if v is None or "done" in v:
+            continue
+        a = e["assessment"]
+        require(
+            a["from"] == v["tick"] and e["group"] == v["role"], "new hire assessment"
+        )
+        v["done"] = True
+        require(e["tick"] >= v["tick"], "early assessment")
+        if e["tick"] - v["tick"] > 5000:
+            continue
+        v["outcome"] = {
+            "score_bps": a["bps"],
+            "gain_pct": 100 * int(a["adjusted"] > a["beginning"]),
+            "exit_pct": 100 * int(e["kind"] == "exit"),
+        }
+
+    rows = []
+    for pool in ("private", "public"):
+        for part in ("all", "first_fifth", "later"):
+            eligible = [
+                v
+                for v in pending.values()
+                if v["pool"] == pool
+                and (
+                    part == "all" or (part == "first_fifth") == (v["tick"] * 5 < ticks)
+                )
+            ]
+            if not eligible:
+                continue
+            seen = [v for v in eligible if "outcome" in v]
+            row = {
+                "pool": pool,
+                "period": part,
+                "eligible": len(eligible),
+                "observed": len(seen),
+                "censored": len(eligible) - len(seen),
+            }
+            for scheme in ("lottery", "merit"):
+                weights = [v[scheme] / v["actual"] for v in seen]
+                total = sum(weights)
+                row[scheme + "_effective_n"] = (
+                    total**2 / sum(w * w for w in weights) if total else None
+                )
+                for metric in ("score_bps", "gain_pct", "exit_pct"):
+                    row[scheme + "_" + metric] = (
+                        sum(
+                            w * v["outcome"][metric]
+                            for w, v in zip(weights, seen, strict=True)
+                        )
+                        / total
+                        if total
+                        else None
+                    )
+            rows.append(row)
+    return rows
+
+
 def hiring(j, people, log):
     """Compare actual hires to an age- and ticket-matched lottery.
 
@@ -308,7 +384,8 @@ def hiring(j, people, log):
 
     mode = j["population"].get("succession", "inherit")
     if mode == "inherit":
-        return []
+        return {"hiring": [], "probation": []}
+    hires = {}
     prior = Counter(a["group"] for a in people if "policy" in a)
     history = defaultdict(lambda: [0, 0])
     actual = Counter()
@@ -328,6 +405,17 @@ def hiring(j, people, log):
         public = not people[e["account"]]["eligible"]
         cutoff, p = probabilities(prior, history, t, public, True)
         _, random = probabilities(prior, history, t, public, False)
+        key = e["account"], e["generation"]
+        require(key not in hires, "repeated entry")
+        hires[key] = {
+            "tick": t,
+            "role": name,
+            "pool": "public" if public else "private",
+            "cutoff": cutoff,
+            "merit": p[name],
+            "lottery": random[name],
+            "actual": e["draw"]["probability"],
+        }
         actual[name] += 1
         labels[e["account"]] = name
         if cutoff:
@@ -344,7 +432,7 @@ def hiring(j, people, log):
         require(actual == lottery, "lottery ticket reproduction")
     end = Counter(labels[i] for i, a in enumerate(people) if "policy" in a)
     require(sum(lottery.values()) == j["roster"]["entries"], "lost lottery draw")
-    return [
+    counts = [
         {
             "role": name,
             "initial": prior[name],
@@ -359,6 +447,10 @@ def hiring(j, people, log):
         }
         for name in ROLES
     ]
+    return {
+        "hiring": counts,
+        "probation": first_assessments(j["ticks"], hires, log["events"]),
+    }
 
 
 def financing(j, people):

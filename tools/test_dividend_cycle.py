@@ -5,7 +5,12 @@ import numpy as np
 from dividend_book_study import count_flows, phase_stats
 from dividend_cycle_check import ROLES, probabilities, verify_choice
 from dividend_cycle_dynamics import attribution, dynamics, timeline
-from dividend_cycle_economy import budget, distribution, operator_accounts
+from dividend_cycle_economy import (
+    budget,
+    distribution,
+    first_assessments,
+    operator_accounts,
+)
 from dividend_cycle_effects import estimates
 from dividend_cycle_events import detect
 from dividend_cycle_prices import drawdown
@@ -15,6 +20,60 @@ from dividend_selloff_inventory import reconstruct
 
 
 class CycleTest(unittest.TestCase):
+    def test_hire_followup_stops_at_first_review_and_counts_early_exits(self):
+        def draw(t, p):
+            return {
+                "tick": t,
+                "role": "trend",
+                "pool": "public",
+                "lottery": 0.5,
+                "merit": p,
+                "actual": 0.5,
+                "cutoff": 5000 if t >= 5064 else 0,
+            }
+
+        def result(i, t, score, kind="review"):
+            return {
+                "tick": t,
+                "account": i,
+                "generation": 1,
+                "group": "trend",
+                "kind": kind,
+                "assessment": {
+                    "from": 6000,
+                    "adjusted": 100 + score,
+                    "beginning": 100,
+                    "bps": score,
+                },
+            }
+
+        hires = {
+            (1, 1): draw(6000, 0.75),
+            (2, 1): draw(6000, 0.25),
+            (3, 1): draw(5063, 0.5),
+            (4, 1): draw(35000, 0.5),
+            (5, 1): draw(6000, 0.75),
+        }
+        events = [
+            result(2, 6310, -100, "exit"),
+            result(1, 7900, 100),
+            result(1, 9800, -200),
+            result(5, 11001, 150),
+            result(5, 15000, 170),
+        ]
+        a, early = first_assessments(40000, hires, events)
+        self.assertEqual(a["period"], "all")
+        self.assertEqual(early["period"], "first_fifth")
+        self.assertEqual((a["eligible"], a["observed"], a["censored"]), (3, 2, 1))
+        self.assertEqual(a["lottery_score_bps"], 0)
+        self.assertEqual(a["merit_score_bps"], 50)
+        self.assertEqual(a["merit_exit_pct"], 25)
+        self.assertEqual(a["merit_gain_pct"], 75)
+        self.assertAlmostEqual(a["merit_effective_n"], 1.6)
+        self.assertEqual(
+            first_assessments(40000, hires, [])[0]["merit_score_bps"], None
+        )
+
     def test_first_crash_is_chosen_by_time_and_stock_before_looking_at_recovery(self):
         ident = {
             "policy": "baseline",

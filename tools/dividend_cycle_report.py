@@ -25,7 +25,7 @@ from dividend_five_check import load_run, read, require
 from dividend_five_report import compact, csv_file, packed, proof
 from dividend_lab import digest
 
-SCHEMA = 5
+SCHEMA = 6
 TABLES = (
     "markets",
     "stocks",
@@ -39,6 +39,7 @@ TABLES = (
     "transitions",
     "selloffs",
     "hiring",
+    "probation",
 )
 
 
@@ -251,7 +252,7 @@ def extract(folder, ident, files, exe):
         row.update(counts)
     table = {
         "selloffs": crashes,
-        "hiring": hiring(j, people, log),
+        **hiring(j, people, log),
         "markets": [
             {
                 **market_summary(j, people, log, groups, stocks, focus),
