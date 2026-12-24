@@ -466,6 +466,15 @@ def batches_for_report(batches):
     return out
 
 
+def tagged_row(ident, table, row):
+    """Keep duration of the market separate from accumulated person-time."""
+    if table == "operators":
+        row = row.copy()
+        row["seat_ticks"] = row.pop("ticks")
+    require(ident.keys().isdisjoint(row), "overlapping market fields in " + table)
+    return {**ident, **row}
+
+
 def summarize(cache, out):
     require(cache.is_dir(), "missing cache")
     records = [read(f) for f in cache.glob("*.json")]
@@ -495,7 +504,11 @@ def summarize(cache, out):
     for key in TABLES:
         csv_file(
             out / (key + ".csv"),
-            [{**r["ident"], **row} for r in records for row in r["table"][key]],
+            [
+                tagged_row(r["ident"], key, row)
+                for r in records
+                for row in r["table"][key]
+            ],
         )
     checksums = [
         {k: r[k] for k in ("ident", "files", "exe", "matching")} for r in records

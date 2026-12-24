@@ -19,7 +19,7 @@ from dividend_cycle_horizons import horizon
 from dividend_cycle_prices import drawdown
 from dividend_cycle_publish import append_book_event
 from dividend_cycle_replay import contrasts, first_event, first_low, plan, same_history
-from dividend_cycle_report import compare
+from dividend_cycle_report import compare, tagged_row
 from dividend_cycle_resources import backing, desk_balances, endowment_groups
 from dividend_selloff_inventory import reconstruct
 
@@ -68,6 +68,16 @@ class CycleTest(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 append_book_event(books, roots, "a", *study(second))
+
+    def test_market_duration_and_seat_time_do_not_overwrite_each_other(self):
+        trade = {"ticks": 120000000, "role": "carry"}
+        case = {"ticks": 240000, "seed": 12}
+        tagged = tagged_row(case, "operators", trade)
+        self.assertEqual(tagged["ticks"], case["ticks"])
+        self.assertEqual(tagged["seat_ticks"], 120000000)
+        self.assertEqual(trade["ticks"], 120000000)
+        with self.assertRaises(ValueError):
+            tagged_row(case, "stocks", {"seed": 3})
 
     def test_funding_figure_uses_settled_cash_and_compares_like_windows(self):
         from copy import deepcopy
