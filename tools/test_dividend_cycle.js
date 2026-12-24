@@ -20,9 +20,7 @@ function verifyPortable(portable) {
   const resources = Array.from(portable.matchAll(/<script>([\s\S]*?)<\/script>/gi), (m) => m[1]);
   assert.equal(resources.length, 3);
   const escape = (s) => s.replaceAll("</script>", "<\\/script>");
-  assert.ok(
-    resources[0] === escape(read(path.join(view, "../../tools/debugger/vendor/echarts-5.6.0.min.js"))),
-  );
+  assert.ok(resources[0] === escape(read(path.join(view, "../../tools/debugger/vendor/echarts-5.6.0.min.js"))));
   assert.ok(resources[1] === escape(js));
   assert.ok(resources[2] === escape(read(path.join(view, "cycle.js"))));
   assert.ok(portable.includes("<style>" + read(path.join(view, "cycle.css")) + "</style>"));
@@ -37,9 +35,7 @@ async function evidence() {
     assert.equal(b[b.length - 1][0], m.ticks - 1);
     assert.equal(raw.at(-1)[7], m.multiple * 25);
     const calendar = m.growth_ticks || m.ticks;
-    assert.ok(
-      raw.filter((r) => r[0] >= Math.floor(calendar * 0.95)).every((r) => r[7] === m.multiple * 25),
-    );
+    assert.ok(raw.filter((r) => r[0] >= Math.floor(calendar * 0.95)).every((r) => r[7] === m.multiple * 25));
     assert.equal(Math.max(...raw.slice(-5).map((r) => r[0])), m.ticks - 1);
     assert.equal(
       raw.reduce((sum, r) => sum + r[5], 0),
@@ -210,7 +206,7 @@ async function controls() {
   const span = machine.state().zoom.slice();
   v = await select("width", 250);
   assert.deepEqual(v.zoom, span);
-  for (const k of ["public", "quotes", "private_net", "volume"]) {
+  for (const k of ["public", "relative", "quotes", "private_net", "volume"]) {
     v = await select("metric", k);
     assert.equal(v.metric, k);
   }
@@ -230,6 +226,38 @@ async function controls() {
     assert.equal(v.a.seed, p.seed);
     assert.equal(v.a.policy, p.policy);
   }
+  const overlayPair = pairs.find(
+    (pair) =>
+      pair.policy === "baseline" &&
+      pairs.some(
+        (other) => other.ticks === pair.ticks && other.seed === pair.seed && other.policy !== pair.policy,
+      ),
+  );
+  if (overlayPair) {
+    const other = pairs.find(
+      (r) => r.ticks === overlayPair.ticks && r.seed === overlayPair.seed && r.policy !== "baseline",
+    );
+    await select("ticks", other.ticks);
+    await select("seed", other.seed);
+    await select("policy", "baseline");
+    await select("arm", "10");
+    await select("width", 5);
+    await select("metric", "relative");
+    v = await select("overlay", other.policy);
+    assert.equal(v.b.policy, other.policy);
+    assert.equal(v.a.multiple, v.b.multiple);
+    assert.equal(v.rows.length, v.control.length);
+    assert.equal(v.rows.at(-1)[0], v.control.at(-1)[0]);
+    assert.ok(v.width >= Math.max(v.a.width, v.b.width));
+    const series = config.series.find((s) => s.name === "对照价格比");
+    const last = v.control.at(-1);
+    assert.equal(series.data.at(-1), last[2] && last[11] ? last[2] / last[11] : null);
+    assert.ok(nodes.readout.innerHTML.includes("价格比"));
+    render(v, 1200, pathFor("overlay"));
+    v = await select("policy", other.policy);
+    assert.equal(v.b.policy, v.a.policy);
+    assert.equal(v.b.multiple, 1);
+  }
   const page = async (name) => {
     pages.find((e) => e.dataset.page === name).listeners.click();
     for (let i = 0; i < 1000 && machine.state().page !== name && nodes.problem.hidden; i++)
@@ -239,9 +267,29 @@ async function controls() {
   await page("funds");
   v = await select("population", "private");
   assert.deepEqual(v.visible, app.roles.slice(0, 4));
+  if (v.a.timeline?.length) {
+    assert.equal(nodes.turnover.hidden, false);
+    assert.match(nodes.tableD.innerHTML, /本段注资/);
+    assert.doesNotMatch(nodes.tableD.innerHTML, /NaN|undefined|Infinity/);
+    const windows = v.a.timeline;
+    assert.equal(windows.length, 20);
+    assert.equal(
+      windows.reduce((s, w) => s + w.entries, 0),
+      v.a.market.entries,
+    );
+    assert.equal(
+      windows.reduce((s, w) => s + w.selloffs, 0),
+      v.a.market.events,
+    );
+    assert.equal(
+      windows.reduce((s, w) => s + w.entries * v.a.market.subscription, 0),
+      v.a.market.subscriptions,
+    );
+  }
   assert.equal(config.yAxis[1].axisLabel.formatter(10000), "10,000");
   render(v, 1210, pathFor("funds"));
   await page("shock");
+  assert.equal(nodes.turnover.hidden, true);
   await select("filter", "keep");
   v = await select("stage", "recovery");
   assert.equal(v.stage.start, 5375);

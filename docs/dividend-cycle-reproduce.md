@@ -21,7 +21,7 @@ python -B tools/dividend_cycle_publish.py --cache "$root/verified" --book docs/d
 node tools/test_dividend_cycle.js "$root/portable/data.js" "$root/portable/cycle.html" "$root/charts"
 ```
 
-`portable/cycle.html` 可独立打开。HTML、图表库和压缩行情全在本地。基础行情每 5 tick 一根，其他机制的交互视图每 50 tick 一根，均保留各自真实成交高低、股数和成交额。回撤和急跌的表格统计始终使用原始 5 tick 数据。首个价格是开局价，结算标记价和最后成交价分开记录。
+`portable/cycle.html` 可独立打开。HTML、图表库和压缩行情全在本地。基础行情每 5 tick 一根，其他机制的交互视图每 50 tick 一根，均保留各自真实成交高低、股数和成交额。可用「对照线」在同一开局下切换分红倍数，或把同倍数的另一种机制叠到主图。后一种比较只提供两组都能展示的周期。「资金与策略」按全局进度列出补位、带资、现金和急跌。回撤和急跌的表格统计始终使用原始 5 tick 数据。首个价格是开局价，结算标记价和最后成交价分开记录。
 
 ## 加长时间或换机制
 

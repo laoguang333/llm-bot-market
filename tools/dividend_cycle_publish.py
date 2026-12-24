@@ -115,6 +115,25 @@ def publish(cache, book, data_dir, out):
                 "groups": table["mandates"],
                 "operators": table["operators"],
                 "windows": table["windows"],
+                "timeline": [
+                    {
+                        k: item[k]
+                        for k in (
+                            "start",
+                            "end",
+                            "stops",
+                            "exits",
+                            "entries",
+                            "min_trading",
+                            "mean_trading",
+                            "selloffs",
+                            "focus_trades",
+                            "focus_vwap",
+                            "cash",
+                        )
+                    }
+                    for item in table.get("timeline", [])
+                ],
                 "worst": sorted(
                     [e for e in table["selloffs"] if e["stock"] == j["focus"]],
                     key=lambda e: -e["worst_pct"],

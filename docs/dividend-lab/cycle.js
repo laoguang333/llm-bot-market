@@ -325,10 +325,17 @@ const Cycle = (() => {
       data: [[{ name, xAxis: String(rows[l][0]) }, { xAxis: String(rows[r][0]) }]],
     };
   }
+  const relativeClose = (r) => (r[2] && r[11] ? r[2] / r[11] : null);
+  function comparisonName(a, b) {
+    return a.policy === b.policy
+      ? b.multiple + " 倍"
+      : (labels[b.policy] || b.policy) + " · " + b.multiple + " 倍";
+  }
   function priceOption(v, narrow) {
     const { rows, control, a, b, metric, others } = v;
     const lowNames = {
       volume: "成交量 · 股",
+      relative: "S5 收盘 / 其他四股平均收盘 · 倍",
       public: "纯交易户持股 · %",
       private_net: "分红户净买入 · 股",
       quotes: "报价户净买入 · 股",
@@ -339,22 +346,26 @@ const Cycle = (() => {
         name: a.multiple + " 倍 S5",
         xAxisIndex: 0,
         yAxisIndex: 0,
-        data: rows.map((r) =>
-          r[10] ? [r[1] / 100, r[2] / 100, r[3] / 100, r[4] / 100] : ["-", "-", "-", "-"],
-        ),
+        data: rows.map((r) => (r[10] ? [r[1] / 100, r[2] / 100, r[3] / 100, r[4] / 100] : ["-", "-", "-", "-"])),
         itemStyle: {
           color: colors.red,
           color0: colors.green,
           borderColor: colors.red,
           borderColor0: colors.green,
         },
-        markArea: band(rows, Math.floor((a.growth_ticks || a.ticks) * 0.95), a.ticks - 1, "稳定期", "rgba(16,132,106,.065)"),
+        markArea: band(
+          rows,
+          Math.floor((a.growth_ticks || a.ticks) * 0.95),
+          a.ticks - 1,
+          "稳定期",
+          "rgba(16,132,106,.065)",
+        ),
         barMaxWidth: 15,
       };
       const price = (r) => (r[2] ? r[2] / 100 : null);
       const series = [
         candles,
-        line(b.multiple + " 倍收盘", 0, control.map(price), colors.blue),
+        line(comparisonName(a, b) + "收盘", 0, control.map(price), colors.blue),
         line(
           a.multiple + " 倍中心",
           1,
@@ -362,7 +373,7 @@ const Cycle = (() => {
           colors.teal,
         ),
         line(
-          b.multiple + " 倍中心",
+          comparisonName(a, b) + "中心",
           1,
           control.map((r) => r[7]),
           colors.blue,
@@ -377,7 +388,12 @@ const Cycle = (() => {
             colors.amber,
           ),
         );
-      if (metric === "public") {
+      if (metric === "relative") {
+        series.push(
+          line(lowNames.relative, 2, rows.map(relativeClose), colors.violet),
+          line("对照价格比", 2, control.map(relativeClose), colors.blue),
+        );
+      } else if (metric === "public") {
         series.push(
           line(
             lowNames.public,
@@ -450,28 +466,23 @@ const Cycle = (() => {
   }
   function bookOption(v, narrow) {
     const { rows, control, stage } = v;
-    const option = baseOption(
-      v,
-      narrow,
-      ["S5 最新成交价 · 元", "买一附近五分 · 股", "卖一附近五分 · 股"],
-      () => {
-        const lines = [];
-        for (const [k, i] of [
-          [0, 1],
-          [1, 4],
-          [2, 5],
-        ]) {
-          const points = (arr) => arr.map((r) => (k ? r[i] : r[i] ? r[i] / 100 : null));
-          lines.push(
-            line("原始" + k, k, points(control), colors.navy, {
-              markArea: band(rows, stage.start, stage.end, "研究阶段", "rgba(185,119,35,.09)"),
-            }),
-          );
-          if (v.selected !== "replay") lines.push(line("限制后" + k, k, points(rows), colors.violet));
-        }
-        return lines;
-      },
-    );
+    const option = baseOption(v, narrow, ["S5 最新成交价 · 元", "买一附近五分 · 股", "卖一附近五分 · 股"], () => {
+      const lines = [];
+      for (const [k, i] of [
+        [0, 1],
+        [1, 4],
+        [2, 5],
+      ]) {
+        const points = (arr) => arr.map((r) => (k ? r[i] : r[i] ? r[i] / 100 : null));
+        lines.push(
+          line("原始" + k, k, points(control), colors.navy, {
+            markArea: band(rows, stage.start, stage.end, "研究阶段", "rgba(185,119,35,.09)"),
+          }),
+        );
+        if (v.selected !== "replay") lines.push(line("限制后" + k, k, points(rows), colors.violet));
+      }
+      return lines;
+    });
     option.yAxis[1].min = option.yAxis[2].min = 0;
     return option;
   }
@@ -500,6 +511,8 @@ const Cycle = (() => {
         ["对照中心", num(y[7], 2)],
         ["纯交易户持股", pct((x[9] * 100) / v.a.supply, 2)],
       );
+      if (v.metric === "relative")
+        cells.push(["价格比", fmt(relativeClose(x), "ratio")], ["对照价格比", fmt(relativeClose(y), "ratio")]);
       if (v.metric === "private_net" || v.metric === "quotes")
         cells.push(["净买入", signed(x[v.metric === "quotes" ? 15 : 12]) + " 股"]);
     } else if (v.page === "funds") {
@@ -587,24 +600,31 @@ const Cycle = (() => {
       n = b.market;
     const ratio = n.focus_tail ? m.focus_tail / n.focus_tail : null;
     cards([
-      [a.multiple + " 倍组末段均价", yuan(m.focus_tail), b.multiple + " 倍对照　" + yuan(n.focus_tail)],
+      [a.multiple + " 倍组末段均价", yuan(m.focus_tail), comparisonName(a, b) + "对照　" + yuan(n.focus_tail)],
       ["相对同种子对照", fmt(ratio, "ratio"), "其他四股均价比　" + fmt(m.other_tail / n.other_tail, "ratio")],
       ["全局最高与最低成交", yuan(s.high), "最低　" + yuan(s.low) + "　最后　" + yuan(s.last)],
       ["最大收盘回撤", pct(s.drawdown_pct, 2), num(s.peak_at) + " → " + num(s.trough_at) + " tick"],
     ]);
     legend([
       [a.multiple + " 倍 K 线", colors.red],
-      [b.multiple + " 倍收盘与中心", colors.blue],
+      [comparisonName(a, b) + "收盘与中心", colors.blue],
       [a.multiple + " 倍中心", colors.teal],
       ...(v.others ? [["其他四股", colors.amber]] : []),
+      ...(["public", "relative"].includes(v.metric)
+        ? [
+            ["下栏主图", colors.violet],
+            ["下栏对照", colors.blue],
+          ]
+        : []),
     ]);
     $("chartNote").textContent =
       "每根 " +
       num(v.width) +
-      " tick。浅绿区域是分红中心稳定期，末段均价始终取全局最后 5%。分红线取每根末期的真实中心。无成交处留空。";
-    const list = all
-      .filter((x) => x.ticks === a.ticks && x.policy === a.policy)
-      .sort((x, y) => x.seed - y.seed);
+      " tick。浅绿区域是主图分红中心稳定期，末段均价始终取全局最后 5%。分红线取每根末期的真实中心。无成交处留空。" +
+      (v.metric === "relative"
+        ? "下栏用各根 S5 收盘除以该时段内其余四股最后一次同时有成交的 5 tick 收盘均价。"
+        : "");
+    const list = all.filter((x) => x.ticks === a.ticks && x.policy === a.policy).sort((x, y) => x.seed - y.seed);
     table(
       "A",
       "同机制下的配对结果",
@@ -678,17 +698,13 @@ const Cycle = (() => {
     );
   }
 
-  function fundsPanel(v) {
+  function fundsPanel(v, pick) {
     const { a } = v,
       m = a.market;
     const w = (z) => num(z / 1e4, 1) + " 万元";
     cards([
       ["全市场期末现金", w(m.closing_cash), "开局　" + w(m.opening_cash)],
-      [
-        "注资减取走",
-        w(m.net_cash_from_outside),
-        "新人 " + w(m.subscriptions) + "　取走 " + w(m.distributions),
-      ],
+      ["注资减取走", w(m.net_cash_from_outside), "新人 " + w(m.subscriptions) + "　取走 " + w(m.distributions)],
       ["普通户净值前 10% 占比", pct(m.wealth_top10_pct), "现金前 10% 占比　" + pct(m.cash_top10_pct)],
       ["实际换策略人次", num(m.switches), "补位 " + num(m.entries) + "　最低在岗 " + num(m.min_trading)],
     ]);
@@ -702,6 +718,30 @@ const Cycle = (() => {
     ]);
     $("chartNote").textContent =
       "上图按实际在岗策略计数。中、下图按普通户的个人时钟汇总，可能仍有在途成交。上方现金卡片使用全市场最终结算，包含四个研究席位。";
+    $("turnover").hidden = !a.timeline?.length;
+    if (a.timeline?.length) {
+      table(
+        "D",
+        "新人和资金在什么时候进入",
+        "每段占全局 5%，注资按实际补位计入，金额为万元",
+        [
+          ["末期", "end"],
+          ["停手", "stops"],
+          ["离场", "exits"],
+          ["补位", "entries"],
+          ["本段注资", (r) => (r.entries * m.subscription) / 1e4, "float"],
+          ["最低在岗", "min_trading"],
+          ["平均在岗", "mean_trading", "float"],
+          ["急跌", "selloffs"],
+          ["S5 成交笔数", "focus_trades"],
+          ["S5 均价", "focus_vwap", "yuan"],
+          ["普通户现金", (r) => (r.cash == null ? null : r.cash / 1e4), "float"],
+        ],
+        a.timeline,
+        "选择末期可放大该区间。停手、离场和补位分别计时。急跌统计五股。资金取本段末次个人时钟快照，可能包含在途成交。",
+        (r) => pick("window", r),
+      );
+    }
     const data = a.groups.filter((g) => !["chart", "oracle"].includes(g.group));
     table(
       "A",
@@ -903,6 +943,7 @@ const Cycle = (() => {
       document.body.dataset.page = page;
       $("comparison").hidden = page === "shock";
       $("marketFilters").hidden = page === "shock";
+      $("turnover").hidden = true;
       $("shockFilters").hidden = page !== "shock";
       for (const btn of document.querySelectorAll("[data-page]"))
         btn.setAttribute("aria-pressed", String(btn.dataset.page === page));
@@ -912,9 +953,7 @@ const Cycle = (() => {
         document.querySelector("h1").textContent = "S5 急跌时，买盘去了哪里";
         $("subtitle").textContent = "重放同一开局，分别限制撤单、压价、主动卖出和反弹期买入。";
         const key = $("filter").value;
-        const [rows, control] = await Promise.all(
-          [key, "replay"].map((k) => load("book" + k, book.points[k])),
-        );
+        const [rows, control] = await Promise.all([key, "replay"].map((k) => load("book" + k, book.points[k])));
         if (rev !== token) return;
         const stage = book.stages.find((s) => s.stage === $("stage").value);
         v = { page, rows, control, selected: key, stage };
@@ -930,7 +969,15 @@ const Cycle = (() => {
           .sort((a, b) => Object.keys(labels).indexOf(a) - Object.keys(labels).indexOf(b));
         const policy = choices("policy", policies, (x) => labels[x] || x);
         const multiple = +$("arm").value;
-        const [a, b] = selectPair(markets, ticks, seed, policy, multiple);
+        const [a, paired] = selectPair(markets, ticks, seed, policy, multiple);
+        $("compareControl").hidden = policies.length < 2;
+        const overlay = choices("overlay", ["matched", ...policies.filter((key) => key !== policy)], (key) =>
+          key === "matched" ? "同机制 · " + paired.multiple + " 倍" : "同倍 · " + (labels[key] || key),
+        );
+        const b =
+          page === "price" && overlay !== "matched"
+            ? selectPair(markets, ticks, seed, overlay, multiple)[0]
+            : paired;
         const base = Math.max(a.width, b.width);
         const widths = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000].filter(
           (x) => x >= base && x % base === 0 && x <= ticks / 5,
@@ -955,8 +1002,11 @@ const Cycle = (() => {
           document.querySelector("h1").textContent = "当 S5 的分红中心升到十倍";
           const calendar = a.growth_ticks || ticks;
           $("subtitle").textContent =
-            "第 " + num(Math.floor(calendar / 10)) + " tick 开始抬升，第 " +
-            num(Math.floor(calendar * 0.95)) + " tick 起分红中心固定。价格由盘口撮合形成。";
+            "第 " +
+            num(Math.floor(calendar / 10)) +
+            " tick 开始抬升，第 " +
+            num(Math.floor(calendar * 0.95)) +
+            " tick 起分红中心固定。价格由盘口撮合形成。";
           const rows = aggregate(raw, a.width, width),
             control = aggregate(comparison, b.width, width);
           v = { page, a, b, width, rows, control, metric: $("metric").value, others: $("others").checked };
@@ -972,7 +1022,7 @@ const Cycle = (() => {
             control: comparison,
             visible: $("population").value === "private" ? roles.slice(0, 4) : roles.slice(4),
           };
-          fundsPanel(v);
+          fundsPanel(v, update);
         }
       }
       v.zoom = zoom || range("all", page, v.a);
@@ -991,6 +1041,7 @@ const Cycle = (() => {
       "policy",
       "arm",
       "width",
+      "overlay",
       "metric",
       "others",
       "population",
@@ -1023,8 +1074,7 @@ const Cycle = (() => {
       const r = clamp(z.endValue ?? (last * z.end) / 100);
       if (Number.isFinite(l + r)) {
         zoom = state.zoom = [state.rows[l][0], state.rows[r][0]];
-        for (const btn of document.querySelectorAll("[data-range]"))
-          btn.setAttribute("aria-pressed", "false");
+        for (const btn of document.querySelectorAll("[data-range]")) btn.setAttribute("aria-pressed", "false");
         note(r);
       }
     });
