@@ -459,7 +459,10 @@ impl Profile {
         self.guard_quotes = guard && self.style == Spread;
         self.stats.paced_sells = pace_sales.then_some(0);
         if self.guard_quotes && learn_quotes.applies(self.bilateral()) {
-            self.feedback = Some(Box::new(feedback::Feedback::new(self.state.len())));
+            self.feedback = Some(Box::new(feedback::Feedback::new(
+                self.state.len(),
+                learn_quotes == super::five::LearnQuotes::Horizon,
+            )));
         }
         if matches!(self.style, Discount | Fade) {
             let mut draw = ChaCha8Rng::seed_from_u64(

@@ -113,6 +113,11 @@ fn personal_clocks_and_ledgers_survive_audits_and_matched_controls() {
     let checked = tmp.join("learning-audit");
     let learn = run(&learning, &["--learn-quotes", "both", "--balances"]);
     let inspected = run(&checked, &["--learn-quotes", "both", "--audit"]);
+    let horizon = run(
+        &tmp.join("horizon"),
+        &["--learn-quotes", "horizon", "--audit"],
+    );
+    assert_eq!(horizon["population"]["learn_quotes"], "horizon");
     assert_eq!(learn["population"]["learn_quotes"], "both");
     assert!(first["population"].get("learn_quotes").is_none());
     assert_eq!(learn["trades"], inspected["trades"]);

@@ -23,13 +23,14 @@ pub enum LearnQuotes {
     Maker,
     Spread,
     Both,
+    Horizon,
 }
 
 impl LearnQuotes {
     pub(super) fn applies(self, bilateral: bool) -> bool {
         match self {
             Self::Off => false,
-            Self::Maker => bilateral,
+            Self::Maker | Self::Horizon => bilateral,
             Self::Spread => !bilateral,
             Self::Both => true,
         }

@@ -88,7 +88,8 @@ fn main() -> Result<()> {
                     "maker" => LearnQuotes::Maker,
                     "spread" => LearnQuotes::Spread,
                     "both" => LearnQuotes::Both,
-                    _ => bail!("--learn-quotes requires maker|spread|both"),
+                    "horizon" => LearnQuotes::Horizon,
+                    _ => bail!("--learn-quotes requires maker|spread|both|horizon"),
                 }
             }
             "--confirm-pct" => five.confirm_pct = Some(next()?.parse()?),
@@ -150,6 +151,7 @@ fn main() -> Result<()> {
                 println!("Five defense: --audit --defense-study follows actual inventory 30 and 90 personal ticks after risk triggers.");
                 println!("Five risk: --pace-sales limits defensive sell size on thin visible bids, excluding mandatory exit orders.");
                 println!("Five pricing: --learn-quotes maker|spread|both uses delayed observations after the desk's own passive fills.");
+                println!("              --learn-quotes horizon scores only two-sided makers at 32-80 ticks in basis points.");
                 println!("Five timing: --confirm-pct 55 uses tape confirmation for this % of discount and fade accounts. --short-trend-pct 70 limits exposure before rest on this % of trend accounts.");
                 println!("dividend-lab --out NEW_DIR [--scenario FILE] [--seed N] [--threads N] [--learners N] [--audit] [--full-tape] [--variant base|quiet|instant|clear|equal-view|static|fixed|quiet-clear|chart-only|swap|memory|capital|yield|combined|rotate-base|rotate|samples|quiet-samples|clear-samples]");
                 println!("Timing: --activity fixed|independent|clustered (default clustered) --execution rotate|follow (default follow for windows) --window-min 20 --window-max 80 --clusters 8 --activity-seed N --continuous-seats");

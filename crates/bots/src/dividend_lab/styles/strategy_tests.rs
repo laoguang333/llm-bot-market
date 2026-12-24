@@ -247,7 +247,7 @@ fn two_sided_quotes_respect_the_live_touch_inventory_and_defense() {
 #[test]
 fn adverse_selection_learning_is_scoped_to_the_requested_desks() {
     use crate::dividend_lab::five::{Behavior, LearnQuotes::*};
-    for mode in [Off, Maker, Spread, Both] {
+    for mode in [Off, Maker, Spread, Both, Horizon] {
         for two_sided in [true, false] {
             for slot in [0, 2] {
                 let assignment = Assignment {
@@ -276,7 +276,10 @@ fn adverse_selection_learning_is_scoped_to_the_requested_desks() {
                 );
                 assert_eq!(
                     p.feedback.is_some(),
-                    slot == 2 && (mode == Both || mode == if two_sided { Maker } else { Spread })
+                    slot == 2
+                        && (mode == Both
+                            || (mode == Horizon && two_sided)
+                            || mode == if two_sided { Maker } else { Spread })
                 );
             }
         }
@@ -290,7 +293,7 @@ fn widening_does_not_prevent_an_inventory_reduction() {
     let mut o = observation(8, true);
     o.books[0].bids[0].price = 9999;
     o.books[0].asks[0].price = 10001;
-    let mut history = feedback::Feedback::new(2);
+    let mut history = feedback::Feedback::new(2, false);
     for (side, price) in [(Side::Buy, 10020), (Side::Sell, 9980)] {
         let mut f = trade(side, price, 6, 6);
         f.maker = true;

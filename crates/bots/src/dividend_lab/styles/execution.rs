@@ -3,10 +3,10 @@ use super::*;
 use crate::dividend_lab::activity::Budget;
 
 impl Profile {
-    fn retreat(&self, s: usize, side: Side, now: Tick) -> Price {
+    fn retreat(&self, s: usize, side: Side, now: Tick, mid: f64) -> Price {
         self.feedback
             .as_ref()
-            .map_or(0, |f| f.retreat(s, side, now))
+            .map_or(0, |f| f.retreat(s, side, now, mid))
     }
     pub(in crate::dividend_lab) fn bilateral(&self) -> bool {
         self.style == Spread && self.adaptive.is_some_and(|x| x.two_sided)
@@ -94,10 +94,10 @@ impl Profile {
         let mut ask = ((mid + half).ceil() as Price).max(b.best_bid().unwrap_or(0) + 1);
         // Do not obstruct the side that brings an existing position back.
         if inventory >= 0. {
-            bid -= self.retreat(s, Side::Buy, o.tick);
+            bid -= self.retreat(s, Side::Buy, o.tick, mid);
         }
         if inventory <= 0. {
-            ask += self.retreat(s, Side::Sell, o.tick);
+            ask += self.retreat(s, Side::Sell, o.tick, mid);
         }
         Proposal::Both {
             bid,
@@ -131,13 +131,13 @@ impl Profile {
             };
             if buy {
                 let price = ((center - half).floor() as Price).min(ask - 1)
-                    - self.retreat(s, Side::Buy, o.tick);
+                    - self.retreat(s, Side::Buy, o.tick, mid);
                 if price > 0 {
                     return Proposal::Limit(Side::Buy, price, self.lot);
                 }
             } else {
                 let price = ((center + half).ceil() as Price).max(bid + 1)
-                    + self.retreat(s, Side::Sell, o.tick);
+                    + self.retreat(s, Side::Sell, o.tick, mid);
                 if price <= 100_000_000 {
                     return Proposal::Limit(Side::Sell, price, self.lot);
                 }
