@@ -819,6 +819,93 @@ def plateau(trials, ticks, seeds, dst):
     finish(fig, dst)
 
 
+def retention_path(record):
+    """VWAP over each disjoint 500 tick block and all S5 event trigger times."""
+    from dividend_cycle_horizons import period_prices
+    from dividend_cycle_prices import FIELDS
+
+    ticks = record["ident"]["ticks"]
+    view = record["view"]
+    raw = period_prices(view, ticks)
+
+    def subtotal(k):
+        return raw[:, FIELDS.index(k)].reshape(-1, 500 // view["width"]).sum(axis=1)
+
+    volume, amount = subtotal("volume"), subtotal("turnover")
+    require(np.all((volume > 0) == (amount > 0)), "turnover missing from active block")
+    price = np.divide(
+        amount, volume * 100, where=volume > 0, out=np.full_like(amount, np.nan)
+    )
+    focus = record["table"]["markets"][0]["focus"]
+    events = [r["tick"] + 1 for r in record["table"]["selloffs"] if r["stock"] == focus]
+    return price, events
+
+
+def retention(trials, ticks, seeds, dst):
+    modes = [
+        ("baseline", "分红留在交易账户"),
+        ("closed", "提取全部净分红，返还全部成交费"),
+    ]
+    use = [
+        s
+        for s in seeds
+        if all((ticks, s, p, m) in trials for p, _ in modes for m in (1, 10))
+    ]
+    if not use or ticks % 500 or ticks < 5000:
+        return
+    fig, axes = plt.subplots(2, 2, figsize=(13, 8.5), sharex=True)
+    fig.subplots_adjust(
+        left=0.076, right=0.95, top=0.78, bottom=0.109, hspace=0.405, wspace=0.18
+    )
+    heading(
+        fig,
+        "提取分红和返费之后，S5 的价格与急跌",
+        f"{ticks:,} tick　/　相同的 {len(use)} 个开局，各自成对后等权　/　上排价格范围不同，下排共用刻度",
+    )
+    x = np.arange(500, ticks + 1, 500)
+    for col, (key, name) in enumerate(modes):
+        top, bottom = axes[:, col]
+        for m, color in [(1, BLUE), (10, TEAL)]:
+            lines, events = [], []
+            for s in use:
+                price, ev = retention_path(trials[ticks, s, key, m])
+                events.extend(ev)
+                lines.append(price)
+            time = np.array([0, *sorted(set(events)), ticks])
+            top.plot(
+                x, np.mean(lines, axis=0), color=color, lw=1.42, label=f"{m} 倍分红"
+            )
+            vals = np.searchsorted(sorted(events), time, side="right") / len(use)
+            bottom.step(time, vals, where="post", lw=1.85, c=color)
+        label(top, name + " · 成交均价（元）")
+        label(bottom, "每局累计急跌次数")
+        bottom.set_xlabel("完成的 tick 数")
+        for ax in (top, bottom):
+            ax.set_xlim(0, ticks)
+            ax.set_ylim(bottom=0)
+            ax.set_xticks(np.linspace(0, ticks, 6))
+            ax.xaxis.set_major_formatter(FuncFormatter(short_num))
+            ax.yaxis.set_major_locator(MaxNLocator(6))
+            ax.axvspan(ticks * 0.95, ticks, fc=FINISH, zorder=0)
+            if ticks == 600000:
+                ax.axvline(240000, color=FADE, ls="--", lw=1)
+    for ax in axes[1]:
+        ax.set_ylim(0, max(r.get_ylim()[1] for r in axes[1]))
+    fig.legend(
+        *axes[0, 0].get_legend_handles_labels(),
+        loc="center left",
+        bbox_to_anchor=(0.05, 0.846),
+        ncol=2,
+        fontsize=10.8,
+    )
+    caption(
+        fig,
+        "每 500 tick 用实际成交额除以成交股数。急跌以 30 tick 内收盘下跌至少 10% 为准，同股事件有冷却期。浅色为固定中心时段。"
+        + ("虚线为 24 万 tick。" if ticks == 600000 else ""),
+    )
+    finish(fig, dst)
+
+
 def maker_reserves(trials, dst):
     groups = {}
     for (t, seed, policy, multiple), item in sorted(trials.items()):
@@ -973,6 +1060,7 @@ def generate(cache, book, out):
         entry_comparison(trials, t, seeds, out / f"entry-{t}.png")
         capital_comparison(trials, t, seeds, out / f"capital-{t}.png")
         plateau(trials, t, seeds, out / f"plateau-{t}.png")
+        retention(trials, t, seeds, out / f"retention-{t}.png")
         if seeds:
             seed = seeds[0]
             chart_pair(

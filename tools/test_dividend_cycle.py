@@ -118,6 +118,7 @@ class CycleTest(unittest.TestCase):
         self.assertEqual((out[0]["policy"], out[0]["net_change"]), ("maker", 16))
 
     def test_late_period_counts_crossing_triggers_once_and_reuses_boundary_price(self):
+        from dividend_cycle_figures import retention_path
         from dividend_cycle_prices import FIELDS
         from dividend_five_report import packed
 
@@ -165,6 +166,9 @@ class CycleTest(unittest.TestCase):
                 tape.append([block.get(k, 0) for k in FIELDS])
             view.update(width=size, candles=packed(tape))
             a, b = late_periods(rec, 1000)
+            path, triggered = retention_path(rec)
+            np.testing.assert_allclose(path, [10, 12, 9, 13])
+            self.assertEqual(triggered, [1000, 1005])
             self.assertEqual([a["last_trigger"], b["last_trigger"]], [999, 1004])
             self.assertEqual([a["events"], b["events"]], [1, 1])
             self.assertEqual([a["recovered"], b["recovered"]], [1, 0])
