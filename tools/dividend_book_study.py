@@ -110,10 +110,15 @@ def run(exe, out, workers, arms):
         list(pool.map(one, jobs))
 
 
-def check_window(book, bars, labels):
+def check_window(book, bars, labels, expected=(4, 5200, 5574)):
     """Reconstruct every top price and both sides of every inspected fill."""
     p = book["plan"]
-    require((p["stock"], p["start"], p["end"]) == (4, 5200, 5574), "wrong window")
+    require(
+        (p["stock"], p["start"], p["end"]) == expected
+        and p["start"] % 5 == 0
+        and p["end"] % 5 == 4,
+        "wrong window",
+    )
     require(
         [r["tick"] for r in book["points"]] == list(range(p["start"], p["end"] + 1)),
         "time gap",

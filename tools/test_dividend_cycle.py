@@ -1,0 +1,355 @@
+import copy
+import unittest
+
+import numpy as np
+from dividend_book_study import count_flows, phase_stats
+from dividend_cycle_check import ROLES, probabilities, verify_choice
+from dividend_cycle_dynamics import attribution, dynamics
+from dividend_cycle_economy import budget, distribution, operator_accounts
+from dividend_cycle_effects import estimates
+from dividend_cycle_events import detect
+from dividend_cycle_prices import drawdown
+from dividend_cycle_replay import first_event, plan, same_history
+from dividend_cycle_report import compare
+from dividend_selloff_inventory import reconstruct
+
+
+class CycleTest(unittest.TestCase):
+    def test_first_crash_is_chosen_by_time_and_stock_before_looking_at_recovery(self):
+        ident = {
+            "policy": "baseline",
+            "multiple": 1,
+            "learners": 4000,
+            "seed": 601001,
+            "ticks": 240000,
+        }
+        x = {"tick": 1514, "stock": "S1", "worst_pct": 11}
+        events = [
+            {"tick": 1514, "stock": "S2", "worst_pct": 90},
+            {"tick": 64, "stock": "S2"},
+            x,
+        ]
+        self.assertEqual(
+            first_event({"ident": ident, "table": {"selloffs": events}}), x
+        )
+        commands = plan(ident, x)
+        self.assertEqual(commands["post"][-1], "post-sell:all:1485:1514")
+        self.assertEqual(commands["rebound"][-1], "no-buy:carry,discount:1515:1564")
+        self.assertEqual(commands["replay"][-1], "S1:1425:1714")
+        same_history([[1, 2, 3]], [[1, 2, 9]], 10)
+        with self.assertRaises((ValueError, AssertionError)):
+            same_history([[1, 2, 3]], [[1, 2, 9]], 15)
+
+    def test_one_difference_per_seed_with_equal_weight(self):
+        row = estimates([12, 100, 8], [16, 102, 3])
+        self.assertEqual(row["n"], 3)
+        self.assertAlmostEqual(row["change"], 1 / 3)
+        self.assertEqual(row["median_change"], 2)
+        self.assertEqual((row["increased"], row["decreased"]), (2, 1))
+
+    def test_prior_inventory_contributes_only_to_subsequent_changes(self):
+        # At the first close, reallocate one share from stock 1 to stock 2.
+        price = np.array([[100, 100], [90, 110], [100, 140], [80, 150]])
+        q = np.array([[2, 2], [1, 3], [2, 2]])
+        row = attribution(price, q, q[0], gross=17, cost=2, focus=1, n=1)
+        self.assertAlmostEqual(row["focus_carry"], 0.30)
+        self.assertAlmostEqual(row["other_carry"], -0.10)
+        self.assertAlmostEqual(row["carry"], 0.20)
+        self.assertAlmostEqual(row["drift"] + row["timing"], row["carry"])
+        self.assertAlmostEqual(row["within"], -0.03)
+        self.assertAlmostEqual(row["net"], 0.15)
+
+    def test_price_change_excludes_neighbours_of_missing_endpoint(self):
+        tape = [{"end": 5 * i + 4, "close": 1200 + i} for i in range(2000)]
+        tape[599]["close"] = None
+        center = np.arange(10000, dtype=float)
+        center[9500:] = 9500
+        pre, ramp, tail = dynamics(
+            {"ticks": 10000},
+            np.array([center]),
+            [tape],
+            0,
+            {"open_price": 12, "peak_at": -1, "trough_at": -1},
+        )
+        self.assertEqual((pre["windows"], ramp["windows"], ramp["usable"]), (2, 16, 14))
+        self.assertIsNone(tail["corr_now"])
+        self.assertEqual((tail["rise"], tail["fall"]), (0, 0))
+        self.assertEqual(tail["fall_500_pct"], 0)
+        self.assertIsNone(ramp["global_first_close_10x"])
+        self.assertEqual(ramp["rise"], 14)
+
+    def test_matched_opportunities_require_common_noise_and_prelift_tape(self):
+        sig = dict.fromkeys(
+            (
+                "mandates",
+                "segments",
+                "background",
+                "samples",
+                "hold",
+                "pre_lift_bars",
+                "pre_lift_roster",
+            ),
+            "match",
+        )
+        record = {
+            "ident": {
+                "seed": 1,
+                "ticks": 100,
+                "learners": 40,
+                "policy": "baseline",
+                "multiple": 1,
+            },
+            "matching": sig,
+            "table": {
+                "markets": [
+                    {
+                        "focus_tail": 10,
+                        "other_tail": 5,
+                        "focus_relative": 2,
+                        "focus_last": 9,
+                        "focus_vol_pct": 2,
+                        "focus_dd_pct": 10,
+                        "trades": 400,
+                        "exits": 5,
+                    }
+                ]
+            },
+        }
+        growth = copy.deepcopy(record)
+        growth["ident"]["multiple"] = 10
+        growth["table"]["markets"][0]["focus_tail"] = 21
+        growth["matching"]["samples"] = "treatment"
+        self.assertAlmostEqual(compare([record, growth])[0]["tail_ratio"], 2.1)
+        for key in ("mandates", "background", "pre_lift_bars", "pre_lift_roster"):
+            false = copy.deepcopy(growth)
+            false["matching"][key] = "altered"
+            with self.assertRaisesRegex(ValueError, "unmatched"):
+                compare([record, false])
+
+    def test_selection_is_delayed_and_never_crosses_eligibility(self):
+        prior = {k: 100 for k in ROLES}
+        stats = {("carry", 0): (10000, 100), ("trend", 1): (-10000, 100)}
+        cutoff, early = probabilities(prior, stats, 5063, False, True)
+        self.assertEqual(cutoff, 0)
+        self.assertEqual(early, dict.fromkeys(ROLES[:4], 0.25))
+        cutoff, p = probabilities(prior, stats, 5064, False, True)
+        self.assertEqual(cutoff, 5000)
+        self.assertGreater(p["carry"], 0.45)
+        self.assertAlmostEqual(sum(p.values()), 1)
+        self.assertNotIn("trend", p)
+        _, expired = probabilities(prior, stats, 15064, False, True)
+        _, lottery = probabilities(prior, stats, 5064, False, False)
+        self.assertEqual(expired, lottery)
+        draw = {"cutoff": 5000, "ticket": 0, "probability": p["carry"]}
+        verify_choice(draw, "carry", prior, stats, 5064, False, True)
+        with self.assertRaisesRegex(ValueError, "probability"):
+            verify_choice(draw, "rotation", prior, stats, 5064, False, True)
+        with self.assertRaisesRegex(ValueError, "unfinished"):
+            verify_choice(draw, "carry", prior, stats, 5063, False, True)
+
+    def test_vacant_period_has_no_trading_profit(self):
+        # Shares are worth 100 at opening, 110 at exit, 120 at re-entry,
+        # and 130 at the end. Old and new operator earn 10 from price alone.
+        def s(paid, capital=0):
+            return {
+                "paid": paid,
+                "combo": 0,
+                "fees": 0,
+                "rebates": 0,
+                "trades": 0,
+                "notional": 0,
+                "bad_debt": 0,
+                "deposited": capital,
+                "withdrawn": 0,
+            }
+
+        a = {
+            "id": 0,
+            "group": "carry",
+            "policy": {
+                "style": "rotation",
+                "tenure": {"state": "trading", "generation": 1},
+            },
+            "opening_shares": [1],
+            "closing_shares": [1],
+            "initial": 200,
+            "initial_cash": 100,
+            "cash": 170,
+            "marked": 300,
+            "initial_equity": 200,
+            "cash_change": 70,
+            "dividends": 20,
+            "passive_dividends": 20,
+            "excess": 0,
+            "passive": 250,
+            "residual_mark": 0,
+            "bad_debt": 0,
+            "fees": 0,
+            "trades": 0,
+            "combo_dividends": 0,
+            "notional": 0,
+            "statement": s(20, 50),
+        }
+        ev = [
+            {
+                "group": "carry",
+                "kind": "exit",
+                "tick": 10,
+                "shares": [1],
+                "cash": 105,
+                "equity": 215,
+                "marks": [110],
+                "account": 0,
+                "statement": s(5),
+            },
+            {
+                "group": "rotation",
+                "kind": "entry",
+                "tick": 20,
+                "shares": [1],
+                "cash": 160,
+                "equity": 280,
+                "marks": [120],
+                "account": 0,
+                "statement": s(10, 50),
+            },
+        ]
+        out = operator_accounts(
+            {
+                "ticks": 30,
+                "settings": {"five": {"capital": {}}},
+                "stocks": [{"mark": 130}],
+            },
+            {},
+            [a],
+            {"events": ev},
+        )
+        self.assertEqual(budget(a)["investor_gain"], 50)
+        self.assertEqual([x["pnl"] for x in out if x["spells"]], [0.15, 0.2, 0.15])
+        self.assertTrue(all(x["trading_net"] == 0 for x in out))
+        ev[1]["statement"]["trades"] = 1
+        with self.assertRaisesRegex(ValueError, "vacancy"):
+            operator_accounts(
+                {
+                    "ticks": 30,
+                    "settings": {"five": {"capital": {}}},
+                    "stocks": [{"mark": 130}],
+                },
+                {},
+                [a],
+                {"events": ev},
+            )
+
+    def test_withdrawals_and_rebates_have_opposite_treasury_effects(self):
+        a = {
+            "initial": 1000,
+            "marked": 1360,
+            "cash_change": 350,
+            "cash": 850,
+            "dividends": 100,
+            "passive_dividends": 80,
+            "passive": 1080,
+            "excess": 30,
+            "residual_mark": 10,
+            "bad_debt": 0,
+            "fees": 20,
+            "combo_dividends": 0,
+            "statement": {"deposited": 300, "withdrawn": 50, "rebates": 10},
+        }
+        b = budget(a)
+        self.assertEqual(
+            (b["trading_gross"], b["net_cost"], b["investor_gain"]), (20, 10, 110)
+        )
+        self.assertEqual(distribution([100] * 10)["top10_pct"], 10)
+        self.assertEqual(distribution([0, 100])["gini"], 0.5)
+        a["excess"] += 1
+        with self.assertRaisesRegex(ValueError, "decomposition"):
+            budget(a)
+
+    def test_crashes_skip_missing_closes_censor_recovery_and_do_not_overlap(self):
+        def rows(prices):
+            return [{"close": p, "end": 5 * i + 4} for i, p in enumerate(prices)]
+
+        full = rows([100] * 12 + [90, 88, 70, 95, 99] + [100] * 41)
+        events, count = detect(full)
+        self.assertEqual(events, [(6, 12, 14, 52, 16)])
+        self.assertEqual(count, len(full) - 6)
+        self.assertEqual(detect(full[:15])[0], [(6, 12, 14, 14, None)])
+        draw = drawdown(full, 100)
+        self.assertAlmostEqual(draw["drawdown_pct"], 30)
+        self.assertEqual(draw["recovery_at"], 89)
+        full[10]["close"] = None
+        self.assertFalse(detect(full)[0])
+
+    def test_sweeps_use_one_pretrade_snapshot_and_passive_fills_reach_the_maker(self):
+        first = {
+            "kind": "hit",
+            "tick": 15,
+            "account": 0,
+            "side": "Buy",
+            "maker": 1,
+            "qty": 5,
+            "held": 10,
+        }
+        second = {**first, "qty": 2}
+        passive = {"kind": "post", "tick": 16, "account": 1, "side": "Sell", "held": 27}
+        seller = {"kind": "post", "tick": 17, "account": 0, "side": "Buy", "held": 3}
+        seen, counts = reconstruct([first, second, passive, seller])
+        self.assertEqual(seen, {0: 10, 1: 20})
+        self.assertEqual(counts[0], 3)
+        with self.assertRaisesRegex(ValueError, "anchor"):
+            reconstruct([first, second, passive, {**seller, "held": 2}])
+
+    def test_book_flow_is_signed_and_spread_ignores_missing_bids(self):
+        hit = {
+            "tick": 1,
+            "kind": "hit",
+            "side": "Buy",
+            "qty": 2,
+            "account": 0,
+            "maker": 1,
+            "phase": "trading",
+            "defensive": True,
+            "before": 1200,
+            "after": 0,
+            "price": 1200,
+        }
+        post = {
+            "tick": 1,
+            "kind": "post",
+            "side": "Sell",
+            "qty": 3,
+            "account": 0,
+            "defensive": True,
+            "before": 1205,
+            "after": 1201,
+            "price": 1201,
+        }
+        labels = ["shield", "carry"]
+        desk = count_flows([hit, post], labels)
+        self.assertEqual(desk["shield"]["net"], -2)
+        self.assertEqual(desk["carry"]["net"], 2)
+        self.assertEqual(desk["shield"]["risk_offer"], 3)
+        self.assertEqual(desk["shield"]["bid_empty_hit"], 1)
+        self.assertEqual(desk["shield"]["undercuts"], 1)
+
+        def point(t, bid):
+            return {
+                "tick": t,
+                "bid": bid,
+                "ask": 1201,
+                "bid_5c": 0,
+                "ask_5c": 4,
+                "bid_2pct": 0,
+                "ask_2pct": 5,
+                "last": 1200,
+            }
+
+        book = {"events": [hit, post], "points": [point(1, 0), point(2, 1199)]}
+        sums, _ = phase_stats(book, labels, "fall", 1, 2)
+        self.assertEqual(sums["missing_bids"], 1)
+        self.assertEqual(sums["spread"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

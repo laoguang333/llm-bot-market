@@ -1,0 +1,212 @@
+"""Offline replay of succession, investor transfers and live strategy attribution."""
+
+from collections import Counter, defaultdict
+from math import exp, isclose
+
+from dividend_five_check import div0, require
+
+ROLES = [
+    "carry",
+    "rotation",
+    "discount",
+    "shield",
+    "trend",
+    "fade",
+    "spread",
+    "flow",
+    "maker",
+]
+
+
+def probabilities(prior, history, tick, public, merit):
+    end = max(tick - 64, 0) // 5000
+    base, weighted = {}, {}
+    for name in ROLES[4:] if public else ROLES[:4]:
+        if not prior[name]:
+            continue
+        base[name] = prior[name]
+        total, count = 0, 0
+        if merit:
+            for block in range(max(0, end - 2), end):
+                s, n = history.get((name, block), (0, 0))
+                total += s
+                count += n
+        mean = total / (40 + count)
+        weighted[name] = base[name] * exp(min(2, max(-2, mean / 40)))
+    return end * 5000, {
+        name: 0.2 * base[name] / sum(base.values())
+        + 0.8 * weighted[name] / sum(weighted.values())
+        for name in weighted
+    }
+
+
+def verify_choice(draw, actual, prior, history, tick, public, merit):
+    cutoff, probs = probabilities(prior, history, tick, public, merit)
+    require(draw["cutoff"] == cutoff, "use of unfinished assessment blocks")
+    require(0 <= draw["ticket"] < 2**32, "recruitment ticket")
+    ticket = (draw["ticket"] + 0.5) / 2**32
+    for name, p in probs.items():
+        ticket -= p
+        if ticket < 0:
+            require(
+                name == actual
+                and isclose(p, draw["probability"], rel_tol=1e-12, abs_tol=1e-12),
+                "recruitment probability",
+            )
+            return
+    raise ValueError("empty recruitment pool")
+
+
+def check_statements(result, log, people):
+    """A change of manager moves custody, never volume, between strategies."""
+    config = result["settings"]["five"]["capital"]
+    order = result["population"]["role_order"]
+    mode = result["population"]["succession"]
+    require(order == ROLES and log is not None, "capital study requires roster")
+    require(mode in {"inherit", "lottery", "merit"}, "recruitment mode")
+    prior = Counter(a["group"] for a in people if "policy" in a)
+    history = defaultdict(lambda: [0, 0])
+    statements = {}
+    roles = {a["id"]: a["group"] for a in people if "policy" in a}
+    bases = {
+        i: (
+            0,
+            people[i]["initial"],
+            people[i]["initial_cash"],
+            people[i]["opening_shares"],
+            0,
+        )
+        for i in roles
+    }
+    entry_out = Counter()
+    net = [[0] * 9 for _ in range(5)]
+
+    def transfer(group, shares, sign):
+        for stock, q in enumerate(shares):
+            net[stock][order.index(group)] += q * sign
+
+    for i, role in roles.items():
+        transfer(role, people[i]["opening_shares"], -1)
+
+    def check(i, s, generation):
+        require(s["deposited"] == generation * config["entry_cents"], "subscription")
+        require(s["rebates"] == config["refund_pct"] * s["fees"] // 100, "fee rebate")
+        if not config["withdraw_pct"] or not people[i]["eligible"]:
+            require(s["withdrawn"] == 0, "unearned distribution")
+        prev = statements.get(i, {})
+        for k in (
+            "withdrawn",
+            "deposited",
+            "fees",
+            "rebates",
+            "trades",
+            "bad_debt",
+            "notional",
+        ):
+            require(s[k] >= prev.get(k, 0), "decreasing statement " + k)
+        if not people[i]["eligible"]:
+            require(not s["paid"] and not s["combo"], "unearned income in statement")
+        statements[i] = s
+
+    for e in log["events"]:
+        i, t, k, name = (e[x] for x in ("account", "tick", "kind", "group"))
+        s = e["statement"]
+        marks = e["marks"]
+        require(
+            i in roles
+            and name in order
+            and (order.index(name) < 4) == people[i]["eligible"],
+            "qualification change",
+        )
+        require(len(marks) == 5 and min(marks) > 0, "invalid event marks")
+        require(
+            e["cash"] + sum(q * p for q, p in zip(e["shares"], marks, strict=True))
+            == e["equity"],
+            "bad handover mark",
+        )
+        check(i, s, e["generation"])
+        if k == "entry":
+            entry_out[i] = s["withdrawn"]
+            if mode != "inherit":
+                verify_choice(
+                    e["draw"],
+                    name,
+                    prior,
+                    history,
+                    t,
+                    not people[i]["eligible"],
+                    mode == "merit",
+                )
+            transfer(roles[i], e["shares"], 1)
+            transfer(name, e["shares"], -1)
+            roles[i] = name
+        require(
+            name == roles[i] and e["entry_withdrawn"] == entry_out[i], "entry basis"
+        )
+        require(
+            ("draw" in e) == (mode != "inherit" and k == "entry"), "unexpected draw"
+        )
+        require(("assessment" in e) == (k in ("review", "exit")), "assessment timing")
+        if k in ("review", "exit"):
+            start, opening, cash, shares, withdrawn = bases[i]
+            ref = cash + sum(q * p for q, p in zip(shares, marks, strict=True))
+            adjusted = e["equity"] + s["withdrawn"] - withdrawn
+            raw = div0(
+                (2 * adjusted - opening - ref) * 10_000_000,
+                2 * max(1, opening) * max(300, t - start),
+            )
+            score = min(500, max(-500, raw))
+            require(
+                e["assessment"]
+                == dict(
+                    beginning=opening,
+                    reference=ref,
+                    adjusted=adjusted,
+                    bps=score,
+                    **{"from": start},
+                ),
+                "assessment score",
+            )
+            row = history[name, t // 5000]
+            row[0] += score
+            row[1] += 1
+        if k in ("review", "entry"):
+            bases[i] = t, e["equity"], e["cash"], e["shares"], s["withdrawn"]
+
+    transfers = refunds = 0
+    for a in people:
+        i, s = a["id"], a["statement"]
+        generation = 0
+        if "policy" in a:
+            require(
+                a["policy"]["style"] == roles[i]
+                and a["policy"].get("opening_style", a["group"]) == a["group"],
+                "role at close",
+            )
+            transfer(roles[i], a["closing_shares"], 1)
+            generation = a["policy"]["tenure"]["generation"]
+            require(s["notional"] == a["notional"], "notional")
+        check(i, s, generation)
+        require(
+            s["paid"] == a["dividends"]
+            and s["combo"] == a["combo_dividends"]
+            and s["fees"] == a["fees"]
+            and s["trades"] == a["trades"]
+            and s["bad_debt"] == a["bad_debt"],
+            "closing statement",
+        )
+        require(
+            sum(a["dividends_by_stock"]) == a["stock_dividends"], "stock payment ledger"
+        )
+        require(
+            a["adjusted"] == a["marked"] + s["withdrawn"] - s["deposited"],
+            "adjusted wealth",
+        )
+        transfers += s["deposited"] - s["withdrawn"]
+        refunds += s["rebates"]
+    require(
+        sum(a["statement"]["deposited"] for a in people)
+        == config["entry_cents"] * result["roster"]["entries"],
+        "total subscriptions",
+    )
+    return net, transfers, refunds

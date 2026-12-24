@@ -1,0 +1,351 @@
+"""Replay the first eligible 30-tick selloff of each long reference market.
+
+Compare each unmodified prefix to the original long world, including trades,
+flows and roster changes. All local filters start only inside an audited book.
+"""
+
+import argparse
+import json
+import subprocess
+import time
+from pathlib import Path
+
+from dividend_book_study import ROLES, check_window, phase_stats
+from dividend_cycle import SCENARIO
+from dividend_cycle_effects import cohort, estimates
+from dividend_five_check import load_run, read, require
+from dividend_five_report import csv_file, proof
+from dividend_lab import DEFAULT, ROOT, digest
+from dividend_selloff_inventory import holdings
+
+
+def intervals(t):
+    return {
+        "before": (t - 89, t - 60),
+        "erosion": (t - 59, t - 30),
+        "fall": (t - 29, t),
+        "recovery": (t + 1, t + 50),
+        "after": (t + 51, t + 200),
+    }
+
+
+def first_event(record):
+    j = record["ident"]
+    require(
+        j["policy"] == "baseline" and j["multiple"] == 1 and j["learners"] == 4000,
+        "use the stationary long reference",
+    )
+    available = [
+        e
+        for e in record["table"]["selloffs"]
+        if e["tick"] >= 89 and e["tick"] + 200 < j["ticks"]
+    ]
+    return min(available, key=lambda r: (r["tick"], r["stock"]), default=None)
+
+
+def plan(j, event):
+    stock, t = event["stock"], event["tick"]
+    start, end = t - 89, t + 200
+    # The stationary S5 has exactly its original path until the final taper.
+    # Verify equality against the entire tape through 'end' after the replay.
+    ticks = min(j["ticks"], max(2000, ((end + 900) // 900 + 1) * 1000))
+    flags = [
+        "--five",
+        "--threads",
+        "1",
+        "--ticks",
+        str(ticks),
+        "--learners",
+        str(j["learners"]),
+        "--seed",
+        str(j["seed"]),
+        "--balances",
+        "--growth",
+        "S5=1",
+        "--audit",
+        "--calendar-ticks",
+        str(j["ticks"]),
+        "--book-study",
+        f"{stock}:{start}:{end}",
+    ]
+    out = {"replay": flags}
+    for arm, rule in (
+        ("keep", "keep-bid:all"),
+        ("join", "join-ask:all"),
+        ("post", "post-sell:all"),
+        ("postjoin", "post-sell,join-ask:all"),
+        ("exit", "post-sell:exit"),
+        ("risk", "no-sell:defensive"),
+        ("rebound", "no-buy:carry,discount"),
+    ):
+        left, right = intervals(t)["recovery" if arm == "rebound" else "fall"]
+        out[arm] = [*flags, "--intervene", f"{rule}:{left}:{right}"]
+    return out
+
+
+def same_history(full, short, cut):
+    require(cut % 5 == 0, "prefix must end on a candle boundary")
+    for a, b in zip(full, short, strict=True):
+        require(
+            len(a) * 5 >= cut and len(b) * 5 >= cut and a[: cut // 5] == b[: cut // 5],
+            "replay differs from original before cut",
+        )
+
+
+def same_events(full, short, cut):
+    require(
+        [x for x in full["events"] if x["tick"] < cut]
+        == [x for x in short["events"] if x["tick"] < cut],
+        "event history before cut",
+    )
+
+
+def validate_source(ref, record):
+    j = record["ident"]
+    for fname in ("input.toml", "summary.json", "bars.json", "roster.json"):
+        require(digest(ref / fname) == record["files"][fname], "source changed")
+    require(read(ref / "summary.json")["seed"] == j["seed"], "wrong original seed")
+
+
+def audit_arm(path, flags, arm, j, event, original, reference):
+    summary, _, bars, people, log, _, _, _ = load_run(path)
+    require(
+        summary["seed"] == j["seed"]
+        and summary["calendar_ticks"] == j["ticks"]
+        and summary["threads"] == 1
+        and summary["audited_account_ticks"] == summary["ticks"] * summary["accounts"],
+        "audit scope",
+    )
+    details = proof(path, summary, flags)
+    details["book.json"] = digest(path / "book.json")
+    book = read(path / "book.json")
+    stock, t = event["stock"], event["tick"]
+    idx = next(i for i, s in enumerate(summary["stocks"]) if s["stock"] == stock)
+    labels = [a["group"] for a in people]
+    config = book["plan"]
+    require(config == summary["book_study"], "book plan")
+    check_window(book, bars[idx], labels, (idx, t - 89, t + 200))
+    if arm == "replay":
+        same_history(read(original / "bars.json")["bars"], bars, t + 201)
+        same_events(read(original / "roster.json"), log, t + 201)
+        require(
+            round(event["price_start"] * 100) == bars[idx][(t - 30) // 5]["close"]
+            and round(event["price_trigger"] * 100) == bars[idx][t // 5]["close"],
+            "trigger price",
+        )
+        reference.update(bars=bars, book=book, log=log, regimes=details["regimes.json"])
+    else:
+        cut = config["first"]
+        require(details["regimes.json"] == reference["regimes"], "changed regime")
+        require(cut == (t + 1 if arm == "rebound" else t - 29), "filter timing")
+        require(
+            not config["changed"] or cut <= config["first_change"] <= config["last"],
+            "change outside window",
+        )
+        same_history(reference["bars"], bars, cut)
+        same_events(reference["log"], log, cut)
+        same_events(reference["book"], book, cut)
+        n = cut - config["start"]
+        require(
+            reference["book"]["opening"] == book["opening"]
+            and reference["book"]["points"][:n] == book["points"][:n],
+            "changed earlier quotes",
+        )
+        if not config["changed"]:
+            same_history(reference["bars"], bars, t + 201)
+    moments = {}
+    desks = []
+    for name, (begin, end) in intervals(t).items():
+        phase, by_desk = phase_stats(book, labels, name, begin, end)
+        moments[name] = phase
+        desks.extend(by_desk)
+    inventory = []
+    if arm == "replay":
+        inventory = holdings(
+            book, people, intervals(t), ROLES, mark_column="gross_to_end_yuan"
+        )
+        flows = {(s["stage"], s["group"]): s for s in desks}
+        for inv in inventory:
+            r = flows[inv["stage"], inv["group"]]
+            require(
+                inv["net"] == r["net"] and inv["cancel_qty"] == r["cancel_bid"],
+                "holdings outside tape",
+            )
+
+    def marked(at):
+        # These are last-trade prices, including a carry if the book goes dry.
+        return book["points"][at - config["start"]]["last"] / 100
+
+    start = marked(t - 30)
+    lows = [
+        e["price"] for e in book["events"] if e["kind"] == "hit" and e["tick"] >= t - 29
+    ]
+    require(start == event["price_start"], "baseline price mismatch")
+    row = {
+        "changed": config["changed"],
+        "start": start,
+        "trigger": marked(t),
+        "next50": marked(t + 50),
+        "next200": marked(t + 200),
+        "low": min(lows) / 100 if lows else None,
+        "trigger_pct": 100 * (marked(t) / start - 1),
+        "after200_pct": 100 * (marked(t + 200) / start - 1),
+        "worst_pct": 100 * (min(lows) / 100 / start - 1) if lows else None,
+        "rejects": sum(g["rejects"] for g in summary["groups"].values()),
+        "liquidations": sum(g["liquidations"] for g in summary["groups"].values()),
+    }
+    return details, row, list(moments.values()), desks, inventory
+
+
+def replay(exe, cache, source, out):
+    summary = read(source / "summary.json")
+    file = f"4000-{summary['ticks']}-baseline-1x-{summary['seed']}.json"
+    record = read(cache / file)
+    validate_source(source, record)
+    j = record["ident"]
+    event = first_event(record)
+    commands = plan(j, event) if event else {}
+    out.mkdir(parents=True, exist_ok=True)
+    meta = {
+        "source": j,
+        "event": event,
+        "commands": commands,
+        "exe_sha256": digest(exe),
+        "original": record["files"],
+        "scenario_sha256": digest(SCENARIO),
+    }
+    path = out / "manifest.json"
+    if path.exists():
+        require(meta == read(path), "cannot mix revisions or inputs in a replay")
+    else:
+        write(path, meta)
+    reference = {}
+    walls = read(out / "wall.json") if (out / "wall.json").exists() else {}
+    result = {}
+    for arm, flags in commands.items():
+        folder = out / arm
+        if not (folder / "summary.json").exists():
+            require(
+                not folder.exists(), "incomplete run, choose a clean output location"
+            )
+            started = time.monotonic()
+            subprocess.run(
+                [exe.resolve(), *flags, "--out", folder.resolve()], cwd=ROOT, check=True
+            )
+            walls[arm] = time.monotonic() - started
+            write(out / "wall.json", walls)
+        files, row, phases, desks, inv = audit_arm(
+            folder, flags, arm, j, event, source, reference
+        )
+        result[arm] = {
+            "case": [row],
+            "phases": phases,
+            "flows": desks,
+            "inventory": inv,
+            "proof": files,
+        }
+        print(
+            j["seed"],
+            event["stock"],
+            event["tick"],
+            arm,
+            row["trigger"],
+            row["low"],
+            row["next200"],
+            row["changed"],
+            flush=True,
+        )
+    write(out / "evidence.json", result)
+
+
+def write(path, x):
+    path.write_text(
+        json.dumps(x, indent=2, allow_nan=False) + "\n", encoding="utf8", newline="\n"
+    )
+
+
+def contrasts(cases):
+    rows = []
+    matched = {(r["seed"], r["arm"]): r for r in cases}
+    require(len(matched) == len(cases), "duplicate arm")
+    for split in ("all", "development", "confirmation"):
+        seeds = sorted(
+            {r["seed"] for r in cases if split == "all" or r["cohort"] == split}
+        )
+        if not seeds:
+            continue
+        for arm in sorted({r["arm"] for r in cases} - {"replay"}):
+            for k in ("trigger_pct", "worst_pct", "after200_pct"):
+                comparisons = [
+                    (matched[s, "replay"][k], matched[s, arm][k])
+                    for s in seeds
+                    if matched[s, arm][k] is not None
+                ]
+                if not comparisons:
+                    continue
+                a, b = zip(*comparisons, strict=True)
+                rows.append(
+                    {"cohort": split, "arm": arm, "metric": k, **estimates(a, b)}
+                )
+    return rows
+
+
+def summarize(batches, out):
+    receipts = {}
+    stats = {k: [] for k in ("case", "phases", "flows", "inventory")}
+    for batch in batches:
+        for p in sorted(batch.glob("*/manifest.json")):
+            meta = read(p)
+            j = meta["source"]
+            event = meta["event"]
+            key = str(j["seed"])
+            require(key not in receipts, "duplicate seed")
+            receipts[key] = meta
+            if not event:
+                continue
+            data = read(p.parent / "evidence.json")
+            require(
+                meta["commands"] == plan(j, event)
+                and set(data) == set(meta["commands"]),
+                "missing arm",
+            )
+            meta["checksums"] = {k: v["proof"] for k, v in data.items()}
+            meta["wall"] = read(p.parent / "wall.json")
+            for arm, summary in data.items():
+                tag = {
+                    "seed": j["seed"],
+                    "ticks": j["ticks"],
+                    "cohort": cohort(j["ticks"], j["seed"]),
+                    "stock": event["stock"],
+                    "tick": event["tick"],
+                    "center_delta": event["center_delta"],
+                    "arm": arm,
+                }
+                for key, rows in stats.items():
+                    rows.extend({**tag, **r} for r in summary[key])
+    require(stats["case"], "no events")
+    out.mkdir(parents=True)
+    for key, rows in stats.items():
+        csv_file(out / f"{key}.csv", rows)
+    csv_file(out / "contrasts.csv", contrasts(stats["case"]))
+    write(out / "evidence.json", receipts)
+    print(len(receipts), "seeds,", len(stats["case"]), "audited windows")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exe", type=Path, default=DEFAULT)
+    parser.add_argument("--cache", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--sources", type=Path, nargs="+")
+    mode.add_argument("--report", type=Path, nargs="+")
+    args = parser.parse_args()
+    if args.sources:
+        if not args.cache:
+            parser.error("--sources requires --cache")
+        for source in args.sources:
+            seed = read(source / "summary.json")["seed"]
+            replay(args.exe, args.cache, source, args.out / str(seed))
+    else:
+        summarize(args.report, args.out)

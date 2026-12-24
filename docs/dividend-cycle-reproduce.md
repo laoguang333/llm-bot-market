@@ -1,0 +1,67 @@
+# 如何重跑五股长局
+
+[结果](dividend-cycle.md) · [实验设计](dividend-cycle-plan.md) · [市场规则](dividend-capital.md) · [急跌复盘](dividend-book.md)
+
+## 一对完整行情
+
+在仓库根目录使用 PowerShell。先跑一个开局的一倍与十倍两局，这样能直接对照成交轨迹。默认是 4,000 个普通账户、4 个研究席位，每局单线程。每次批量开局和输出报告都用新目录。若要重用本次结果，可以跳过生成市场的命令，直接对已有批次运行核对和出图。
+
+```powershell
+$root = "runs/dividend-lab/reproduce-cycle"
+$env:CARGO_BUILD_JOBS = 1
+$env:RAYON_NUM_THREADS = 1
+$env:OPENBLAS_NUM_THREADS = 1
+$env:OMP_NUM_THREADS = 1
+$env:MKL_NUM_THREADS = 1
+cargo build --release --locked --offline -p cli --bin dividend-lab -j 1
+python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --out "$root/main"
+python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$root/main" --out "$root/tables"
+python -B tools/dividend_cycle_figures.py --cache "$root/verified" --book docs/dividend-lab/cycle/book --out "$root/tables"
+python -B tools/dividend_cycle_publish.py --cache "$root/verified" --book docs/dividend-lab/cycle/book --data-dir "$root/portable" --out "$root/portable"
+node tools/test_dividend_cycle.js "$root/portable/data.js" "$root/portable/cycle.html" "$root/charts"
+```
+
+`portable/cycle.html` 可独立打开。HTML、图表库和压缩行情全在本地。基础行情每 5 tick 一根，其他机制的交互视图每 50 tick 一根，均保留各自真实成交高低、股数和成交额。回撤和急跌的表格统计始终使用原始 5 tick 数据。首个价格是开局价，结算标记价和最后成交价分开记录。
+
+## 加长时间或换机制
+
+```powershell
+python -B tools/dividend_cycle.py --ticks 600000 --seeds 601501 603001 603002 --workers 1 --out "$root/extended"
+python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies lottery merit funded harvest rebate recycle combined closed payout --out "$root/capital"
+python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies maker horizon adaptive paced pacelearn --out "$root/quotes"
+python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$root/main" "$root/extended" "$root/capital" "$root/quotes" --out "$root/comparison"
+```
+
+把 240,000 tick 各批命令的 `--seeds` 统一换成 `601001 601002 602001 602002 602003` 可以复查种子差异。前两组用于观察，后三组用于复核。取时间更长的批次时，沿用 4,000 普通户和原规则，分红抬升用的 tick 也同比变多。不同期限另抽开局，因此期限之间不构成严格的同种子配对。
+
+| 名称 | 作用 |
+|---|---|
+| `baseline`、`cycle` | 原机制、原机制加详细资金与任期账 |
+| `lottery`、`merit` | 随机或择优补位 |
+| `funded`、`harvest`、`rebate` | 补位时带入 3,000 元、提取 50% 净分红或返还 50% 成交费 |
+| `recycle`、`combined` | 带资和提取同时启用，后一组再启用择优 |
+| `payout`、`closed` | 提取 100%，后一组再返还 100% 成交费。现金仍可能因冻结资金或分红回落偏离开局 |
+| `maker`、`horizon`、`adaptive` | 做市户按分调价、做市户按基点调价、两类报价户都按分调价 |
+| `paced`、`pacelearn` | 薄盘时分批卖出，后一组再让两类报价户按分调价 |
+
+每个批次的 `manifest.json` 保留全部参数和可执行文件、场景的校验值，`wall.json` 记录每局墙钟。生产模拟不跑逐期审计。一次开多局时要合计构建、实验和分析进程所占用的核心，Windows 不超过机器逻辑核心数的一半。一次只取一个已结束的市场做离线核对，较长的局需要较大内存。多机或多进程同时运行的耗时只用于安排计算，不能当成性能比较。
+
+## 盘口和持仓审计
+
+```powershell
+python -B tools/dividend_cycle_replay.py --cache "$root/verified" --sources "$root/main/baseline-1x-601001" --out "$root/first"
+python -B tools/dividend_cycle_replay.py --report "$root/first" --out "$root/first-summary"
+python -B tools/dividend_pacing.py --workers 1 --out "$root/risk"
+python -B tools/dividend_pacing.py --report "$root/risk" --out "$root/risk-summary"
+```
+
+第一组命令选择每个原始长局中最早符合条件的急跌。短审计通过 `--calendar-ticks` 保留完整个人日历，并在提前收盘影响交易前结束窗口。复核五股 K 线、成交量、成交额、角色净买卖和完整的人员事件。开始干预前还核对所有盘口动作。后两条命令包含一个开发开局和十个复核开局，添加 `--seeds` 可自行指定。每次触发后都按触发时的同一组价格重估持仓，并记录 30 与 90 tick 后的实际变化。原始 S5 特例的 27 条分支另见[订单复盘](dividend-book.md#复现和证据)。
+
+## 表格怎么读
+
+- `markets.csv` 记市场总账，`stocks.csv` 逐股列实际成交、回撤和恢复，`windows.csv` 按全局进度每 5% 列 S5 及其他四股成交均价。
+- `matched.csv` 同种子同机制比较一倍和十倍。`contrasts.csv` 在同期限、同倍数、同种子比较两种机制。变化均为实验减对照，比例列之差为百分点。种子等权，保留方向计数。
+- `dynamics.csv` 用不重叠的 500 tick 区间，统计分红中心变动与价格对数收益的相关性。每段从该段起点中心开始计，固定中心不报相关系数。缺失收盘时跳过与它相连的两段收益。全局极值信息在各行重复。
+- `mandates.csv` 按开局策略追踪原账户，`operators.csv` 按实际任期切分损益，`financing.csv` 按事后补位次数归类。`hiring.csv` 比较实际抽签和固定空缺机会下的随机抽签，`transitions.csv` 记录前任与新任。交接不当成成交。
+- `inventory.csv` 仅分析策略大类不变的账户。用上一时点实际持仓减原仓，再乘下一段价格变动，按账户平均。50、500、2,000 tick 采用个人时钟快照，可能有在途成交。有分策略逐笔归属时，另按 5 tick 的实际净成交重建持仓。最后使用结算标记。无成交区间沿用前价仅用于持仓估值。毛利扣掉持仓贡献的剩余项包含区间内交易及重估。
+- `selloffs.csv` 列出五股每次急跌与后续 200 tick，`checksums.json` 保留原始文件、开局和已配对路径的校验值。还在运行时可给汇总脚本传 `--completed-only`，回放页仅发布一倍和十倍都已经验证的组合。

@@ -14,7 +14,33 @@ from dividend_lab import DEFAULT, ROOT, digest
 
 SCENARIO = ROOT / "scenarios/dividend-five.toml"
 
-POLICY = {"baseline": []}
+# Keep single-factor controls alongside the combined runs. All experiments
+# keep the full market, clock settings and both sides of every transaction.
+POLICY = {
+    "baseline": [],
+    "cycle": ["--cycle"],
+    "lottery": ["--succession", "lottery"],
+    "merit": ["--succession", "merit"],
+    "funded": ["--entry-cash", "3000"],
+    "harvest": ["--harvest-pct", "50"],
+    "rebate": ["--rebate-pct", "50"],
+    "payout": ["--harvest-pct", "100"],
+    "closed": ["--harvest-pct", "100", "--rebate-pct", "100"],
+    "recycle": ["--entry-cash", "3000", "--harvest-pct", "50"],
+    "combined": [
+        "--succession",
+        "merit",
+        "--entry-cash",
+        "3000",
+        "--harvest-pct",
+        "50",
+    ],
+    "adaptive": ["--cycle", "--learn-quotes", "both"],
+    "maker": ["--cycle", "--learn-quotes", "maker"],
+    "horizon": ["--cycle", "--learn-quotes", "horizon"],
+    "paced": ["--cycle", "--pace-sales"],
+    "pacelearn": ["--cycle", "--learn-quotes", "both", "--pace-sales"],
+}
 
 
 def jobs(ticks, seed, stock, learners, policies, multiples):

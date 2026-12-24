@@ -41,11 +41,12 @@ def reconstruct(events):
     return anchor, anchors
 
 
-def holdings(book, people, phases, roles):
+def holdings(book, people, phases, roles, mark_column="gross_to_5574_yuan"):
     events = book["events"]
     initial, _ = reconstruct(events)
     positions = initial.copy()
-    cost = [a["opening_shares"][4] for a in people]
+    stock = book["plan"]["stock"]
+    cost = [a["opening_shares"][stock] for a in people]
     names = [a["group"] for a in people]
     end_price = book["points"][-1]["last"]
     out = []
@@ -136,7 +137,7 @@ def holdings(book, people, phases, roles):
                     else None,
                     "cancel_qty": c["cancel_qty"],
                     "cancel_under12": c["young_cancel"],
-                    "gross_to_5574_yuan": c["revalue_cents"] / 100,
+                    mark_column: c["revalue_cents"] / 100,
                 }
             )
     return out

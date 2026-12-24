@@ -136,7 +136,7 @@ def centers(result, path, bars):
     return total / n, direction
 
 
-def accounts(result, path, people, bars):
+def accounts(result, path, people, bars, log=None):
     """Reconcile every mandate and counterparty, including discontinued operators."""
     ticks = result["ticks"]
     scale = result["scale"]
@@ -150,6 +150,12 @@ def accounts(result, path, people, bars):
     require([a["id"] for a in people] == list(range(len(people))), "non-unique account")
     require(sum(a["eligible"] for a in people) == result["earners"], "earner count")
     require(scale == path["scale"], "scale")
+    role_net = None
+    transfers, refunds = 0, 0
+    if result.get("settings", {}).get("five", {}).get("capital") is not None:
+        from dividend_cycle_check import check_statements
+
+        role_net, transfers, refunds = check_statements(result, log, people)
 
     def value(q, p):
         return sum(a * b for a, b in zip(q, p, strict=True))
@@ -174,7 +180,10 @@ def accounts(result, path, people, bars):
             == row["initial_cash"] + row["passive_dividends"] + value(start, marks),
             "hold value",
         )
-        require(row["excess"] == row["marked"] - row["passive"], "excess")
+        require(
+            row["excess"] == row.get("adjusted", row["marked"]) - row["passive"],
+            "excess",
+        )
         if "policy" in row:
             require(row["eligible"] != row["policy"]["trading_only"], "policy mismatch")
         for p in ("", "passive_"):
@@ -221,11 +230,11 @@ def accounts(result, path, people, bars):
     require(
         sums("cash_change")
         == -result["treasury"]
-        == sums("dividends") - sums("fees") + sums("bad_debt"),
+        == sums("dividends") - sums("fees") + sums("bad_debt") + transfers + refunds,
         "treasury",
     )
     require(
-        sums("excess") == sums("cash_change") - sums("passive_dividends"),
+        sums("excess") == sums("cash_change") - sums("passive_dividends") - transfers,
         "aggregate P&L",
     )
     for i, series in enumerate(bars):
@@ -237,7 +246,10 @@ def accounts(result, path, people, bars):
         require(len(series) == (ticks + 4) // 5, "bar count")
         net = Counter()
         for a in people:
-            net[a.get("slot", a["group"])] += a["inventory_change"][i]
+            if role_net is None or "policy" not in a:
+                net[a.get("slot", a["group"])] += a["inventory_change"][i]
+        if role_net is not None:
+            net.update(dict(enumerate(role_net[i])))
         for j, b in enumerate(series):
             require(b["end"] == min(5 * (j + 1), ticks) - 1, "bar clock")
             if b["trades"]:
@@ -265,7 +277,14 @@ def accounts(result, path, people, bars):
                 == b["net_early"] + b["net_late"] + b["net_resilient"],
                 "trader eligibility in flows",
             )
-            for k, x in enumerate(b["net_slots"]):
+            if role_net is not None:
+                roles = b["net_roles"]
+                expected = roles[:8]
+                expected[6] += roles[8]
+                require(len(roles) == 9 and expected == b["net_slots"], "dynamic flows")
+            for k, x in enumerate(
+                b["net_roles"] if role_net is not None else b["net_slots"]
+            ):
                 net[k] -= x
             for key in ("chart", "oracle"):
                 net[key] -= b["net_" + key]
@@ -284,6 +303,10 @@ def roster(result, log, people, balances=None):
     gen = Counter()
     opening = {i: (0, a["initial"]) for i, a in seats.items()}
     reference = opening.copy()
+    strategy = {i: a["group"] for i, a in seats.items()}
+    start_out, review_out = Counter(), Counter()
+    recycling = result["settings"]["five"].get("capital")
+    succession = result.get("population", {}).get("succession", "inherit")
     recent_only = 0
     observed = {}
     absent = Counter()
@@ -302,7 +325,10 @@ def roster(result, log, people, balances=None):
                 current < (t, i) and 0 <= t < result["ticks"], "transition sequence"
             )
             current = t, i
-            require(i in seats and seats[i]["group"] == e["group"], "group identity")
+            out = e.get("statement", {}).get("withdrawn", 0)
+            if k == "entry" and succession != "inherit":
+                strategy[i] = e["group"]
+            require(i in seats and strategy[i] == e["group"], "group identity")
             require(min(e["shares"]) >= 0 and len(e["shares"]) == 5, "invalid custody")
             require(
                 rule["loss_bps"][0] <= e["loss_bps"] <= rule["loss_bps"][1], "loss draw"
@@ -324,6 +350,7 @@ def roster(result, log, people, balances=None):
                     "pending loss silently reset",
                 )
                 reference[i] = (t, e["equity"])
+                review_out[i] = out
             elif k == "stop":
                 require(
                     phase[i] == "trading" and t + rule["unwind_ticks"] == e["deadline"],
@@ -336,11 +363,12 @@ def roster(result, log, people, balances=None):
                     "early stop",
                 )
                 capital = max(e["entry_equity"], 1)
-                loss = (e["entry_equity"] - e["equity"]) * 10000
-                shortfall = (e["reference"] - e["equity"]) * 10000
+                loss = (e["entry_equity"] - e["equity"] - out + start_out[i]) * 10000
+                period_wealth = e["equity"] + out - review_out[i]
+                shortfall = (e["reference"] - period_wealth) * 10000
                 past, wealth = reference[i]
                 active = max(1, wealth) * (e["active_loss_bps"] or 0)
-                recent = (wealth - e["equity"]) * 10000
+                recent = (wealth - period_wealth) * 10000
                 require(
                     loss >= capital * e["loss_bps"]
                     or (
@@ -408,7 +436,8 @@ def roster(result, log, people, balances=None):
                     require(before["shares"] == e["shares"], "vacancy changed holdings")
                     if not seats[i]["eligible"]:
                         require(
-                            before["cash"] == e["cash"],
+                            before["cash"] + (recycling or {}).get("entry_cents", 0)
+                            == e["cash"],
                             "public replacement received cash",
                         )
                 absent[i] += t - before["tick"] - 1
@@ -416,6 +445,7 @@ def roster(result, log, people, balances=None):
                 gen[i] += 1
                 opening[i] = (t, e["equity"])
                 reference[i] = opening[i]
+                start_out[i] = review_out[i] = out
             else:
                 raise ValueError("unknown transition")
             require(
@@ -459,6 +489,8 @@ def roster(result, log, people, balances=None):
     )
     for i, a in seats.items():
         meta = a["policy"].get("tenure")
+        if recycling is not None:
+            require(a["policy"]["style"] == strategy[i], "wrong closing operator")
         if not rule:
             require(not meta, "fixed roster unexpectedly tracked")
             continue
@@ -562,7 +594,7 @@ def unwind_orders(result, log, rows):
             )
 
 
-def samples(result, path, people, balances):
+def samples(result, path, people, balances, log=None):
     """Sampling clocks, group sizes and matched shares, without assuming
     that asynchronous maker notifications have already cleared."""
     cadence = result["balances_every"]
@@ -570,13 +602,22 @@ def samples(result, path, people, balances):
     expected = list(range(cadence - 1, ticks - 1, cadence)) + [ticks - 1]
     population = Counter(a["group"] for a in people if "policy" in a)
     eligible = {a["group"] for a in people if a["eligible"]}
+    changes = iter(e for e in (log or {}).get("events", []) if e["kind"] == "entry")
+    event = next(changes, None)
+    roles = {a["id"]: a["group"] for a in people if "policy" in a and "id" in a}
     seen = []
     for t, rows in groupby(balances, key=lambda b: b["tick"]):
         seen.append(t)
         batch = list(rows)
+        while event and event["tick"] <= t:
+            account = event["account"]
+            population[roles[account]] -= 1
+            roles[account] = event["group"]
+            population[roles[account]] += 1
+            event = next(changes, None)
         require(
-            len(batch) == len(population)
-            and {r["group"]: r["count"] for r in batch} == population,
+            len(batch) == len(+population)
+            and {r["group"]: r["count"] for r in batch} == dict(+population),
             "unbalanced sample cohort",
         )
         for r in batch:
@@ -614,12 +655,12 @@ def load_run(folder, *, verify=True):
     balances = read(folder / "balances.json") if "balances_every" in result else None
     levels, direction = centers(result, path, bars)
     if verify:
-        accounts(result, path, people, bars)
+        accounts(result, path, people, bars, log)
         roster(result, log, people, balances)
         if result.get("unwind_audit"):
             unwind_orders(result, log, read(folder / "unwind.json"))
         if balances is not None:
-            samples(result, path, people, balances)
+            samples(result, path, people, balances, log)
     return result, path, bars, people, log, levels, direction, balances
 
 
