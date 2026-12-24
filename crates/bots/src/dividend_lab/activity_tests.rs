@@ -93,6 +93,7 @@ fn skips_and_final_partial_window_do_not_mint_more_time() {
 fn invalid_clocks_and_infeasible_allocations_are_rejected_up_front() {
     let mut cfg = settings(Mode::Independent);
     assert!(cfg.validate(2000, 4004).is_ok());
+    assert!(cfg.validate(600_000, 4004).is_ok());
     assert!(cfg.validate(100_000, 100_000).is_err());
     cfg.clusters = 0;
     assert!(cfg.validate(2000, 4004).is_err());

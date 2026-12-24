@@ -2,7 +2,7 @@
 //! seed and personal tick, never on holdings, decision order, or worker count.
 mod evidence;
 mod five;
-pub use five::{Five, Regimes};
+pub use five::{Five, Growth, Regimes, MAX_FIVE_TICKS};
 mod learning;
 mod pool;
 pub use learning::LearningAudit;
@@ -284,7 +284,12 @@ impl Settings {
         ensure!(
             s.centers.len() == width
                 && (1..=64).contains(&width)
-                && cfg.ticks <= 100_000
+                && cfg.ticks
+                    <= if s.five.is_some() {
+                        MAX_FIVE_TICKS
+                    } else {
+                        100_000
+                    }
                 && cfg.schedule.max_tick_skew <= 64
                 && cfg.world.dividend_scale <= 1_000_000_000,
             "check stock count, centers, tick, skew and scale limits"

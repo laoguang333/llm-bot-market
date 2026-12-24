@@ -54,6 +54,7 @@ fn main() -> Result<()> {
             "--five" => five.enabled = true,
             "--balances" => balances = true,
             "--ticks" => five.ticks = Some(next()?.parse()?),
+            "--growth" => five.growth = Some(next()?),
             "--flat-centers" => five.flat = true,
             "--fixed-roster" => five.fixed = true,
             "--entry-risk" => five.entry_risk = true,
@@ -118,6 +119,7 @@ fn main() -> Result<()> {
                 println!("Five stocks: --five --out NEW_DIR [--ticks N] [--flat-centers] [--fixed-roster | --unwind-pct 0..100] [--no-pairs | --ignore-pairs] [--legacy-quotes] [--confirm-pct 0..100]");
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in --audit.");
+                println!("Five growth: --ticks 240000 --growth S5=10 ends at 10x the starting center. Match with --growth S5=1. No price target.");
                 println!("Five risk: --entry-risk always measures from operator entry, disabling staggered reviews.");
                 println!("Five pricing: --learn-quotes maker|spread|both uses delayed observations after the desk's own passive fills.");
                 println!("Five timing: --confirm-pct 55 uses tape confirmation for this % of discount and fade accounts. --short-trend-pct 70 limits exposure before rest on this % of trend accounts.");

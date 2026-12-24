@@ -48,10 +48,12 @@ impl Settings {
         if self.mode == Mode::Fixed && self.execution != Execution::Rotate {
             return Err("fixed activity requires rotate execution");
         }
-        // A vector of two u32s per interval, plus at most two edge fragments.
-        if self.mode != Mode::Fixed
-            && (u64::from(ticks / self.min_active) + 2) * accounts as u64 > 32_000_000
-        {
+        // every=1 needs a single span. Otherwise the budget is at most
+        // ceil(ticks/2). Both rounded active/mean and ceil(active/max)
+        // are bounded by ceil(active/mean), plus space for a wrapped span.
+        let mean = (self.min_active + self.max_active) / 2;
+        let bound = u64::from(ticks.div_ceil(2).div_ceil(mean)) + 2;
+        if self.mode != Mode::Fixed && bound * accounts as u64 > 32_000_000 {
             return Err("too many private intervals, reduce ticks/accounts or increase window-min");
         }
         Ok(())

@@ -93,9 +93,39 @@ def centers(result, path, bars):
         direction[s, t:end] = np.sign(delta)
         tail[s] = (end, finish)
     require(min(t for t, _ in tail) >= ticks, "uncovered center tail")
+    growth = result["settings"]["five"].get("growth")
+    if growth:
+        i = growth["stock"]
+        multiple = growth["multiple"]
+        require(
+            rule
+            and ticks >= 100
+            and 0 <= i < 5
+            and 1 <= multiple <= 10
+            and base[i] > 0,
+            "invalid growth settings",
+        )
+        t = np.arange(ticks, dtype=np.int64)
+        start, full, settled = ticks // 10, ticks * 9 // 10, ticks * 19 // 20
+        initial, delta = n * base[i], total[i] - n * base[i]
+        wave = np.sign(delta) * (
+            abs(delta) * (settled - t.clip(full, settled)) // (settled - full)
+        )
+        lift = (
+            initial * (multiple - 1) * (t.clip(start, full) - start) // (full - start)
+        )
+        total[i] = initial + wave + lift
+        require(
+            int(total[i, 0]) == initial
+            and np.all(total[i, settled:] == initial * multiple),
+            "growth endpoint",
+        )
+        direction[i] = 0
     moving = np.sum(direction != 0, axis=0)
     if rule:
         require(int(moving.min()) >= rule["min_moving"], "gap in moving centers")
+    if growth:
+        direction[i, :-1] = np.sign(np.diff(total[i]))
     for i, series in enumerate(bars):
         for row in series:
             expected = total[i, row["end"]] / n

@@ -10,12 +10,41 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicI64, Ordering};
 
 const WIDTH: usize = 5;
+pub const MAX_FIVE_TICKS: Tick = 600_000;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Five {
     pub regimes: Option<Regimes>,
     pub turnover: Option<DividendTurnover>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub growth: Option<Growth>,
+}
+
+/// Long-run experiment. Indexed like regimes.json. Not part of Start or
+/// Observation. The matched 1x path has the identical short-run disturbances.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Growth {
+    pub stock: usize,
+    pub multiple: u32,
+}
+
+impl Growth {
+    fn target(self, base: i64, raw: i64, t: Tick, ticks: Tick) -> i64 {
+        let start = ticks / 10;
+        let full = ticks * 9 / 10;
+        let settled = ticks * 19 / 20;
+        // Separate truncation is important for identical fluctuations across
+        // controls, including when a negative deviation crosses zero.
+        let lift = i128::from(base)
+            * i128::from(self.multiple - 1)
+            * i128::from(t.clamp(start, full) - start)
+            / i128::from(full - start);
+        let wave = i128::from(raw - base) * i128::from(settled - t.clamp(full, settled))
+            / i128::from(settled - full);
+        base + (lift + wave) as i64
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
@@ -53,6 +82,16 @@ impl Five {
         );
         let mut seen = std::collections::BTreeSet::new();
         let mut extra = 0i128;
+        if let Some(g) = self.growth {
+            ensure!(
+                g.stock < WIDTH && s.centers[g.stock] > 0
+                    && (1..=10).contains(&g.multiple)
+                    && cfg.ticks >= 100
+                    && self.regimes.is_some_and(|r| r.min_moving < WIDTH),
+                "growth requires 100+ ticks, a positive initial center, 1..10x and moving background stocks"
+            );
+            extra += i128::from(s.centers[g.stock]) * i128::from(g.multiple - 1);
+        }
         for pair in &cfg.combos {
             let (a, b) = (cfg.stock_index(&pair.a)?, cfg.stock_index(&pair.b)?);
             ensure!(
@@ -157,6 +196,8 @@ fn timeline(
     let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0x7254_198d_0c33_f839);
     let mut segments = Vec::new();
     let mut current = [Segment::default(); WIDTH];
+    let ticks = (paths.len() / WIDTH) as Tick;
+    let growth = s.five.as_ref().and_then(|f| f.growth);
     let mut sums = Vec::with_capacity(paths.len() / WIDTH);
     for (t, row) in paths.as_chunks_mut::<WIDTH>().0.iter_mut().enumerate() {
         let t = t as Tick;
@@ -168,7 +209,9 @@ fn timeline(
                 let (to, length) = if let Some(c) = spec {
                     let others = current
                         .iter()
-                        .filter(|r| r.end > t && r.to != r.from)
+                        .filter(|r| {
+                            r.end > t && r.to != r.from && growth.is_none_or(|g| r.stock != g.stock)
+                        })
                         .count();
                     let pause =
                         t > 0 && others >= c.min_moving && rng.gen_range(0..100) < c.flat_pct;
@@ -193,6 +236,9 @@ fn timeline(
             let r = current[i];
             let step = i64::from(r.to - r.from) * i64::from(t - r.start) * n;
             levels[i] = n * i64::from(r.from) + step / i64::from(r.end - r.start);
+            if let Some(g) = growth.filter(|g| g.stock == i) {
+                levels[i] = g.target(n * i64::from(base), levels[i], t, ticks);
+            }
             row[i] = [levels[i].div_euclid(n) as i32; 3];
         }
         sums.push(levels);

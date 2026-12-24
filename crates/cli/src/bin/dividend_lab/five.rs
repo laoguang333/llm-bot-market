@@ -15,6 +15,7 @@ use std::{
 pub struct Options {
     pub enabled: bool,
     pub ticks: Option<u32>,
+    pub growth: Option<String>,
     pub flat: bool,
     pub fixed: bool,
     pub entry_risk: bool,
@@ -62,6 +63,7 @@ impl Options {
             ensure!(
                 !self.enabled
                     && self.ticks.is_none()
+                    && self.growth.is_none()
                     && self.unwind_pct.is_none()
                     && !self.flat
                     && !self.fixed
@@ -111,8 +113,20 @@ impl Options {
             "--short-trend-pct requires 0..100"
         );
         if let Some(t) = self.ticks {
-            ensure!((1..=100_000).contains(&t), "--ticks requires 1..100000");
+            ensure!(
+                (1..=market::dividend_lab::MAX_FIVE_TICKS).contains(&t),
+                "--ticks requires 1..600000"
+            );
             cfg.ticks = t;
+        }
+        if let Some(g) = &self.growth {
+            let (stock, multiple) = g
+                .split_once('=')
+                .ok_or_else(|| anyhow::anyhow!("use --growth S5=10"))?;
+            five.growth = Some(market::dividend_lab::Growth {
+                stock: cfg.stock_index(stock)?,
+                multiple: multiple.parse()?,
+            });
         }
         if self.flat {
             five.regimes = None;

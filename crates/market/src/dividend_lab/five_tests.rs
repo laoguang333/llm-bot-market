@@ -21,6 +21,70 @@ fn scenario() -> (Config, Settings) {
 }
 
 #[test]
+fn growth_is_a_paired_change_of_one_hidden_center_with_an_exact_endpoint() {
+    let (mut cfg, mut s) = scenario();
+    cfg.ticks = 20_003;
+    let mut make = |multiple| {
+        s.five.as_mut().unwrap().growth = Some(Growth { stock: 4, multiple });
+        DividendWorld::new(&cfg, &s, 771).unwrap()
+    };
+    let control = make(1);
+    let trend = make(10);
+    let n = trend.earners as i64;
+    let mut down = false;
+    let mut prev = 25 * n;
+    for t in 0..cfg.ticks {
+        let a = control.frame(t);
+        let b = trend.frame(t);
+        for (x, y) in a.rows.chunks_exact(5).zip(b.rows.chunks_exact(5)) {
+            assert_eq!(x[..4], y[..4]);
+            assert_eq!(x[4].realized - x[4].center, y[4].realized - y[4].center);
+        }
+        let x = a.totals[4].centers;
+        let y = b.totals[4].centers;
+        assert_eq!(
+            y - x,
+            225 * n * i64::from(t.clamp(2000, 18002) - 2000) / 16002
+        );
+        if t <= 2000 {
+            assert_eq!(a.rows, b.rows);
+        }
+        if t >= 19002 {
+            assert_eq!((x, y), (25 * n, 250 * n));
+        }
+        down |= y < prev;
+        prev = y;
+    }
+    assert!(down);
+}
+
+#[test]
+fn long_growth_bounds_and_invalid_combinations() {
+    let (mut cfg, mut s) = scenario();
+    cfg.ticks = MAX_FIVE_TICKS;
+    s.five.as_mut().unwrap().growth = Some(Growth {
+        stock: 4,
+        multiple: 10,
+    });
+    s.validate(&cfg).unwrap();
+    cfg.ticks += 1;
+    assert!(s.validate(&cfg).is_err());
+    cfg.ticks = 99;
+    assert!(s.validate(&cfg).is_err());
+    cfg.ticks += 1;
+    for (stock, multiple) in [(5, 1), (2, 0), (3, 11)] {
+        s.five.as_mut().unwrap().growth = Some(Growth { stock, multiple });
+        assert!(s.validate(&cfg).is_err());
+    }
+    s.five.as_mut().unwrap().growth = Some(Growth {
+        stock: 0,
+        multiple: 10,
+    });
+    s.five.as_mut().unwrap().regimes = None;
+    assert!(s.validate(&cfg).is_err());
+}
+
+#[test]
 fn staggered_paths_cover_every_tick_and_do_not_anticipate_the_end() {
     let (cfg, s) = scenario();
     let c = s.five.as_ref().unwrap().regimes.unwrap();

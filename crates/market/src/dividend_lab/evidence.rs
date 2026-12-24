@@ -460,10 +460,30 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
             }))?,
         )?;
     }
-    std::fs::write(
-        dir.join("bars.json"),
-        serde_json::to_vec(&json!({"stocks":names,"width":BAR,"bars":bars}))?,
-    )?;
+    if cfg.ticks > 100_000 {
+        // Avoid a second JSON tree for hundreds of thousands of wide bars.
+        let mut output = BufWriter::new(std::fs::File::create(dir.join("bars.json"))?);
+        #[derive(Serialize)]
+        struct History<'a> {
+            stocks: Vec<&'a String>,
+            width: Tick,
+            bars: Vec<Vec<Bar>>,
+        }
+        serde_json::to_writer(
+            &mut output,
+            &History {
+                stocks: names,
+                width: BAR,
+                bars,
+            },
+        )?;
+        output.flush()?;
+    } else {
+        std::fs::write(
+            dir.join("bars.json"),
+            serde_json::to_vec(&json!({"stocks":names,"width":BAR,"bars":bars}))?,
+        )?;
+    }
     Ok(
         json!({"seed":seed,"ticks":cfg.ticks,"threads":run.threads,"engine_seconds":run.wall_seconds,
         "max_tick_skew":cfg.schedule.max_tick_skew,"accounts":n,"earners":w.earners,"trades":trades,

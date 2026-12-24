@@ -77,7 +77,7 @@ def execute(args):
         if args.learners is not None
         else (200 if args.plan == "smoke" else 4000)
     )
-    if not (1 <= ticks <= 100000 and 4 <= count <= 99996 and count % 4 == 0):
+    if not (1 <= ticks <= 600000 and 4 <= count <= 99996 and count % 4 == 0):
         raise ValueError(
             "Invalid duration or population (ordinary count must be a multiple of 4)"
         )
