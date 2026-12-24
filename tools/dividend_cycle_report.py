@@ -18,7 +18,13 @@ import dividend_cycle_events as events
 import numpy as np
 from dividend_cycle import SCENARIO, growth_calendar, jobs
 from dividend_cycle_dynamics import dynamics, inventories, timeline
-from dividend_cycle_economy import financing, hiring, opening_groups, operator_accounts
+from dividend_cycle_economy import (
+    closing_roles,
+    financing,
+    hiring,
+    opening_groups,
+    operator_accounts,
+)
 from dividend_cycle_effects import comparisons, quote_effects
 from dividend_cycle_horizons import late_periods, paired_scales
 from dividend_cycle_prices import phases, prices, series_data, squeeze_balances
@@ -511,7 +517,9 @@ def summarize(cache, out):
             [
                 tagged_row(r["ident"], key, row)
                 for r in records
-                for row in r["table"][key]
+                for row in (
+                    closing_roles(r["table"]) if key == "hiring" else r["table"][key]
+                )
             ],
         )
     checksums = [

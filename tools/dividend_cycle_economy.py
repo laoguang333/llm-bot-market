@@ -430,6 +430,7 @@ def hiring(j, people, log):
         neutral.update(random)
     if mode == "lottery":
         require(actual == lottery, "lottery ticket reproduction")
+    # Last assignment, even for vacant accounts. closing_roles joins the tenure ledger.
     end = Counter(labels[i] for i, a in enumerate(people) if "policy" in a)
     require(sum(lottery.values()) == j["roster"]["entries"], "lost lottery draw")
     counts = [
@@ -451,6 +452,46 @@ def hiring(j, people, log):
         "hiring": counts,
         "probation": first_assessments(j["ticks"], hires, log["events"]),
     }
+
+
+def closing_roles(table):
+    """Join hiring decisions with the actual occupied desks at the close.
+
+    The ledger tracks the most recent assignment even while a desk is empty.
+    Tenure events provide the count of managers who have not formally left.
+    """
+    if not table["hiring"]:
+        return []
+    seats = {r["role"]: r for r in table["operators"]}
+    out = []
+    for row in table["hiring"]:
+        name = row["role"]
+        role = seats.get(name, {})
+        assigned = row["closing"]
+        closing = role.get("close_n", 0)
+        trading = role.get("trading_n", 0)
+        require(
+            row["initial"] == role.get("open_n", 0)
+            and row["hires"] == role.get("entry", 0)
+            and closing == row["initial"] + row["hires"] - role.get("exit", 0)
+            and assigned >= closing >= trading >= 0,
+            f"unmatched closing role {name}",
+        )
+        out.append(
+            {
+                **row,
+                "last_assigned": assigned,
+                "vacant": assigned - closing,
+                "closing": closing,
+                "trading": trading,
+            }
+        )
+    require(
+        sum(r["vacant"] for r in out) == seats.get("vacancy", {}).get("close_n", 0)
+        and sum(r["last_assigned"] for r in out) == sum(r["initial"] for r in out),
+        "unmatched closing vacancies",
+    )
+    return out
 
 
 def financing(j, people):

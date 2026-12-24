@@ -8,6 +8,7 @@ from dividend_cycle_check import ROLES, probabilities, verify_choice
 from dividend_cycle_dynamics import attribution, dynamics, timeline
 from dividend_cycle_economy import (
     budget,
+    closing_roles,
     distribution,
     first_assessments,
     operator_accounts,
@@ -25,6 +26,65 @@ from dividend_selloff_inventory import reconstruct
 
 
 class CycleTest(unittest.TestCase):
+    def test_last_strategy_does_not_count_as_an_incumbent_during_vacancy(self):
+        table = {
+            "hiring": [{"role": "trend", "initial": 6, "hires": 1, "closing": 6}],
+            "operators": [
+                {
+                    "role": "trend",
+                    "open_n": 6,
+                    "entry": 1,
+                    "exit": 2,
+                    "close_n": 5,
+                    "trading_n": 4,
+                },
+                {"role": "vacancy", "close_n": 1},
+            ],
+        }
+        (row,) = closing_roles(table)
+        self.assertEqual(
+            [row[k] for k in ("last_assigned", "vacant", "closing", "trading")],
+            [6, 1, 5, 4],
+        )
+        self.assertEqual(table["hiring"][0]["closing"], 6)
+        table["operators"][1]["close_n"] = 0
+        with self.assertRaises(ValueError):
+            closing_roles(table)
+
+    def test_strategy_growth_uses_two_markets_and_fixed_ticket_hiring_uses_one(self):
+        from dividend_cycle_figures import role_changes
+
+        lottery = {
+            "table": {"operators": [{"role": "spread", "open_n": 375, "close_n": 600}]}
+        }
+        merit = {
+            "table": {
+                "operators": [
+                    {
+                        "role": "spread",
+                        "open_n": 375,
+                        "entry": 240,
+                        "close_n": 611,
+                        "trading_n": 609,
+                        "trading_net_per_1k": -24.5,
+                    }
+                ],
+                "hiring": [
+                    {
+                        "role": "spread",
+                        "initial": 375,
+                        "closing": 611,
+                        "hires": 240,
+                        "lottery_same_tickets": 220,
+                    }
+                ],
+            }
+        }
+        self.assertEqual(role_changes(lottery, merit, "spread"), (225, 236, 20, -24.5))
+        merit["table"]["hiring"][0]["closing"] = 609
+        with self.assertRaises(ValueError):
+            role_changes(lottery, merit, "spread")
+
     def test_merge_of_independent_order_replays_requires_unchanged_shared_branches(
         self,
     ):

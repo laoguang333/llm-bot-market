@@ -405,6 +405,128 @@ def volatility_curve(records, dst):
     finish(fig, dst)
 
 
+def role_changes(lottery, merit, role):
+    """Separate two actual market paths from a same-ticket hiring calculation."""
+
+    def by_role(market, table):
+        return next(r for r in market["table"][table] if r["role"] == role)
+
+    a, b = (by_role(m, "operators") for m in (lottery, merit))
+    h = by_role(merit, "hiring")
+    require(a["open_n"] == b["open_n"] == h["initial"], "role opening counts")
+    require(b["entry"] == h["hires"] and b["close_n"] <= h["closing"], "role handover")
+    return (
+        a["close_n"] - a["open_n"],
+        b["close_n"] - b["open_n"],
+        h["hires"] - h["lottery_same_tickets"],
+        b["trading_net_per_1k"],
+    )
+
+
+def succession(trials, ticks, seeds, dst):
+    shared = [
+        s
+        for s in seeds
+        if all(
+            (ticks, s, p, m) in trials for p in ("lottery", "merit") for m in (1, 10)
+        )
+    ]
+    if not shared:
+        return
+    names = {
+        "carry": "收息",
+        "rotation": "轮动",
+        "discount": "折价",
+        "shield": "防守",
+        "trend": "趋势",
+        "fade": "逆势",
+        "spread": "单边价差",
+        "flow": "订单流",
+        "maker": "双边做市",
+    }
+    paired = [
+        (trials[ticks, s, "lottery", m], trials[ticks, s, "merit", m])
+        for m in (1, 10)
+        for s in shared
+    ]
+    # No estimate of a role's P&L is available if it never had a mandate.
+    for a, b in paired:
+        if any(
+            not {r["role"] for r in market["table"]["operators"]}.issuperset(names)
+            for market in (a, b)
+        ):
+            return
+    values = np.asarray(
+        [[role_changes(a, b, r) for r in names] for a, b in paired], dtype=float
+    )
+    if not np.isfinite(values).all():
+        return
+    values = values.reshape(2, len(shared), len(names), 4)
+    fig, axes = plt.subplots(2, 3, figsize=(13.3, 9.6), sharex="col", sharey=True)
+    fig.subplots_adjust(
+        left=0.106, right=0.963, top=0.818, bottom=0.115, wspace=0.17, hspace=0.36
+    )
+    heading(
+        fig,
+        "哪些策略扩张了，任内交易结果如何",
+        f"{ticks:,} tick　/　{len(shared)} 个配对开局等权　/　横线为各开局范围，圆点为均值　/　分红户与纯交易户分池补位",
+    )
+    y = np.arange(len(names))
+    for row, tag in enumerate(("一倍", "十倍")):
+        for col, title in enumerate(
+            (
+                "期末比开局多出的人数",
+                "同样的空缺和抽签下多聘的人次",
+                "任内净交易　元 / 人 / 千 tick",
+            )
+        ):
+            ax = axes[row, col]
+            ax.set_title(
+                f"{tag}　{title}" if col == 0 else title,
+                loc="left",
+                fontsize=11,
+                pad=10,
+            )
+            ax.grid(axis="x")
+            ax.axvline(0, color=FADE, lw=0.9)
+            ax.axhline(3.5, color=LINE, lw=1.2)
+            ax.set_yticks(y, list(names.values()))
+            ax.set_ylim(len(y) - 0.48, -0.48)
+            if col == 0:
+                for i, (color, name) in enumerate(
+                    ((GOLD, "随机补位"), (TEAL, "择优补位"))
+                ):
+                    xs = values[row, :, :, i]
+                    pos = y + (i - 0.5) * 0.32
+                    ax.hlines(
+                        pos,
+                        xs.min(axis=0),
+                        xs.max(axis=0),
+                        color=color,
+                        lw=1.75,
+                        alpha=0.56,
+                    )
+                    ax.scatter(
+                        xs.mean(axis=0), pos, s=29, color=color, label=name, zorder=4
+                    )
+            else:
+                xs = values[row, :, :, col + 1]
+                color = VIOLET if col == 1 else BLUE
+                ax.hlines(
+                    y, xs.min(axis=0), xs.max(axis=0), color=color, lw=2.6, alpha=0.55
+                )
+                ax.scatter(xs.mean(axis=0), y, s=38, color=color, zorder=4)
+            ax.xaxis.set_major_locator(MaxNLocator(5))
+            ax.margins(x=0.09)
+            ax.tick_params(axis="x", labelbottom=True)
+    axes[1, 0].legend(loc="upper left", bbox_to_anchor=(-0.04, -0.092), ncol=2)
+    caption(
+        fig,
+        "左列分别重跑两种市场。中列只在择优局中按开局比例重抽。右列按择优局在任时间折算每人每千 tick 的净交易结果，包含库存重估与净费用，不含分红。",
+    )
+    finish(fig, dst)
+
+
 def finances(records, dst):
     # All eligible runs are equally weighted by seed. Require the same seeds
     # in all arms, distinguishing the opening mandate from actual strategies.
@@ -1057,6 +1179,7 @@ def generate(cache, book, out):
                 if t == n and p == "baseline" and m == 10 and (t, s, p, 1) in trials
             }
         )
+        succession(trials, t, seeds, out / f"succession-{t}.png")
         entry_comparison(trials, t, seeds, out / f"entry-{t}.png")
         capital_comparison(trials, t, seeds, out / f"capital-{t}.png")
         plateau(trials, t, seeds, out / f"plateau-{t}.png")

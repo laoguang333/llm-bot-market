@@ -1,6 +1,6 @@
 # 如何重跑五股长局
 
-[结果](dividend-cycle.md) · [实验设计](dividend-cycle-plan.md) · [市场规则](dividend-capital.md) · [急跌复盘](dividend-book.md)
+[结果](dividend-cycle.md) · [实验设计](dividend-cycle-plan.md) · [市场规则](dividend-capital.md) · [急跌复盘](dividend-book-check.md)
 
 ## 一对完整行情
 
@@ -29,14 +29,23 @@ node tools/test_dividend_cycle.js "$root/portable/data.js" "$root/portable/cycle
 python -B tools/dividend_cycle.py --ticks 600000 --seeds 601501 603001 603002 --workers 1 --out "$root/extended"
 python -B tools/dividend_cycle.py --ticks 600000 --seeds 601501 603001 603002 --workers 1 --policies closed --out "$root/extended-cash"
 python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies lottery merit funded harvest rebate recycle combined closed payout --out "$root/capital"
-python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies maker horizon reserve adaptive paced pacelearn --out "$root/quotes"
+python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies maker horizon reserve adaptive paced --out "$root/quotes"
 python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies early earlyclosed --out "$root/timing"
 python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$root/main" "$root/extended" "$root/extended-cash" "$root/capital" "$root/quotes" "$root/timing" --out "$root/comparison"
 python -B tools/dividend_cycle_funding.py --batches "$root/main" "$root/capital" --cache "$root/verified" --out "$root/comparison"
 python -B tools/dividend_cycle_plateau.py --source "$root/timing/early-10x-601001" --record "$root/verified/4000-240000-early-10x-601001.json" --out "$root/comparison"
 ```
 
-把 240,000 tick 各批命令的 `--seeds` 统一换成 `601001 601002 602001 602002 602003` 可以复查种子差异。前两组用于观察，后三组用于复核。取时间更长的批次时，沿用 4,000 普通户和原规则，分红抬升用的 tick 也同比变多。不同期限另抽开局，因此期限之间不构成严格的同种子配对。
+上面演示如何在一个短一些的开局拆开不同机制，再加三组长局。完整复现实验可在全新目录中按下表分别调用 `tools/dividend_cycle.py`。每行一个批次，`--seeds` 后的数字用空格分隔，`--policies` 后粘贴第三列。每行使用不同输出目录。每个开局、每种机制都跑一倍和十倍，合计 58 对、116 局。批次拆分不影响单局参数。原始批次和墙钟见 [batches.json](dividend-lab/cycle/batches.json)。
+
+| tick | 开局 | 机制参数 | 配对数 |
+|---|---|---|---:|
+| 24 万 | 602001 | `baseline lottery merit combined funded harvest reserve adaptive` | 8 |
+| 24 万 | 601001、601002 | `baseline early earlyclosed lottery merit combined funded harvest rebate recycle payout closed maker horizon reserve adaptive paced` | 34 |
+| 24 万 | 602002、602003 | `baseline lottery merit reserve adaptive` | 10 |
+| 60 万 | 601501、603001、603002 | `baseline closed` | 6 |
+
+24 万 tick 中 601001、601002 用于观察，602001 至 602003 用于复核。60 万 tick 中 601501 用于观察，603001、603002 用于复核。不同期限的开局和分红抬升速度都变了，不能把时间拉长本身解释为两组差异的原因。复核开局沿用原参数，未重复全部探索性组合。行情、账户与资金规则的对照都在同一开局和期限内进行。下表另列 `cycle` 与 `pacelearn` 两种可用参数，未单独计入以上长局。
 
 | 名称 | 作用 |
 |---|---|
@@ -77,7 +86,7 @@ python -B tools/dividend_pacing.py --report "$root/risk" --plot --out "$root/ris
 - `dynamics.csv` 用不重叠的 500 tick 区间，统计分红中心变动与价格对数收益的相关性。每段从该段起点中心开始计，固定中心不报相关系数。缺失收盘时跳过与它相连的两段收益。全局极值信息在各行重复。
 - `late_periods.csv` 把 60 万 tick 的市场按前 24 万和后 36 万分开，列出 S5 的实际成交、5 tick 成交覆盖、急跌数量和每 500 tick 的波动。后段用第 239,999 期收盘计算第一段收益。事件归到触发期所在段，跟踪窗口可跨段。只有从开局到统计段结束每根 5 tick 都有成交时才用回放数据计算波动。分别列出对数收益的样本标准差、价格差的样本标准差和普通收益的最小值。
 - `horizons.csv` 对原机制 S5 抬升段用不同长度的区间重算波动率。每个可用的 5 tick 收盘都能作为起点。每条记录的 `origin_vol_pct` 从抬升开始前一根收盘起算，后续各段不重叠。`vol_pct` 合并所有起点，`adjacent_corr` 比较首尾相接、长度相同的两段对数收益。跌幅至少 10% 的占比用实际价格，并保留等号。
-- `mandates.csv` 按开局策略追踪原账户，`operators.csv` 按实际任期切分损益，`ticks` 为全局期数，`seat_ticks` 为该策略全部任期的累计期数，`financing.csv` 按事后补位次数归类。`hiring.csv` 比较实际抽签和固定空缺机会下的随机抽签，`transitions.csv` 记录前任与新任。交接不当成成交。
+- `mandates.csv` 按开局策略追踪原账户，`operators.csv` 按实际任期切分损益，`ticks` 为全局期数，`seat_ticks` 为该策略全部任期的累计期数，`financing.csv` 按事后补位次数归类。`hiring.csv` 比较实际抽签和固定空缺机会下的随机抽签，`transitions.csv` 记录前任与新任。交接不当成成交。录用表的 `last_assigned` 把每个账户记在其最后一任的策略下。扣除该类最后离场且没有补位的 `vacant` 才是期末在任 `closing`，再扣除正在撤单减仓者才是在交易的 `trading`。
 - `probation.csv` 追踪已能用历史业绩抽签的新人。按资格池比较首轮考核的两套权重，`lottery` 和 `merit` 分别代表随机与择优概率，`effective_n` 为权重和的平方除以权重平方和。它只描述权重的集中度，各账户共用盘口，不能拿这个数字当独立市场数。
 - `inventory.csv` 仅分析策略大类不变的账户。用上一时点实际持仓减原仓，再乘下一段价格变动，按账户平均。50、500、2,000 tick 采用个人时钟快照，可能有在途成交。有分策略逐笔归属时，另按 5 tick 的实际净成交重建持仓。最后使用结算标记。无成交区间沿用前价仅用于持仓估值。毛利扣掉持仓贡献的剩余项包含区间内交易及重估。
 - `quote_effects.csv` 在同策略接任的市场中，把双边做市或单边价差户的净交易结果之差拆成三项。成交额差乘两组净收益率平均值，再加毛收益率差乘平均成交额，再减净费率差乘平均成交额。净收益率等于毛收益率减去净费率。按种子逐项核对，先分解再求均值。没有成交时跳过，三项都是已实现结果的算术分解。
