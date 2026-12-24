@@ -60,6 +60,7 @@ fn main() -> Result<()> {
             "--ticks" => five.ticks = Some(next()?.parse()?),
             "--growth" => five.growth = Some(next()?),
             "--cycle" => five.cycle = true,
+            "--pace-sales" => five.pace_sales = true,
             "--entry-cash" => five.entry_cash = Some(next()?.parse()?),
             "--harvest-pct" => five.harvest_pct = Some(next()?.parse()?),
             "--rebate-pct" => five.rebate_pct = Some(next()?.parse()?),
@@ -142,6 +143,7 @@ fn main() -> Result<()> {
                 println!("Five recruitment: --succession inherit|lottery|merit preserves dividend eligibility. Implies --cycle.");
                 println!("Five growth: --ticks 240000 --growth S5=10 ends at 10x the starting center. Match with --growth S5=1. No price target.");
                 println!("Five risk: --entry-risk always measures from operator entry, disabling staggered reviews.");
+                println!("Five risk: --pace-sales limits defensive sell size on thin visible bids, excluding mandatory exit orders.");
                 println!("Five pricing: --learn-quotes maker|spread|both uses delayed observations after the desk's own passive fills.");
                 println!("Five timing: --confirm-pct 55 uses tape confirmation for this % of discount and fade accounts. --short-trend-pct 70 limits exposure before rest on this % of trend accounts.");
                 println!("dividend-lab --out NEW_DIR [--scenario FILE] [--seed N] [--threads N] [--learners N] [--audit] [--full-tape] [--variant base|quiet|instant|clear|equal-view|static|fixed|quiet-clear|chart-only|swap|memory|capital|yield|combined|rotate-base|rotate|samples|quiet-samples|clear-samples]");

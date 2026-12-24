@@ -443,6 +443,7 @@ impl Profile {
         let super::five::Behavior {
             aware,
             guard_quotes: guard,
+            pace_sales,
             learn_quotes,
             confirm_pct,
             short_trend_pct,
@@ -456,6 +457,7 @@ impl Profile {
                 .collect();
         }
         self.guard_quotes = guard && self.style == Spread;
+        self.stats.paced_sells = pace_sales.then_some(0);
         if self.guard_quotes && learn_quotes.applies(self.bilateral()) {
             self.feedback = Some(Box::new(feedback::Feedback::new(self.state.len())));
         }

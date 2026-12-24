@@ -436,6 +436,11 @@ impl Bot for Learner {
             } else {
                 let request = p.proposal(o, &self.assets, s, plan);
                 let decision = p.cost_decision(o, s, request);
+                let decision = if p.stats.paced_sells.is_some() {
+                    p.pace_sale(o, s, decision)
+                } else {
+                    decision
+                };
                 p.stage(o, s, budget, plan, decision)
             }
         } else {

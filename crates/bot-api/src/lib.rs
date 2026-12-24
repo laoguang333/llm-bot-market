@@ -824,6 +824,8 @@ pub struct DividendPolicy {
     pub worst_drawdown_bps: u32,
     pub risk_events: Tick,
     pub defensive_ticks: Tick,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paced_sells: Option<Tick>,
     pub bid_ticks: Tick,
     pub ask_ticks: Tick,
 }

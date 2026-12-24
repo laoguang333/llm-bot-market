@@ -40,6 +40,7 @@ impl LearnQuotes {
 pub struct Behavior {
     pub aware: bool,
     pub guard_quotes: bool,
+    pub pace_sales: bool,
     pub learn_quotes: LearnQuotes,
     pub confirm_pct: u32,
     pub short_trend_pct: u32,
@@ -77,6 +78,8 @@ pub struct Event {
     pub draw: Option<Draw>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_withdrawn: Option<Money>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paced_sells: Option<Tick>,
 }
 
 struct Admissions {
@@ -364,6 +367,11 @@ impl Desk {
             assessment,
             draw,
             entry_withdrawn: self.statement.map(|_| self.entry_withdrawn),
+            paced_sells: if kind == "exit" {
+                self.policy.paced_sells
+            } else {
+                None
+            },
         });
     }
 

@@ -67,6 +67,7 @@ fn agent(
         Behavior {
             aware,
             guard_quotes: true,
+            pace_sales: false,
             learn_quotes: LearnQuotes::Off,
             confirm_pct: 100,
             short_trend_pct: 100,
@@ -115,6 +116,7 @@ fn drawdown_needs_confirmation_then_cancels_unwinds_and_restarts_at_actual_equit
         Behavior {
             aware: true,
             guard_quotes: true,
+            pace_sales: false,
             learn_quotes: LearnQuotes::Off,
             confirm_pct: 100,
             short_trend_pct: 100,
@@ -247,6 +249,7 @@ fn active_losses_require_an_actual_loss_and_fractional_sales_preserve_the_core()
         Behavior {
             aware: true,
             guard_quotes: true,
+            pace_sales: false,
             learn_quotes: LearnQuotes::Off,
             confirm_pct: 100,
             short_trend_pct: 100,
@@ -369,6 +372,7 @@ fn a_review_resets_only_the_active_benchmark_and_does_not_erase_pending_losses()
         Behavior {
             aware: true,
             guard_quotes: true,
+            pace_sales: false,
             learn_quotes: LearnQuotes::Off,
             confirm_pct: 50,
             short_trend_pct: 50,

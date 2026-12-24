@@ -182,6 +182,47 @@ impl Profile {
         Proposal::Limit(side, price, lot.qty.abs())
     }
 
+    /// In a drawdown a trader may need to trim, yet a thin book can make
+    /// an urgent sale costly. Use only this observation. The forced exit
+    /// schedule, profit-taking orders and the other side are unaffected.
+    pub(in crate::dividend_lab) fn pace_sale(
+        &mut self,
+        o: &Observation,
+        s: usize,
+        request: Proposal,
+    ) -> Proposal {
+        let Proposal::Limit(Side::Sell, bound, qty) = request else {
+            return request;
+        };
+        if !self.defensive || self.stats.paced_sells.is_none() {
+            return request;
+        }
+        let book = &o.books[s];
+        let depth = book.bids.iter().map(|l| l.qty).sum::<Qty>();
+        if depth >= 3 * self.lot
+            && (book.last * 100 >= book.mark * 99
+                || depth * 3 >= book.asks.iter().map(|l| l.qty).sum::<Qty>())
+        {
+            return request;
+        }
+        let count = self.stats.paced_sells.as_mut().unwrap();
+        if depth < self.lot {
+            *count += 1;
+            return Proposal::Wait;
+        }
+        // Retain our valuation floor and do not improve the visible ask.
+        let Some(best) = book.best_ask() else {
+            *count += 1;
+            return Proposal::Wait;
+        };
+        let limit = best.max(bound);
+        let slice = (depth / 6).max(1).min(qty);
+        if limit != bound || slice < qty.min(self.lot) {
+            *count += 1;
+        }
+        Proposal::Limit(Side::Sell, limit, slice)
+    }
+
     /// Reserve is a willingness bound. A patient order starts at the near
     /// touch and may cross towards the end of this specific, non-renewing plan.
     pub(in crate::dividend_lab) fn stage(

@@ -268,6 +268,7 @@ fn adverse_selection_learning_is_scoped_to_the_requested_desks() {
                     Behavior {
                         aware: true,
                         guard_quotes: true,
+                        pace_sales: false,
                         learn_quotes: mode,
                         confirm_pct: 55,
                         short_trend_pct: 70,
@@ -309,4 +310,49 @@ fn widening_does_not_prevent_an_inventory_reduction() {
         assert_eq!(prices(&p, &o), (bid + db, ask + da));
         history = *p.feedback.take().unwrap();
     }
+}
+
+#[test]
+fn a_paced_defensive_sale_uses_only_current_depth_and_respects_reservation() {
+    let mut p = profile(0);
+    let mut o = observation(12, true);
+    let lot = p.lot;
+    let price = 9950;
+    let offer = || Proposal::Limit(Side::Sell, price, lot);
+    o.books[0].bids = vec![Level {
+        price: 9999,
+        qty: 1,
+    }];
+    o.books[0].asks = vec![Level {
+        price: 10005,
+        qty: lot * 6,
+    }];
+    p.defensive = true;
+    assert!(matches!(
+        p.pace_sale(&o, 0, offer()),
+        Proposal::Limit(_, 9950, _)
+    ));
+    p.stats.paced_sells = Some(0);
+    p.defensive = false;
+    assert!(matches!(
+        p.pace_sale(&o, 0, offer()),
+        Proposal::Limit(_, 9950, _)
+    ));
+    p.defensive = true;
+    assert!(matches!(p.pace_sale(&o, 0, offer()), Proposal::Wait));
+    o.books[0].bids[0].qty = 2 * lot;
+    assert!(
+        matches!(p.pace_sale(&o,0,offer()), Proposal::Limit(Side::Sell,10005,q) if q==(2*lot/6).max(1))
+    );
+    assert!(matches!(
+        p.pace_sale(&o, 0, Proposal::Limit(Side::Sell, 10111, lot)),
+        Proposal::Limit(_, 10111, _)
+    ));
+    assert!(matches!(
+        p.pace_sale(&o, 0, Proposal::Limit(Side::Buy, 9950, lot)),
+        Proposal::Limit(Side::Buy, 9950, _)
+    ));
+    o.books[0].bids[0].qty = 40 * lot;
+    assert!(matches!(p.pace_sale(&o,0,offer()), Proposal::Limit(_,9950,q) if q==lot));
+    assert_eq!(p.stats.paced_sells, Some(3));
 }
