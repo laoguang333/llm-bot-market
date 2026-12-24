@@ -1,5 +1,8 @@
 //! Private, noisy per-share cash flows. Exogenous values depend on the world
 //! seed and personal tick, never on holdings, decision order, or worker count.
+mod capital;
+pub(crate) use capital::final_refund;
+pub use capital::{statement, Capital};
 mod evidence;
 mod five;
 pub use five::{Five, Growth, Regimes, MAX_FIVE_TICKS};
@@ -10,7 +13,9 @@ pub use pool::{Member, Pool};
 #[cfg(test)]
 mod tests;
 pub(crate) use evidence::TradeArchive;
-pub use evidence::{enable_compaction, report};
+pub use evidence::{enable_compaction, report, report_with_roles};
+mod roles;
+pub use roles::RoleFlows;
 
 use crate::{account::Account, config::Config};
 use anyhow::{ensure, Context, Result};
@@ -129,6 +134,7 @@ pub(crate) struct Wallet {
     rested: Tick,
     last_rest: Option<Tick>,
     audit: Option<Box<Audit>>,
+    funding: Option<Box<capital::Funding>>,
 }
 
 struct Audit {
@@ -165,6 +171,7 @@ impl Wallet {
             rested: 0,
             last_rest: None,
             audit: None,
+            funding: None,
         }
     }
     fn accrue(&mut self, s: usize, qty: Qty, value: i32, scale: i64) -> Money {
@@ -183,9 +190,13 @@ pub(crate) fn rest(
     tick: Tick,
     marks: &[AtomicI64],
     panel: Option<DividendPanel<'_>>,
+    treasury: &AtomicI64,
 ) -> bool {
     let bot = a.bot.as_mut().unwrap();
     if !bot.dividend_waiting(tick) {
+        if a.private.as_ref().unwrap().funding.is_some() {
+            capital::before_decision(a, treasury);
+        }
         return false;
     }
     let wallet = a.private.as_mut().unwrap();
@@ -430,6 +441,12 @@ impl Settings {
             peak
         };
         let supply = i128::from(float.iter().sum::<i64>());
+        // Conservative: even one new admission per account on every tick.
+        let subscriptions = self.five.as_ref().and_then(|x| x.capital).map_or(0, |c| {
+            i128::from(c.entry_cents)
+                * i128::from(cfg.ticks)
+                * cfg.bots.iter().map(|g| g.count as i128).sum::<i128>()
+        });
         let scale = i128::from(cfg.world.dividend_scale);
         ensure!(
             peak < scale * i128::from(cfg.fees.min_fee_per_share),
@@ -439,6 +456,7 @@ impl Settings {
             peak + i128::from(s.flat_noise) < i128::from(i32::MAX)
                 && supply * peak + scale <= i128::from(i64::MAX)
                 && cash
+                    + subscriptions
                     + supply
                         * (peak * i128::from(cfg.ticks) / scale
                             + i128::from(crate::config::MAX_PRICE))
@@ -629,6 +647,14 @@ impl DividendWorld {
     pub(crate) fn settle(&self, a: &mut Account, f: &Frame, treasury: &AtomicI64) {
         let tick = f.tick;
         let wallet = a.private.as_mut().unwrap();
+        if tick == 0 {
+            wallet.funding = self
+                .settings
+                .five
+                .as_ref()
+                .and_then(|x| x.capital)
+                .map(|rules| Box::new(capital::Funding::new(rules)));
+        }
         let before = a.inbox.income.len();
         let mut total = 0;
         let eligible = self.roles[a.idx] == Role::Earner;
@@ -651,6 +677,9 @@ impl DividendWorld {
             }
             let amount = wallet.accrue(s, q, sample.realized, self.scale);
             if amount != 0 {
+                if let Some(f) = &mut wallet.funding {
+                    f.by_stock[s] += amount;
+                }
                 total += amount;
                 a.inbox.income.push(Income::Dividend { stock: s, amount });
             }
@@ -693,6 +722,9 @@ impl DividendWorld {
         }
         if let Some(path) = &self.five {
             path.pay(a, tick, eligible, self.scale, treasury);
+            if a.private.as_ref().unwrap().funding.is_some() {
+                capital::settle(a, treasury);
+            }
         }
     }
 }

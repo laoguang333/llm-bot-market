@@ -162,3 +162,123 @@ fn book_observer_preserves_the_path_and_filters_only_after_the_cut() {
     assert_ne!(a["points"][699]["prefix"], b["points"][699]["prefix"]);
     fs::remove_dir_all(tmp).unwrap();
 }
+
+#[test]
+fn capital_is_role_neutral_and_only_installed_on_entry() {
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let tmp = std::env::temp_dir().join(format!("dividend-cycle-{}-{nonce}", std::process::id()));
+    fs::create_dir(&tmp).unwrap();
+    let raw = tmp.join("raw");
+    let measured = tmp.join("measured");
+    let a = run(&raw, &[]);
+    let b = run(&measured, &["--cycle"]);
+    for key in ["trades", "treasury", "stocks", "roster", "activity"] {
+        assert_eq!(a[key], b[key], "{key}");
+    }
+    let flags = [
+        "--ticks",
+        "6500",
+        "--growth",
+        "S5=10",
+        "--succession",
+        "merit",
+        "--entry-cash",
+        "3000",
+        "--harvest-pct",
+        "50",
+        "--rebate-pct",
+        "37",
+    ];
+    let ordinary = tmp.join("ordinary");
+    let audited = tmp.join("audited");
+    let trial = run(&ordinary, &flags);
+    let mut checked = flags.to_vec();
+    checked.push("--audit");
+    let check = run(&audited, &checked);
+    assert_eq!(trial["trades"], check["trades"]);
+    assert_eq!(trial["population"]["succession"], "merit");
+    assert!(trial["roster"]["entries"].as_u64().unwrap() > 0);
+    for file in [
+        "accounts.jsonl",
+        "activity.json",
+        "regimes.json",
+        "bars.json",
+        "roster.json",
+        "balances.json",
+    ] {
+        assert!(
+            fs::read(ordinary.join(file)).unwrap() == fs::read(audited.join(file)).unwrap(),
+            "{file}"
+        );
+    }
+    let mut deposits = 0;
+    let mut total = 0;
+    for row in fs::read_to_string(ordinary.join("accounts.jsonl"))
+        .unwrap()
+        .lines()
+    {
+        let p: Value = serde_json::from_str(row).unwrap();
+        let f = &p["statement"];
+        let d = f["deposited"].as_i64().unwrap();
+        let w = f["withdrawn"].as_i64().unwrap();
+        let r = f["rebates"].as_i64().unwrap();
+        let gen = p["policy"]["tenure"]["generation"].as_i64().unwrap_or(0);
+        assert_eq!(d, gen * 300_000);
+        assert_eq!(r, p["fees"].as_i64().unwrap() * 37 / 100);
+        assert_eq!(p["adjusted"], p["marked"].as_i64().unwrap() + w - d);
+        if !p["eligible"].as_bool().unwrap() {
+            assert_eq!(w, 0);
+        }
+        deposits += d;
+        total += p["cash_change"].as_i64().unwrap();
+    }
+    assert_eq!(
+        deposits,
+        trial["roster"]["entries"].as_i64().unwrap() * 300_000
+    );
+    assert_eq!(total, -trial["treasury"].as_i64().unwrap());
+    let events: Value =
+        serde_json::from_slice(&fs::read(ordinary.join("roster.json")).unwrap()).unwrap();
+    for e in events["events"].as_array().unwrap() {
+        let t = e["tick"].as_u64().unwrap();
+        if e["kind"] == "entry" {
+            assert_eq!(e["draw"]["cutoff"], t.saturating_sub(64) / 5000 * 5000);
+        }
+    }
+    fs::remove_dir_all(tmp).unwrap();
+}
+
+#[test]
+fn reject_invalid_growth_and_conflicting_fixed_membership() {
+    for (i, flags) in [
+        vec!["--five", "--entry-cash", "10001"],
+        vec!["--five", "--growth", "S6=10"],
+        vec!["--five", "--growth", "S5=11"],
+        vec!["--five", "--flat-centers", "--growth", "S5=10"],
+        vec!["--five", "--fixed-roster", "--cycle"],
+        vec!["--five", "--entry-risk", "--succession", "merit"],
+        vec!["--five", "--attribution", "--succession", "lottery"],
+        vec!["--five", "--harvest-pct", "101"],
+        vec!["--five", "--rebate-pct", "101"],
+        vec!["--cycle"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let dst = std::env::temp_dir().join(format!("reject-five-{}-{i}", std::process::id()));
+        let out = Command::new(env!("CARGO_BIN_EXE_dividend-lab"))
+            .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .args(flags)
+            .args(["--learners", "40", "--threads", "1", "--out"])
+            .arg(&dst)
+            .output()
+            .unwrap();
+        assert!(
+            !out.status.success() && !dst.exists(),
+            "invalid options accepted {flags:?}"
+        );
+    }
+}

@@ -2,7 +2,7 @@
 //! defaults and keeps the original output schema.
 use super::pressure;
 use anyhow::{ensure, Result};
-use bots::dividend_lab::five::{Behavior, LearnQuotes, Roster};
+use bots::dividend_lab::five::{Behavior, LearnQuotes, Roster, Succession};
 use market::{config::Config, dividend_lab::Settings};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -16,6 +16,11 @@ pub struct Options {
     pub enabled: bool,
     pub ticks: Option<u32>,
     pub growth: Option<String>,
+    pub cycle: bool,
+    pub entry_cash: Option<u32>,
+    pub harvest_pct: Option<u32>,
+    pub rebate_pct: Option<u32>,
+    pub succession: Option<Succession>,
     pub flat: bool,
     pub fixed: bool,
     pub entry_risk: bool,
@@ -37,6 +42,13 @@ struct Change {
 }
 
 impl Options {
+    fn capital_enabled(&self) -> bool {
+        self.cycle
+            || self.entry_cash.is_some()
+            || self.harvest_pct.is_some()
+            || self.rebate_pct.is_some()
+            || self.succession.is_some()
+    }
     pub fn path(&self, scenario: Option<PathBuf>) -> Result<PathBuf> {
         ensure!(
             !self.enabled || scenario.is_none(),
@@ -64,6 +76,7 @@ impl Options {
                 !self.enabled
                     && self.ticks.is_none()
                     && self.growth.is_none()
+                    && !self.capital_enabled()
                     && self.unwind_pct.is_none()
                     && !self.flat
                     && !self.fixed
@@ -134,6 +147,26 @@ impl Options {
         if self.fixed {
             five.turnover = None;
         }
+        if self.capital_enabled() {
+            let c = five.capital.get_or_insert_with(Default::default);
+            if let Some(n) = self.entry_cash {
+                c.entry_cents = i64::from(n) * 100;
+            }
+            if let Some(n) = self.harvest_pct {
+                c.withdraw_pct = n;
+            }
+            if let Some(n) = self.rebate_pct {
+                c.refund_pct = n;
+            }
+        }
+        if self.succession.is_some_and(|s| s != Succession::Inherit) {
+            ensure!(
+                !self.entry_risk
+                    && five.turnover.is_some_and(|t| t.review_ticks.is_some())
+                    && cfg.schedule.max_tick_skew <= bots::dividend_lab::five::DELAY,
+                "strategy succession needs regular reviews and max_tick_skew <=64"
+            );
+        }
         if self.entry_risk {
             ensure!(
                 five.turnover.is_some(),
@@ -195,7 +228,9 @@ impl Options {
                     "review" => reviews += 1,
                     "stop" => {
                         stops += 1;
-                        recent_only += usize::from(e.equity >= e.entry_equity);
+                        let distributions =
+                            e.statement.map_or(0, |s| s.withdrawn) - e.entry_withdrawn.unwrap_or(0);
+                        recent_only += usize::from(e.equity + distributions >= e.entry_equity);
                     }
                     "exit" => exits += 1,
                     "entry" => entries += 1,
@@ -228,6 +263,11 @@ impl Options {
             "reviews":reviews,"recent_only":recent_only,
             "end_trading":last.trading,"end_unwinding":last.unwinding,"end_vacant":last.vacant});
         summary["roster"] = stats;
+        if !summary["settings"]["five"]["capital"].is_null() {
+            summary["population"]["succession"] = json!(self.succession.unwrap_or_default());
+            summary["population"]["role_order"] = json!(bots::dividend_lab::five::STYLES);
+            summary["population"]["group_basis"] = "opening strategy".into();
+        }
         summary["population"]["pair_aware"] = self.behavior().aware.into();
         summary["population"]["guard_quotes"] = self.behavior().guard_quotes.into();
         if self.learn != LearnQuotes::Off {

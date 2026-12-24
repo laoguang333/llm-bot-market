@@ -13,7 +13,7 @@ mod pressure;
 mod timing;
 use anyhow::{bail, ensure, Context, Result};
 use bots::dividend_lab::activity::Recorder;
-use bots::dividend_lab::five::LearnQuotes;
+use bots::dividend_lab::five::{LearnQuotes, Succession, STYLES};
 use bots::dividend_lab::styles::{Adaptive, Assignment, Family};
 use market::{dividend_lab, engine::Shared};
 use std::{path::PathBuf, time::Instant};
@@ -59,6 +59,18 @@ fn main() -> Result<()> {
             "--balances" => balances = true,
             "--ticks" => five.ticks = Some(next()?.parse()?),
             "--growth" => five.growth = Some(next()?),
+            "--cycle" => five.cycle = true,
+            "--entry-cash" => five.entry_cash = Some(next()?.parse()?),
+            "--harvest-pct" => five.harvest_pct = Some(next()?.parse()?),
+            "--rebate-pct" => five.rebate_pct = Some(next()?.parse()?),
+            "--succession" => {
+                five.succession = Some(match next()?.as_str() {
+                    "inherit" => Succession::Inherit,
+                    "lottery" => Succession::Lottery,
+                    "merit" => Succession::Merit,
+                    _ => bail!("--succession requires inherit|lottery|merit"),
+                })
+            }
             "--flat-centers" => five.flat = true,
             "--fixed-roster" => five.fixed = true,
             "--entry-risk" => five.entry_risk = true,
@@ -126,6 +138,8 @@ fn main() -> Result<()> {
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in --audit.");
                 println!("Five order-book audit: --audit --threads 1 --book-study S5:5200:5574 [--intervene keep-bid:maker:5340:5374]");
+                println!("Five capital: --cycle tracks investor cashflows, per-role fills and balances. --entry-cash 3000 (yuan), --harvest-pct 50 and --rebate-pct 50 imply --cycle.");
+                println!("Five recruitment: --succession inherit|lottery|merit preserves dividend eligibility. Implies --cycle.");
                 println!("Five growth: --ticks 240000 --growth S5=10 ends at 10x the starting center. Match with --growth S5=1. No price target.");
                 println!("Five risk: --entry-risk always measures from operator entry, disabling staggered reviews.");
                 println!("Five pricing: --learn-quotes maker|spread|both uses delayed observations after the desk's own passive fills.");
@@ -166,6 +180,12 @@ fn main() -> Result<()> {
         &mut behavior,
         &variant,
     )?;
+    let cycle = settings.five.as_ref().is_some_and(|f| f.capital.is_some());
+    balances |= cycle;
+    ensure!(
+        !cycle || book_window.is_none(),
+        "use a separate run for --book-study and capital"
+    );
     if let Some(n) = threads {
         cfg.schedule.threads = n;
     }
@@ -310,6 +330,10 @@ fn main() -> Result<()> {
     pressure_log |= attribution && pressure.is_some();
     attribution |= pressure_log;
     ensure!(
+        five.succession.unwrap_or_default() == Succession::Inherit || !attribution,
+        "changing strategies use per-role fills instead of fixed-slot --attribution"
+    );
+    ensure!(
         population == "adaptive"
             || !(maker_pct.is_some() || immediate || profit.is_some() || profit_from.is_some()),
         "execution and profit options require --population adaptive"
@@ -385,11 +409,25 @@ fn main() -> Result<()> {
         .filter(|g| g.bot == "learner")
         .map(|g| g.count)
         .sum::<usize>();
-    let roster = settings
-        .five
-        .as_ref()
-        .and_then(|v| v.turnover)
-        .map(|rule| bots::dividend_lab::five::Roster::new(rule, count));
+    let roster = settings.five.as_ref().and_then(|v| v.turnover).map(|rule| {
+        let mut prior = [0; 9];
+        for (i, member) in members.as_ref().unwrap().iter().enumerate() {
+            if let Some(m) = member {
+                let id = if makers.as_ref().unwrap()[i] {
+                    8
+                } else {
+                    4 * usize::from(m.trading_only) + m.style_slot
+                };
+                prior[id] += 1;
+            }
+        }
+        bots::dividend_lab::five::Roster::with_selection(
+            rule,
+            count,
+            five.succession.unwrap_or_default(),
+            prior,
+        )
+    });
     cfg.dividend_lab = Some(settings);
     let timing = timing.settings(seed, cfg.ticks, cfg.bots.iter().map(|g| g.count).sum())?;
     let trace = audit.then(|| {
@@ -410,6 +448,8 @@ fn main() -> Result<()> {
         )
     });
     let flows = flows::Attribution::new(audit.then_some(&learning), study.as_ref());
+    let role_flows = cycle
+        .then(|| dividend_lab::RoleFlows::new(members.as_ref().unwrap().len(), cfg.ticks, STYLES));
     let pairs = balances.then(|| cfg.rules(&[0; 5]).combos);
     let samples = pairs.as_ref().map(|rules| {
         let next: Option<&dyn market::engine::MatchObserver> = if attribution {
@@ -419,7 +459,9 @@ fn main() -> Result<()> {
         } else {
             None
         };
-        balances::Samples::new(cfg.ticks, rules, audit, next)
+        let mut samples = balances::Samples::new(cfg.ticks, rules, audit, next);
+        samples.flows = role_flows.as_ref();
+        samples
     });
     let book = experiment
         .as_ref()
@@ -489,7 +531,8 @@ fn main() -> Result<()> {
     std::fs::copy(&path, dir.join("input.toml"))?;
     let run = shared.run()?;
     let elapsed = start.elapsed().as_secs_f64();
-    let mut summary = dividend_lab::report(&shared, &run, seed, &dir)?;
+    let mut summary =
+        dividend_lab::report_with_roles(&shared, &run, seed, &dir, role_flows.as_ref())?;
     if attribution {
         flows.save(
             &shared,

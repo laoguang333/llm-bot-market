@@ -19,6 +19,8 @@ pub struct Five {
     pub turnover: Option<DividendTurnover>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub growth: Option<Growth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capital: Option<super::Capital>,
 }
 
 /// Long-run experiment. Indexed like regimes.json. Not part of Start or
@@ -69,6 +71,15 @@ impl Five {
             cfg.stocks.len() == WIDTH && s.shocks.is_empty() && s.rotation.is_none(),
             "five requires five stocks and its own regime process, no shocks or cohort rotation"
         );
+        if let Some(c) = self.capital {
+            ensure!(
+                self.turnover.is_some()
+                    && (0..=1_000_000).contains(&c.entry_cents)
+                    && c.withdraw_pct <= 100
+                    && c.refund_pct <= 100,
+                "capital requires turnover, entry 0..10000 yuan and percentages in 0..100"
+            );
+        }
         let protected = (earners * s.resilient_bps as usize).div_ceil(10_000);
         ensure!(
             protected < earners,

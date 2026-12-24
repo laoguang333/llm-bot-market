@@ -1,9 +1,13 @@
 //! A funded account can outlive its operator. A vacancy is never a deposit,
 //! a deletion of inventory, or a right to trade at the mark.
 use super::*;
-use bot_api::{DividendPolicy, DividendTenure, DividendTurnover};
+use bot_api::{DividendPolicy, DividendStatement, DividendTenure, DividendTurnover};
+#[path = "selection.rs"]
+mod selection;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
+use selection::Allocator;
+pub use selection::{Assessment, Draw, Succession, DELAY, STYLES};
 use serde::Serialize;
 use std::{cmp::Reverse, collections::BinaryHeap, sync::Mutex};
 
@@ -63,6 +67,16 @@ pub struct Event {
     pub offered: Qty,
     pub sold: Qty,
     pub fees: Money,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub statement: Option<DividendStatement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marks: Option<[Money; 5]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assessment: Option<Assessment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draw: Option<Draw>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry_withdrawn: Option<Money>,
 }
 
 struct Admissions {
@@ -70,27 +84,40 @@ struct Admissions {
     // earlier personal tick reusing a slot just returned on another worker.
     available: BinaryHeap<Reverse<Tick>>,
     transitions: Vec<Event>,
+    allocator: Option<Allocator>,
 }
 
-/// The only shared state is an admissions limit and a write-only event log.
+/// Only transitions share state. Selection uses aged group statistics at entry.
 /// No per-tick cross-account scan, synchronisation or balance comparison.
 pub struct Roster {
     pub size: usize,
     pub floor: usize,
     rule: DividendTurnover,
+    selection: Succession,
     ledger: Mutex<Admissions>,
 }
 
 impl Roster {
     pub fn new(rule: DividendTurnover, size: usize) -> Arc<Self> {
+        Self::with_selection(rule, size, Succession::Inherit, [0; 9])
+    }
+    pub fn with_selection(
+        rule: DividendTurnover,
+        size: usize,
+        selection: Succession,
+        prior: [usize; 9],
+    ) -> Arc<Self> {
         let floor = (size * rule.floor_pct as usize).div_ceil(100);
         Arc::new(Self {
             size,
             floor,
             rule,
+            selection,
             ledger: Mutex::new(Admissions {
                 available: BinaryHeap::from(vec![Reverse(0); size - floor]),
                 transitions: Vec::new(),
+                allocator: (selection != Succession::Inherit)
+                    .then(|| Allocator::new(selection, prior)),
             }),
         })
     }
@@ -109,6 +136,9 @@ impl Roster {
         let mut log = self.ledger.lock().unwrap();
         if e.kind == "entry" {
             log.available.push(Reverse(e.tick));
+        }
+        if let (Some(a), Some(v)) = (&mut log.allocator, e.assessment) {
+            a.record(e.tick, e.group, v.bps);
         }
         log.transitions.push(e);
     }
@@ -178,6 +208,10 @@ struct Desk {
     log: Option<Arc<styles::CostLog>>,
     agent: Learner,
     policy: DividendPolicy,
+    opening_style: &'static str,
+    statement: Option<DividendStatement>,
+    entry_withdrawn: Money,
+    review_withdrawn: Money,
     tenure: DividendTenure,
     phase: Phase,
     breached: Option<Tick>,
@@ -213,6 +247,10 @@ impl Desk {
             behavior,
             log,
             policy: agent.dividend_policy().unwrap(),
+            opening_style: agent.dividend_policy().unwrap().style,
+            statement: None,
+            entry_withdrawn: 0,
+            review_withdrawn: 0,
             agent,
             tenure: DividendTenure {
                 generation: 0,
@@ -256,6 +294,7 @@ impl Desk {
         self.schedule_review(self.tenure.entered, self.tenure.initial_equity);
     }
     fn schedule_review(&mut self, tick: Tick, equity: Money) {
+        self.review_withdrawn = self.withdrawn();
         self.tenure.reviewed = tick;
         self.tenure.review_equity = equity;
         self.due = self.roster.rule.review_ticks.map_or(Tick::MAX, |range| {
@@ -274,7 +313,28 @@ impl Desk {
                 .map(|(&q, b)| q * b.mark)
                 .sum::<Money>()
     }
-    fn event(&self, o: &Observation, kind: &'static str, deadline: Option<Tick>) {
+    fn withdrawn(&self) -> Money {
+        self.statement.map_or(0, |s| s.withdrawn)
+    }
+    fn assessment(&self, o: &Observation) -> Option<Assessment> {
+        self.statement.map(|s| {
+            Assessment::new(
+                self.tenure.reviewed,
+                o.tick,
+                self.tenure.review_equity,
+                self.reference(o),
+                o.account.equity + s.withdrawn - self.review_withdrawn,
+            )
+        })
+    }
+    fn event(
+        &self,
+        o: &Observation,
+        kind: &'static str,
+        deadline: Option<Tick>,
+        assessment: Option<Assessment>,
+        draw: Option<Draw>,
+    ) {
         let t = self.tenure;
         self.roster.record(Event {
             tick: o.tick,
@@ -297,6 +357,13 @@ impl Desk {
             offered: self.offered,
             sold: self.sold,
             fees: self.fees,
+            statement: self.statement,
+            marks: self
+                .statement
+                .map(|_| std::array::from_fn(|i| o.books[i].mark)),
+            assessment,
+            draw,
+            entry_withdrawn: self.statement.map(|_| self.entry_withdrawn),
         });
     }
 
@@ -306,15 +373,16 @@ impl Desk {
         let t = self.tenure;
         let rule = self.roster.rule;
         let base = i128::from(t.initial_equity);
-        let absolute = (base - i128::from(o.account.equity)) * 10_000;
+        let wealth = i128::from(o.account.equity) + i128::from(self.withdrawn());
+        let recent = wealth - i128::from(self.review_withdrawn);
+        let absolute = (base - (wealth - i128::from(self.entry_withdrawn))) * 10_000;
         let hard = absolute >= base.max(1) * i128::from(t.loss_bps);
         let active = t.active_loss_bps.is_some_and(|cutoff| {
             let period = i128::from(t.review_equity);
             let required = period.max(1) * i128::from(cutoff);
             o.tick - t.reviewed >= rule.min_tenure
-                && (period - i128::from(o.account.equity)) * 40_000 >= required
-                && (i128::from(self.reference(o)) - i128::from(o.account.equity)) * 10_000
-                    >= required
+                && (period - recent) * 40_000 >= required
+                && (i128::from(self.reference(o)) - recent) * 10_000 >= required
         });
         if o.tick - t.entered < rule.min_tenure || !(hard || active) {
             self.breached = None;
@@ -322,10 +390,11 @@ impl Desk {
             // postpones this review; no overnight forgiveness, cash, change
             // of trader, new clock or reset of the absolute loss boundary.
             if o.tick >= self.due {
+                let assessment = self.assessment(o);
                 self.schedule_review(o.tick, o.account.equity);
                 self.template.cash = o.account.cash;
                 self.template.shares.clone_from(&o.account.shares);
-                self.event(o, "review", Some(self.due));
+                self.event(o, "review", Some(self.due), assessment, None);
             }
             return false;
         }
@@ -358,7 +427,7 @@ impl Desk {
         old.retire(o.tick);
         self.policy = old.stats;
         self.agent.intent = None;
-        self.event(o, "stop", Some(end));
+        self.event(o, "stop", Some(end), None, None);
         true
     }
 
@@ -378,7 +447,7 @@ impl Desk {
             let until = o.tick.saturating_add(delay);
             self.phase = Phase::Vacant(until);
             self.tenure.state = "vacant";
-            self.event(o, "exit", Some(until));
+            self.event(o, "exit", Some(until), self.assessment(o), None);
             return Vec::new();
         }
         // Rotate one real, price-protected IOC per opportunity. If liquidity
@@ -413,6 +482,22 @@ impl Desk {
         self.tenure.entered = o.tick;
         self.tenure.initial_equity = o.account.equity;
         self.tenure.generation += 1;
+        self.entry_withdrawn = self.withdrawn();
+        let draw = if self.roster.selection != Succession::Inherit {
+            let ticket = self.draw([0, u32::MAX], 0x8760_ba7e_93fe_019d);
+            Some(
+                self.roster
+                    .ledger
+                    .lock()
+                    .unwrap()
+                    .allocator
+                    .as_ref()
+                    .unwrap()
+                    .select(o.tick, ticket, &mut self.assignment),
+            )
+        } else {
+            None
+        };
         self.draw_limits();
         self.tenure.state = "trading";
         let a = styles::Assignment {
@@ -438,7 +523,13 @@ impl Desk {
         self.offered = 0;
         self.sold = 0;
         self.fees = 0;
-        self.event(o, "entry", (self.due != Tick::MAX).then_some(self.due));
+        self.event(
+            o,
+            "entry",
+            (self.due != Tick::MAX).then_some(self.due),
+            None,
+            draw,
+        );
     }
 
     fn fixed_due(&self, tick: Tick) -> bool {
@@ -450,7 +541,19 @@ impl Bot for Desk {
     fn dividend_policy(&self) -> Option<DividendPolicy> {
         let mut meta = self.agent.dividend_policy().unwrap_or(self.policy);
         meta.tenure = Some(self.tenure);
+        if self.roster.selection != Succession::Inherit {
+            meta.opening_style = Some(self.opening_style);
+        }
         Some(meta)
+    }
+    fn dividend_admission(&self) -> Option<u32> {
+        matches!(self.phase, Phase::Vacant(_)).then_some(self.tenure.generation + 1)
+    }
+    fn on_dividend_statement(&mut self, statement: DividendStatement) {
+        self.statement = Some(statement);
+        if let Some(p) = &mut self.agent.profile {
+            p.withdrawn = statement.withdrawn - self.entry_withdrawn;
+        }
     }
     fn dividend_estimate(&self, stock: usize) -> Option<f64> {
         if matches!(self.phase, Phase::Trading) {

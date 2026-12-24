@@ -238,6 +238,8 @@ pub(super) struct Profile {
     span: Tick,
     fast: f64,
     equity_peak: i64,
+    // Distributions count for drawdown, never for buying power.
+    pub(super) withdrawn: i64,
     local_peak: i64,
     resume: Tick,
     benchmark: Option<Vec<Qty>>,
@@ -418,6 +420,7 @@ impl Profile {
             span,
             fast: (span as f64 / 7.).max(2.),
             equity_peak: equity,
+            withdrawn: 0,
             local_peak: equity,
             resume: 0,
             benchmark: a.trading_only.then(|| start.shares.clone()),
@@ -606,7 +609,7 @@ impl Profile {
                     .map(|(&q, (b, book))| q * (book.mark - b.opening))
                     .sum()
             });
-        self.risk_check(o.tick, o.account.equity, benchmark_pnl);
+        self.risk_check(o.tick, o.account.equity + self.withdrawn, benchmark_pnl);
         if self.legacy_anchor() {
             self.stats.updates += 1;
             return;

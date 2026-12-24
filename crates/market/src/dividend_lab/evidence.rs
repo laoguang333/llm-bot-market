@@ -7,7 +7,7 @@ use bot_api::Side;
 use serde_json::{json, Value};
 use std::io::{BufWriter, Write};
 
-const BAR: Tick = 5;
+pub(super) const BAR: Tick = 5;
 
 #[derive(Clone, Default, Serialize)]
 struct Bar {
@@ -28,6 +28,8 @@ struct Bar {
     net_public: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     net_slots: Option<[i64; 8]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    net_roles: Option<[i64; 9]>,
     mean_center: f64,
     positive_fraction: f64,
     mean_sample: f64,
@@ -193,6 +195,14 @@ struct Cohort {
     start: i64,
     marked: i64,
     hold_marked: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    adjusted: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deposited: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    withdrawn: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rebates: Option<i64>,
     paid: i64,
     passive_paid: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -216,6 +226,16 @@ struct Cohort {
 }
 
 pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Result<Value> {
+    report_with_roles(shared, run, seed, dir, None)
+}
+
+pub fn report_with_roles(
+    shared: &Shared<'_>,
+    run: &RunOutput,
+    seed: u64,
+    dir: &Path,
+    roles: Option<&RoleFlows>,
+) -> Result<Value> {
     let w = shared.dividends.as_ref().context("not a dividend lab")?;
     let cfg = shared.cfg;
     let n = shared.n_accounts();
@@ -241,6 +261,23 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
             for b in &mut h.bars {
                 b.net_public.get_or_insert(0);
                 b.net_slots.get_or_insert([0; 8]);
+            }
+        }
+        if let Some(by_role) = roles {
+            for (b, &net) in h.bars.iter_mut().zip(by_role.bars(s).iter()) {
+                if shared.cfg.schedule.check_interval > 0 {
+                    ensure!(
+                        net[..4].iter().sum::<i64>() == b.net_early + b.net_late + b.net_resilient
+                            && net[4..].iter().sum::<i64>() == b.net_public.unwrap_or(0),
+                        "role receipts disagree with the tape for stock {} at {}",
+                        s,
+                        b.end
+                    );
+                }
+                let mut slots = std::array::from_fn(|i| net[i]);
+                slots[6] += net[8];
+                b.net_slots = Some(slots);
+                b.net_roles = Some(net);
             }
         }
         bars.push(std::mem::take(&mut h.bars));
@@ -342,7 +379,7 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
         for _ in 0..group.count {
             let a = shared.accounts[idx].lock();
             let policy = a.bot.as_ref().and_then(|bot| bot.dividend_policy());
-            let label = policy.map_or(label.as_str(), |p| p.style);
+            let label = policy.map_or(label.as_str(), |p| p.opening_style.unwrap_or(p.style));
             let g = groups.entry(label.to_string()).or_default();
             let st = &a.stats;
             ensure!(
@@ -388,6 +425,25 @@ pub fn report(shared: &Shared<'_>, run: &RunOutput, seed: u64, dir: &Path) -> Re
                 "dividends":paid, "passive_dividends":baseline,
                 "fees":st.trade_fees,"trades":st.trades,"inventory_change":residual,
                 "residual_mark":value(&residual,&marks),"bad_debt":st.bad_debt});
+            if let Some(flow) = statement(&a) {
+                let adjusted = marked + flow.withdrawn - flow.deposited;
+                row["statement"] = json!(flow);
+                row["dividends_by_stock"] = json!(
+                    a.private
+                        .as_ref()
+                        .unwrap()
+                        .funding
+                        .as_ref()
+                        .unwrap()
+                        .by_stock
+                );
+                row["adjusted"] = adjusted.into();
+                row["excess"] = (adjusted - passive).into();
+                *g.adjusted.get_or_insert(0) += adjusted;
+                *g.withdrawn.get_or_insert(0) += flow.withdrawn;
+                *g.deposited.get_or_insert(0) += flow.deposited;
+                *g.rebates.get_or_insert(0) += flow.rebates;
+            }
             if w.five.is_some() {
                 let pairs = &a.private.as_ref().unwrap().pairs;
                 ensure!(

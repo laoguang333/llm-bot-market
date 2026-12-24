@@ -783,10 +783,27 @@ pub struct DividendTenure {
     pub vacant_decisions: Tick,
 }
 
-/// Private-market policy metadata, collected only when writing the terminal
-/// account report. Price signals are private to the policy during trading.
+/// A desk may only receive its own cumulative, already settled amounts.
+/// Cash flows are in cents. No future terms or counterparty information.
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct DividendStatement {
+    pub deposited: Money,
+    pub withdrawn: Money,
+    pub rebates: Money,
+    pub paid: Money,
+    pub combo: Money,
+    pub fees: Money,
+    pub trades: u64,
+    pub notional: Money,
+    pub bad_debt: Money,
+}
+
+/// Private-market policy metadata for diagnostics. Price signals are private
+/// to the policy during trading.
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct DividendPolicy {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening_style: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tenure: Option<DividendTenure>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -819,6 +836,11 @@ pub trait Bot: Send {
     fn dividend_waiting(&mut self, _tick: Tick) -> bool {
         false
     }
+    /// An eligible vacant desk is about to start its next generation.
+    fn dividend_admission(&self) -> Option<u32> {
+        None
+    }
+    fn on_dividend_statement(&mut self, _statement: DividendStatement) {}
     fn on_dividend_rest(&mut self, _rest: DividendRest<'_>) {}
     fn on_dividend_panel(&mut self, obs: &Observation, _panel: DividendPanel<'_>) -> Vec<Action> {
         self.on_tick(obs)

@@ -402,6 +402,9 @@ impl<'a> Shared<'a> {
         for i in 0..self.n_accounts() {
             let mut a = self.accounts[i].lock();
             self.drain_mailbox(&mut a);
+            if a.private.is_some() {
+                crate::dividend_lab::final_refund(&mut a, &self.treasury);
+            }
             if let Some(observer) = self.observer {
                 observer.finish(&a);
             }
@@ -556,7 +559,13 @@ impl<'a> Shared<'a> {
             a.stats.skipped += 1;
             a.skipped_since += 1;
         } else if a.private.is_some()
-            && crate::dividend_lab::rest(a, tick, &self.marks, frame.as_ref().map(|f| f.panel()))
+            && crate::dividend_lab::rest(
+                a,
+                tick,
+                &self.marks,
+                frame.as_ref().map(|f| f.panel()),
+                &self.treasury,
+            )
         {
             // A private trading session is closed. Settlement, passive learning
             // and order delivery still occurred. This is not a lag skip.

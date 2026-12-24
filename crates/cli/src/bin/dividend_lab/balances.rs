@@ -27,6 +27,12 @@ struct Row {
     received: Money,
     combos: Money,
     fees: Money,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deposited: Option<Money>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    withdrawn: Option<Money>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rebates: Option<Money>,
     shares: [Qty; 5],
     sets: Vec<Qty>,
 }
@@ -48,6 +54,7 @@ struct Sale {
 #[derive(Default)]
 pub struct Samples<'a> {
     pub next: Option<&'a dyn MatchObserver>,
+    pub flows: Option<&'a market::dividend_lab::RoleFlows>,
     pub pairs: &'a [ComboRule],
     pub ticks: Tick,
     pub audit: bool,
@@ -150,6 +157,9 @@ impl MatchObserver for Samples<'_> {
         if let Some(next) = self.next {
             next.step(a, t, obs, actions, gross);
         }
+        if let (Some(r), Some(o)) = (self.flows, obs) {
+            r.observe(a, o, !actions.is_empty());
+        }
         let sample = (t + 1).is_multiple_of(50) || t + 1 == self.ticks;
         if !sample && !self.audit {
             return;
@@ -189,6 +199,11 @@ impl MatchObserver for Samples<'_> {
         r.received += a.stats.dividends;
         r.combos += a.stats.combo_dividends;
         r.fees += a.stats.trade_fees;
+        if let Some(f) = market::dividend_lab::statement(a) {
+            *r.deposited.get_or_insert(0) += f.deposited;
+            *r.withdrawn.get_or_insert(0) += f.withdrawn;
+            *r.rebates.get_or_insert(0) += f.rebates;
+        }
         for (sum, &q) in r.shares.iter_mut().zip(&a.shares) {
             *sum += q;
         }
@@ -200,6 +215,9 @@ impl MatchObserver for Samples<'_> {
     }
 
     fn finish(&self, a: &Account) {
+        if let Some(r) = self.flows {
+            r.finish(a);
+        }
         if let Some(next) = self.next {
             next.finish(a);
         }
