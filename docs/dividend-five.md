@@ -1,5 +1,7 @@
 # 五股分红市场
 
+**[后续长局研究](dividend-cycle.md)**　在下面的五股规则上，新增十倍分红路径、按业绩补位、新人带资、分红提取与手续费返还。[打开十倍分红回放](dividend-lab/cycle.html) · [复查急跌和恢复](dividend-book-check.md)。本页保留早期 100 局和独立 32 局报价研究的原始参数与结论。
+
 [离线回放](dividend-lab/five.html) · [概览图](dividend-lab/five/overview.png) · [场景](../scenarios/dividend-five.toml) · [逐局结果](dividend-lab/five/markets.csv) · [策略账本](dividend-lab/five/strategies.csv) · [第一版调查](dividend-v1-review.md) · [报价与 S5 急跌复盘](dividend-five-quotes.md)
 
 五股版用 `--five` 启动。它和[十股版](dividend-lab.md)使用同一个连续订单簿引擎，保留私有分红信号和个人时钟。省略该选项仍走原场景。旧的第一版长局另有[封版命令和指纹](dividend-v1.md)。

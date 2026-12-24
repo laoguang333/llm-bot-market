@@ -3,3 +3,4 @@ scenarios/dividend-five.toml text eol=lf
 # Generated, compressed tapes share a single long line. Review their CSVs instead.
 docs/dividend-lab/five/data.js -diff
 docs/dividend-lab/five/cases.js -diff
+docs/dividend-lab/cycle/data.js -diff
