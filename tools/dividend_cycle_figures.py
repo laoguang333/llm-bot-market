@@ -493,6 +493,96 @@ def capital_comparison(trials, ticks, seeds, dst):
     finish(fig, dst)
 
 
+def plateau(trials, ticks, seeds, dst):
+    """Plot like-for-like windows across calendars, using only common seeds."""
+    policies = [
+        ("baseline", "常规抬升", TEAL, "-"),
+        ("early", "提前抬升", BLUE, "-"),
+        ("closed", "常规抬升，全提全返", GOLD, "--"),
+        ("earlyclosed", "提前抬升，全提全返", VIOLET, "--"),
+    ]
+    common = [
+        s
+        for s in seeds
+        if all((ticks, s, k, m) in trials for k, *_ in policies for m in (1, 10))
+    ]
+    if not common:
+        return
+
+    def paired_windows(seed, policy):
+        base, high = [trials[ticks, seed, policy, m]["table"] for m in (1, 10)]
+        cells = []
+        for lo, hi, cash in zip(
+            base["windows"], high["windows"], high["timeline"], strict=True
+        ):
+            require(lo["end"] == hi["end"] == cash["end"], "inconsistent price windows")
+            cells.append(
+                [
+                    hi["end"] + 1,
+                    hi["vwap"],
+                    hi["relative"],
+                    cash["cash"] / 1e8 if cash["cash"] is not None else None,
+                    hi["vwap"] / lo["vwap"] if lo["vwap"] and hi["vwap"] else None,
+                ]
+            )
+        return np.array(cells, dtype=float)
+
+    fig, axes = plt.subplots(2, 2, figsize=(12.8, 8.5))
+    fig.subplots_adjust(
+        left=0.085, right=0.956, top=0.78, bottom=0.105, hspace=0.42, wspace=0.216
+    )
+    heading(
+        fig,
+        "分红中心提前固定，之后的价格还会变吗？",
+        f"{ticks:,} tick　/　{len(common)} 个共同开局　/　每点覆盖全局 5%，放在该段末尾。先算每个开局的价格比，再按开局平均。",
+    )
+    for key, tag, color, ls in policies:
+        data = np.stack([paired_windows(s, key) for s in common]).mean(axis=0)
+        for i, ax in enumerate(axes.ravel(), start=1):
+            ax.plot(
+                data[:, 0],
+                data[:, i],
+                label=tag,
+                color=color,
+                ls=ls,
+                lw=1.95,
+                marker="o",
+                markerfacecolor="white" if ls == "--" else color,
+                markersize=3.8,
+            )
+    for ax, title in zip(
+        axes.ravel(),
+        [
+            "十倍组 S5 成交均价　元",
+            "十倍组 S5 均价 / 其他四股均价　倍",
+            "十倍组普通户可用和冻结现金合计　亿元",
+            "相同机制下，十倍组 S5 均价 / 一倍组 S5 均价　倍",
+        ],
+        strict=True,
+    ):
+        label(ax, title)
+        ax.set_xlim(0, ticks * 1.015)
+        for x, color in ((ticks // 4 * 19 // 20, BLUE), (ticks * 19 // 20, TEAL)):
+            ax.axvline(x, c=color, lw=1.1, zorder=0, alpha=0.8, ls=":")
+        ax.set_xticks(np.linspace(0, ticks, 6))
+        ax.xaxis.set_major_formatter(FuncFormatter(short_num))
+        ax.yaxis.set_major_locator(MaxNLocator(6))
+        ax.set_ylim(bottom=0)
+    fig.legend(
+        *axes[0, 0].get_legend_handles_labels(),
+        loc="center left",
+        bbox_to_anchor=(0.053, 0.849),
+        ncol=4,
+        columnspacing=2.0,
+        fontsize=10.8,
+    )
+    caption(
+        fig,
+        "两条竖线标记提前与常规路径进入固定中心的时点。虚线组提取累计净分红高点的 100%，并返还全部手续费。现金取个人时钟快照，可能有在途成交。",
+    )
+    finish(fig, dst)
+
+
 def generate(cache, book, out):
     setup()
     out.mkdir(parents=True, exist_ok=True)
@@ -518,6 +608,7 @@ def generate(cache, book, out):
             }
         )
         capital_comparison(trials, t, seeds, out / f"capital-{t}.png")
+        plateau(trials, t, seeds, out / f"plateau-{t}.png")
         if seeds:
             seed = seeds[0]
             chart_pair(
