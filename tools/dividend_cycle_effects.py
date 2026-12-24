@@ -158,3 +158,71 @@ def comparisons(records):
                         }
                     )
     return rows
+
+
+def split_trading_net(a, b):
+    """Exact symmetric difference of turnover times gross and expense rates."""
+    x, y = (g["notional_per_account"] for g in (a, b))
+    if not x or not y:
+        return None
+    require(a["n"] == b["n"] and x > 0 and y > 0, "different opening mandates")
+    u, v = (g["gross_bps"] - g["cost_bps"] for g in (a, b))
+    for g, t, rate in ((a, x, u), (b, y, v)):
+        require(abs(t * rate / 10000 - g["trading_net"]) < 1e-6, "net quote rate")
+    delta = b["trading_net"] - a["trading_net"]
+    scale = (y - x) * (u + v) / 20000
+    price = (b["gross_bps"] - a["gross_bps"]) * (x + y) / 20000
+    expense = (a["cost_bps"] - b["cost_bps"]) * (x + y) / 20000
+    require(abs(delta - scale - price - expense) < 1e-6, "net quote attribution")
+    return {
+        "base_notional": x,
+        "policy_notional": y,
+        "turnover_change_pct": 100 * (y / x - 1),
+        "base_net_bps": u,
+        "policy_net_bps": v,
+        "net_change": delta,
+        "turnover_effect": scale,
+        "gross_bps_effect": price,
+        "cost_bps_effect": expense,
+    }
+
+
+def quote_effects(records):
+    """Compare original roles only while the same type operates each account."""
+    panel = {}
+    for record in records:
+        ident = record["ident"]
+        if record["table"]["markets"][0]["policy_rule"] != "inherit":
+            continue
+        for a in record["table"]["mandates"]:
+            if a["group"] not in ("maker", "spread"):
+                continue
+            key = tuple(
+                ident[k] for k in ("learners", "ticks", "seed", "multiple", "policy")
+            ) + (a["group"],)
+            require(key not in panel, "duplicate quote group")
+            panel[key] = a
+    rows = []
+    for (n, t, s, m, p, g), b in sorted(panel.items()):
+        if p == "baseline":
+            continue
+        for base in ("baseline", *CONTROLS.get(p, ())):
+            a = panel.get((n, t, s, m, base, g))
+            if not a:
+                continue
+            result = split_trading_net(a, b)
+            if result:
+                rows.append(
+                    {
+                        "learners": n,
+                        "ticks": t,
+                        "seed": s,
+                        "multiple": m,
+                        "policy": p,
+                        "control": base,
+                        "cohort": cohort(t, s),
+                        "group": g,
+                        **result,
+                    }
+                )
+    return rows

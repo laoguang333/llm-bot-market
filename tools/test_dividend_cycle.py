@@ -12,7 +12,7 @@ from dividend_cycle_economy import (
     first_assessments,
     operator_accounts,
 )
-from dividend_cycle_effects import estimates
+from dividend_cycle_effects import estimates, quote_effects, split_trading_net
 from dividend_cycle_events import SLOTS, by_phase, detect
 from dividend_cycle_funding import bridge, matching_pair, quantity_path, verify_cash
 from dividend_cycle_horizons import horizon, late_periods
@@ -68,6 +68,54 @@ class CycleTest(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 append_book_event(books, roots, "a", *study(second))
+
+    def test_quote_effects_split_changing_turnover_and_price_and_fee_rates(self):
+        a = {
+            "group": "maker",
+            "n": 125,
+            "notional_per_account": 20000,
+            "gross_bps": -12,
+            "cost_bps": 3,
+            "trading_net": -30,
+        }
+        b = {
+            **a,
+            "notional_per_account": 10000,
+            "gross_bps": -10,
+            "cost_bps": 4,
+            "trading_net": -14,
+        }
+        r = split_trading_net(a, b)
+        self.assertEqual(r["turnover_effect"], 14.5)
+        self.assertEqual(r["gross_bps_effect"], 3)
+        self.assertEqual(r["cost_bps_effect"], -1.5)
+        self.assertEqual(r["net_change"], 16)
+        self.assertEqual(split_trading_net(b, a)["turnover_effect"], -14.5)
+        self.assertIsNone(split_trading_net(a, {**b, "notional_per_account": None}))
+        with self.assertRaises(ValueError):
+            split_trading_net(a, {**b, "trading_net": 0})
+
+        def sample(policy, seed, group, rule="inherit"):
+            return {
+                "ident": {
+                    "ticks": 240000,
+                    "learners": 4000,
+                    "policy": policy,
+                    "seed": seed,
+                    "multiple": 10,
+                },
+                "table": {"markets": [{"policy_rule": rule}], "mandates": [group]},
+            }
+
+        cases = [
+            sample("baseline", 601001, a),
+            sample("maker", 601001, b),
+            sample("merit", 601001, b, "merit"),
+            sample("reserve", 601002, b),
+        ]
+        out = quote_effects(cases)
+        self.assertEqual(len(out), 1)
+        self.assertEqual((out[0]["policy"], out[0]["net_change"]), ("maker", 16))
 
     def test_late_period_counts_crossing_triggers_once_and_reuses_boundary_price(self):
         from dividend_cycle_prices import FIELDS
