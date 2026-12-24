@@ -49,7 +49,7 @@ def first_event(record):
     return min(available, key=lambda r: (r["tick"], r["stock"]), default=None)
 
 
-def plan(j, event, sellers=False):
+def plan(j, event, sellers=False, bid_controls=False):
     stock, t = event["stock"], event["tick"]
     start, end = t - 89, t + 200
     # The 1x reference is unchanged until tapering. The growing reference
@@ -85,6 +85,9 @@ def plan(j, event, sellers=False):
         ("risk", "no-sell:defensive"),
         ("rebound", "no-buy:carry,discount"),
     ]
+    if bid_controls:
+        require(not sellers and j["multiple"] == 1, "bid controls use 1x falls")
+        filters = [("keep", "keep-bid:all"), ("skip", "skip-replace:all")]
     if sellers:
         require(
             j["multiple"] == 10 and stock == "S5", "seller checks use the growing S5"
@@ -216,7 +219,7 @@ def audit_arm(path, flags, arm, j, event, original, reference):
     return details, row, list(moments.values()), desks, inventory
 
 
-def replay(exe, cache, source, out, sellers=False):
+def replay(exe, cache, source, out, sellers=False, bid_controls=False):
     summary = read(source / "summary.json")
     multiple = summary["settings"]["five"]["growth"]["multiple"]
     file = f"4000-{summary['ticks']}-baseline-{multiple}x-{summary['seed']}.json"
@@ -225,7 +228,8 @@ def replay(exe, cache, source, out, sellers=False):
     j = record["ident"]
     event = first_event(record)
     require(not sellers or multiple == 10, "--sellers requires a 10x reference")
-    commands = plan(j, event, sellers) if event else {}
+    require(not bid_controls or multiple == 1, "--bid-controls requires a 1x reference")
+    commands = plan(j, event, sellers, bid_controls) if event else {}
     out.mkdir(parents=True, exist_ok=True)
     meta = {
         "source": j,
@@ -305,18 +309,23 @@ def contrasts(cases):
         )
         if not seeds:
             continue
-        for arm in sorted({r["arm"] for r in cases} - {"replay"}):
+        arms = {r["arm"] for r in cases} - {"replay"}
+        pairs = [(arm, "replay", arm) for arm in sorted(arms)]
+        if "skip" in arms:
+            pairs.append(("keep_vs_skip", "skip", "keep"))
+        for label, control, arm in pairs:
             for k in ("trigger_pct", "worst_pct", "after200_pct"):
                 comparisons = [
-                    (matched[s, "replay"][k], matched[s, arm][k])
+                    (matched[s, control][k], matched[s, arm][k])
                     for s in seeds
-                    if matched[s, arm][k] is not None
+                    if matched[s, control][k] is not None
+                    and matched[s, arm][k] is not None
                 ]
                 if not comparisons:
                     continue
                 a, b = zip(*comparisons, strict=True)
                 rows.append(
-                    {"cohort": split, "arm": arm, "metric": k, **estimates(a, b)}
+                    {"cohort": split, "arm": label, "metric": k, **estimates(a, b)}
                 )
     return rows
 
@@ -336,7 +345,10 @@ def summarize(batches, out):
                 continue
             data = read(p.parent / "evidence.json")
             require(
-                meta["commands"] == plan(j, event, "trend" in meta["commands"])
+                meta["commands"]
+                == plan(
+                    j, event, "trend" in meta["commands"], "skip" in meta["commands"]
+                )
                 and set(data) == set(meta["commands"]),
                 "missing arm",
             )
@@ -377,7 +389,13 @@ if __name__ == "__main__":
     parser.add_argument("--exe", type=Path, default=DEFAULT)
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument(
+    extension = parser.add_mutually_exclusive_group()
+    extension.add_argument(
+        "--bid-controls",
+        action="store_true",
+        help="Compare keeping the bid with cancelling but skipping replacement in 1x falls",
+    )
+    extension.add_argument(
         "--sellers",
         action="store_true",
         help="Also suspend either trend or shield sales during each growing S5 fall",
@@ -391,8 +409,15 @@ if __name__ == "__main__":
             parser.error("--sources requires --cache")
         for source in args.sources:
             seed = read(source / "summary.json")["seed"]
-            replay(args.exe, args.cache, source, args.out / str(seed), args.sellers)
+            replay(
+                args.exe,
+                args.cache,
+                source,
+                args.out / str(seed),
+                args.sellers,
+                args.bid_controls,
+            )
     else:
-        if args.sellers:
-            parser.error("--sellers is a --sources option")
+        if args.sellers or args.bid_controls:
+            parser.error("--sellers and --bid-controls require --sources")
         summarize(args.report, args.out)

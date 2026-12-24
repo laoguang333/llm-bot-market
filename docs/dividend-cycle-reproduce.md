@@ -53,13 +53,15 @@ python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$ro
 ```powershell
 python -B tools/dividend_cycle_replay.py --cache "$root/verified" --sources "$root/main/baseline-1x-601001" --out "$root/first"
 python -B tools/dividend_cycle_replay.py --report "$root/first" --out "$root/first-summary"
+python -B tools/dividend_cycle_replay.py --cache "$root/verified" --sources "$root/main/baseline-1x-601001" --bid-controls --out "$root/bids"
+python -B tools/dividend_cycle_replay.py --report "$root/bids" --out "$root/bids-summary"
 python -B tools/dividend_cycle_replay.py --cache "$root/verified" --sources "$root/main/baseline-10x-601001" --sellers --out "$root/ramp"
 python -B tools/dividend_cycle_replay.py --report "$root/ramp" --out "$root/ramp-summary"
 python -B tools/dividend_pacing.py --workers 1 --out "$root/risk"
 python -B tools/dividend_pacing.py --report "$root/risk" --plot --out "$root/risk-summary"
 ```
 
-使用一倍组时，选择每个原始长局中最早符合条件的急跌。使用十倍组时，选择抬升段内首个具有完整前后窗口的 S5 急跌。带上 `--sellers` 时，还会分别屏蔽趋势户和防守户的卖出。每次汇总只合并相同的分红倍数和干预集合。短审计通过 `--calendar-ticks` 保留完整个人日历，抬升段另用 `--growth-ticks` 锁定原分红时长，并在提前收盘影响交易前结束窗口。复核五股 K 线、成交量、成交额、角色净买卖和完整的人员事件。开始干预前还核对所有盘口动作。后两条命令包含一个开发开局和十个复核开局，添加 `--seeds` 可自行指定。每次触发后都按触发时的同一组价格重估持仓，并记录 30 与 90 tick 后的实际变化。原始 S5 特例的 27 条分支另见[订单复盘](dividend-book.md#复现和证据)。
+使用一倍组时，选择每个原始长局中最早符合条件的急跌。一倍组添加 `--bid-controls` 后，重放原始路径、缓撤买单、照常撤单但跳过同次新委托三条路径。`keep_vs_skip` 用缓撤组减去照常撤单且跳过新委托组。使用十倍组时，选择抬升段内首个具有完整前后窗口的 S5 急跌。带上 `--sellers` 时，还会分别屏蔽趋势户和防守户的卖出。每次汇总只合并相同的分红倍数和干预集合。短审计通过 `--calendar-ticks` 保留完整个人日历，抬升段另用 `--growth-ticks` 锁定原分红时长，并在提前收盘影响交易前结束窗口。复核五股 K 线、成交量、成交额、角色净买卖和完整的人员事件。开始干预前还核对所有盘口动作。后两条命令包含一个开发开局和十个复核开局，添加 `--seeds` 可自行指定。每次触发后都按触发时的同一组价格重估持仓，并记录 30 与 90 tick 后的实际变化。原始 S5 特例的 27 条分支另见[订单复盘](dividend-book.md#复现和证据)。
 
 ## 表格怎么读
 

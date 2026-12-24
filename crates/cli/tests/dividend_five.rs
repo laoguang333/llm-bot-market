@@ -315,6 +315,14 @@ fn capital_is_role_neutral_and_only_installed_on_entry() {
 #[test]
 fn reject_invalid_growth_and_conflicting_fixed_membership() {
     for (i, flags) in [
+        vec![
+            "--five",
+            "--audit",
+            "--book-study",
+            "S5:100:799",
+            "--intervene",
+            "keep-bid,skip-replace:all:200:300",
+        ],
         vec!["--five", "--defense-study"],
         vec!["--five", "--calendar-ticks", "240000"],
         vec![

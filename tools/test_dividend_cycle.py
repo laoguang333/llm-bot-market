@@ -15,7 +15,7 @@ from dividend_cycle_economy import (
 from dividend_cycle_effects import estimates
 from dividend_cycle_events import SLOTS, by_phase, detect
 from dividend_cycle_prices import drawdown
-from dividend_cycle_replay import first_event, plan, same_history
+from dividend_cycle_replay import contrasts, first_event, plan, same_history
 from dividend_cycle_report import compare
 from dividend_selloff_inventory import reconstruct
 
@@ -95,12 +95,43 @@ class CycleTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             plan(ident, x, True)
         commands = plan(ident, x)
+        bids = plan(ident, x, bid_controls=True)
+        self.assertEqual(set(bids), {"replay", "keep", "skip"})
+        self.assertEqual(bids["keep"], commands["keep"])
+        self.assertEqual(bids["skip"][-1], "skip-replace:all:1485:1514")
         self.assertEqual(commands["post"][-1], "post-sell:all:1485:1514")
         self.assertEqual(commands["rebound"][-1], "no-buy:carry,discount:1515:1564")
         self.assertEqual(commands["replay"][-1], "S1:1425:1714")
         same_history([[1, 2, 3]], [[1, 2, 9]], 10)
         with self.assertRaises((ValueError, AssertionError)):
             same_history([[1, 2, 3]], [[1, 2, 9]], 15)
+
+    def test_quote_control_distinguishes_retaining_the_bid_from_skipping_replacement(
+        self,
+    ):
+        cases = [
+            {
+                "seed": seed,
+                "cohort": "development",
+                "arm": arm,
+                "trigger_pct": x,
+                "worst_pct": None,
+                "after200_pct": x,
+            }
+            for seed in [601001, 601002]
+            for arm, x in [("replay", -10), ("skip", -7), ("keep", -3)]
+        ]
+        rows = [
+            r
+            for r in contrasts(cases)
+            if r["cohort"] == "all" and r["metric"] == "trigger_pct"
+        ]
+        self.assertEqual(
+            {r["arm"]: r["change"] for r in rows},
+            {"skip": 3, "keep": 7, "keep_vs_skip": 4},
+        )
+        with self.assertRaises(ValueError):
+            contrasts(cases + cases[:1])
 
     def test_ramp_replay_requires_the_whole_s5_window_in_the_lift(self):
         j = {
@@ -122,6 +153,8 @@ class CycleTest(unittest.TestCase):
         ]
         event = first_event({"ident": j, "table": {"selloffs": candidates}})
         self.assertEqual(event, candidates[3])
+        with self.assertRaises(ValueError):
+            plan(j, event, bid_controls=True)
         extra = plan(j, event, True)
         self.assertEqual(extra["trend"][-1], "no-sell:trend:24985:25014")
         self.assertEqual(extra["shield"][-1], "no-sell:shield:24985:25014")

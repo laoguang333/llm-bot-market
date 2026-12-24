@@ -72,12 +72,21 @@ impl Plan {
                 ensure!(
                     matches!(
                         rule,
-                        "keep-bid" | "join-ask" | "post-sell" | "no-sell" | "no-buy"
+                        "keep-bid"
+                            | "skip-replace"
+                            | "join-ask"
+                            | "post-sell"
+                            | "no-sell"
+                            | "no-buy"
                     ),
                     "unknown intervention {rule}"
                 );
                 plan.rules.push(rule.into());
             }
+            ensure!(
+                !plan.has("skip-replace") || plan.rules.len() == 1,
+                "skip-replace is a separate control for keep-bid"
+            );
             for g in fields[1].split(',') {
                 ensure!(
                     GROUPS.contains(&g) || matches!(g, "all" | "exit" | "defensive"),
@@ -143,7 +152,10 @@ impl Plan {
         // Do not interfere with a blanket risk/window cancellation or an
         // exit. While retaining a buy, also forgo its replacement. The cash
         // stays encumbered and the original order keeps its queue priority.
-        if self.has("keep-bid")
+        // The comparison allows the original cancellation but suppresses
+        // the same new instructions as keep-bid.
+        let keep = self.has("keep-bid");
+        if (keep || self.has("skip-replace"))
             && !actions
                 .iter()
                 .any(|a| matches!(a, Action::CancelAll { .. }))
@@ -156,12 +168,7 @@ impl Plan {
                         .iter()
                         .any(|a| matches!(a, Action::Cancel {order_id} if *order_id == r.order_id))
             }) {
-                actions.retain(|a| match a {
-                    Action::Cancel { order_id } => *order_id != old.order_id,
-                    Action::Limit { stock, .. } | Action::Market { stock, .. } => *stock != s,
-                    _ => true,
-                });
-                changed = true;
+                changed = suppress_replacement(actions, s, old.order_id, keep);
             }
         }
         actions.retain_mut(|a| {
@@ -205,6 +212,16 @@ impl Plan {
             self.first_change.fetch_min(o.tick, Relaxed);
         }
     }
+}
+
+fn suppress_replacement(actions: &mut Vec<Action>, s: usize, id: OrderId, keep: bool) -> bool {
+    let n = actions.len();
+    actions.retain(|a| match a {
+        Action::Cancel { order_id } => !keep || *order_id != id,
+        Action::Limit { stock, .. } | Action::Market { stock, .. } => *stock != s,
+        _ => true,
+    });
+    n != actions.len()
 }
 
 // Only wraps ordinary participants in the selected experimental market.
@@ -569,4 +586,34 @@ impl MatchObserver for Study<'_> {
     fn finish(&self, a: &Account) {
         self.next.finish(a);
     }
+}
+
+#[test]
+fn skip_replacement_and_keep_differ_only_in_the_original_buy_cancellation() {
+    let quote = |stock, side| Action::Limit {
+        stock,
+        side,
+        price: 1200,
+        qty: 3,
+        tif: Tif::Gtc,
+        cid: 7,
+    };
+    for keep in [false, true] {
+        let mut a = vec![
+            Action::Cancel { order_id: 1 },
+            Action::Cancel { order_id: 2 },
+            quote(3, Side::Sell),
+            quote(3, Side::Buy),
+            quote(0, Side::Buy),
+        ];
+        assert!(suppress_replacement(&mut a, 3, 1, keep));
+        assert_eq!(a.len(), if keep { 2 } else { 3 });
+        assert_eq!(matches!(a[0], Action::Cancel { order_id: 1 }), !keep);
+        assert!(matches!(a[a.len() - 2], Action::Cancel { order_id: 2 }));
+        assert!(matches!(a.last(), Some(Action::Limit { stock: 0, .. })));
+    }
+    let mut only = vec![Action::Cancel { order_id: 7 }];
+    assert!(!suppress_replacement(&mut only, 4, 7, false));
+    assert!(suppress_replacement(&mut only, 4, 7, true));
+    assert!(only.is_empty());
 }
