@@ -32,6 +32,8 @@ const Cycle = (() => {
   };
   const labels = {
     baseline: "原机制",
+    early: "提前进入平台期",
+    earlyclosed: "提前进入平台期 · 全提与全返",
     cycle: "原机制与细账",
     lottery: "随机补位",
     merit: "择优补位",
@@ -167,9 +169,10 @@ const Cycle = (() => {
   function range(key, page, market) {
     if (key === "collapse") return [5310, 5440];
     if (page === "shock") return [5200, 5574];
-    const n = market.ticks;
-    if (key === "start") return [Math.floor(n * 0.06), Math.floor(n * 0.18)];
-    if (key === "tail") return [Math.floor(n * 0.95), n - 1];
+    const n = market.ticks,
+      g = market.growth_ticks || n;
+    if (key === "start") return [Math.floor(g * 0.06), Math.floor(g * 0.18)];
+    if (key === "tail") return [Math.floor(g * 0.95), n - 1];
     if (key === "draw") {
       const s = market.stock,
         margin = Math.max(200, Math.round(n * 0.012));
@@ -345,7 +348,7 @@ const Cycle = (() => {
           borderColor: colors.red,
           borderColor0: colors.green,
         },
-        markArea: band(rows, a.ticks * 0.95, a.ticks - 1, "稳定期", "rgba(16,132,106,.065)"),
+        markArea: band(rows, Math.floor((a.growth_ticks || a.ticks) * 0.95), a.ticks - 1, "稳定期", "rgba(16,132,106,.065)"),
         barMaxWidth: 15,
       };
       const price = (r) => (r[2] ? r[2] / 100 : null);
@@ -598,7 +601,7 @@ const Cycle = (() => {
     $("chartNote").textContent =
       "每根 " +
       num(v.width) +
-      " tick。浅绿区域是最后 5% 的分红中心稳定期。分红线取每根末期的真实中心。无成交处留空。";
+      " tick。浅绿区域是分红中心稳定期，末段均价始终取全局最后 5%。分红线取每根末期的真实中心。无成交处留空。";
     const list = all
       .filter((x) => x.ticks === a.ticks && x.policy === a.policy)
       .sort((x, y) => x.seed - y.seed);
@@ -950,7 +953,10 @@ const Cycle = (() => {
         mechanismPanel(a, markets, pairs, policies, update);
         if (page === "price") {
           document.querySelector("h1").textContent = "当 S5 的分红中心升到十倍";
-          $("subtitle").textContent = "前 10% 共享同一段成交，末段 5% 分红中心固定。价格由盘口撮合形成。";
+          const calendar = a.growth_ticks || ticks;
+          $("subtitle").textContent =
+            "第 " + num(Math.floor(calendar / 10)) + " tick 开始抬升，第 " +
+            num(Math.floor(calendar * 0.95)) + " tick 起分红中心固定。价格由盘口撮合形成。";
           const rows = aggregate(raw, a.width, width),
             control = aggregate(comparison, b.width, width);
           v = { page, a, b, width, rows, control, metric: $("metric").value, others: $("others").checked };

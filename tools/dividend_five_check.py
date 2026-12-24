@@ -93,20 +93,23 @@ def centers(result, path, bars):
         direction[s, t:end] = np.sign(delta)
         tail[s] = (end, finish)
     require(min(t for t, _ in tail) >= ticks, "uncovered center tail")
-    growth = result["settings"]["five"].get("growth")
+    settings = result["settings"]["five"]
+    growth = settings.get("growth")
+    calendar = settings.get("growth_ticks", ticks)
+    require(growth or "growth_ticks" not in settings, "growth calendar without growth")
     if growth:
         i = growth["stock"]
         multiple = growth["multiple"]
         require(
             rule
-            and ticks >= 100
+            and 100 <= calendar <= ticks
             and 0 <= i < 5
             and 1 <= multiple <= 10
             and base[i] > 0,
             "invalid growth settings",
         )
         t = np.arange(ticks, dtype=np.int64)
-        start, full, settled = ticks // 10, ticks * 9 // 10, ticks * 19 // 20
+        start, full, settled = calendar // 10, calendar * 9 // 10, calendar * 19 // 20
         initial, delta = n * base[i], total[i] - n * base[i]
         wave = np.sign(delta) * (
             abs(delta) * (settled - t.clip(full, settled)) // (settled - full)

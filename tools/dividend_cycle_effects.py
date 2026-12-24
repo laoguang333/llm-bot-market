@@ -11,6 +11,7 @@ from dividend_five_check import require
 
 # Additional matched controls beyond the reference market.
 CONTROLS = {
+    "earlyclosed": ("closed", "early"),
     "merit": ("lottery",),
     "combined": ("recycle", "merit"),
     "recycle": ("harvest", "funded"),

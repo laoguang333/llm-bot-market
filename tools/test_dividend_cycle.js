@@ -36,6 +36,10 @@ async function evidence() {
     assert.equal(raw.length, Math.ceil(m.ticks / m.width));
     assert.equal(b[b.length - 1][0], m.ticks - 1);
     assert.equal(raw.at(-1)[7], m.multiple * 25);
+    const calendar = m.growth_ticks || m.ticks;
+    assert.ok(
+      raw.filter((r) => r[0] >= Math.floor(calendar * 0.95)).every((r) => r[7] === m.multiple * 25),
+    );
     assert.equal(Math.max(...raw.slice(-5).map((r) => r[0])), m.ticks - 1);
     assert.equal(
       raw.reduce((sum, r) => sum + r[5], 0),
@@ -82,7 +86,7 @@ async function evidence() {
     assert.ok(Math.abs(a.market.focus_tail / b.market.focus_tail - pair.tail_ratio) < 1e-8);
     const first = await app.inflate(a.candles),
       second = await app.inflate(b.candles);
-    for (let i = 0; i < first.length && first[i][0] < a.ticks / 10; i++)
+    for (let i = 0; i < first.length && first[i][0] < Math.floor((a.growth_ticks || a.ticks) / 10); i++)
       assert.deepEqual(first[i], second[i]);
   }
   for (const c of book.cases) {

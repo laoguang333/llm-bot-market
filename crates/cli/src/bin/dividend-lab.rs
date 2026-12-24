@@ -64,6 +64,7 @@ fn main() -> Result<()> {
             "--defense-study" => watch_defense = true,
             "--ticks" => five.ticks = Some(next()?.parse()?),
             "--growth" => five.growth = Some(next()?),
+            "--growth-ticks" => five.growth_ticks = Some(next()?.parse()?),
             "--cycle" => five.cycle = true,
             "--pace-sales" => five.pace_sales = true,
             "--entry-cash" => five.entry_cash = Some(next()?.parse()?),
@@ -149,7 +150,7 @@ fn main() -> Result<()> {
                 println!("              --calendar-ticks N preserves the longer activity calendar during a short book audit.");
                 println!("Five capital: --cycle tracks investor cashflows, per-role fills and balances. --entry-cash 3000 (yuan), --harvest-pct 50 and --rebate-pct 50 imply --cycle.");
                 println!("Five recruitment: --succession inherit|lottery|merit preserves dividend eligibility. Implies --cycle.");
-                println!("Five growth: --ticks 240000 --growth S5=10 ends at 10x the starting center. Match with --growth S5=1. No price target.");
+                println!("Five growth: --ticks 240000 --growth S5=10 ends at 10x the starting center. Match with --growth S5=1. --growth-ticks 60000 holds the final center from tick 57000 until market close. No price target.");
                 println!("Five risk: --entry-risk always measures from operator entry, disabling staggered reviews.");
                 println!("Five defense: --audit --defense-study follows actual inventory 30 and 90 personal ticks after risk triggers.");
                 println!("Five risk: --pace-sales limits defensive sell size on thin visible bids, excluding mandatory exit orders.");

@@ -30,6 +30,7 @@ def dynamics(j, levels, bars, focus, stock):
     A lag of +1 means the price change is one window *after* the center.
     """
     ticks = j["ticks"]
+    calendar = j.get("settings", {}).get("five", {}).get("growth_ticks", ticks)
     center = levels[focus]
     out = []
     opening = round(stock["open_price"] * 100)
@@ -39,9 +40,9 @@ def dynamics(j, levels, bars, focus, stock):
     peak, trough = (stock[k + "_at"] for k in ("peak", "trough"))
     require((ticks + 4) // 5 == len(tape), "tape width")
     for phase, start, end in [
-        ("pre", 0, ticks // 10),
-        ("ramp", ticks // 10, 9 * ticks // 10),
-        ("tail", 19 * ticks // 20, ticks),
+        ("pre", 0, calendar // 10),
+        ("ramp", calendar // 10, 9 * calendar // 10),
+        ("tail", 19 * calendar // 20, ticks),
     ]:
         # Use only complete 500-tick windows ending inside the selected phase.
         left = (start + 499) // 500

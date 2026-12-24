@@ -166,8 +166,9 @@ def prices(result, path, levels, bars, stock):
     clock = [b["close"] for b in rows if (b["end"] + 1) % 500 == 0]
     chg = [100 * math.log(y / x) for x, y in pairwise(clock) if x and y]
     last = window(rows)
-    first = window(rows[: t // 50])
-    after = rows[t // 50 :]
+    ramp_at = result["settings"]["five"].get("growth_ticks", t) // 50
+    first = window(rows[:ramp_at])
+    after = rows[ramp_at:]
     target = levels[stock]
     return {
         "stock": st["stock"],

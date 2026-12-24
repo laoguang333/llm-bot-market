@@ -3,6 +3,7 @@ import unittest
 
 import numpy as np
 from dividend_book_study import count_flows, phase_stats
+from dividend_cycle import growth_calendar, jobs
 from dividend_cycle_check import ROLES, probabilities, verify_choice
 from dividend_cycle_dynamics import attribution, dynamics, timeline
 from dividend_cycle_economy import (
@@ -178,6 +179,29 @@ class CycleTest(unittest.TestCase):
         self.assertIsNone(ramp["global_first_close_10x"])
         self.assertEqual(ramp["rise"], 14)
 
+    def test_growth_calendar_preserves_long_run_and_measures_full_plateau(self):
+        self.assertEqual(growth_calendar(240000, "early"), 60000)
+        self.assertEqual(growth_calendar(240000, "baseline"), 240000)
+        with self.assertRaises(ValueError):
+            growth_calendar(399, "early")
+        _, cmd = next(jobs(240000, 117, "S5", 400, ["early"], [10]))
+        self.assertEqual(cmd[cmd.index("--ticks") + 1], "240000")
+        self.assertEqual(cmd[cmd.index("--growth-ticks") + 1], "60000")
+        tape = [{"end": 5 * i + 4, "close": 1200 + i} for i in range(8000)]
+        center = np.minimum(np.arange(40000, dtype=float), 9500)
+        pre, ramp, tail = dynamics(
+            {"ticks": 40000, "settings": {"five": {"growth_ticks": 10000}}},
+            np.array([center]),
+            [tape],
+            0,
+            {"open_price": 12, "peak_at": -1, "trough_at": -1},
+        )
+        self.assertEqual(
+            (pre["windows"], ramp["windows"], tail["windows"]), (2, 16, 61)
+        )
+        self.assertEqual((tail["start"], tail["end"]), (9500, 39999))
+        self.assertIsNone(tail["corr_now"])
+
     def test_matched_opportunities_require_common_noise_and_prelift_tape(self):
         sig = dict.fromkeys(
             (
@@ -220,6 +244,15 @@ class CycleTest(unittest.TestCase):
         growth["table"]["markets"][0]["focus_tail"] = 21
         growth["matching"]["samples"] = "treatment"
         self.assertAlmostEqual(compare([record, growth])[0]["tail_ratio"], 2.1)
+        longer = copy.deepcopy(growth)
+        longer["ident"]["ticks"] = 240000
+        early = copy.deepcopy(longer)
+        early["ident"]["policy"] = "early"
+        early["matching"].update(samples="earlier", hold="more")
+        self.assertEqual(compare([longer, early]), [])
+        early["matching"]["background"] = "different stock"
+        with self.assertRaisesRegex(ValueError, "unmatched"):
+            compare([longer, early])
         for key in ("mandates", "background", "pre_lift_bars", "pre_lift_roster"):
             false = copy.deepcopy(growth)
             false["matching"][key] = "altered"

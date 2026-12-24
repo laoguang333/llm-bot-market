@@ -16,6 +16,7 @@ pub struct Options {
     pub enabled: bool,
     pub ticks: Option<u32>,
     pub growth: Option<String>,
+    pub growth_ticks: Option<u32>,
     pub cycle: bool,
     pub entry_cash: Option<u32>,
     pub harvest_pct: Option<u32>,
@@ -77,6 +78,7 @@ impl Options {
                 !self.enabled
                     && self.ticks.is_none()
                     && self.growth.is_none()
+                    && self.growth_ticks.is_none()
                     && !self.capital_enabled()
                     && self.unwind_pct.is_none()
                     && !self.flat
@@ -142,6 +144,9 @@ impl Options {
                 stock: cfg.stock_index(stock)?,
                 multiple: multiple.parse()?,
             });
+        }
+        if let Some(n) = self.growth_ticks {
+            five.growth_ticks = Some(n);
         }
         if self.flat {
             five.regimes = None;

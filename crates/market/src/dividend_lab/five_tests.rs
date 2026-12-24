@@ -59,6 +59,41 @@ fn growth_is_a_paired_change_of_one_hidden_center_with_an_exact_endpoint() {
 }
 
 #[test]
+fn early_plateau_survives_the_growth_calendar_without_shortening_the_world() {
+    let (mut cfg, mut s) = scenario();
+    cfg.ticks = 8_000;
+    let f = s.five.as_mut().unwrap();
+    f.growth = Some(Growth {
+        stock: 4,
+        multiple: 10,
+    });
+    let standard = DividendWorld::new(&cfg, &s, 41).unwrap();
+    s.five.as_mut().unwrap().growth_ticks = Some(2_000);
+    let early = DividendWorld::new(&cfg, &s, 41).unwrap();
+    let mut sample_varies = false;
+    let n = early.earners as i64;
+    for t in 0..cfg.ticks {
+        let a = standard.frame(t);
+        let b = early.frame(t);
+        if t <= 200 {
+            assert_eq!(a.rows, b.rows);
+        }
+        for (x, y) in a.rows.chunks_exact(5).zip(b.rows.chunks_exact(5)) {
+            assert_eq!(x[..4], y[..4]);
+            assert_eq!(x[4].realized - x[4].center, y[4].realized - y[4].center);
+            sample_varies |= t >= 1900 && y[4].realized != y[4].center;
+        }
+        if t >= 1900 {
+            assert_eq!(b.totals[4].centers, 250 * n);
+        }
+        if t >= 7600 {
+            assert_eq!(a.rows, b.rows);
+        }
+    }
+    assert!(sample_varies);
+}
+
+#[test]
 fn long_growth_bounds_and_invalid_combinations() {
     let (mut cfg, mut s) = scenario();
     cfg.ticks = MAX_FIVE_TICKS;

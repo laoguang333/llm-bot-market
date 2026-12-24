@@ -19,6 +19,9 @@ pub struct Five {
     pub turnover: Option<DividendTurnover>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub growth: Option<Growth>,
+    /// Optional growth calendar. Trading and background paths keep their full duration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub growth_ticks: Option<Tick>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capital: Option<super::Capital>,
 }
@@ -93,6 +96,11 @@ impl Five {
         );
         let mut seen = std::collections::BTreeSet::new();
         let mut extra = 0i128;
+        ensure!(
+            self.growth_ticks
+                .is_none_or(|n| self.growth.is_some() && (100..=cfg.ticks).contains(&n)),
+            "growth_ticks requires growth and 100..=ticks"
+        );
         if let Some(g) = self.growth {
             ensure!(
                 g.stock < WIDTH && s.centers[g.stock] > 0
@@ -209,6 +217,11 @@ fn timeline(
     let mut current = [Segment::default(); WIDTH];
     let ticks = (paths.len() / WIDTH) as Tick;
     let growth = s.five.as_ref().and_then(|f| f.growth);
+    let calendar = s
+        .five
+        .as_ref()
+        .and_then(|f| f.growth_ticks)
+        .unwrap_or(ticks);
     let mut sums = Vec::with_capacity(paths.len() / WIDTH);
     for (t, row) in paths.as_chunks_mut::<WIDTH>().0.iter_mut().enumerate() {
         let t = t as Tick;
@@ -248,7 +261,7 @@ fn timeline(
             let step = i64::from(r.to - r.from) * i64::from(t - r.start) * n;
             levels[i] = n * i64::from(r.from) + step / i64::from(r.end - r.start);
             if let Some(g) = growth.filter(|g| g.stock == i) {
-                levels[i] = g.target(n * i64::from(base), levels[i], t, ticks);
+                levels[i] = g.target(n * i64::from(base), levels[i], t, calendar);
             }
             row[i] = [levels[i].div_euclid(n) as i32; 3];
         }

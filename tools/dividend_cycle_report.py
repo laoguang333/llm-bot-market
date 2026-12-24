@@ -16,7 +16,7 @@ from statistics import mean
 
 import dividend_cycle_events as events
 import numpy as np
-from dividend_cycle import SCENARIO, jobs
+from dividend_cycle import SCENARIO, growth_calendar, jobs
 from dividend_cycle_dynamics import dynamics, inventories, timeline
 from dividend_cycle_economy import financing, hiring, opening_groups, operator_accounts
 from dividend_cycle_effects import comparisons
@@ -90,7 +90,7 @@ def signatures(result, path, bars, people, log, focus):
         )
         for p in people
     ]
-    prefix = ticks // 10
+    prefix = result["settings"]["five"].get("growth_ticks", ticks) // 10
     return {
         "mandates": fingerprint(init),
         "segments": fingerprint([path["segments"], path["pairs"], path["opening"]]),
@@ -313,6 +313,11 @@ def plan(name, j):
         )
     )
     require(args[0][0] == name, "job label")
+    require(
+        j["settings"]["five"].get("growth_ticks", j["ticks"])
+        == growth_calendar(j["ticks"], ident["policy"]),
+        "growth calendar",
+    )
     return ident, args[0][1]
 
 
@@ -376,9 +381,10 @@ def compare(records):
         key = group_id(a)
         m = a["multiple"]
         policy = a["policy"]
+        calendar = growth_calendar(a["ticks"], policy)
         for fields, ref, group in [
             (("mandates", "segments", "background"), shared, key),
-            (("samples", "hold"), paths, (key, m)),
+            (("samples", "hold"), paths, (key, m, calendar)),
             (("pre_lift_bars", "pre_lift_roster"), matched, (key, policy)),
         ]:
             current = [sig[k] for k in fields]
@@ -407,6 +413,9 @@ def compare(records):
                 {
                     **trials[0]["ident"],
                     "multiple": other,
+                    "growth_ticks": growth_calendar(
+                        trials[0]["ident"]["ticks"], policy
+                    ),
                     "base_tail": base["focus_tail"],
                     "growth_tail": run["focus_tail"],
                     "tail_ratio": ratio("focus_tail"),

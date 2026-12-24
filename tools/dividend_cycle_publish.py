@@ -9,6 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
+from dividend_cycle import growth_calendar
 from dividend_cycle_prices import FIELDS
 from dividend_cycle_report import compare
 from dividend_five_check import read, require
@@ -106,6 +107,9 @@ def publish(cache, book, data_dir, out):
         markets.append(
             {
                 **r["ident"],
+                "growth_ticks": growth_calendar(
+                    r["ident"]["ticks"], r["ident"]["policy"]
+                ),
                 "market": j,
                 "stock": stock,
                 "groups": table["mandates"],

@@ -18,6 +18,8 @@ SCENARIO = ROOT / "scenarios/dividend-five.toml"
 # keep the full market, clock settings and both sides of every transaction.
 POLICY = {
     "baseline": [],
+    "early": ["--cycle"],
+    "earlyclosed": ["--harvest-pct", "100", "--rebate-pct", "100"],
     "cycle": ["--cycle"],
     "lottery": ["--succession", "lottery"],
     "merit": ["--succession", "merit"],
@@ -43,12 +45,22 @@ POLICY = {
 }
 
 
+def growth_calendar(ticks, policy):
+    if policy in ("early", "earlyclosed"):
+        if ticks < 400:
+            raise ValueError("Early plateau needs at least 400 ticks")
+        return ticks // 4
+    return ticks
+
+
 def jobs(ticks, seed, stock, learners, policies, multiples):
     if not (100 <= ticks <= 600_000 and 4 <= learners <= 99_996 and learners % 4 == 0):
         raise ValueError("Invalid duration or ordinary population")
     if not 0 <= seed < 2**64:
         raise ValueError("Seed must be a u64")
     for policy in policies:
+        horizon = growth_calendar(ticks, policy)
+        extra = ["--growth-ticks", str(horizon)] if horizon != ticks else []
         for m in multiples:
             yield (
                 f"{policy}-{m}x-{seed}",
@@ -65,6 +77,7 @@ def jobs(ticks, seed, stock, learners, policies, multiples):
                     "--balances",
                     "--growth",
                     f"{stock}={m}",
+                    *extra,
                     *POLICY[policy],
                 ],
             )

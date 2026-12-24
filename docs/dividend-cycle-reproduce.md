@@ -29,7 +29,8 @@ node tools/test_dividend_cycle.js "$root/portable/data.js" "$root/portable/cycle
 python -B tools/dividend_cycle.py --ticks 600000 --seeds 601501 603001 603002 --workers 1 --out "$root/extended"
 python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies lottery merit funded harvest rebate recycle combined closed payout --out "$root/capital"
 python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies maker horizon adaptive paced pacelearn --out "$root/quotes"
-python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$root/main" "$root/extended" "$root/capital" "$root/quotes" --out "$root/comparison"
+python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies early earlyclosed --out "$root/timing"
+python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$root/main" "$root/extended" "$root/capital" "$root/quotes" "$root/timing" --out "$root/comparison"
 ```
 
 把 240,000 tick 各批命令的 `--seeds` 统一换成 `601001 601002 602001 602002 602003` 可以复查种子差异。前两组用于观察，后三组用于复核。取时间更长的批次时，沿用 4,000 普通户和原规则，分红抬升用的 tick 也同比变多。不同期限另抽开局，因此期限之间不构成严格的同种子配对。
@@ -37,6 +38,7 @@ python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$ro
 | 名称 | 作用 |
 |---|---|
 | `baseline`、`cycle` | 原机制、原机制加详细资金与任期账 |
+| `early`、`earlyclosed` | 按总时长四分之一设置 `--growth-ticks`，后一组还启用全部提取与全部返费 |
 | `lottery`、`merit` | 随机或择优补位 |
 | `funded`、`harvest`、`rebate` | 补位时带入 3,000 元、提取 50% 净分红或返还 50% 成交费 |
 | `recycle`、`combined` | 带资和提取同时启用，后一组再启用择优 |
@@ -52,7 +54,7 @@ python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$ro
 python -B tools/dividend_cycle_replay.py --cache "$root/verified" --sources "$root/main/baseline-1x-601001" --out "$root/first"
 python -B tools/dividend_cycle_replay.py --report "$root/first" --out "$root/first-summary"
 python -B tools/dividend_pacing.py --workers 1 --out "$root/risk"
-python -B tools/dividend_pacing.py --report "$root/risk" --out "$root/risk-summary"
+python -B tools/dividend_pacing.py --report "$root/risk" --plot --out "$root/risk-summary"
 ```
 
 第一组命令选择每个原始长局中最早符合条件的急跌。短审计通过 `--calendar-ticks` 保留完整个人日历，并在提前收盘影响交易前结束窗口。复核五股 K 线、成交量、成交额、角色净买卖和完整的人员事件。开始干预前还核对所有盘口动作。后两条命令包含一个开发开局和十个复核开局，添加 `--seeds` 可自行指定。每次触发后都按触发时的同一组价格重估持仓，并记录 30 与 90 tick 后的实际变化。原始 S5 特例的 27 条分支另见[订单复盘](dividend-book.md#复现和证据)。
@@ -62,6 +64,7 @@ python -B tools/dividend_pacing.py --report "$root/risk" --out "$root/risk-summa
 - `markets.csv` 记市场总账，`stocks.csv` 逐股列实际成交、回撤和恢复，`windows.csv` 按全局进度每 5% 列 S5 及其他四股成交均价。
 - `timeline.csv` 每 5% 统计停手、正式离场、实际补位和急跌次数。在岗人数按逐次变更后持续的 tick 加权。资金取窗口内最后一份个人时钟快照，可能有在途成交，`markets.csv` 的终局资金已经结清。
 - `matched.csv` 同种子同机制比较一倍和十倍。`contrasts.csv` 在同期限、同倍数、同种子比较两种机制。变化均为实验减对照，比例列之差为百分点。种子等权，保留方向计数。
+- 提前进入平台期的实验沿用全局最后 5% 成交均价。分红开始抬升之前的共同成交期和 `dynamics.csv` 里的 `pre`、`ramp`、`tail` 按实际分红进度划分。`tail` 覆盖真正固定中心的整个时段。
 - `dynamics.csv` 用不重叠的 500 tick 区间，统计分红中心变动与价格对数收益的相关性。每段从该段起点中心开始计，固定中心不报相关系数。缺失收盘时跳过与它相连的两段收益。全局极值信息在各行重复。
 - `mandates.csv` 按开局策略追踪原账户，`operators.csv` 按实际任期切分损益，`financing.csv` 按事后补位次数归类。`hiring.csv` 比较实际抽签和固定空缺机会下的随机抽签，`transitions.csv` 记录前任与新任。交接不当成成交。
 - `probation.csv` 追踪已能用历史业绩抽签的新人。按资格池比较首轮考核的两套权重，`lottery` 和 `merit` 分别代表随机与择优概率，`effective_n` 为权重和的平方除以权重平方和。它只描述权重的集中度，各账户共用盘口，不能拿这个数字当独立市场数。
