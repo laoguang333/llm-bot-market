@@ -14,13 +14,86 @@ from dividend_cycle_economy import (
 )
 from dividend_cycle_effects import estimates
 from dividend_cycle_events import SLOTS, by_phase, detect
+from dividend_cycle_horizons import horizon
 from dividend_cycle_prices import drawdown
+from dividend_cycle_publish import append_book_event
 from dividend_cycle_replay import contrasts, first_event, plan, same_history
 from dividend_cycle_report import compare
 from dividend_selloff_inventory import reconstruct
 
 
 class CycleTest(unittest.TestCase):
+    def test_merge_of_independent_order_replays_requires_unchanged_shared_branches(
+        self,
+    ):
+        def study(treatment):
+            arms = ["replay", "keep", treatment]
+            return (
+                {
+                    "source": {"seed": 100},
+                    "event": {"tick": 1514},
+                    "original": {"bars.json": "A"},
+                    "scenario_sha256": "B",
+                    "checksums": {arm: {"book.json": arm} for arm in arms},
+                    "commands": {arm: ["--audit", arm] for arm in arms},
+                },
+                {
+                    "cases": [{"arm": arm} for arm in arms],
+                    "points": {arm: arm for arm in arms},
+                    "tick": 1514,
+                    "stock": "S1",
+                    "stages": [],
+                    "inventory": [],
+                    "flow": [],
+                },
+            )
+
+        for first, second in (("post", "skip"), ("skip", "post")):
+            books, roots = {}, {}
+            append_book_event(books, roots, "a", *study(first))
+            meta, entry = study(second)
+            meta["checksums"]["keep"]["book.json"] = "changed"
+            with self.assertRaises(ValueError):
+                append_book_event(books, roots, "a", meta, entry)
+            meta, entry = study(second)
+            entry["points"]["replay"] = "different"
+            with self.assertRaises(ValueError):
+                append_book_event(books, roots, "a", meta, entry)
+            append_book_event(books, roots, "a", *study(second))
+            self.assertEqual(
+                {r["arm"] for r in books["a"]["cases"]},
+                {"replay", "post", "keep", "skip"},
+            )
+            with self.assertRaises(ValueError):
+                append_book_event(books, roots, "a", *study(second))
+
+    def test_overlapping_price_windows_check_every_nonoverlapping_origin(self):
+        prices = np.array([100, 108, 90, 108, 99, 81, 100, 127, 85, 115, 100, 120])
+        for w in (1, 2, 3, 4):
+            data, offsets = horizon(prices, w)
+            raw = 100 * np.log(prices[w:] / prices[:-w])
+            self.assertAlmostEqual(data["vol_pct"], np.std(raw, ddof=1))
+            for i in range(w):
+                self.assertAlmostEqual(offsets[i], np.std(raw[i::w], ddof=1))
+            self.assertAlmostEqual(data["origin_vol_pct"], offsets[0])
+            self.assertAlmostEqual(
+                data["adjacent_corr"], np.corrcoef(raw[:-w], raw[w:])[0, 1]
+            )
+        # Three of ten changes are at least 10% down, including 100 -> 90.
+        row, _ = horizon(prices, 2)
+        self.assertEqual(row["down10_pct"], 30)
+        self.assertEqual(row["adjacent_pairs"], 8)
+
+    def test_volatility_ignores_missing_prices_without_compressing_the_clock(self):
+        prices = np.array([100, 100, 0, 90, 120, 100, 105, 100, 115])
+        data, sigmas = horizon(prices, 2)
+        self.assertEqual(data["usable"], 5)
+        self.assertAlmostEqual(
+            sigmas[0], np.std(100 * np.log([105 / 120, 115 / 105]), ddof=1)
+        )
+        self.assertEqual(data["adjacent_pairs"], 3)
+        self.assertEqual(horizon(np.array([100, 0, 100, 0]), 1), None)
+
     def test_hire_followup_stops_at_first_review_and_counts_early_exits(self):
         def draw(t, p):
             return {

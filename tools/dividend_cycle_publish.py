@@ -47,12 +47,164 @@ def book_data(folder):
         and all(len(v) == 375 for v in points.values()),
         "book history",
     )
+    for r in facts:
+        r.update(
+            trigger_cent=r["at_5374"],
+            at50_cent=r["at_5424"],
+            at200_cent=r["at_5574"],
+            lowest_cent=r["low_5345_5574"],
+            low50_cent=r["low_5375_5424"],
+        )
     return {
+        "key": "original",
+        "tick": 5374,
+        "ticks": 6000,
+        "seed": 556204,
+        "stock": "S5",
+        "multiple": None,
         "cases": facts,
         "stages": stages,
         "flow": flow,
+        "inventory": list(rows(folder / "inventory.csv")),
         "points": {k: packed(v) for k, v in points.items()},
     }
+
+
+def append_book_event(books, roots, key, meta, entry):
+    """Merge independent bid controls only after checking repeated branches."""
+    proof = meta["checksums"]
+    if key not in books:
+        books[key] = entry
+        roots[key] = meta
+        return
+    base = roots[key]
+    current = books[key]
+    require(
+        all(
+            meta[k] == base[k]
+            for k in ("source", "original", "event", "scenario_sha256")
+        )
+        and all(
+            entry[k] == current[k]
+            for k in ("stages", "flow", "inventory", "stock", "tick")
+        ),
+        "replays do not refer to the same tape",
+    )
+    common = set(proof) & set(base["checksums"])
+    require(common == {"replay", "keep"}, "repeated or unrelated event study")
+    for arm in common:
+        require(
+            proof[arm] == base["checksums"][arm]
+            and meta["commands"][arm] == base["commands"][arm]
+            and current["points"][arm] == entry["points"][arm]
+            and next(r for r in current["cases"] if r["arm"] == arm)
+            == next(r for r in entry["cases"] if r["arm"] == arm),
+            "shared branch changed",
+        )
+    for row in entry["cases"]:
+        arm = row["arm"]
+        if arm not in common:
+            require(arm not in current["points"], "duplicate intervention")
+            current["points"][arm] = entry["points"][arm]
+            current["cases"].append(row)
+
+
+def event_books(folders):
+    books, roots = {}, {}
+    for folder in folders:
+        proof = read(folder / "evidence.json")
+        facts = list(rows(folder / "case.csv"))
+        stages = list(rows(folder / "phases.csv"))
+        flow = [r for r in rows(folder / "flows.csv") if r["arm"] == "replay"]
+        positions = list(rows(folder / "inventory.csv"))
+        points = defaultdict(list)
+        for p in rows(folder / "points.csv"):
+            points[p["seed"], p["arm"]].append(
+                [p[k] for k in ("tick", "last", "bid", "ask", "bid_5c", "ask_5c")]
+            )
+        require(
+            set(points)
+            == {(r["seed"], r["arm"]) for r in facts}
+            == {(int(seed), arm) for seed, m in proof.items() for arm in m["commands"]},
+            "missing replay in event report",
+        )
+        for seed, meta in proof.items():
+            e, j = meta["event"], meta["source"]
+            if not e:
+                continue
+            seed = int(seed)
+            t, stock = e["tick"], e["stock"]
+            key = f"{j['multiple']}-{seed}"
+            cases = [r for r in facts if r["seed"] == seed]
+            ticks = list(range(t - 89, t + 201))
+            phases = {(r["arm"], r["stage"]): r for r in stages if r["seed"] == seed}
+            require(
+                len(cases) == len(meta["commands"]) and len(phases) == 5 * len(cases),
+                "incomplete event phases",
+            )
+            for r in cases:
+                arm = r["arm"]
+                tape = points[seed, arm]
+                require(
+                    r["tick"] == t
+                    and r["stock"] == stock
+                    and r["multiple"] == j["multiple"]
+                    and [p[0] for p in tape] == ticks
+                    and all(
+                        tape[i][1] == round(r[k] * 100)
+                        for i, k in [
+                            (59, "start"),
+                            (89, "trigger"),
+                            (139, "next50"),
+                            (289, "next200"),
+                        ]
+                    ),
+                    "event chart and report differ",
+                )
+                fall = phases[arm, "fall"]
+                r.update(
+                    rule=arm != "replay",
+                    filtered_decisions=r["changed"],
+                    trigger_cent=tape[89][1],
+                    at50_cent=tape[139][1],
+                    at200_cent=tape[289][1],
+                    lowest_cent=round(r["low"] * 100) if r["low"] is not None else None,
+                    low50_cent=phases[arm, "recovery"]["low"],
+                    bid_empty_hit=fall["bid_empty_hit"],
+                    bid_5c=fall["bid_5c"],
+                    undercuts=fall["undercuts"],
+                )
+            entry = {
+                "key": key,
+                "tick": t,
+                "stock": stock,
+                **j,
+                "cases": cases,
+                "stages": [p for (k, _), p in phases.items() if k == "replay"],
+                "flow": [p for p in flow if p["seed"] == seed],
+                "inventory": [p for p in positions if p["seed"] == seed],
+                "points": {r["arm"]: packed(points[seed, r["arm"]]) for r in cases},
+            }
+            append_book_event(books, roots, key, meta, entry)
+    ordered = sorted(
+        books.values(), key=lambda b: (-b["multiple"], b["ticks"], b["seed"])
+    )
+    order = [
+        "replay",
+        "keep",
+        "skip",
+        "post",
+        "join",
+        "postjoin",
+        "exit",
+        "risk",
+        "trend",
+        "shield",
+        "rebound",
+    ]
+    for b in ordered:
+        b["cases"].sort(key=lambda r: order.index(r["arm"]))
+    return ordered
 
 
 def series_payload(value):
@@ -73,7 +225,7 @@ def series_payload(value):
     return packed({"scales": scale, "columns": delta.T.tolist()})
 
 
-def publish(cache, book, data_dir, out):
+def publish(cache, book, data_dir, out, events=()):
     records = [read(p) for p in cache.glob("*.json")]
     records.sort(
         key=lambda r: (
@@ -146,6 +298,7 @@ def publish(cache, book, data_dir, out):
         "markets": markets,
         "pairs": pairs,
         "book": book_data(book),
+        "events": event_books(events),
         "fields": FIELDS,
     }
     data_dir.mkdir(exist_ok=True, parents=True)
@@ -184,5 +337,12 @@ if __name__ == "__main__":
     p.add_argument("--book", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True, help="standalone HTML directory")
     p.add_argument("--data-dir", type=Path, default=VIEW / "cycle")
+    p.add_argument(
+        "--events",
+        type=Path,
+        nargs="+",
+        default=[],
+        help="Replay report directories with --points",
+    )
     args = p.parse_args()
-    publish(args.cache, args.book, args.data_dir, args.out)
+    publish(args.cache, args.book, args.data_dir, args.out, args.events)

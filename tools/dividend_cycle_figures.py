@@ -302,6 +302,109 @@ def comparison(pairs, dst):
     finish(fig, dst)
 
 
+def volatility_curve(records, dst):
+    """Compare horizons on one horizontal scale, retaining single-seed ratios."""
+    spans = sorted({r["ticks"] for r in records if r["width"] == 500})
+    if not spans:
+        return
+    fig, axes = plt.subplots(
+        3, len(spans), figsize=(13.3, 9.1), squeeze=False, sharex=True, sharey="row"
+    )
+    fig.subplots_adjust(
+        left=0.077, right=0.966, top=0.797, bottom=0.106, wspace=0.145, hspace=0.405
+    )
+    heading(
+        fig,
+        "同一段涨势，换个时间尺度看波动",
+        "S5 分红抬升阶段　/　以每个可用的 5 tick 收盘为起点　/　各开局等权　/　横轴为对数刻度",
+    )
+    for col, n in enumerate(spans):
+        part = [s for s in records if s["ticks"] == n and s["vol_ratio"] is not None]
+        if not part:
+            continue
+        seeds = sorted({s["seed"] for s in part})
+        widths = sorted({s["width"] for s in part})
+        panel = {(s["seed"], s["width"]): s for s in part}
+
+        def values(name, panel=panel, widths=widths, seeds=seeds):
+            return np.array(
+                [
+                    [panel.get((seed, w), {}).get(name) for w in widths]
+                    for seed in seeds
+                ],
+                dtype=float,
+            )
+
+        ax, middle, bottom = axes[:, col]
+        for chart in axes[:, col]:
+            chart.set_xscale("log")
+            chart.set_xticks(
+                [5, 10, 30, 50, 100, 200, 500, 1000, 2000, 4000],
+                ["5", "10", "30", "50", "100", "200", "500", "1千", "2千", "4千"],
+            )
+            chart.minorticks_off()
+            chart.margins(x=0.025)
+            chart.tick_params(axis="both", labelsize=9)
+        label(
+            ax, f"{n / 10000:g} 万 tick  ·  {len(seeds)} 个开局  /  对数收益标准差（%）"
+        )
+        label(middle, "同开局的波动率之比  ·  高于 1 表示十倍组波动更大")
+        label(bottom, "相邻两段收益的相关系数  ·  负值表示倾向反向")
+        ax.set_ylim(
+            0,
+            max(r[k] for r in records for k in ("base_vol_pct", "growth_vol_pct"))
+            * 1.08,
+        )
+        correlations = [
+            r[k]
+            for r in records
+            for k in ("base_adjacent_corr", "growth_adjacent_corr")
+            if r[k] is not None
+        ]
+        bottom.set_ylim(
+            min([-0.56, *correlations]) - 0.08, max([0.36, *correlations]) + 0.08
+        )
+        bottom.axhline(0, color=FADE, lw=0.85)
+        bottom.set_xlabel("观察周期（tick）", labelpad=6)
+        for side, name, color in [("base", "一倍组", BLUE), ("growth", "十倍组", TEAL)]:
+            for chart, key in [(ax, "vol_pct"), (bottom, "adjacent_corr")]:
+                y = values(side + "_" + key)
+                present = np.any(np.isfinite(y), axis=0)
+                series = np.full(len(widths), np.nan)
+                series[present] = np.nanmean(y[:, present], axis=0)
+                chart.plot(
+                    widths, series, lw=2, marker="o", ms=3.4, color=color, label=name
+                )
+        ax.legend(loc="upper left", ncol=2, handlelength=1.3)
+        middle.axhline(1, color=FADE, lw=0.85, ls="--")
+        ratios = values("vol_ratio")
+        for line in ratios:
+            middle.plot(widths, line, lw=1.15, color="#bccad0")
+        average = np.nanmean(ratios, axis=0)
+        middle.plot(widths, average, lw=2, color=VIOLET)
+        middle.scatter(
+            widths, average, s=21, zorder=5, c=[RED if v > 1 else TEAL for v in average]
+        )
+        for w in [50, 500]:
+            if w in widths:
+                v = average[widths.index(w)]
+                middle.annotate(
+                    f"{v:.2f} 倍",
+                    xy=(w, v),
+                    xytext=(2, 10),
+                    textcoords="offset points",
+                    ha="center",
+                    color=VIOLET,
+                    fontsize=9,
+                )
+        middle.margins(y=0.23)
+    caption(
+        fig,
+        "中图细线代表各个开局，粗线为比值的平均。相邻两段共享一个端点，统计覆盖所有起点。不同起点和观察周期共用行情，不能重复计作独立开局。",
+    )
+    finish(fig, dst)
+
+
 def finances(records, dst):
     # All eligible runs are equally weighted by seed. Require the same seeds
     # in all arms, distinguishing the opening mandate from actual strategies.
@@ -598,6 +701,8 @@ def generate(cache, book, out):
     }
     pairs = list(rows(out / "matched.csv"))
     comparison(pairs, out / "paired.png")
+    if (out / "horizons.csv").is_file():
+        volatility_curve(list(rows(out / "horizons.csv")), out / "horizons.png")
     shock(book, out / "shock.png")
     for t in sorted({x[0] for x in trials}):
         seeds = sorted(

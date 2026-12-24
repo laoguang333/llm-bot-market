@@ -92,6 +92,34 @@ async function evidence() {
     assert.equal(points.at(-1)[1], c.at_5574);
     assert.ok(app.filters[c.arm]);
   }
+  for (const b of data.events || []) {
+    const raw = await app.inflate(b.points.replay);
+    assert.equal(b.stages.length, 5);
+    assert.equal(b.stages[2].end, b.tick);
+    for (const c of b.cases) {
+      const pts = await app.inflate(b.points[c.arm]);
+      assert.ok(app.filters[c.arm]);
+      assert.equal(pts.length, 290);
+      assert.equal(pts[0][0], b.tick - 89);
+      assert.equal(pts[89][1], c.trigger_cent);
+      assert.equal(pts[139][1], c.at50_cent);
+      assert.equal(pts[289][1], c.at200_cent);
+      const same = c.first_change == null ? pts.length : c.first_change - pts[0][0];
+      assert.deepEqual(pts.slice(0, same), raw.slice(0, same));
+      assert.equal(c.first_change === null, !c.changed);
+      if (c.lowest_cent !== null) assert.ok(c.lowest_cent <= Math.min(c.trigger_cent, c.at50_cent, c.at200_cent));
+    }
+  }
+  for (const b of [book, ...(data.events || [])]) {
+    assert.equal(b.inventory.length, b.flow.length);
+    for (const pos of b.inventory) {
+      const item = b.flow.find((r) => r.stage === pos.stage && r.group === pos.group);
+      assert.equal(pos.net, item.net);
+      assert.equal(pos.cancel_qty, item.cancel_bid);
+      assert.ok(pos.cancel_under12 <= pos.cancel_qty);
+      assert.ok(pos.sold_core_taker <= pos.sold_taker && pos.sold_taker <= item.active_sell);
+    }
+  }
   const dry = [4, 0, 0, 0, 0, 0, 0, 25, 21, 90, 0, 0, 0, 0, 0, 0];
   const wet = [9, 100, 95, 90, 102, 7, 665, 27, 19, 95, 1, 50, -5, 0, 0, 0];
   assert.deepEqual(app.aggregate([dry, wet], 5, 10)[0], [...wet.slice(0, 8), 20, ...wet.slice(9)]);
@@ -180,6 +208,10 @@ async function controls() {
     for (const id of ["numbers", "readout", "legend", "tableA", "tableB"]) {
       assert.ok(nodes[id].innerHTML.length > 10, id);
       assert.doesNotMatch(nodes[id].innerHTML, /NaN|undefined|Infinity/);
+    }
+    if (!nodes.positions.hidden) {
+      assert.match(nodes.tableE.innerHTML, /其中动用原仓/);
+      assert.doesNotMatch(nodes.tableE.innerHTML, /NaN|undefined|Infinity/);
     }
     if (!nodes.comparison.hidden) {
       assert.ok(nodes.tableC.innerHTML.includes("S5 价格比"));
@@ -294,6 +326,22 @@ async function controls() {
   v = await select("stage", "recovery");
   assert.equal(v.stage.start, 5375);
   render(v, 1210, pathFor("shock"));
+  for (const b of data.events || []) {
+    v = await select("event", b.key);
+    assert.deepEqual(v.zoom, [b.tick - 89, b.tick + 200]);
+    assert.equal(v.stage.stage, "fall");
+    v = await select("filter", b.points.skip ? "skip" : b.points.trend ? "trend" : "post");
+    assert.equal(v.a.key, b.key);
+    assert.equal(v.rows[89][1], b.cases.find((r) => r.arm === v.selected).trigger_cent);
+    assert.equal(v.control[89][1], b.cases.find((r) => r.arm === "replay").trigger_cent);
+    ranges.find((e) => e.dataset.range === "collapse").listeners.click();
+    assert.deepEqual(v.zoom, [b.tick - 64, b.tick + 66]);
+    if (b === data.events[0]) render(v, 1210, pathFor("first"));
+    v = await select("stage", "after");
+    assert.deepEqual(v.zoom, [b.tick + 39, b.tick + 200]);
+  }
+  await select("event", "original");
+  assert.equal(check().control[174][0], 5374);
   nodes.plot.clientWidth = 375;
   resize();
   assert.ok(config.grid[0].left < 60);

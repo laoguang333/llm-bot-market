@@ -20,6 +20,7 @@ from dividend_cycle import SCENARIO, growth_calendar, jobs
 from dividend_cycle_dynamics import dynamics, inventories, timeline
 from dividend_cycle_economy import financing, hiring, opening_groups, operator_accounts
 from dividend_cycle_effects import comparisons
+from dividend_cycle_horizons import paired_scales
 from dividend_cycle_prices import phases, prices, series_data, squeeze_balances
 from dividend_five_check import load_run, read, require
 from dividend_five_report import compact, csv_file, packed, proof
@@ -468,6 +469,7 @@ def summarize(cache, out):
     pairs = compare(records)
     out.mkdir(parents=True)
     csv_file(out / "matched.csv", pairs)
+    csv_file(out / "horizons.csv", paired_scales(records))
     csv_file(out / "contrasts.csv", comparisons(records))
     csv_file(
         out / "selloff_phases.csv",

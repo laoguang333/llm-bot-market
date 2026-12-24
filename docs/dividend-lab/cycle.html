@@ -55,9 +55,9 @@
         >
       </div>
       <div class="controls" id="shockFilters" hidden>
+        <label>开局与触发时刻<select id="event"></select></label>
         <label>局部对照<select id="filter"></select></label>
         <label>阶段<select id="stage"></select></label>
-        <span class="small">种子 556204　·　S5　·　6,000 tick　·　两类报价户都调价</span>
       </div>
       <section id="numbers" class="numbers" aria-label="本局核心统计"></section>
       <section class="panel">
@@ -90,6 +90,14 @@
         </div>
         <div class="scroll"><table id="tableB"></table></div>
         <p id="noteB"></p>
+      </section>
+      <section id="positions" class="panel tablePanel shockOnly" hidden>
+        <div class="bar">
+          <h2 id="titleE"></h2>
+          <p id="unitE"></p>
+        </div>
+        <div class="scroll"><table id="tableE"></table></div>
+        <p id="noteE"></p>
       </section>
       <section id="turnover" class="panel tablePanel fundOnly" hidden>
         <div class="bar">
@@ -130,7 +138,8 @@
           资金变化以元计。分红包含关联持仓奖惩。策略在原有分红资格内更换，只有正式补位时才能获得政策规定的新本金。分红提取只用未冻结现金，返费按个人累计交易费计算。没有跨账户共享的私人行情。
         </p>
         <p>
-          急跌页采用独立的短局。限制仅在选中的时间和交易群体中发生，除屏蔽指定下单行为外，所有人仍自行选择如何交易。期间及其后的价格差都包含其他参与者的反应。
+          急跌页中的 556204
+          来自独立的短局。其他开局按时间选取首个合格事件，比较急跌前后的同一时间窗。限制仅在选中的时间和交易群体中发生，除屏蔽指定下单行为外，所有人仍自行选择如何交易。期间及其后的价格差都包含其他参与者的反应。
         </p>
       </details>
       <footer>五股模拟市场　·　离线数据　·　个人时钟以 tick 计　·　可直接在本地打开</footer>

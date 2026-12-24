@@ -330,9 +330,36 @@ def contrasts(cases):
     return rows
 
 
-def summarize(batches, out):
+def observations(path, checksum, case, t):
+    """Preserve the whole audited strip. Prices are cents, not yuan."""
+    require(digest(path) == checksum, "book changed after audit")
+    book = read(path)
+    cfg = book["plan"]
+    require(
+        (cfg["start"], cfg["end"]) == (t - 89, t + 200)
+        and cfg["changed"] == case["changed"],
+        "wrong interval or intervention",
+    )
+    keys = ("tick", "last", "bid", "ask", "bid_5c", "ask_5c")
+    tape = [{k: row[k] for k in keys} for row in book["points"]]
+    require(
+        [row["tick"] for row in tape] == list(range(t - 89, t + 201)),
+        "incomplete event tape",
+    )
+    for offset, name in [
+        (59, "start"),
+        (89, "trigger"),
+        (139, "next50"),
+        (289, "next200"),
+    ]:
+        require(tape[offset]["last"] == round(case[name] * 100), "event close mismatch")
+    return (cfg["first_change"] if cfg["changed"] else None), tape
+
+
+def summarize(batches, out, with_points=False):
     receipts = {}
     stats = {k: [] for k in ("case", "phases", "flows", "inventory")}
+    points = []
     for batch in batches:
         for p in sorted(batch.glob("*/manifest.json")):
             meta = read(p)
@@ -365,6 +392,17 @@ def summarize(batches, out):
                     "center_delta": event["center_delta"],
                     "arm": arm,
                 }
+                if with_points:
+                    first, tape = observations(
+                        p.parent / arm / "book.json",
+                        summary["proof"]["book.json"],
+                        summary["case"][0],
+                        event["tick"],
+                    )
+                    summary["case"][0]["first_change"] = first
+                    points.extend(
+                        {"seed": j["seed"], "arm": arm, **point} for point in tape
+                    )
                 for key, rows in stats.items():
                     rows.extend({**tag, **r} for r in summary[key])
     require(stats["case"], "no events")
@@ -379,6 +417,8 @@ def summarize(batches, out):
     out.mkdir(parents=True)
     for key, rows in stats.items():
         csv_file(out / f"{key}.csv", rows)
+    if points:
+        csv_file(out / "points.csv", points)
     csv_file(out / "contrasts.csv", contrasts(stats["case"]))
     write(out / "evidence.json", receipts)
     print(len(receipts), "seeds,", len(stats["case"]), "audited windows")
@@ -400,11 +440,18 @@ if __name__ == "__main__":
         action="store_true",
         help="Also suspend either trend or shield sales during each growing S5 fall",
     )
+    parser.add_argument(
+        "--points",
+        action="store_true",
+        help="Include verified tick series when compiling replay reports",
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--sources", type=Path, nargs="+")
     mode.add_argument("--report", type=Path, nargs="+")
     args = parser.parse_args()
     if args.sources:
+        if args.points:
+            parser.error("--points is a --report option")
         if not args.cache:
             parser.error("--sources requires --cache")
         for source in args.sources:
@@ -420,4 +467,4 @@ if __name__ == "__main__":
     else:
         if args.sellers or args.bid_controls:
             parser.error("--sellers and --bid-controls require --sources")
-        summarize(args.report, args.out)
+        summarize(args.report, args.out, args.points)

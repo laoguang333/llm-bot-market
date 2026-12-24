@@ -52,16 +52,17 @@ python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$ro
 
 ```powershell
 python -B tools/dividend_cycle_replay.py --cache "$root/verified" --sources "$root/main/baseline-1x-601001" --out "$root/first"
-python -B tools/dividend_cycle_replay.py --report "$root/first" --out "$root/first-summary"
+python -B tools/dividend_cycle_replay.py --report "$root/first" --points --out "$root/first-summary"
 python -B tools/dividend_cycle_replay.py --cache "$root/verified" --sources "$root/main/baseline-1x-601001" --bid-controls --out "$root/bids"
-python -B tools/dividend_cycle_replay.py --report "$root/bids" --out "$root/bids-summary"
+python -B tools/dividend_cycle_replay.py --report "$root/bids" --points --out "$root/bids-summary"
 python -B tools/dividend_cycle_replay.py --cache "$root/verified" --sources "$root/main/baseline-10x-601001" --sellers --out "$root/ramp"
-python -B tools/dividend_cycle_replay.py --report "$root/ramp" --out "$root/ramp-summary"
+python -B tools/dividend_cycle_replay.py --report "$root/ramp" --points --out "$root/ramp-summary"
+python -B tools/dividend_cycle_publish.py --cache "$root/verified" --book docs/dividend-lab/cycle/book --events "$root/first-summary" "$root/bids-summary" "$root/ramp-summary" --data-dir "$root/events" --out "$root/events"
 python -B tools/dividend_pacing.py --workers 1 --out "$root/risk"
 python -B tools/dividend_pacing.py --report "$root/risk" --plot --out "$root/risk-summary"
 ```
 
-使用一倍组时，选择每个原始长局中最早符合条件的急跌。一倍组添加 `--bid-controls` 后，重放原始路径、缓撤买单、照常撤单但跳过同次新委托三条路径。`keep_vs_skip` 用缓撤组减去照常撤单且跳过新委托组。使用十倍组时，选择抬升段内首个具有完整前后窗口的 S5 急跌。带上 `--sellers` 时，还会分别屏蔽趋势户和防守户的卖出。每次汇总只合并相同的分红倍数和干预集合。短审计通过 `--calendar-ticks` 保留完整个人日历，抬升段另用 `--growth-ticks` 锁定原分红时长，并在提前收盘影响交易前结束窗口。复核五股 K 线、成交量、成交额、角色净买卖和完整的人员事件。开始干预前还核对所有盘口动作。后两条命令包含一个开发开局和十个复核开局，添加 `--seeds` 可自行指定。每次触发后都按触发时的同一组价格重估持仓，并记录 30 与 90 tick 后的实际变化。原始 S5 特例的 27 条分支另见[订单复盘](dividend-book.md#复现和证据)。
+使用一倍组时，选择每个原始长局中最早符合条件的急跌。一倍组添加 `--bid-controls` 后，重放原始路径、缓撤买单、照常撤单但跳过同次新委托三条路径。`keep_vs_skip` 用缓撤组减去照常撤单且跳过新委托组。使用十倍组时，选择抬升段内首个具有完整前后窗口的 S5 急跌。带上 `--sellers` 时，还会分别屏蔽趋势户和防守户的卖出。每次汇总只合并相同的分红倍数和干预集合。短审计通过 `--calendar-ticks` 保留完整个人日历，抬升段另用 `--growth-ticks` 锁定原分红时长，并在提前收盘影响交易前结束窗口。复核五股 K 线、成交量、成交额、角色净买卖和完整的人员事件。开始干预前还核对所有盘口动作。后两条命令包含一个开发开局和十个复核开局，添加 `--seeds` 可自行指定。每次触发后都按触发时的同一组价格重估持仓，并记录 30 与 90 tick 后的实际变化。`--points` 从已经核对的盘口文件提取每个 tick 末的最新成交价、买卖一档和附近五分深度。发布脚本用 `--events` 合并不同种子和不同类型的窗口。若合并一倍组的两批干预，必须通过原始路径和缓撤路径的重复校验。原始 S5 特例的 27 条分支另见[订单复盘](dividend-book.md#复现和证据)。
 
 ## 表格怎么读
 
@@ -70,6 +71,7 @@ python -B tools/dividend_pacing.py --report "$root/risk" --plot --out "$root/ris
 - `matched.csv` 同种子同机制比较一倍和十倍。`contrasts.csv` 在同期限、同倍数、同种子比较两种机制。变化均为实验减对照，比例列之差为百分点。种子等权，保留方向计数。
 - 提前进入平台期的实验沿用全局最后 5% 成交均价。分红开始抬升之前的共同成交期和 `dynamics.csv` 里的 `pre`、`ramp`、`tail` 按实际分红进度划分。`tail` 覆盖真正固定中心的整个时段。
 - `dynamics.csv` 用不重叠的 500 tick 区间，统计分红中心变动与价格对数收益的相关性。每段从该段起点中心开始计，固定中心不报相关系数。缺失收盘时跳过与它相连的两段收益。全局极值信息在各行重复。
+- `horizons.csv` 对原机制 S5 抬升段用不同长度的区间重算波动率。每个可用的 5 tick 收盘都能作为起点。每条记录的 `origin_vol_pct` 从抬升开始前一根收盘起算，后续各段不重叠。`vol_pct` 合并所有起点，`adjacent_corr` 比较首尾相接、长度相同的两段对数收益。跌幅至少 10% 的占比用实际价格，并保留等号。
 - `mandates.csv` 按开局策略追踪原账户，`operators.csv` 按实际任期切分损益，`financing.csv` 按事后补位次数归类。`hiring.csv` 比较实际抽签和固定空缺机会下的随机抽签，`transitions.csv` 记录前任与新任。交接不当成成交。
 - `probation.csv` 追踪已能用历史业绩抽签的新人。按资格池比较首轮考核的两套权重，`lottery` 和 `merit` 分别代表随机与择优概率，`effective_n` 为权重和的平方除以权重平方和。它只描述权重的集中度，各账户共用盘口，不能拿这个数字当独立市场数。
 - `inventory.csv` 仅分析策略大类不变的账户。用上一时点实际持仓减原仓，再乘下一段价格变动，按账户平均。50、500、2,000 tick 采用个人时钟快照，可能有在途成交。有分策略逐笔归属时，另按 5 tick 的实际净成交重建持仓。最后使用结算标记。无成交区间沿用前价仅用于持仓估值。毛利扣掉持仓贡献的剩余项包含区间内交易及重估。

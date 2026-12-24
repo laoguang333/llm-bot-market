@@ -53,6 +53,11 @@ const Cycle = (() => {
   const filters = {
     replay: "原始逐笔",
     keep: "暂缓撤买单",
+    skip: "照常撤买 · 暂停同次新委托",
+    risk: "防御状态暂停卖出",
+    trend: "趋势户暂停卖出",
+    shield: "防守户暂停卖出",
+    rebound: "触发后收息与折价暂停买入",
     join: "卖方不压价",
     exit: "离场卖单不打买一",
     post: "普通卖单不打买一",
@@ -79,7 +84,15 @@ const Cycle = (() => {
     "only-discount": "反弹时仅折价户暂停买入",
     "early-risk": "急跌前防御状态暂停卖出",
   };
-  const stageNames = { before: "高点前", erosion: "买盘转薄", fall: "急跌", recovery: "反弹", after: "后续" };
+  const stageNames = {
+    before: "急跌前 60 至 31 tick",
+    erosion: "紧前 30 tick",
+    fall: "急跌",
+    recovery: "触发后 50 tick",
+    after: "随后 150 tick",
+  };
+  const knownNames = { ...stageNames, before: "高点前", erosion: "买盘转薄" };
+  const stageLabel = (b, name) => (b.key === "original" ? knownNames : stageNames)[name];
   const num = (v, p = 0) =>
     v == null || !Number.isFinite(v)
       ? "—"
@@ -167,8 +180,11 @@ const Cycle = (() => {
     return [main, other];
   }
   function range(key, page, market) {
-    if (key === "collapse") return [5310, 5440];
-    if (page === "shock") return [5200, 5574];
+    if (page === "shock") {
+      return key === "collapse"
+        ? [market.tick - 64, market.tick + 66]
+        : [market.stages[0].start, market.tick + 200];
+    }
     const n = market.ticks,
       g = market.growth_ticks || n;
     if (key === "start") return [Math.floor(g * 0.06), Math.floor(g * 0.18)];
@@ -466,23 +482,28 @@ const Cycle = (() => {
   }
   function bookOption(v, narrow) {
     const { rows, control, stage } = v;
-    const option = baseOption(v, narrow, ["S5 最新成交价 · 元", "买一附近五分 · 股", "卖一附近五分 · 股"], () => {
-      const lines = [];
-      for (const [k, i] of [
-        [0, 1],
-        [1, 4],
-        [2, 5],
-      ]) {
-        const points = (arr) => arr.map((r) => (k ? r[i] : r[i] ? r[i] / 100 : null));
-        lines.push(
-          line("原始" + k, k, points(control), colors.navy, {
-            markArea: band(rows, stage.start, stage.end, "研究阶段", "rgba(185,119,35,.09)"),
-          }),
-        );
-        if (v.selected !== "replay") lines.push(line("限制后" + k, k, points(rows), colors.violet));
-      }
-      return lines;
-    });
+    const option = baseOption(
+      v,
+      narrow,
+      [v.a.stock + " 最新成交价 · 元", "买一附近五分 · 股", "卖一附近五分 · 股"],
+      () => {
+        const lines = [];
+        for (const [k, i] of [
+          [0, 1],
+          [1, 4],
+          [2, 5],
+        ]) {
+          const points = (arr) => arr.map((r) => (k ? r[i] : r[i] ? r[i] / 100 : null));
+          lines.push(
+            line("原始" + k, k, points(control), colors.navy, {
+              markArea: band(rows, stage.start, stage.end, "研究阶段", "rgba(185,119,35,.09)"),
+            }),
+          );
+          if (v.selected !== "replay") lines.push(line("限制后" + k, k, points(rows), colors.violet));
+        }
+        return lines;
+      },
+    );
     option.yAxis[1].min = option.yAxis[2].min = 0;
     return option;
   }
@@ -809,27 +830,38 @@ const Cycle = (() => {
   function bookPanel(v, book, pick) {
     const selected = book.cases.find((r) => r.arm === v.selected),
       raw = book.cases.find((r) => r.arm === "replay");
-    const a = v.stage;
+    const a = v.stage,
+      t = book.tick,
+      original = book.key === "original";
     cards([
-      ["5,374 收盘", yuan(selected.at_5374 / 100), "原始　" + yuan(raw.at_5374 / 100)],
-      ["5,345 到 5,574 最低", yuan(selected.low_5345_5574 / 100), "原始　" + yuan(raw.low_5345_5574 / 100)],
-      ["5,424 收盘", yuan(selected.at_5424 / 100), "原始　" + yuan(raw.at_5424 / 100)],
+      [num(t) + " 收盘", yuan(selected.trigger_cent / 100), "原始　" + yuan(raw.trigger_cent / 100)],
+      [
+        num(t - 29) + " 至 " + num(t + 200) + " 最低成交",
+        selected.lowest_cent ? yuan(selected.lowest_cent / 100) : "—",
+        "原始　" + yuan(raw.lowest_cent / 100),
+      ],
+      [num(t + 50) + " 收盘", yuan(selected.at50_cent / 100), "原始　" + yuan(raw.at50_cent / 100)],
       ["急跌时买盘被打空", num(selected.bid_empty_hit) + " 次", "原始　" + num(raw.bid_empty_hit) + " 次"],
     ]);
     legend([
       ["原始行情", colors.navy],
-      [filters[v.selected], colors.violet],
-      [stageNames[a.stage] + "阶段", colors.amber],
+      ...(v.selected === "replay" ? [] : [[filters[v.selected], colors.violet]]),
+      [stageLabel(book, a.stage), colors.amber],
     ]);
     $("chartNote").textContent =
       "阴影为选中的研究阶段。价格为每个 tick 结束时的最新成交，深度为最优价附近五分以内的挂单股数。" +
-      (selected.rule
+      (selected.filtered_decisions
         ? "首次改变决策在 " +
           num(selected.first_change) +
           "，影响了 " +
           num(selected.filtered_decisions) +
           " 次决策。"
-        : "原始路径不限制下单。");
+        : selected.rule
+          ? "该限制未命中任何订单。"
+          : "原始路径不限制下单。") +
+      (v.selected === "keep" || v.selected === "skip"
+        ? " 缓撤与照常撤买的分解对照都跳过该次决策在同股的新委托，缓撤还保留不足 12 tick 的原买单和资金冻结。"
+        : "");
     table(
       "A",
       "在相同开局上逐项限制订单",
@@ -837,22 +869,33 @@ const Cycle = (() => {
       [
         ["订单限制", (r) => filters[r.arm], "text"],
         ["首次改变", "first_change"],
-        ["5,374", "at_5374", "price"],
-        ["后 50 tick 最低", "low_5375_5424", "price"],
-        ["5,424", "at_5424", "price"],
-        ["5,574", "at_5574", "price"],
-        ["局末", "at_5999", "price"],
+        [num(t), "trigger_cent", "price"],
+        ["全段最低", "lowest_cent", "price"],
+        ["后 50 tick 最低", "low50_cent", "price"],
+        [num(t + 50), "at50_cent", "price"],
+        [num(t + 200), "at200_cent", "price"],
+        ...(original ? [["局末", "at_5999", "price"]] : []),
         ["买盘打空", "bid_empty_hit"],
         ["平均买量", "bid_5c", "float"],
         ["压低卖价", "undercuts"],
       ],
       book.cases.map((r) => ({ ...r, current: v.selected === r.arm })),
-      "普通限制在 5,345 至 5,374 生效。急跌前的限制在 5,290 至 5,344，离场限制在 5,290 至 5,374，反弹期限制在 5,375 至 5,424。",
+      (original
+        ? "普通限制在 5,345 至 5,374 生效。急跌前的限制在 5,290 至 5,344，离场限制在 5,290 至 5,374，反弹期限制在 5,375 至 5,424。"
+        : "卖出和撤买限制在 " +
+          num(t - 29) +
+          " 至 " +
+          num(t) +
+          " 生效。限制收息、折价买入只在 " +
+          num(t + 1) +
+          " 至 " +
+          num(t + 50) +
+          " 生效。") + " 最低成交从急跌开始算至触发后 200 tick，盘口数据取急跌的 30 tick。",
       (r) => pick("filter", r.arm),
     );
     table(
       "B",
-      stageNames[a.stage] + "阶段的真实成交与挂单",
+      stageLabel(book, a.stage) + "的真实成交与挂单",
       "原始路径　" + num(a.start) + " – " + num(a.end),
       [
         ["策略", (r) => roleNames[r.group], "text"],
@@ -872,6 +915,31 @@ const Cycle = (() => {
       book.flow.filter((r) => r.stage === a.stage),
       "交易与挂单量均为股。买一前后都存在时，分别统计下移次数和累计下移距离（分）。打空另计。防守户是一类策略，防御状态是多类交易者在回撤后都可能进入的风控状态。主动买入也可能发生在持续调低的卖价上。",
     );
+    const pos = book.inventory.filter((r) => r.stage === a.stage);
+    const seats = (n, total) => num(n) + " / " + num(total);
+    const moved = (x, y) => (x == null ? "—" : num(x, 1) + " → " + num(y, 1));
+    table(
+      "E",
+      stageLabel(book, a.stage) + "的仓位与撤买行为",
+      "原始路径　" + num(a.start) + " – " + num(a.end),
+      [
+        ["策略", (r) => roleNames[r.group], "text"],
+        ["净卖家", (r) => seats(r.observed_sellers, r.n_sellers), "text"],
+        ["卖家持股变化", (r) => moved(r.seller_before, r.seller_after), "text"],
+        ["净买家", (r) => seats(r.observed_buyers, r.n_buyers), "text"],
+        ["买家持股变化", (r) => moved(r.buyer_before, r.buyer_after), "text"],
+        ["已知主动卖出", "sold_taker"],
+        ["其中动用原仓", "sold_core_taker"],
+        ["撤买股数", "cancel_qty"],
+        ["其中不足 12 tick", "cancel_under12"],
+        ["撤买单龄中位数", "median_cancel_age", "float"],
+        ["至窗口末毛利（元）", (r) => r.gross_to_end_yuan ?? r.gross_to_5574_yuan, "signed"],
+      ],
+      pos,
+      "买卖家按本段净交易分类，人数为已知持仓者 / 全部人数。持股变化为这组人在首笔成交前和末笔成交后的股数中位数。卖到开局股数以内的部分记为动用原仓。撤买单龄按笔取中位数。交易毛利以 " +
+        num(t + 200) +
+        " 期最新成交重估本段全部成交，未计手续费与分红。",
+    );
   }
 
   function choices(id, values, format = (x) => x, preferred) {
@@ -883,7 +951,8 @@ const Cycle = (() => {
   }
 
   function mount(data, lib) {
-    const { markets, pairs, book } = data;
+    const { markets, pairs } = data;
+    const books = [data.book, ...(data.events || [])];
     if (!pairs.length) throw Error("缺少配对数据。");
     let page = "price",
       state = null,
@@ -905,16 +974,20 @@ const Cycle = (() => {
     $("scope").textContent =
       num(markets[0].learners) + " 普通账户　·　" + scope + " 组开局　·　" + num(pairs.length) + " 对长局";
     choices(
-      "filter",
-      book.cases.map((r) => r.arm),
-      (x) => filters[x],
-      "risk-sells",
-    );
-    choices(
-      "stage",
-      book.stages.map((v) => v.stage),
-      (x) => stageNames[x],
-      "fall",
+      "event",
+      books.map((b) => b.key),
+      (key) => {
+        const b = books.find((z) => z.key === key);
+        return (
+          b.seed +
+          "　" +
+          b.stock +
+          " · " +
+          (b.key === "original" ? "已知深跌" : b.multiple === 10 ? "十倍抬升" : "一倍首跌") +
+          " · " +
+          num(b.tick)
+        );
+      },
     );
     const showError = (e) => {
       $("problem").hidden = false;
@@ -949,19 +1022,49 @@ const Cycle = (() => {
       $("marketFilters").hidden = page === "shock";
       $("turnover").hidden = true;
       $("shockFilters").hidden = page !== "shock";
+      $("positions").hidden = page !== "shock";
       for (const btn of document.querySelectorAll("[data-page]"))
         btn.setAttribute("aria-pressed", String(btn.dataset.page === page));
-      if (["page", "ticks", "seed"].includes(changed)) zoom = null;
+      if (["page", "ticks", "seed", "event"].includes(changed)) zoom = null;
       let v;
       if (page === "shock") {
-        document.querySelector("h1").textContent = "S5 急跌时，买盘去了哪里";
-        $("subtitle").textContent = "重放同一开局，分别限制撤单、压价、主动卖出和反弹期买入。";
-        const key = $("filter").value;
-        const [rows, control] = await Promise.all([key, "replay"].map((k) => load("book" + k, book.points[k])));
+        const book = books.find((b) => b.key === $("event").value);
+        document.querySelector("h1").textContent = book.stock + " 急跌时，买盘去了哪里";
+        $("subtitle").textContent =
+          num(book.ticks) +
+          " tick　·　" +
+          (book.key === "original"
+            ? "两类报价户都调价，事后选取的深跌"
+            : book.multiple === 10
+              ? "十倍组抬升期内，S5 首次急跌"
+              : "一倍组五股中首次具有完整窗口的急跌") +
+          "。每项限制都在同一开局上重新撮合。";
+        const key = choices(
+          "filter",
+          book.cases.map((r) => r.arm),
+          (x) => filters[x],
+          $("filter").value && book.points[$("filter").value]
+            ? $("filter").value
+            : book.key === "original"
+              ? "risk-sells"
+              : book.multiple === 10 && book.points.trend
+                ? "trend"
+                : "keep",
+        );
+        choices(
+          "stage",
+          book.stages.map((s) => s.stage),
+          (name) => stageLabel(book, name),
+          !$("stage").value || changed === "event" ? "fall" : $("stage").value,
+        );
+        const [rows, control] = await Promise.all(
+          [key, "replay"].map((k) => load("book" + book.key + k, book.points[k])),
+        );
         if (rev !== token) return;
         const stage = book.stages.find((s) => s.stage === $("stage").value);
-        v = { page, rows, control, selected: key, stage };
-        if (changed === "stage") zoom = [Math.max(5200, stage.start - 12), Math.min(5574, stage.end + 12)];
+        v = { page, a: book, rows, control, selected: key, stage };
+        if (changed === "stage")
+          zoom = [Math.max(rows[0][0], stage.start - 12), Math.min(rows.at(-1)[0], stage.end + 12)];
         bookPanel(v, book, update);
       } else {
         const ticks = +$("ticks").value,
@@ -1049,6 +1152,7 @@ const Cycle = (() => {
       "metric",
       "others",
       "population",
+      "event",
       "filter",
       "stage",
     ]) {
