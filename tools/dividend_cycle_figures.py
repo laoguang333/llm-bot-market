@@ -508,6 +508,139 @@ def finances(records, dst):
     finish(fig, dst)
 
 
+def entry_traces(control, funded):
+    """Same progress interval in each arm. Replace final snapshots with settlement."""
+    ca, cb = control["markets"][0], funded["markets"][0]
+    require(ca["opening_cash"] == cb["opening_cash"], "unequal capital at opening")
+    result = []
+    for a, b, wa, wb in zip(
+        control["timeline"],
+        funded["timeline"],
+        control["windows"],
+        funded["windows"],
+        strict=True,
+    ):
+        require(
+            a["end"] == b["end"] == wa["end"] == wb["end"]
+            and a["sample_tick"] == b["sample_tick"],
+            "unequal funding snapshots",
+        )
+        if a["fraction_pct"] == 100:
+            cash = cb["closing_cash"] - ca["closing_cash"]
+            deposits = cb["subscriptions"] - ca["subscriptions"]
+            payments = cb["dividends"] - ca["dividends"]
+            costs = cb["fees"] - ca["fees"]
+        elif a["sample_tick"] is None:
+            cash = deposits = payments = costs = np.nan
+        else:
+            cash = b["cash"] - a["cash"]
+            deposits = b["deposited"] - a["deposited"]
+            payments = (
+                b["paid_base"] + b["paid_combo"] - a["paid_base"] - a["paid_combo"]
+            )
+            costs = b["fees"] - a["fees"]
+        result.append(
+            [
+                a["fraction_pct"],
+                cash / 10000,
+                deposits / 10000,
+                payments / 10000,
+                -costs / 10000,
+                np.nan if not (wa["vwap"] and wb["vwap"]) else wb["vwap"] - wa["vwap"],
+                np.nan
+                if not (wa["others_vwap"] and wb["others_vwap"])
+                else wb["others_vwap"] - wa["others_vwap"],
+            ]
+        )
+    return np.array(result)
+
+
+def entry_comparison(trials, ticks, seeds, dst):
+    pairs = [
+        s for s in seeds if all((ticks, s, "funded", m) in trials for m in (1, 10))
+    ]
+    if not pairs:
+        return
+    fig, axes = plt.subplots(2, 2, figsize=(13, 8.8), sharex=True)
+    fig.subplots_adjust(
+        left=0.09, right=0.953, top=0.78, bottom=0.128, hspace=0.33, wspace=0.22
+    )
+    heading(
+        fig,
+        "新人每次带入 3,000 元，市场里会多出多少钱",
+        f"{ticks:,} tick　/　{len(pairs)} 个开局　/　带资组减同开局原组，按种子等权　/　色带为各开局的最小值到最大值",
+    )
+    for row, m in enumerate((1, 10)):
+        traces = np.stack(
+            [
+                entry_traces(
+                    *[trials[ticks, s, k, m]["table"] for k in ("baseline", "funded")]
+                )
+                for s in pairs
+            ]
+        )
+        x = traces[0, :, 0]
+        series = traces.mean(axis=0)
+        for col, lines in enumerate(
+            (
+                [
+                    (1, "现金差", TEAL),
+                    (2, "新增本金", BLUE),
+                    (3, "实付分红差", GOLD),
+                    (4, "手续费影响", VIOLET),
+                ],
+                [(5, "S5", TEAL), (6, "其余四股平均", GOLD)],
+            )
+        ):
+            ax = axes[row, col]
+            for i, name, color in lines:
+                if i in (1, 5):
+                    ax.fill_between(
+                        x,
+                        traces[:, :, i].min(axis=0),
+                        traces[:, :, i].max(axis=0),
+                        color=color,
+                        alpha=0.14,
+                        lw=0,
+                    )
+                ax.plot(
+                    x,
+                    series[:, i],
+                    color=color,
+                    label=name,
+                    lw=2.25 if i in (1, 5) else 1.6,
+                    zorder=4,
+                )
+                ax.scatter(x[-1], series[-1, i], color=color, s=17, zorder=5)
+            ax.set_xlim(0, 102)
+            ax.axhline(0, lw=0.9, color=FADE, zorder=3)
+            ax.set_xticks(range(0, 101, 20))
+            ax.yaxis.set_major_locator(MaxNLocator(6))
+            label(
+                ax,
+                f"{m} 倍组　"
+                + (
+                    "累计现金差及各项收支差额 · 万元"
+                    if not col
+                    else "每段成交均价差 · 元"
+                ),
+            )
+            if row == 0:
+                ax.legend(
+                    ncol=len(lines),
+                    loc="lower left",
+                    bbox_to_anchor=(-0.025, 1.115),
+                    columnspacing=1.3,
+                )
+            else:
+                ax.set_xlabel("交易进度（%）")
+    caption(
+        fig,
+        "左图按个人时钟采样，可能有在途收付，最后一点用结清后的总账。手续费增加时画在零线以下。右图每段占全局 5%，其余四股分别算成交均价后等权。",
+    )
+    finish(fig, dst)
+
+
 def capital_comparison(trials, ticks, seeds, dst):
     policies = [
         ("baseline", "原机制"),
@@ -837,6 +970,7 @@ def generate(cache, book, out):
                 if t == n and p == "baseline" and m == 10 and (t, s, p, 1) in trials
             }
         )
+        entry_comparison(trials, t, seeds, out / f"entry-{t}.png")
         capital_comparison(trials, t, seeds, out / f"capital-{t}.png")
         plateau(trials, t, seeds, out / f"plateau-{t}.png")
         if seeds:

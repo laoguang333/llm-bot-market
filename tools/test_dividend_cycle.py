@@ -69,6 +69,57 @@ class CycleTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 append_book_event(books, roots, "a", *study(second))
 
+    def test_funding_figure_uses_settled_cash_and_compares_like_windows(self):
+        from copy import deepcopy
+
+        from dividend_cycle_figures import entry_traces
+
+        window = {"end": 4, "vwap": 12, "others_vwap": 11}
+        sample = {
+            "end": 4,
+            "fraction_pct": 50,
+            "sample_tick": 4,
+            "deposited": 0,
+            "paid_base": 100,
+            "paid_combo": 5,
+            "cash": 1000,
+            "fees": 0,
+        }
+        a = {
+            "markets": [
+                {
+                    "closing_cash": 1000,
+                    "subscriptions": 0,
+                    "fees": 2,
+                    "opening_cash": 800,
+                    "dividends": 202,
+                }
+            ],
+            "timeline": [
+                sample,
+                {**sample, "end": 9, "fraction_pct": 100, "sample_tick": 9},
+            ],
+            "windows": [window, {**window, "end": 9}],
+        }
+        b = deepcopy(a)
+        b["timeline"][0].update(cash=3000, deposited=3000, paid_combo=3, fees=4)
+        b["windows"][0]["vwap"] = 13
+        b["markets"][0].update(
+            closing_cash=3900, subscriptions=3000, dividends=112, fees=12
+        )
+        self.assertTrue(
+            np.allclose(
+                entry_traces(a, b),
+                [
+                    [50, 0.2, 0.3, -0.0002, -0.0004, 1, 0],
+                    [100, 0.29, 0.3, -0.009, -0.001, 0, 0],
+                ],
+            )
+        )
+        b["timeline"][0]["sample_tick"] = 3
+        with self.assertRaises(ValueError):
+            entry_traces(a, b)
+
     def test_funding_requires_the_right_counterpart_and_signals(self):
         from dividend_cycle_report import SCHEMA
 
