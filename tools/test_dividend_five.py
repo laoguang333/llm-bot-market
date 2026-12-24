@@ -6,12 +6,96 @@ import unittest
 import numpy as np
 from dividend_five import OPTIONS, jobs
 from dividend_five_cases import casebook, handoffs, liquidity
-from dividend_five_check import accounts, centers, div0, matched, roster, samples
+from dividend_five_check import (
+    accounts,
+    centers,
+    div0,
+    matched,
+    roster,
+    samples,
+    unwind_orders,
+)
+from dividend_five_episode import inspect_bar
 from dividend_five_history import PROVIDERS, QUOTE_ARMS, history, quote_paths
 from dividend_five_publish import continuity, quarters
 
 
 class FiveStudy(unittest.TestCase):
+    def test_inspection_splits_market_makers_and_checks_unwind_aggressors(self):
+        tape = [
+            {
+                "net": [0] * 6 + [-1, 0, -1, 2],
+                "sell_taker": 1,
+                "volume": 2,
+                "cents": 200,
+                "open": 100,
+                "close": 100,
+                "high": 100,
+                "low": 100,
+            }
+        ]
+        bar = dict(
+            tape[0],
+            net_slots=[0] * 6 + [1, 0],
+            net_chart=1,
+            net_oracle=-2,
+            end=4,
+            turnover_cents=200,
+            mean_center=25,
+            trades=2,
+        )
+        row = inspect_bar(bar, tape, [{"filled": 1}])
+        self.assertEqual((row["spread"], row["maker"], row["seats"]), (-1, 2, -1))
+        with self.assertRaisesRegex(ValueError, "volume"):
+            inspect_bar(bar, tape, [{"filled": 2}])
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            inspect_bar(dict(bar, net_chart=2), tape, [])
+
+    def test_unwind_audit_matches_sells_by_time_stock_and_operator(self):
+        result = {"ticks": 30, "groups": {"trend": {"liquidations": 0}}, "threads": 1}
+        who = {"account": 7, "generation": 0, "group": "trend"}
+        start = dict(who, kind="stop", tick=7, deadline=11, shares=[109] * 5)
+        end = dict(
+            who,
+            kind="exit",
+            tick=12,
+            shares=[109] * 4 + [107],
+            offered=6,
+            sold=2,
+            fees=2,
+        )
+        pending = dict(start, generation=1, tick=26, deadline=32)
+        log = {"events": [start, end, pending]}
+        order = dict(
+            who,
+            tick=8,
+            stock=4,
+            limit=100,
+            offered=4,
+            filled=2,
+            turnover_cents=204,
+            fees=2,
+        )
+        unfilled = dict(order, tick=10, offered=2, filled=0, fees=0, turnover_cents=0)
+        tail = dict(order, tick=29, generation=1)
+        unwind_orders(result, log, [order, unfilled, tail])
+        for change, error in [
+            ({"stock": 0}, "sale stock"),
+            ({"generation": 2}, "without stop"),
+            ({"turnover_cents": 199}, "invalid sale"),
+            ({"filled": 1}, "sale totals"),
+            ({"tick": 7}, "out-of-window"),
+        ]:
+            with self.assertRaisesRegex(ValueError, error):
+                unwind_orders(result, log, [dict(order, **change), unfilled, tail])
+        for bad in (
+            dict(unfilled, tick=11),
+            dict(unfilled, tick=8),
+            dict(unfilled, fees=1),
+        ):
+            with self.assertRaises(ValueError):
+                unwind_orders(result, log, [order, bad])
+
     def test_continuity_cannot_switch_stock_half_way_or_combine_two_stocks(self):
         # Every tick has a positive center. Only the second window has
         # one stock that stays positive, and that one is flat.

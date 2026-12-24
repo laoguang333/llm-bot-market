@@ -47,8 +47,20 @@ fn personal_clocks_and_ledgers_survive_audits_and_matched_controls() {
     assert!((32..40).contains(&first["roster"]["min_trading"].as_u64().unwrap()));
     assert!(first["roster"]["exits"].as_u64().unwrap() > 0);
     assert!(!simple.join("balances.json").exists());
+    assert!(!simple.join("unwind.json").exists());
     let other = run(&audit, &["--audit", "--full-tape"]);
     assert_eq!(other["balances_every"], 50);
+    assert_eq!(other["unwind_audit"], true);
+    let sales: Vec<Value> =
+        serde_json::from_slice(&fs::read(audit.join("unwind.json")).unwrap()).unwrap();
+    assert!(!sales.is_empty());
+    for row in sales {
+        assert!(row["filled"].as_i64().unwrap() <= row["offered"].as_i64().unwrap());
+        assert!(
+            row["turnover_cents"].as_i64().unwrap()
+                >= row["filled"].as_i64().unwrap() * row["limit"].as_i64().unwrap()
+        );
+    }
     assert_eq!(first["trades"], other["trades"]);
     for file in [
         "accounts.jsonl",
@@ -89,6 +101,7 @@ fn personal_clocks_and_ledgers_survive_audits_and_matched_controls() {
     assert_eq!(learn["population"]["learn_quotes"], "both");
     assert!(first["population"].get("learn_quotes").is_none());
     assert_eq!(learn["trades"], inspected["trades"]);
+    assert!(!learning.join("unwind.json").exists());
     for name in [
         "accounts.jsonl",
         "activity.json",

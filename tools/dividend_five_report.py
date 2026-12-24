@@ -328,6 +328,8 @@ def proof(folder, j, commands):
     ]
     if "balances_every" in j:
         files.append("balances.json")
+    if j.get("unwind_audit"):
+        files.append("unwind.json")
     require(
         j["args"][:-2] == commands and j["args"][-2] == "--out",
         f"mismatched run in {folder}",

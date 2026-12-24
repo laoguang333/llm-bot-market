@@ -483,6 +483,9 @@ fn main() -> Result<()> {
     if let Some(observer) = samples {
         observer.save(&dir)?;
         summary["balances_every"] = 50.into();
+        if audit {
+            summary["unwind_audit"] = true.into();
+        }
     }
     timing::save(&mut summary, &dir, timing, &ordinary, &seats)?;
     if audit {

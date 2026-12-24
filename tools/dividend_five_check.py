@@ -477,6 +477,61 @@ def roster(result, log, people, balances=None):
     return changes
 
 
+def unwind_orders(result, log, rows):
+    """Check each audited sell IOC against its operator's time and inventory."""
+    stops = {}
+    exits = {}
+    for e in log["events"]:
+        key = e["account"], e["generation"]
+        if e["kind"] == "stop":
+            stops[key] = e
+        elif e["kind"] == "exit":
+            exits[key] = e
+    previous = (-1, -1)
+    totals = {k: Counter() for k in stops}
+    for row in rows:
+        account = row["account"]
+        key = account, row["generation"]
+        require(key in stops, "sale without stop")
+        t, s = row["tick"], row["stock"]
+        stop = stops[key]
+        last = exits[key]["tick"] if key in exits else result["ticks"]
+        require(
+            previous < (t, account) and stop["tick"] < t < min(last, stop["deadline"]),
+            "out-of-window or duplicate sale",
+        )
+        previous = t, account
+        offered, filled, amount, fees = (
+            row[k] for k in ("offered", "filled", "turnover_cents", "fees")
+        )
+        require(
+            0 <= s < 5
+            and row["limit"] > 0
+            and offered > 0
+            and 0 <= filled <= offered
+            and amount >= filled * row["limit"]
+            and fees >= 0
+            and (filled or amount == fees == 0),
+            "invalid sale receipt",
+        )
+        c = totals[key]
+        c.update(offered=offered, sold=filled, fees=fees)
+        c[s] += filled
+    # An incomplete unwind can still have receipts waiting for the final
+    # decision. Only a completed exit claims lifetime order totals.
+    for key, e in exits.items():
+        c = totals[key]
+        require(
+            all(c[k] == e[k] for k in ("offered", "sold", "fees")),
+            "sale totals differ from exit",
+        )
+        if result["threads"] == 1 and not result["groups"][e["group"]]["liquidations"]:
+            require(
+                all(c[s] == stops[key]["shares"][s] - e["shares"][s] for s in range(5)),
+                "sale stock differs from exit",
+            )
+
+
 def samples(result, path, people, balances):
     """Sampling clocks, group sizes and matched shares, without assuming
     that asynchronous maker notifications have already cleared."""
@@ -531,6 +586,8 @@ def load_run(folder, *, verify=True):
     if verify:
         accounts(result, path, people, bars)
         roster(result, log, people, balances)
+        if result.get("unwind_audit"):
+            unwind_orders(result, log, read(folder / "unwind.json"))
         if balances is not None:
             samples(result, path, people, balances)
     return result, path, bars, people, log, levels, direction, balances

@@ -2,7 +2,7 @@
 //! time. A sample is not a synchronised clearing snapshot. It can still
 //! exclude queued maker receipts, so final reconciliation uses accounts.jsonl.
 use anyhow::Result;
-use bot_api::{Action, ComboRule, Money, Observation, Qty, Tick};
+use bot_api::{Action, ComboRule, Money, Observation, Price, Qty, Tick};
 use market::{account::Account, engine::MatchObserver};
 use serde::Serialize;
 use std::{
@@ -31,6 +31,20 @@ struct Row {
     sets: Vec<Qty>,
 }
 
+/// One real sell IOC, including unfilled attempts. Only built in audit mode.
+#[derive(Serialize)]
+struct Sale {
+    tick: Tick,
+    account: usize,
+    generation: u32,
+    stock: usize,
+    limit: Price,
+    offered: Qty,
+    filled: Qty,
+    turnover_cents: i128,
+    fees: Money,
+}
+
 #[derive(Default)]
 pub struct Samples<'a> {
     pub next: Option<&'a dyn MatchObserver>,
@@ -38,6 +52,7 @@ pub struct Samples<'a> {
     pub ticks: Tick,
     pub audit: bool,
     bins: Mutex<BTreeMap<(Tick, &'static str), Row>>,
+    sales: Mutex<Vec<Sale>>,
 }
 
 impl<'a> Samples<'a> {
@@ -63,7 +78,63 @@ impl<'a> Samples<'a> {
             &self.bins.lock().unwrap().values().collect::<Vec<_>>(),
         )?;
         writer.flush()?;
+        if self.audit {
+            let mut rows = self.sales.lock().unwrap();
+            rows.sort_unstable_by_key(|r| (r.tick, r.account));
+            let mut file = BufWriter::new(std::fs::File::create(dir.join("unwind.json"))?);
+            serde_json::to_writer(&mut file, &*rows)?;
+            file.flush()?;
+        }
         Ok(())
+    }
+
+    fn audit_sale(
+        &self,
+        a: &Account,
+        obs: Option<&Observation>,
+        actions: &[Action],
+        generation: u32,
+    ) {
+        let (stock, limit, offered) = match actions {
+            [] | [Action::CancelAll { .. }] => return,
+            [Action::Limit {
+                stock,
+                side: bot_api::Side::Sell,
+                price,
+                qty,
+                tif: bot_api::Tif::Ioc,
+                ..
+            }] => (*stock, *price, *qty),
+            _ => panic!("invalid unwind action"),
+        };
+        let o = obs.expect("a sale needs a decision");
+        let mut sale = Sale {
+            tick: o.tick,
+            account: a.idx,
+            generation,
+            stock,
+            limit,
+            offered,
+            filled: 0,
+            turnover_cents: 0,
+            fees: 0,
+        };
+        // Observation consumed all earlier receipts. These are the actual
+        // partial fills returned by the single order issued on this step.
+        for f in &a.inbox.fills {
+            assert!(!f.maker && f.side == bot_api::Side::Sell);
+            assert!(f.stock == stock && f.tick == o.tick && f.price >= limit);
+            sale.filled += f.qty;
+            sale.turnover_cents += i128::from(f.price) * i128::from(f.qty);
+            sale.fees += f.fee;
+        }
+        assert!(sale.filled <= offered);
+        assert_eq!(o.account.shares[stock] - a.shares[stock], sale.filled);
+        assert_eq!(
+            i128::from(a.cash) - i128::from(o.account.cash),
+            sale.turnover_cents - i128::from(sale.fees)
+        );
+        self.sales.lock().unwrap().push(sale);
     }
 }
 
@@ -90,15 +161,7 @@ impl MatchObserver for Samples<'_> {
         if self.audit {
             match phase {
                 "vacant" => assert!(actions.is_empty() && a.orders.is_empty()),
-                "unwind" => assert!(actions.iter().all(|x| matches!(
-                    x,
-                    Action::CancelAll { .. }
-                        | Action::Limit {
-                            side: bot_api::Side::Sell,
-                            tif: bot_api::Tif::Ioc,
-                            ..
-                        }
-                ))),
+                "unwind" => self.audit_sale(a, obs, actions, policy.tenure.unwrap().generation),
                 _ => (),
             }
         }
