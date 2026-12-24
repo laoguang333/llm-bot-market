@@ -40,6 +40,7 @@ POLICY = {
     "adaptive": ["--cycle", "--learn-quotes", "both"],
     "maker": ["--cycle", "--learn-quotes", "maker"],
     "horizon": ["--cycle", "--learn-quotes", "horizon"],
+    "reserve": ["--cycle", "--maker-reserve"],
     "paced": ["--cycle", "--pace-sales"],
     "pacelearn": ["--cycle", "--learn-quotes", "both", "--pace-sales"],
 }

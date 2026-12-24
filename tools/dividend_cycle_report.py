@@ -22,11 +22,12 @@ from dividend_cycle_economy import financing, hiring, opening_groups, operator_a
 from dividend_cycle_effects import comparisons
 from dividend_cycle_horizons import paired_scales
 from dividend_cycle_prices import phases, prices, series_data, squeeze_balances
+from dividend_cycle_resources import desk_balances, endowment_groups
 from dividend_five_check import load_run, read, require
 from dividend_five_report import compact, csv_file, packed, proof
 from dividend_lab import digest
 
-SCHEMA = 6
+SCHEMA = 7
 TABLES = (
     "markets",
     "stocks",
@@ -36,6 +37,8 @@ TABLES = (
     "timeline",
     "inventory",
     "financing",
+    "backing",
+    "desk_balances",
     "operators",
     "transitions",
     "selloffs",
@@ -264,6 +267,7 @@ def extract(folder, ident, files, exe):
         "windows": phases(j, levels, bars, focus, people),
         "mandates": groups,
         "financing": financing(j, people),
+        "backing": endowment_groups(people, [s["mark"] for s in j["stocks"]], focus),
         "dynamics": dynamics(j, levels, bars, focus, stocks[focus]),
         "inventory": inventories(j, path, balances, bars, people, focus),
         "operators": operators,
@@ -277,6 +281,9 @@ def extract(folder, ident, files, exe):
         balances, bars, focus, 500 if j["ticks"] >= 5000 else 50
     )
     table["timeline"] = timeline(j, log, table["windows"], snapshots, crashes)
+    table["desk_balances"] = desk_balances(
+        balances, bars[focus], focus, table["windows"]
+    )
     return {
         "schema": SCHEMA,
         "ident": ident,
@@ -314,6 +321,10 @@ def plan(name, j):
         )
     )
     require(args[0][0] == name, "job label")
+    require(
+        j["population"].get("maker_reserve", False) == (ident["policy"] == "reserve"),
+        "maker reserve setting",
+    )
     require(
         j["settings"]["five"].get("growth_ticks", j["ticks"])
         == growth_calendar(j["ticks"], ident["policy"]),

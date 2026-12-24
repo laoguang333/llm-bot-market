@@ -67,6 +67,7 @@ fn main() -> Result<()> {
             "--growth-ticks" => five.growth_ticks = Some(next()?.parse()?),
             "--cycle" => five.cycle = true,
             "--pace-sales" => five.pace_sales = true,
+            "--maker-reserve" => five.maker_reserve = true,
             "--entry-cash" => five.entry_cash = Some(next()?.parse()?),
             "--harvest-pct" => five.harvest_pct = Some(next()?.parse()?),
             "--rebate-pct" => five.rebate_pct = Some(next()?.parse()?),
@@ -154,6 +155,7 @@ fn main() -> Result<()> {
                 println!("Five risk: --entry-risk always measures from operator entry, disabling staggered reviews.");
                 println!("Five defense: --audit --defense-study follows actual inventory 30 and 90 personal ticks after risk triggers.");
                 println!("Five risk: --pace-sales limits defensive sell size on thin visible bids, excluding mandatory exit orders.");
+                println!("Five risk: --maker-reserve widens risk-increasing maker quotes by up to 25 bps as the inventory buffer falls.");
                 println!("Five pricing: --learn-quotes maker|spread|both uses delayed observations after the desk's own passive fills.");
                 println!("              --learn-quotes horizon scores only two-sided makers at 32-80 ticks in basis points.");
                 println!("Five timing: --confirm-pct 55 uses tape confirmation for this % of discount and fade accounts. --short-trend-pct 70 limits exposure before rest on this % of trend accounts.");

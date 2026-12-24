@@ -686,6 +686,130 @@ def plateau(trials, ticks, seeds, dst):
     finish(fig, dst)
 
 
+def maker_reserves(trials, dst):
+    groups = {}
+    for (t, seed, policy, multiple), item in sorted(trials.items()):
+        if policy != "baseline" or multiple != 10 or (t, seed, policy, 1) not in trials:
+            continue
+        for m in (1, 10):
+            table = trials[t, seed, policy, m]["table"]
+            path = [r for r in table.get("desk_balances", []) if r["group"] == "maker"]
+            if len(path) == 20 and all(
+                r["free_in_focus_shares"] is not None for r in path
+            ):
+                groups[t, seed, m] = path
+    spans = sorted({t for t, seed, m in groups if (t, seed, 11 - m) in groups})
+    if not spans:
+        return
+    use_log = all(
+        r["free_in_focus_shares"] > 0 for path in groups.values() for r in path
+    )
+    ceiling = max(7500, max(r["free"] for path in groups.values() for r in path) * 1.15)
+    fig, axes = plt.subplots(
+        3, len(spans), sharex=True, sharey="row", squeeze=False, figsize=(13.3, 8.5)
+    )
+    fig.subplots_adjust(
+        left=0.087, right=0.942, top=0.79, bottom=0.107, hspace=0.39, wspace=0.215
+    )
+    heading(
+        fig,
+        "做市户的现金能买回多少股票",
+        "原机制　/　双边做市账户　/　各组采用相同开局　/　每推进 5% 取一次个人时钟快照",
+    )
+    x = np.arange(0, 101, 5)
+    for col, t in enumerate(spans):
+        seeds = sorted(
+            s for n, s, m in groups if n == t and m == 10 and (t, s, 1) in groups
+        )
+        for row, (key, begin, title) in enumerate(
+            [
+                ("free", 6000, "可用现金（元）"),
+                ("mean_focus", 100, "实际持有 S5（股）"),
+                (
+                    "free_in_focus_shares",
+                    500,
+                    "可用现金折算 S5（股，对数坐标）"
+                    if use_log
+                    else "可用现金折算 S5（股）",
+                ),
+            ]
+        ):
+            ax = axes[row, col]
+            label(
+                ax,
+                (
+                    f"{t / 10000:g} 万 tick · {len(seeds)} 个开局　/　"
+                    if row == 0
+                    else ""
+                )
+                + title,
+            )
+            ax.axvspan(0, 10, color="#f0f4f7")
+            ax.axvspan(95, 100, color=FINISH)
+            ax.set_xlim(0, 100)
+            ax.set_xticks([0, 20, 40, 60, 80, 100])
+            plotted = []
+            for multiple, name, color in [(1, "一倍组", BLUE), (10, "十倍组", TEAL)]:
+                curves = np.array(
+                    [[begin] + [r[key] for r in groups[t, s, multiple]] for s in seeds]
+                )
+                y = curves.mean(axis=0)
+                ax.plot(
+                    x,
+                    y,
+                    color=color,
+                    label=name,
+                    marker="o",
+                    ms=2.8,
+                    lw=1.9,
+                    clip_on=False,
+                )
+                plotted.append((y[-1], color))
+            if row == 0:
+                ax.set_ylim(bottom=0, top=ceiling)
+                ax.legend(loc="lower left", ncol=2)
+            if row == 1:
+                ax.axhline(100, lw=0.8, color=FADE, ls="--")
+                ax.margins(y=0.12)
+            if row == 2:
+                if use_log:
+                    ax.set_yscale("log")
+                    ax.set_yticks(
+                        [1, 3, 10, 30, 100, 300, 600],
+                        ["1", "3", "10", "30", "100", "300", "600"],
+                    )
+                    ax.minorticks_off()
+                ax.set_xlabel("全局进度（%）", labelpad=6)
+            near = (
+                abs(
+                    ax.transData.transform((0, plotted[0][0]))[1]
+                    - ax.transData.transform((0, plotted[1][0]))[1]
+                )
+                < 16
+            )
+            for i, (value, color) in enumerate(plotted):
+                up = (
+                    1
+                    if value > plotted[1 - i][0]
+                    or (value == plotted[1 - i][0] and i == 0)
+                    else -1
+                )
+                ax.annotate(
+                    f"{value:,.0f}" if row == 0 else f"{value:.1f}",
+                    (100, value),
+                    xytext=(6, up * 6 if near else 0),
+                    textcoords="offset points",
+                    va="center",
+                    color=color,
+                    fontsize=9,
+                )
+    caption(
+        fig,
+        "折算量为人均可用现金除以当期 S5 收盘价，未计费用和盘口容量。快照可能包含在途成交。人员更换后继续跟踪原账户，股数没有随交接重置。",
+    )
+    finish(fig, dst)
+
+
 def generate(cache, book, out):
     setup()
     out.mkdir(parents=True, exist_ok=True)
@@ -701,6 +825,7 @@ def generate(cache, book, out):
     }
     pairs = list(rows(out / "matched.csv"))
     comparison(pairs, out / "paired.png")
+    maker_reserves(trials, out / "maker.png")
     if (out / "horizons.csv").is_file():
         volatility_curve(list(rows(out / "horizons.csv")), out / "horizons.png")
     shock(book, out / "shock.png")

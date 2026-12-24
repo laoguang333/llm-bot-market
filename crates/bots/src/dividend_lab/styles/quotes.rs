@@ -46,7 +46,7 @@ impl Profile {
         }
         if self.style == Spread {
             if self.bilateral() {
-                return self.maker(o, s, assets[s].initial);
+                return self.maker(o, s, assets[s].initial, self.reserve_spread(o, assets));
             }
             if self.guard_quotes {
                 return self.guarded_post(o, s, entry);

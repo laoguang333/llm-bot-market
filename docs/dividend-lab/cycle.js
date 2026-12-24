@@ -45,6 +45,7 @@ const Cycle = (() => {
     adaptive: "两类报价都调整",
     maker: "做市调价 · 8 tick",
     horizon: "做市调价 · 32 tick",
+    reserve: "做市调价 · 库存资金",
     paced: "薄盘分批卖出",
     pacelearn: "调价与分批卖出",
     payout: "全额提取",
@@ -781,9 +782,17 @@ const Cycle = (() => {
         ["投资人收益", "investor_gain", "signed"],
         ["现金变化", "cash_change", "signed"],
         ["超额为正", "positive_excess_pct", "pct"],
+        ...(data.some((r) => r.margin != null)
+          ? [
+              ["期末 S5 股数", "mean_focus", "float"],
+              ["原仓资金余量", "margin", "signed"],
+              ["原仓资金不足", "below_pct", "pct"],
+              ["加回净费用仍不足", "below_before_cost_pct", "pct"],
+            ]
+          : []),
       ],
       data,
-      "投资人收益把储蓄加回来，再扣除新人本金。原仓超额以始终持有开局股份并领取私人分红为基准。毛利包含按最终标记价计量的剩余库存。",
+      "投资人收益把储蓄加回来，再扣除新人本金。原仓超额以始终持有开局股份并领取私人分红为基准。毛利包含按最终标记价计量的剩余库存。原仓资金余量等于账户净值减去开局全部股份按终局标记价计算的市值。负数表示所有在场资产也无法买回原仓。加回净费用仅做静态计算。",
     );
     if (a.operators.length) {
       table(

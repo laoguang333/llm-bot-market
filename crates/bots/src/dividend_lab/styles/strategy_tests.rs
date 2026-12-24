@@ -230,18 +230,69 @@ fn two_sided_quotes_respect_the_live_touch_inventory_and_defense() {
     let mut o = observation(1, true);
     o.books[0].bids[0].price = 9999;
     o.books[0].asks[0].price = 10001;
-    let Proposal::Both { bid, ask, band } = p.maker(&o, 0, 20) else {
+    let Proposal::Both { bid, ask, band } = p.maker(&o, 0, 20, 0.) else {
         panic!()
     };
     assert!(bid < 10001 && ask > 9999 && ask - bid > 4);
     assert_eq!(band, 10);
     o.account.shares[0] = 30;
-    let Proposal::Both { bid: lower, .. } = p.maker(&o, 0, 20) else {
+    let Proposal::Both { bid: lower, .. } = p.maker(&o, 0, 20, 0.) else {
         panic!()
     };
     assert!(lower < bid);
     p.defensive = true;
-    assert!(matches!(p.maker(&o, 0, 20), Proposal::Both { band: 0, .. }));
+    assert!(matches!(
+        p.maker(&o, 0, 20, 0.),
+        Proposal::Both { band: 0, .. }
+    ));
+}
+
+#[test]
+fn reserve_quote_covers_only_the_side_that_increases_inventory_distance() {
+    let mut p = profile(2);
+    p.guard_quotes = true;
+    let mut o = observation(3, true);
+    let assets = [Belief {
+        initial: 20,
+        opening: 10000,
+        anchor: 10000.,
+        mean: 25.,
+    }; 2];
+    for b in &mut o.books {
+        b.mark = 10000;
+        b.bids[0].price = 9999;
+        b.asks[0].price = 10001;
+    }
+    o.account.equity = 400000;
+    // An ordinary maker has no extra premium.
+    assert_eq!(p.reserve_spread(&o, &assets), 0.);
+    p.maker_opening = Some(800000);
+    assert_eq!(p.reserve_spread(&o, &assets), 0.0025);
+    o.account.equity = 600000;
+    assert_eq!(p.reserve_spread(&o, &assets), 0.00125);
+    // A price rise on the neutral shares alone does not deplete the buffer.
+    o.books[1].mark += 2000;
+    o.account.equity += 40000;
+    assert_eq!(p.reserve_spread(&o, &assets), 0.00125);
+    o.account.equity = 840000;
+    assert_eq!(p.reserve_spread(&o, &assets), 0.);
+    for q in [17, 20, 23] {
+        o.account.shares[0] = q;
+        let Proposal::Both { bid, ask, band } = p.maker(&o, 0, 20, 0.) else {
+            panic!()
+        };
+        let Proposal::Both {
+            bid: lo,
+            ask: hi,
+            band: after,
+        } = p.maker(&o, 0, 20, 0.0025)
+        else {
+            panic!()
+        };
+        assert_eq!(after, band);
+        assert_eq!(bid - lo, if q >= 20 { 25 } else { 0 });
+        assert_eq!(hi - ask, if q <= 20 { 25 } else { 0 });
+    }
 }
 
 #[test]
@@ -269,11 +320,13 @@ fn adverse_selection_learning_is_scoped_to_the_requested_desks() {
                         aware: true,
                         guard_quotes: true,
                         pace_sales: false,
+                        maker_reserve: true,
                         learn_quotes: mode,
                         confirm_pct: 55,
                         short_trend_pct: 70,
                     },
                 );
+                assert_eq!(p.maker_opening.is_some(), slot == 2 && two_sided);
                 assert_eq!(
                     p.feedback.is_some(),
                     slot == 2
@@ -301,7 +354,7 @@ fn widening_does_not_prevent_an_inventory_reduction() {
     }
     history.update(&o);
     let prices = |p: &Profile, o: &Observation| {
-        let Proposal::Both { bid, ask, .. } = p.maker(o, 0, 20) else {
+        let Proposal::Both { bid, ask, .. } = p.maker(o, 0, 20, 0.) else {
             panic!()
         };
         (bid, ask)

@@ -42,6 +42,7 @@ pub struct Behavior {
     pub aware: bool,
     pub guard_quotes: bool,
     pub pace_sales: bool,
+    pub maker_reserve: bool,
     pub learn_quotes: LearnQuotes,
     pub confirm_pct: u32,
     pub short_trend_pct: u32,

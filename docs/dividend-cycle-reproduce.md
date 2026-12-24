@@ -28,7 +28,7 @@ node tools/test_dividend_cycle.js "$root/portable/data.js" "$root/portable/cycle
 ```powershell
 python -B tools/dividend_cycle.py --ticks 600000 --seeds 601501 603001 603002 --workers 1 --out "$root/extended"
 python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies lottery merit funded harvest rebate recycle combined closed payout --out "$root/capital"
-python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies maker horizon adaptive paced pacelearn --out "$root/quotes"
+python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies maker horizon reserve adaptive paced pacelearn --out "$root/quotes"
 python -B tools/dividend_cycle.py --ticks 240000 --seeds 601001 --workers 1 --policies early earlyclosed --out "$root/timing"
 python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$root/main" "$root/extended" "$root/capital" "$root/quotes" "$root/timing" --out "$root/comparison"
 ```
@@ -44,6 +44,7 @@ python -B tools/dividend_cycle_report.py --cache "$root/verified" --batches "$ro
 | `recycle`、`combined` | 带资和提取同时启用，后一组再启用择优 |
 | `payout`、`closed` | 提取 100%，后一组再返还 100% 成交费。现金仍可能因冻结资金或分红回落偏离开局 |
 | `maker`、`horizon`、`adaptive` | 做市户按分调价、做市户按基点调价、两类报价户都按分调价 |
+| `reserve` | 按库存资金余量要求更大的做市报价距离，仅调整增加偏离的一侧 |
 | `paced`、`pacelearn` | 薄盘时分批卖出，后一组再让两类报价户按分调价 |
 
 每个批次的 `manifest.json` 保留全部参数和可执行文件、场景的校验值，`wall.json` 记录每局墙钟。生产模拟不跑逐期审计。一次开多局时要合计构建、实验和分析进程所占用的核心，Windows 不超过机器逻辑核心数的一半。一次只取一个已结束的市场做离线核对，较长的局需要较大内存。多机或多进程同时运行的耗时只用于安排计算，不能当成性能比较。
@@ -75,5 +76,7 @@ python -B tools/dividend_pacing.py --report "$root/risk" --plot --out "$root/ris
 - `mandates.csv` 按开局策略追踪原账户，`operators.csv` 按实际任期切分损益，`financing.csv` 按事后补位次数归类。`hiring.csv` 比较实际抽签和固定空缺机会下的随机抽签，`transitions.csv` 记录前任与新任。交接不当成成交。
 - `probation.csv` 追踪已能用历史业绩抽签的新人。按资格池比较首轮考核的两套权重，`lottery` 和 `merit` 分别代表随机与择优概率，`effective_n` 为权重和的平方除以权重平方和。它只描述权重的集中度，各账户共用盘口，不能拿这个数字当独立市场数。
 - `inventory.csv` 仅分析策略大类不变的账户。用上一时点实际持仓减原仓，再乘下一段价格变动，按账户平均。50、500、2,000 tick 采用个人时钟快照，可能有在途成交。有分策略逐笔归属时，另按 5 tick 的实际净成交重建持仓。最后使用结算标记。无成交区间沿用前价仅用于持仓估值。毛利扣掉持仓贡献的剩余项包含区间内交易及重估。
+- `backing.csv` 按开局策略和是否换过人，比较终局资产和开局股数的终局市值。`margin` 是有正有负的户均资金余量，`shortfall` 是将有余量者的缺口记为零后的户均缺口。加回净费用时不重算订单。
+- `desk_balances.csv` 每段末次个人时钟快照按当时策略汇总。`free_in_focus_shares` 等于该组普通账户的人均可用现金除以 S5 当期收盘，忽略费用与盘口，仅作购买力量级参考。资金和累计收付款跟随账户流转，不能据此推算当期策略的任内利润。
 - `selloff_phases.csv` 按 S5 触发时刻分段。每次的后续 200 tick 可跨段。`fall_*_net` 为各角色在该段所有急跌窗口合计净买入股数，`fall_*_selling` 为其中该角色净卖出的窗口数。
 - `selloffs.csv` 列出五股每次急跌与后续 200 tick，`checksums.json` 保留原始文件、开局和已配对路径的校验值。还在运行时可给汇总脚本传 `--completed-only`，回放页仅发布一倍和十倍都已经验证的组合。

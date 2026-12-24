@@ -54,13 +54,29 @@ impl Profile {
         }
     }
 
+    /// Fraction of the operator's initial cash cushion which is no longer
+    /// covered by equity after marking its neutral share target. A new
+    /// operator has its own entry equity and targets. No assumed fill.
+    pub(super) fn reserve_spread(&self, o: &Observation, assets: &[Belief]) -> f64 {
+        let Some(opening) = self.maker_opening else {
+            return 0.;
+        };
+        let mut before = i128::from(opening);
+        let mut now = i128::from(o.account.equity);
+        for (asset, book) in assets.iter().zip(&o.books) {
+            before -= i128::from(asset.initial) * i128::from(asset.opening);
+            now -= i128::from(asset.initial) * i128::from(book.mark);
+        }
+        (1. - now as f64 / before.max(1) as f64).clamp(0., 1.) * 0.0025
+    }
+
     fn tilt(x: Signal) -> f64 {
         (0.45 * x.trend() + 65. * x.flow).clamp(-70., 70.) / 10_000.
     }
 
     /// A maker has real inventory and never crosses the observed book. A new
     /// quote can still execute on arrival if the market moved in the meantime.
-    pub(super) fn maker(&self, o: &Observation, s: usize, initial: Qty) -> Proposal {
+    pub(super) fn maker(&self, o: &Observation, s: usize, initial: Qty, reserve: f64) -> Proposal {
         let b = &o.books[s];
         let x = self.state[s];
         let band = (initial / if self.guard_quotes { 5 } else { 2 }).max(1);
@@ -93,11 +109,18 @@ impl Profile {
         let mut bid = ((mid - half).floor() as Price).min(b.best_ask().unwrap_or(100_000_001) - 1);
         let mut ask = ((mid + half).ceil() as Price).max(b.best_bid().unwrap_or(0) + 1);
         // Do not obstruct the side that brings an existing position back.
+        // A learned concession and the capital limit can cover the
+        // same adverse fills. Impose the larger one only once.
+        let surcharge = if reserve > 0. {
+            (mid * reserve).round() as Price
+        } else {
+            0
+        };
         if inventory >= 0. {
-            bid -= self.retreat(s, Side::Buy, o.tick, mid);
+            bid -= self.retreat(s, Side::Buy, o.tick, mid).max(surcharge);
         }
         if inventory <= 0. {
-            ask += self.retreat(s, Side::Sell, o.tick, mid);
+            ask += self.retreat(s, Side::Sell, o.tick, mid).max(surcharge);
         }
         Proposal::Both {
             bid,

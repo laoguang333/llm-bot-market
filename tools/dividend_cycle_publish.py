@@ -225,6 +225,42 @@ def series_payload(value):
     return packed({"scales": scale, "columns": delta.T.tolist()})
 
 
+def groups_with_backing(table):
+    groups = table["mandates"]
+    cohorts = {
+        c["group"]: c for c in table.get("backing", []) if c["replacements"] == "all"
+    }
+    if not cohorts:
+        return groups
+    out = []
+    for r in groups:
+        key = r["group"]
+        if key in ("oracle", "chart"):
+            out.append(r)
+            continue
+        parts = (
+            [cohorts["private"], cohorts["public"]]
+            if key == "ordinary"
+            else [cohorts[key]]
+        )
+        require(sum(g["n"] for g in parts) == r["n"], "endowment cohort size")
+        out.append(
+            {
+                **r,
+                **{
+                    k: sum(g[k] * g["n"] for g in parts) / r["n"]
+                    for k in (
+                        "mean_focus",
+                        "margin",
+                        "below_pct",
+                        "below_before_cost_pct",
+                    )
+                },
+            }
+        )
+    return out
+
+
 def publish(cache, book, data_dir, out, events=()):
     records = [read(p) for p in cache.glob("*.json")]
     records.sort(
@@ -264,7 +300,7 @@ def publish(cache, book, data_dir, out, events=()):
                 ),
                 "market": j,
                 "stock": stock,
-                "groups": table["mandates"],
+                "groups": groups_with_backing(table),
                 "operators": table["operators"],
                 "windows": table["windows"],
                 "timeline": [

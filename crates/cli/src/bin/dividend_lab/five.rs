@@ -30,6 +30,7 @@ pub struct Options {
     pub blind: bool,
     pub legacy: bool,
     pub pace_sales: bool,
+    pub maker_reserve: bool,
     pub learn: LearnQuotes,
     pub confirm_pct: Option<u32>,
     pub short_trend_pct: Option<u32>,
@@ -88,6 +89,7 @@ impl Options {
                     && !self.blind
                     && !self.legacy
                     && !self.pace_sales
+                    && !self.maker_reserve
                     && self.learn == LearnQuotes::Off
                     && self.confirm_pct.is_none()
                     && self.short_trend_pct.is_none(),
@@ -102,6 +104,10 @@ impl Options {
         ensure!(
             !self.legacy || self.learn == LearnQuotes::Off,
             "choose --learn-quotes or --legacy-quotes"
+        );
+        ensure!(
+            !self.legacy || !self.maker_reserve,
+            "--maker-reserve requires guarded maker quotes"
         );
         let supported = matches!(
             variant,
@@ -206,6 +212,7 @@ impl Options {
             aware: !self.blind && !self.no_pairs,
             guard_quotes: !self.legacy,
             pace_sales: self.pace_sales,
+            maker_reserve: self.maker_reserve,
             learn_quotes: self.learn,
             confirm_pct: self.confirm_pct.unwrap_or(55),
             short_trend_pct: self.short_trend_pct.unwrap_or(70),
@@ -278,6 +285,9 @@ impl Options {
         }
         summary["population"]["pair_aware"] = self.behavior().aware.into();
         summary["population"]["guard_quotes"] = self.behavior().guard_quotes.into();
+        if self.maker_reserve {
+            summary["population"]["maker_reserve"] = true.into();
+        }
         if self.pace_sales {
             summary["population"]["pace_sales"] = true.into();
         }

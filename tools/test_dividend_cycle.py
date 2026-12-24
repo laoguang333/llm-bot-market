@@ -19,6 +19,7 @@ from dividend_cycle_prices import drawdown
 from dividend_cycle_publish import append_book_event
 from dividend_cycle_replay import contrasts, first_event, plan, same_history
 from dividend_cycle_report import compare
+from dividend_cycle_resources import backing, desk_balances, endowment_groups
 from dividend_selloff_inventory import reconstruct
 
 
@@ -66,6 +67,91 @@ class CycleTest(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 append_book_event(books, roots, "a", *study(second))
+
+    def test_endowment_budget_counts_fee_shortfalls_and_replacements(self):
+        a = {
+            "group": "maker",
+            "eligible": False,
+            "policy": {"tenure": {"generation": 0}},
+            "initial_cash": 100,
+            "initial": 200,
+            "cash": 195,
+            "cash_change": 95,
+            "opening_shares": [1],
+            "closing_shares": [0],
+            "fees": 6,
+            "marked": 195,
+            "passive": 300,
+            "residual_mark": -200,
+            "dividends": 0,
+            "passive_dividends": 0,
+            "combo_dividends": 0,
+            "bad_debt": 0,
+            "excess": -105,
+        }
+        b = {
+            **a,
+            "policy": {"tenure": {"generation": 2}},
+            "cash": 200,
+            "cash_change": 100,
+            "marked": 200,
+            "statement": {"deposited": 5},
+        }
+        report = endowment_groups([a, b], [200], 0)
+        pair = next(
+            row
+            for row in report
+            if row["group"] == "maker" and row["replacements"] == "all"
+        )
+        self.assertEqual(
+            (
+                pair["n"],
+                pair["entries"],
+                pair["below_basket"],
+                pair["below_before_cost"],
+            ),
+            (2, 2, 1, 0),
+        )
+        self.assertEqual(pair["margin"], -0.025)
+        self.assertEqual(pair["shortfall"], 0.025)
+        self.assertEqual(pair["excess"], -1.05)
+        with self.assertRaises(ValueError):
+            backing(a, [300], 0)
+
+    def test_desk_balances_are_local_in_time_and_zero_close_has_no_capacity_estimate(
+        self,
+    ):
+        row = {
+            "group": "maker",
+            "count": 2,
+            "trading": 1,
+            "vacant": 1,
+            "unwind": 0,
+            "cash": 1200,
+            "available": 600,
+            "fully_reserved": 1,
+            "fees": 4,
+            "rebates": 2,
+            "received": 0,
+            "combos": 0,
+            "shares": [2, 4],
+        }
+        prices = [{"end": i * 5 + 4, "close": 0 if i == 19 else 150} for i in range(20)]
+        data = desk_balances(
+            [dict(row, tick=49), dict(row, tick=99)],
+            prices,
+            1,
+            [
+                {"start": 0, "end": 49, "fraction_pct": 5},
+                {"start": 50, "end": 99, "fraction_pct": 10},
+            ],
+        )
+        self.assertEqual([r["tick"] for r in data], [49, 99])
+        self.assertEqual(data[0]["net_cost"], 0.01)
+        self.assertEqual(data[0]["zero_free_pct"], 50)
+        self.assertEqual(data[0]["mean_focus"], 2)
+        self.assertEqual(data[0]["free_in_focus_shares"], 2)
+        self.assertIsNone(data[1]["free_in_focus_shares"])
 
     def test_overlapping_price_windows_check_every_nonoverlapping_origin(self):
         prices = np.array([100, 108, 90, 108, 99, 81, 100, 127, 85, 115, 100, 120])
@@ -531,6 +617,7 @@ class CycleTest(unittest.TestCase):
             {"events": ev},
         )
         self.assertEqual(budget(a)["investor_gain"], 50)
+        self.assertEqual(backing(a, [130], 0)["margin"], 170)
         self.assertEqual([x["pnl"] for x in out if x["spells"]], [0.15, 0.2, 0.15])
         self.assertTrue(all(x["trading_net"] == 0 for x in out))
         ev[1]["statement"]["trades"] = 1

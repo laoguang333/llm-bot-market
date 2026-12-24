@@ -118,6 +118,9 @@ fn personal_clocks_and_ledgers_survive_audits_and_matched_controls() {
         &["--learn-quotes", "horizon", "--audit"],
     );
     assert_eq!(horizon["population"]["learn_quotes"], "horizon");
+    let reserve = run(&tmp.join("maker-reserve"), &["--maker-reserve", "--audit"]);
+    assert_eq!(reserve["population"]["maker_reserve"], true);
+    assert!(first["population"].get("maker_reserve").is_none());
     assert_eq!(learn["population"]["learn_quotes"], "both");
     assert!(first["population"].get("learn_quotes").is_none());
     assert_eq!(learn["trades"], inspected["trades"]);

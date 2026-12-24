@@ -18,6 +18,7 @@ CONTROLS = {
     "closed": ("payout",),
     "adaptive": ("maker",),
     "horizon": ("maker",),
+    "reserve": ("maker", "horizon"),
     "pacelearn": ("adaptive",),
 }
 

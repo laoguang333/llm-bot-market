@@ -222,6 +222,7 @@ pub(super) struct Profile {
     lot: Qty,
     pub(super) guard_quotes: bool,
     feedback: Option<Box<feedback::Feedback>>,
+    maker_opening: Option<i64>,
     confirm_value: bool,
     pub(super) window_left: Tick,
     protect_income: bool,
@@ -362,6 +363,7 @@ impl Profile {
             lot: start.param("lot", 8.) as Qty,
             guard_quotes: false,
             feedback: None,
+            maker_opening: None,
             confirm_value: false,
             window_left: Tick::MAX,
             protect_income: false,
@@ -444,6 +446,7 @@ impl Profile {
             aware,
             guard_quotes: guard,
             pace_sales,
+            maker_reserve,
             learn_quotes,
             confirm_pct,
             short_trend_pct,
@@ -458,6 +461,9 @@ impl Profile {
         }
         self.guard_quotes = guard && self.style == Spread;
         self.stats.paced_sells = pace_sales.then_some(0);
+        // five() is called on construction, before the first price update.
+        self.maker_opening =
+            (maker_reserve && self.guard_quotes && self.bilateral()).then_some(self.equity_peak);
         if self.guard_quotes && learn_quotes.applies(self.bilateral()) {
             self.feedback = Some(Box::new(feedback::Feedback::new(
                 self.state.len(),

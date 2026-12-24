@@ -32,6 +32,17 @@ async function evidence() {
     const raw = await app.inflate(m.candles),
       b = await app.inflate(m.balances);
     assert.equal(raw.length, Math.ceil(m.ticks / m.width));
+    for (const seat of m.groups.filter((g) => g.margin != null)) {
+      assert.ok(seat.below_pct >= 0 && seat.below_pct <= 100.0000001);
+      assert.ok(seat.below_before_cost_pct >= 0 && seat.below_before_cost_pct <= seat.below_pct + 1e-9);
+      assert.ok(seat.mean_focus >= 0);
+      assert.ok(
+        Math.abs(
+          seat.margin -
+            (seat.initial / 2 + seat.capital - seat.saved + seat.paid + seat.trading_net + seat.bad_debt),
+        ) < 1e-6,
+      );
+    }
     assert.equal(b[b.length - 1][0], m.ticks - 1);
     assert.equal(raw.at(-1)[7], m.multiple * 25);
     const calendar = m.growth_ticks || m.ticks;
