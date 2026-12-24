@@ -14,6 +14,7 @@ from dividend_cycle_economy import (
 )
 from dividend_cycle_effects import estimates
 from dividend_cycle_events import SLOTS, by_phase, detect
+from dividend_cycle_funding import bridge, matching_pair, quantity_path, verify_cash
 from dividend_cycle_horizons import horizon
 from dividend_cycle_prices import drawdown
 from dividend_cycle_publish import append_book_event
@@ -67,6 +68,114 @@ class CycleTest(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 append_book_event(books, roots, "a", *study(second))
+
+    def test_funding_requires_the_right_counterpart_and_signals(self):
+        from dividend_cycle_report import SCHEMA
+
+        ident = {"learners": 4000, "seed": 7, "ticks": 240000, "multiple": 10}
+        left = {
+            "schema": SCHEMA,
+            "ident": {**ident, "policy": "baseline"},
+            "matching": dict.fromkeys(
+                [
+                    "mandates",
+                    "segments",
+                    "background",
+                    "samples",
+                    "hold",
+                    "pre_lift_bars",
+                    "pre_lift_roster",
+                ],
+                "same",
+            ),
+            "table": {"markets": [{}]},
+        }
+        right = {
+            **left,
+            "ident": {**ident, "policy": "funded"},
+            "matching": {**left["matching"], "pre_lift_bars": "different"},
+        }
+        matching_pair(left, right, ident, "baseline", "funded")
+        for edited in (
+            {"ident": {**right["ident"], "seed": 9}},
+            {"matching": {**right["matching"], "samples": "different"}},
+        ):
+            with self.assertRaises(ValueError):
+                matching_pair(left, {**right, **edited}, ident, "baseline", "funded")
+
+    def test_funding_quantity_is_valued_on_the_original_calendar(self):
+        seats = [
+            {
+                "eligible": True,
+                "policy": {},
+                "opening_shares": [10],
+                "closing_shares": [7],
+            },
+            {
+                "eligible": False,
+                "policy": {},
+                "opening_shares": [10],
+                "closing_shares": [12],
+            },
+            {"eligible": False, "opening_shares": [10], "closing_shares": [11]},
+        ]
+        path = quantity_path(
+            [
+                {
+                    "net_public": 2,
+                    "net_oracle": 0,
+                    "net_chart": 1,
+                    "net_slots": [-1, -2, 0, 0],
+                },
+                {
+                    "net_public": 0,
+                    "net_oracle": 0,
+                    "net_chart": 0,
+                    "net_slots": [0] * 4,
+                },
+            ],
+            seats,
+            0,
+        )
+        blank = {
+            "dividends": 0,
+            "subscriptions": 0,
+            "fees": 0,
+            "rebates": 0,
+            "distributions": 0,
+            "bad_debt": 0,
+            "closing_cash": 100,
+            "opening_cash": 100,
+        }
+        a = {
+            "rates": np.array([[1.0, 2.0]]),
+            "stock": ["X"],
+            "paths": [path * 0 + 10],
+            "combo": 0,
+            "account": blank,
+        }
+        b = {
+            **a,
+            "paths": [path],
+            "combo": -1,
+            "account": {
+                **blank,
+                "dividends": -9,
+                "subscriptions": 10,
+                "fees": 0.25,
+                "closing_cash": 100.75,
+            },
+        }
+        delta, _ = bridge(a, b)
+        self.assertEqual(delta["public_component"], -5)
+        self.assertEqual(delta["seats_component"], -2.5)
+        self.assertEqual(delta["residual"], -0.5)
+        self.assertEqual((delta["at_start"], delta["at_end"]), (-6, -9))
+        self.assertEqual(delta["closing_cash"], 0.75)
+        with self.assertRaises(ValueError):
+            verify_cash(blank, {**blank, "closing_cash": 100.01})
+        with self.assertRaises(ValueError):
+            bridge(a, {**b, "rates": np.array([[1.0, 3.0]])})
 
     def test_endowment_budget_counts_fee_shortfalls_and_replacements(self):
         a = {
