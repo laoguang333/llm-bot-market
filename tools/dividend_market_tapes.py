@@ -12,7 +12,16 @@ from dividend_five_check import require
 from dividend_five_report import VIEW
 
 NAMES = ["S1", "S2", "S3", "S4", "S5"]
-WAVES = ("waves", "swing", "draw", "selection", "inflow")
+WAVES = (
+    "waves",
+    "swing",
+    "draw",
+    "selection",
+    "inflow",
+    "withdraw90",
+    "refund100",
+    "both90",
+)
 FIELDS = (
     "open",
     "high",

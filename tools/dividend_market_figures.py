@@ -36,6 +36,9 @@ POLICIES = {
     "draw": "分段止盈局，随机补位",
     "selection": "分段止盈局，择优补位",
     "inflow": "分段增长、跟踪止盈、择优带资",
+    "withdraw90": "分段增长、跟踪止盈、提取九成分红",
+    "refund100": "分段增长、跟踪止盈、全额返费",
+    "both90": "分段增长、跟踪止盈、提取九成并全额返费",
     "rolling": "按股轮换资格",
     "fixed": "名单固定",
     "trailing": "轮换资格与持仓跟踪止盈",
@@ -507,6 +510,124 @@ def wave_panel(cache, dest, seed=601501):
     finish(fig, dest)
 
 
+def retention_panel(cache, dest, seed=601501):
+    """2 x 2 funding experiment. Keep all five stocks and control paths visible."""
+    setups = [
+        ("swing", "不提取　·　不返费"),
+        ("refund100", "不提取　·　全返费"),
+        ("withdraw90", "提九成　·　不返费"),
+        ("both90", "提九成　·　全返费"),
+    ]
+    setup()
+    fig, grid = plt.subplots(5, 4, figsize=(16.1, 10.25))
+    fig.subplots_adjust(
+        left=0.07, right=0.98, top=0.782, bottom=0.109, hspace=0.46, wspace=0.19
+    )
+    title(
+        fig,
+        "分红拿走九成，哪些股票的价格还在涨？",
+        f"开局 {seed}　·　按股轮换与跟踪止盈　·　仅改变分红提取与手续费返还　·　每点为 500 期成交均价（元）",
+    )
+    for i, (col, tag) in enumerate([(TEAL, "S5 分段十倍"), (BLUE, "S5 一倍")]):
+        x = 0.699 + i * 0.146
+        fig.add_artist(
+            mpl.lines.Line2D(
+                [x, x + 0.029],
+                [0.945] * 2,
+                color=col,
+                lw=2.1,
+                transform=fig.transFigure,
+            )
+        )
+        fig.text(x + 0.035, 0.94, tag, color=col, fontsize=11.3, weight="bold")
+    for j, (policy, label) in enumerate(setups):
+        x = grid[0, j].get_position().x0
+        fig.text(x, 0.85, label, color=INK, fontsize=12.1, weight="bold")
+        for side, mult in enumerate([10, 1]):
+            key = f"{policy if mult == 10 or j else 'trailing'}-{mult}x-{seed}"
+            m, a = take(cache, key)
+            require(m["ticks"] == 600000, "missing funding calendar")
+            if side == 0:
+                fig.text(
+                    x,
+                    0.819,
+                    f"十倍组期末现金　{m['cash'] / m['initial_cash']:.2f} 倍",
+                    color=FADE,
+                    fontsize=9.7,
+                )
+
+            def bars(f, source=a):
+                return source[:, f].reshape(5, -1, 100).sum(axis=-1)
+
+            volume = bars(V)
+            require(np.all(volume > 0), "no trade to price a block")
+            vwap = bars(A) / volume / 100
+            right = bars(A)[:, -60:].sum(axis=-1) / volume[:, -60:].sum(axis=-1) / 100
+            times = np.arange(500, 600001, 500)
+            for s in range(5):
+                ax = grid[s, j]
+                color = [TEAL, BLUE][side]
+                ax.plot(
+                    times,
+                    vwap[s],
+                    color=color,
+                    lw=0.9 if side else 1.07,
+                    zorder=3 - side,
+                )
+                ax.text(
+                    0.02 + side * 0.5,
+                    1.038,
+                    ("十倍 " if not side else "一倍 ") + f"{right[s]:.2f}",
+                    color=color,
+                    transform=ax.transAxes,
+                    fontsize=9.3,
+                )
+                if not side:
+                    if j == 0:
+                        pos = ax.get_position()
+                        fig.text(
+                            0.012,
+                            pos.y0 + pos.height / 2,
+                            NAMES[s],
+                            ha="left",
+                            va="center",
+                            fontsize=13.5,
+                            weight="bold",
+                            color=TEAL if s == 4 else INK,
+                        )
+                    for start in (180000, 360000):
+                        ax.axvspan(start, start + 60000, color="#fcf1da", zorder=-3)
+                    ax.set_xlim(0, 600000)
+                    ax.set_xticks([0, 150000, 300000, 450000, 600000])
+                    ax.xaxis.set_major_formatter(FuncFormatter(short_num))
+                    ax.tick_params(labelsize=8.7, labelbottom=s == 4)
+                    ax.grid(axis="y")
+                    ax.yaxis.set_major_locator(
+                        MaxNLocator(3, min_n_ticks=2, prune="upper")
+                    )
+    for row in grid:
+        for left, right in [row[:2], row[2:]]:
+            top = max(left.get_ylim()[1], right.get_ylim()[1])
+            low = max(0, min(left.get_ylim()[0], right.get_ylim()[0]))
+            for ax in [left, right]:
+                ax.set_ylim(low, top)
+    fig.text(
+        0.04,
+        0.051,
+        "每只股票在相同提取规则的相邻两列共用纵轴，左右两组刻度不同。列头为场内现金相对开局的倍数。每图两数分别是末 3 万期的成交均价。",
+        color=FADE,
+        fontsize=9.8,
+    )
+    fig.text(
+        0.04,
+        0.021,
+        "浅黄标出十倍组长期中心的两次回落。所有组都只改变 S5 的增长倍数。提取按个人累计净分红高点计，已取出的金额不再参与买卖。",
+        color=FADE,
+        fontsize=9.8,
+    )
+    finish(fig, dest)
+
+
 def personal_panel(cache, dest, seed=601501):
     """One account's actual calendar plus market-wide response at matched times."""
     key = f"rolling-10x-{seed}"
@@ -655,6 +776,7 @@ def main():
         compare_market(args.cache, args.out / "paired-601501.png")
         wave_panel(args.cache, args.out / "waves-601501.png")
         personal_panel(args.cache, args.out / "personal-601501.png")
+        retention_panel(args.cache, args.out / "retention-601501.png")
     for key in keys:
         m, _ = take(args.cache, key)
         suffix = (m["policy"] + "-" if m["policy"] != "baseline" else "") + str(

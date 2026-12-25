@@ -9,6 +9,9 @@
     draw: "轮换 · 跟踪止盈与随机补位",
     selection: "轮换 · 跟踪止盈与择优补位",
     inflow: "轮换 · 跟踪止盈与择优带资",
+    withdraw90: "轮换 · 跟踪止盈与提取九成",
+    refund100: "轮换 · 跟踪止盈与全额返费",
+    both90: "轮换 · 止盈、提九成与全返费",
     baseline: "原规则 · 分红户五股通领",
     early: "提前进入平台期",
     earlyclosed: "提前进入平台期 · 全提全返",
@@ -1051,7 +1054,8 @@
       txt(
         "headline",
         "S1 与 S2 同持奖励，S3 与 S4 同持扣减。S5 独立，" +
-          (m.multiple === 10 && ["waves", "swing", "draw", "selection", "inflow"].includes(m.policy)
+          (m.multiple === 10 &&
+          ["waves", "swing", "draw", "selection", "inflow", "withdraw90", "refund100", "both90"].includes(m.policy)
             ? "长期分红经历两段横盘和两次回落，最终到十倍。"
             : m.multiple === 10
               ? "分红中心升至十倍。"

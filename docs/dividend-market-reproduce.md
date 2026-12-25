@@ -43,11 +43,11 @@ python -B tools/dividend_market_check.py --exe $exe --keep "$root/check" --paral
 
 ## 只跑新实验
 
-下面的循环不依赖旧局文件。`rights` 是主开局四局，`trailing` 是跟踪止盈两局，`waves` 是主开局分段十倍一局。`replication`、`confirmation` 分别对照 603001、603002，`waves-check` 在这两个开局复查分段十倍。后续七局用 `joint`、`recruit`、`inflow` 分别跑机制合用、随机与择优选择、择优带资。只复核最初的主开局时可只列前三个批次。
+下面的循环不依赖旧局文件。`rights` 是主开局四局，`trailing` 是跟踪止盈两局，`waves` 是主开局分段十倍一局。`replication`、`confirmation` 分别对照 603001、603002，`waves-check` 在这两个开局复查分段十倍。后续七局用 `joint`、`recruit`、`inflow` 分别跑机制合用、随机与择优选择、择优带资。再用 `withdraw90`、`refund100`、`both90` 做提取九成、全额返费和两者合用的六局资金对照。只复核最初的主开局时可只列前三个批次。
 
 ```powershell
 $old = "runs/dividend-lab/long-cycle"
-foreach ($name in @("rights","trailing","waves","replication","confirmation","waves-check","joint","recruit","inflow")) {
+foreach ($name in @("rights","trailing","waves","replication","confirmation","waves-check","joint","recruit","inflow","withdraw90","refund100","both90")) {
     python -B tools/dividend_market_run.py --batch $name --exe $exe --out $root --jobs 1
     if ($LASTEXITCODE -ne 0) { throw "run failed" }
     python -B tools/dividend_market_study.py --root $root --original $old --batch $name
@@ -92,5 +92,6 @@ python -B -m unittest discover -s tools -p "test_dividend*.py"
 - `orders.csv` 列完整局、抬升时段、抬升前后两半、后六成、后四成及中心稳定期。字段 `abs30_p95` 是所有 30 期绝对收益率的第 95 百分位，`abs_cents30_p95` 则以分计算绝对价格差。`concentration.csv` 分 30 期和 5 期，分别检验 10%、20%、30% 三个门槛。主判断使用 30 期、至少 5 户、至少 20%。相邻 30 期窗口高度重叠。
 - `events.csv` 取各股自己的时点。`simultaneous.csv` 将 S5 的时点对齐到全部五只股票。`segments.csv` 在每个 6 万期节点取此前 1,000 期成交均价。`growth.csv` 和 `contrasts.csv` 分开比较增长倍数与机制。相对比价的分母为 S1 到 S4 各自同期成交均价的算术平均。
 - `switches.csv` 和 `switch_comparison.csv` 记录单次交接前后每户每股的平均成交。剔除时段不完整或同一账户同一股在观察区间内另有交接的事件。
+- `book/depth.csv` 和 `book-rolling/depth.csv` 分别将两次急跌及各条诊断分支细拆为每五期一行。`bid_5c` 指距当时买一价五分以内的期末待买股数在这五期的平均数。`bid_empty_hit` 数的是主动卖出吃空买盘的次数，`missing_bids` 列出期末买盘依然为空的期数。`bid_lower_fill` 和 `bid_lower_cancel` 按分累计有前后报价时的买一降幅，不抵扣重新挂高的部分。
 - `book_effects.csv` 每行比较一条干预路径与它对应的原样重放。价格差按干预组减原样组，除以共同的窗口起点价，再乘 100，单位为百分点。`changed_decisions` 指干预组被改变的决策次数，包含再次尝试。不能作为原样组的止盈单数。每条记录都核对时点、首次改动前的逐期成交价以及原窗口实际止盈股数。
 - 价格与金额默认使用分。带 `_yuan` 的金额为元。持股和成交用股。比率 0.01 表示 1%，带 `_pct` 的字段按百分数。分红中心用每股每期千分之一分。订单流和只在事后可见的数据不会影响普通账户决策。

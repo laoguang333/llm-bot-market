@@ -24,6 +24,9 @@ BATCHES = (
     "joint",
     "recruit",
     "inflow",
+    "withdraw90",
+    "refund100",
+    "both90",
 )
 
 
@@ -84,11 +87,14 @@ def commands(batch):
             for k, v in rolling([601501]).items()
             if k.startswith("rolling-")
         }
-    if batch in {"joint", "recruit", "inflow"}:
+    if batch in {"joint", "recruit", "inflow", "withdraw90", "refund100", "both90"}:
         # Each adjacent pair changes one rule. For swing 1x the wave term is
         # zero, so reuse the existing trailing 1x control.
         plans = {
             "joint": {"swing": []},
+            "withdraw90": {"withdraw90": ["--harvest-pct", "90"]},
+            "refund100": {"refund100": ["--rebate-pct", "100"]},
+            "both90": {"both90": ["--harvest-pct", "90", "--rebate-pct", "100"]},
             "recruit": {
                 "draw": ["--succession", "lottery"],
                 "selection": ["--succession", "merit"],

@@ -187,7 +187,9 @@ async function test() {
           assert.ok(
             a.trailing > 0 &&
               a.trailing <= a.tagged &&
-              ["trailing", "swing", "draw", "selection", "inflow"].includes(m.policy),
+              ["trailing", "swing", "draw", "selection", "inflow", "withdraw90", "refund100", "both90"].includes(
+                m.policy,
+              ),
           );
         assert.equal(t % m.width, m.width - 1);
         assert.ok(t >= 0 && t + app.interval(m) < m.ticks);
@@ -201,7 +203,10 @@ async function test() {
       assert.equal(table.split("<button").length, 41);
       assert.equal(table.split('aria-pressed="true"').length, 2);
       assert.doesNotMatch(table, /NaN|Infinity|undefined/);
-      if (m.multiple === 10 && ["waves", "swing", "draw", "selection", "inflow"].includes(m.policy))
+      if (
+        m.multiple === 10 &&
+        ["waves", "swing", "draw", "selection", "inflow", "withdraw90", "refund100", "both90"].includes(m.policy)
+      )
         assert.deepEqual(m.segments.knots, [25, 100, 100, 50, 137.5, 225, 175, 175, 250]);
     }
     const anchor = app.locate(m, rows, 4, "drop", 0);

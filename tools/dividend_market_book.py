@@ -15,10 +15,21 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from dividend_book_study import COLUMNS, phase_stats
 from dividend_cycle_replay import audit_arm, plan
 from dividend_market_results import intervals, write_csv
 from dividend_market_study import study
-from dividend_market_tapes import NAMES, VIEW, C, load, original, require, sha, take
+from dividend_market_tapes import (
+    NAMES,
+    VIEW,
+    C,
+    load,
+    original,
+    people,
+    require,
+    sha,
+    take,
+)
 
 KEY = "baseline-10x-601001"
 PRIMARY = "rolling-10x-601501"
@@ -192,6 +203,35 @@ def run(root, long_root, exe, jobs, key=KEY):
         list(pool.map(one, batch))
 
 
+def mini_windows(book, labels, moments):
+    """Decompose the audited stages into non-overlapping five-tick intervals."""
+    points = book["points"]
+    first = points[0]["tick"]
+    groups = [[] for _ in range(len(points) // 5)]
+    for msg in book["events"]:
+        groups[(msg["tick"] - first) // 5].append(msg)
+    for moment in moments:
+        right = moment["end"]
+        first_index = (moment["start"] - first) // 5
+        last_index = (right - first) // 5
+        slices = []
+        for i in range(first_index, last_index + 1):
+            small = {"points": points[5 * i : 5 * i + 5], "events": groups[i]}
+            lo = first + i * 5
+            row, _ = phase_stats(small, labels, moment["stage"], lo, lo + 4)
+            slices.append(row)
+        require(
+            slices[0]["start"] == moment["start"]
+            and slices[-1]["end"] == right
+            and slices[-1]["close"] == moment["close"]
+            and all(
+                sum(part[tag] for part in slices) == moment[tag] for tag in COLUMNS
+            ),
+            "unreconciled order-book subwindow",
+        )
+        yield from slices
+
+
 def verify(root, long_root, out, key=KEY, *, only=None):
     primary = key != KEY
     source, idx, ref, cases, raw = prepare(root, long_root, key)
@@ -210,6 +250,7 @@ def verify(root, long_root, out, key=KEY, *, only=None):
         info["partial"] = list(only)
     info.update(wall_seconds={}, files={})
     records, points, phase, flows, held = [], [], [], [], []
+    small = []
     for name, case in cases.items():
         if only is not None and name not in only:
             continue
@@ -293,12 +334,17 @@ def verify(root, long_root, out, key=KEY, *, only=None):
                     if order["filled"]:
                         row[2].add(order["account"])
             book = load(folder / "book.json")
+            if name == "drop":
+                labels = [a["group"] for a in people(folder)]
+                small.extend(
+                    {**ident, **r} for r in mini_windows(book, labels, moments)
+                )
             require(
                 sum(by_tick.get(u, (0, 0))[1] for u in range(t - 29, t + 1)) == profit,
                 "lost profit receipts",
             )
             for tick in book["points"]:
-                off, qty, people = by_tick.get(tick["tick"], (0, 0, []))
+                off, qty, sellers = by_tick.get(tick["tick"], (0, 0, []))
                 points.append(
                     {
                         "case": name,
@@ -308,7 +354,7 @@ def verify(root, long_root, out, key=KEY, *, only=None):
                         **tick,
                         "offered": off,
                         "taken": qty,
-                        "sellers": len(people),
+                        "sellers": len(sellers),
                     }
                 )
             print(k, records[-1], flush=True)
@@ -319,6 +365,7 @@ def verify(root, long_root, out, key=KEY, *, only=None):
         ("phases", phase),
         ("flows", flows),
         ("holdings", held),
+        ("depth", small),
     ]:
         write_csv(out / (fname + ".csv"), rows)
     (out / "proof.json").write_text(

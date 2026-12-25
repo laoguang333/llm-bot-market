@@ -418,7 +418,16 @@ def staff_tables(root, keys, out):
     for key in keys:
         policy = key.split("-")[0]
         if (
-            policy not in ("swing", "draw", "selection", "inflow")
+            policy
+            not in (
+                "swing",
+                "draw",
+                "selection",
+                "inflow",
+                "withdraw90",
+                "refund100",
+                "both90",
+            )
             and key != "trailing-1x-601501"
         ):
             continue
@@ -453,9 +462,13 @@ def compare_cash(markets, stocks_data, window_rows):
         group = x["policy"]
         comparisons = {
             "rolling": ("fixed", "trailing", "waves"),
-            "trailing": ("swing",) if x["multiple"] == 10 else ("draw",),
+            "trailing": ("swing",)
+            if x["multiple"] == 10
+            else ("draw", "withdraw90", "refund100"),
             "waves": ("swing",),
-            "swing": ("draw",),
+            "swing": ("draw", "withdraw90", "refund100"),
+            "withdraw90": ("both90",),
+            "refund100": ("both90",),
             "draw": ("selection",),
             "selection": ("inflow",),
         }
