@@ -22,6 +22,7 @@ struct Watch {
 struct Focus {
     stock: usize,
     before: Qty,
+    ceiling: Price,
     high: Price,
     improved: Tick,
     selling: bool,
@@ -29,6 +30,7 @@ struct Focus {
 
 pub(super) struct Rush {
     pub(super) rolling: bool,
+    pub(super) revised: bool,
     pub(super) log: Option<std::sync::Arc<super::CostLog>>,
     watch: Vec<Watch>,
     settings: Pressure,
@@ -65,6 +67,7 @@ impl Rush {
         let fraction = rng.gen_range(40..=95);
         let mut desk = Box::new(Self {
             rolling: false,
+            revised: false,
             log: None,
             watch: start
                 .rules
@@ -137,6 +140,15 @@ impl Rush {
             let stretch = (p / w.anchor - 1.) * 10_000.;
             let speed = (p / w.quick - 1.) * 10_000.;
             let strength = stretch + 2. * speed;
+            // Preserve breakout demand while refusing an already stretched
+            // offer or a late vertical jump unsupported by the mark.
+            if self.revised
+                && (stretch > 3. * self.stretch
+                    || b.best_ask()
+                        .is_some_and(|ask| (ask - b.last) * 10_000 > b.last * self.tolerance))
+            {
+                continue;
+            }
             if stretch >= self.stretch
                 && speed
                     >= if breakout {
@@ -152,6 +164,7 @@ impl Rush {
                 self.focus = Some(Focus {
                     stock: s,
                     before: o.account.shares[s],
+                    ceiling: b.last + (b.last * self.tolerance / 10_000).max(1),
                     high: b.last,
                     improved: o.tick,
                     selling: false,
@@ -177,6 +190,15 @@ impl Rush {
             f.high = b.last;
             f.improved = t;
         }
+        // Keep the original price ceiling on a partially executed idea.
+        // A larger paper gain alone cannot repeatedly renew the demand.
+        let capacity = if self.revised {
+            self.watch[s]
+                .capacity
+                .min(o.account.equity.max(0) / 40 / f.ceiling)
+        } else {
+            self.watch[s].capacity
+        };
         let stalled = t.saturating_sub(f.improved) >= self.stale;
         let falling = (f.high - b.last) * 10_000 >= f.high * self.pullback;
         if let Some(log) = &self.log {
@@ -184,7 +206,7 @@ impl Rush {
                 b.rush_starts += u64::from(idle);
                 if !f.selling {
                     b.rush_decisions += 1;
-                    b.at_capacity += u64::from(added >= self.watch[s].capacity);
+                    b.at_capacity += u64::from(added >= capacity);
                     if defensive {
                         b.stop_risk += 1;
                     } else if falling {
@@ -237,8 +259,13 @@ impl Rush {
         } else {
             (
                 Side::Buy,
-                bid.clamp(1, 100_000_000),
-                self.watch[s].capacity - added,
+                if self.revised {
+                    bid.min(f.ceiling)
+                } else {
+                    bid
+                }
+                .clamp(1, 100_000_000),
+                capacity - added,
                 CHASE_TAG,
             )
         };

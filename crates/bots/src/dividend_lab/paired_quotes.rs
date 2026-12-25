@@ -33,7 +33,12 @@ impl Learner {
             let estimate = book.best_bid().unwrap_or(book.mark).max(1);
             let cap = asset.limit(o.account.equity, estimate, self.assets.len(), self.capital);
             let neutral = self.maker_target(asset);
-            let upper = (neutral + (neutral / 5).max(1)).min(cap);
+            let band = self
+                .profile
+                .as_ref()
+                .filter(|p| p.guard_quotes)
+                .map_or_else(|| (neutral / 5).max(1), |p| p.quote_band(neutral));
+            let upper = (neutral + band).min(cap);
             if o.account.shares[j] < upper {
                 basket += self.reserve_per_share(estimate);
             }

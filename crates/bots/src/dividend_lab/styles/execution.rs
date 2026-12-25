@@ -22,7 +22,7 @@ impl Profile {
         actions: &mut Vec<bot_api::Action>,
         max: usize,
     ) {
-        if !self.guard_quotes || !self.bilateral() || self.switched {
+        if !self.guard_quotes || (!self.revised && !self.bilateral()) || self.switched {
             return;
         }
         for order in &o.open_orders {
@@ -33,13 +33,19 @@ impl Profile {
             if s == stock {
                 continue;
             }
+            if !self.bilateral() {
+                let qty = self.working[s].qty;
+                if (qty > 0 && order.side == Side::Sell) || (qty < 0 && order.side == Side::Buy) {
+                    continue;
+                }
+            }
             let b = &o.books[s];
             let x = self.state[s];
             let touch = match (b.best_bid(), b.best_ask()) {
                 (Some(bid), Some(ask)) => 0.5 * (bid + ask) as f64,
                 _ => b.mark as f64,
             };
-            let fair = touch * (1. + Self::tilt(x));
+            let fair = touch * (1. + self.tilt(x));
             let edge = if order.side == Side::Buy {
                 fair - order.price as f64
             } else {
@@ -55,7 +61,7 @@ impl Profile {
     }
 
     /// Size an investor-funded market maker's entire neutral basket at
-    /// current marks. With a 20% inventory band, 70% neutral leaves room
+    /// current marks. With a band of at most 20%, 70% neutral leaves room
     /// to accept fills across five books and still pay the investor.
     pub(in crate::dividend_lab) fn size_inventory(
         &mut self,
@@ -125,8 +131,23 @@ impl Profile {
         (1. - now as f64 / before.max(1) as f64).clamp(0., 1.) * 0.0025
     }
 
-    fn tilt(x: Signal) -> f64 {
-        (0.45 * x.trend() + 65. * x.flow).clamp(-70., 70.) / 10_000.
+    fn tilt(&self, x: Signal) -> f64 {
+        if self.revised {
+            (0.28 * x.trend() + 38. * x.flow + 30. * x.flow_avg).clamp(-60., 60.) / 10_000.
+        } else {
+            (0.45 * x.trend() + 65. * x.flow).clamp(-70., 70.) / 10_000.
+        }
+    }
+
+    pub(in crate::dividend_lab) fn quote_band(&self, initial: Qty) -> Qty {
+        let divisor = if !self.guard_quotes {
+            2
+        } else if self.revised {
+            7
+        } else {
+            5
+        };
+        (initial / divisor).max(1)
     }
 
     /// A maker has real inventory and never crosses the observed book. A new
@@ -134,7 +155,7 @@ impl Profile {
     pub(super) fn maker(&self, o: &Observation, s: usize, initial: Qty, reserve: f64) -> Proposal {
         let b = &o.books[s];
         let x = self.state[s];
-        let band = (initial / if self.guard_quotes { 5 } else { 2 }).max(1);
+        let band = self.quote_band(initial);
         let inventory = (o.account.shares[s] - initial) as f64 / band as f64;
         // Keep half-cent midpoints. Integer truncation would systematically
         // move quotes down when the spread is one cent.
@@ -145,7 +166,7 @@ impl Profile {
         let center = if self.guard_quotes {
             // Anticipate the next sweep from public depth, recent aggressors
             // and the account's own moving averages. Never inspect identities.
-            touch * (1. + Self::tilt(x))
+            touch * (1. + self.tilt(x))
         } else {
             0.55 * touch + 0.30 * b.mark as f64 + 0.15 * x.fast
         };
@@ -159,8 +180,13 @@ impl Profile {
         } else {
             fee as f64 + 0.5
         };
-        let half = (mid * f64::from(self.stats.entry_bps) / 30_000.).max(space)
+        let mut half = (mid * f64::from(self.stats.entry_bps) / 30_000.).max(space)
             + if self.guard_quotes { 0.32 } else { 0.18 } * deviation;
+        if self.revised && self.guard_quotes {
+            // Reserve room for a sweep even when the current tilt points
+            // towards the opposite quote. Do not chase it to within one tick.
+            half = half.max((center - touch).abs() + fee as f64 + 0.5);
+        }
         let mut bid = ((mid - half).floor() as Price).min(b.best_ask().unwrap_or(100_000_001) - 1);
         let mut ask = ((mid + half).ceil() as Price).max(b.best_bid().unwrap_or(0) + 1);
         // Do not obstruct the side that brings an existing position back.
@@ -190,7 +216,11 @@ impl Profile {
         let b = &o.books[s];
         let lot = self.working[s];
         let x = self.state[s];
-        let pressure = 0.45 * x.trend() + 65. * x.flow;
+        let pressure = if self.revised {
+            10_000. * self.tilt(x)
+        } else {
+            0.45 * x.trend() + 65. * x.flow
+        };
         let (Some(bid), Some(ask)) = (b.best_bid(), b.best_ask()) else {
             return Proposal::Wait;
         };
@@ -201,6 +231,14 @@ impl Profile {
                 return Proposal::Wait;
             }
             let half = (mid * entry / 20_000.).max(fee as f64 + 0.5);
+            // A single-sided operator has to cross back on a bad fill.
+            // Price that risk before entry, only after observing both sides.
+            let half = if self.revised {
+                let move_risk = (mid - x.fast).abs().min(0.025 * mid);
+                half + 0.25 * move_risk + 0.5 * fee as f64
+            } else {
+                half
+            };
             let center = mid * (1. + pressure.clamp(-30., 30.) / 10_000.);
             let buy = if pressure.abs() < entry * 0.5 {
                 !self.prefer_ask
@@ -208,13 +246,23 @@ impl Profile {
                 pressure > 0.
             };
             if buy {
-                let price = ((center - half).floor() as Price).min(ask - 1)
+                let cap = if self.revised {
+                    (ask - 1).min((mid - fee as f64).floor() as Price)
+                } else {
+                    ask - 1
+                };
+                let price = ((center - half).floor() as Price).min(cap)
                     - self.retreat(s, Side::Buy, o.tick, mid);
                 if price > 0 {
                     return Proposal::Limit(Side::Buy, price, self.lot);
                 }
             } else {
-                let price = ((center + half).ceil() as Price).max(bid + 1)
+                let floor = if self.revised {
+                    (bid + 1).max((mid + fee as f64).ceil() as Price)
+                } else {
+                    bid + 1
+                };
+                let price = ((center + half).ceil() as Price).max(floor)
                     + self.retreat(s, Side::Sell, o.tick, mid);
                 if price <= 100_000_000 {
                     return Proposal::Limit(Side::Sell, price, self.lot);
@@ -228,7 +276,11 @@ impl Profile {
         let side = if long { Side::Sell } else { Side::Buy };
         let touch = if long { bid } else { ask };
         let stale = o.tick.saturating_sub(lot.since) >= self.span;
-        let adverse = sign * pressure < -entry && sign * (mid - cost) < 0.;
+        let adverse = sign * pressure < -entry
+            && sign * (mid - cost) < 0.
+            && (!self.revised
+                || (sign * x.flow_avg < -0.15 && sign * x.tape < 0.)
+                || sign * (mid - cost) < -mid * entry * 2. / 10_000.);
         if (adverse || self.defensive) && (touch - b.mark).abs() * 100 <= 2 * b.mark {
             return Proposal::Cross {
                 side,

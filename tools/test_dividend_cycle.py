@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 from dividend_book_study import count_flows, phase_stats
 from dividend_cycle import growth_calendar, jobs
-from dividend_cycle_check import ROLES, probabilities, verify_choice
+from dividend_cycle_check import ROLES, check_statements, probabilities, verify_choice
 from dividend_cycle_dynamics import attribution, dynamics, timeline
 from dividend_cycle_economy import (
     budget,
@@ -26,6 +26,42 @@ from dividend_selloff_inventory import reconstruct
 
 
 class CycleTest(unittest.TestCase):
+    def test_retired_role_is_neither_an_initial_operator_nor_a_successor(self):
+        result = {
+            "settings": {"five": {"capital": {}}, "pool": {"retire_shield": True}},
+            "population": {
+                "role_order": ROLES,
+                "retired_roles": ["shield"],
+                "succession": "merit",
+            },
+        }
+        person = {
+            "id": 0,
+            "group": "shield",
+            "policy": {},
+            "eligible": True,
+            "initial": 10,
+            "initial_cash": 10,
+            "opening_shares": [0] * 5,
+        }
+        with self.assertRaisesRegex(ValueError, "retired opening strategy"):
+            check_statements(result, {"events": []}, [person])
+        result["population"]["retired_roles"] = []
+        with self.assertRaisesRegex(ValueError, "retired roles disagree with pool"):
+            check_statements(result, {"events": []}, [person])
+        result["population"]["retired_roles"] = ["shield"]
+        person["group"] = "carry"
+        event = {
+            "account": 0,
+            "group": "shield",
+            "kind": "entry",
+            "tick": 100,
+            "marks": [1] * 5,
+            "statement": {},
+        }
+        with self.assertRaisesRegex(ValueError, "qualification change"):
+            check_statements(result, {"events": [event]}, [person])
+
     def test_last_strategy_does_not_count_as_an_incumbent_during_vacancy(self):
         table = {
             "hiring": [{"role": "trend", "initial": 6, "hires": 1, "closing": 6}],

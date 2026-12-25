@@ -27,6 +27,8 @@ fn main() -> Result<()> {
     let mut scenario = None;
     let mut five = five::Options::default();
     let mut world = false;
+    let mut frozen_world = false;
+    let (mut classic, mut classic_trail, mut turtle_reset) = (None, None, None);
     let mut old_world = false;
     let mut second_world = false;
     let mut out = None;
@@ -71,9 +73,10 @@ fn main() -> Result<()> {
         match key.as_str() {
             "--scenario" => scenario = Some(PathBuf::from(next()?)),
             "--five" => five.enabled = true,
-            "--classic-pct" => five.classic_pct = next()?.parse()?,
-            "--classic-trail-pct" => five.classic_trail_pct = next()?.parse()?,
-            "--turtle-reset-pct" => five.turtle_reset_pct = next()?.parse()?,
+            "--classic-pct" => classic = Some(next()?.parse()?),
+            "--classic-trail-pct" => classic_trail = Some(next()?.parse()?),
+            "--turtle-reset-pct" => turtle_reset = Some(next()?.parse()?),
+            "--five-world-legacy" => frozen_world = true,
             "--five-world" => world = true,
             "--five-world-v1" => old_world = true,
             "--five-world-v2" => second_world = true,
@@ -198,9 +201,9 @@ fn main() -> Result<()> {
                 println!("Five income: --earnings-cycles enables demand, sector rotation and company reports. Default cycle without sessions is 1200 ticks.");
                 println!("Five investors: --reinvest-pct 0..100 allocates this share of collected cash to rotating trading mandates next period. --redeem-pct 0..100 requests principal back from free cash. Pass --harvest-pct 0 to disable the preset transfers.");
                 println!("Five stocks: --five --out NEW_DIR [--ticks N] [--flat-centers] [--fixed-roster | --unwind-pct 0..100] [--no-pairs | --ignore-pairs] [--legacy-quotes] [--confirm-pct 0..100]");
-                println!("Daily strategies: --five-world --classic-pct 60 replaces 60% of trend/fade desks with Turtle, SMA crossover, Bollinger re-entry and pairs rotation. Range 0..100, default 0.");
-                println!("--classic-trail-pct 0..100 gives that percentage of new Turtle and SMA operators a 0.75 N trailing exit (default 0).");
-                println!("--turtle-reset-pct 0..100 selects trailing Turtles that need a close back to the 10/20-day mean before re-entry (default 0).");
+                println!("--five-world includes Turtle, SMA crossover, Bollinger and pairs by default. --classic-pct 0..100 sets the share of trend/fade desks (default 60 with sessions). --five-world-legacy replays the frozen dividend-lab-v2 roster.");
+                println!("--classic-trail-pct 0..100 gives that percentage of new Turtle and SMA operators a 0.75 N trailing exit (live default 100).");
+                println!("--turtle-reset-pct 0..100 selects trailing Turtles that need a close back to the 10/20-day mean before re-entry (live default 100).");
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 #[cfg(feature = "dividend-profit-audit")]
                 println!("Five diagnostics: --profit-study records actual tagged sales and fee-inclusive cost at disposal. Add --rights-window 12000 to compare the same switches under rolling and frozen rights.");
@@ -241,17 +244,18 @@ fn main() -> Result<()> {
         }
     }
     ensure!(
-        [world, old_world, second_world]
+        [world, frozen_world, old_world, second_world]
             .into_iter()
             .filter(|&v| v)
             .count()
             <= 1,
         "choose one five-world preset"
     );
-    if world || old_world || second_world {
+    if world || frozen_world || old_world || second_world {
         five.world(&mut trail_pct);
     }
-    if world {
+    five.revised = world;
+    if world || frozen_world {
         five.open_world(timing.activity.as_deref() == Some("fixed"));
     } else if second_world {
         five.next_world(
@@ -259,6 +263,7 @@ fn main() -> Result<()> {
             trader_pct != Some(0),
         );
     }
+    five.live_strategies(trader_pct != Some(0), classic, classic_trail, turtle_reset);
     timing.sessions = five.sessions;
     let dir = out.context("--out NEW_DIR required")?;
     let start = Instant::now();
@@ -508,11 +513,13 @@ fn main() -> Result<()> {
         },
         seed: seed ^ 0x91d0_4e72_ced1_4b23,
         trend_share: 50,
+        retire_shield: false,
     });
     let pool = dividend_lab::Pool {
         trader_pct: trader_pct.unwrap_or(defaults.trader_pct),
         seed: profile_seed.unwrap_or(defaults.seed),
         trend_share: trend_share.unwrap_or(defaults.trend_share),
+        retire_shield: five.revised || defaults.retire_shield,
     };
     settings.pool = family.map(|_| pool);
     let members = settings.pool.map(|p| p.members(&cfg)).transpose()?;
@@ -526,9 +533,23 @@ fn main() -> Result<()> {
         .filter(|g| g.bot == "learner")
         .map(|g| g.count)
         .sum::<usize>();
-    let classics = (five.classic_pct > 0)
+    let mut classics = (five.classic_pct > 0)
         .then(|| pool.classics(&cfg, members.as_ref().unwrap(), five.classic_pct))
         .transpose()?;
+    if let Some(desks) = &mut classics {
+        five.include_both_styles(desks);
+    }
+    // Tiny or entirely private pools can contain no directional desks.
+    if classic.is_none()
+        && classic_trail.is_none()
+        && turtle_reset.is_none()
+        && classics
+            .as_ref()
+            .is_some_and(|list| !list.iter().any(Option::is_some))
+    {
+        classics = None;
+        five.live_strategies(false, None, None, None);
+    }
     let classic_role = |i: usize| {
         classics
             .as_ref()
@@ -690,6 +711,9 @@ fn main() -> Result<()> {
                 bots::dividend_lab::participant_with_log(start, timing, &ordinary, assignment, log)
             });
         }
+        if five.revised && matches!(name, "chart" | "oracle") {
+            return Some(bots::dividend_lab::research_seat(start, timing, &seats));
+        }
         bots::dividend_lab::timed_factory(name, start, timing, &ordinary, &seats)
     })?;
     if let Some(tape) = daily {
@@ -820,7 +844,7 @@ fn main() -> Result<()> {
         start.elapsed().as_secs_f64(),
         dir.display()
     );
-    if world || old_world || second_world {
+    if world || frozen_world || old_world || second_world {
         five::print_world(&summary);
     }
     Ok(())

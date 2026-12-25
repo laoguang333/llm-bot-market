@@ -28,6 +28,10 @@ const groups = {
   spread: "单边价差",
   maker: "双边做市",
   flow: "订单流",
+  turtle: "海龟突破",
+  sma: "双均线",
+  bollinger: "布林带回归",
+  pairs: "配对调仓",
   chart: "看盘席",
   oracle: "全知席",
 };

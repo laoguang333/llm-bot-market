@@ -1,8 +1,8 @@
 # 私人分红股票世界
 
-**[经典策略研究](dividend-classics.md)**　`--five-world --classic-pct 60` 引入海龟、双均线、布林带和配对调仓，按实际任期比较交易成本与原仓收益。
+**[当前五股阵容](dividend-classics.md)**　`--five-world` 默认加入海龟、双均线、布林带和配对调仓，按实际任期比较交易成本与原仓收益。
 
-**[第二版封板 · dividend-lab-v2](dividend-v2.md)**　使用 `--five-world` 复验低分红、个人出入金、新人带股和亏损等待机制。[封版参数与指纹](../archive/dividend-lab-v2/manifest.json)
+**[第二版封板 · dividend-lab-v2](dividend-v2.md)**　当前程序使用 `--five-world-legacy` 复验低分红、个人出入金、新人带股和亏损等待机制。[封版参数与指纹](../archive/dividend-lab-v2/manifest.json)
 
 **[五股轮换资格与止盈实测](dividend-market.md)**　[五股世界的开收盘、个人出入金与持仓等待](dividend-market-reproduce.md) · [新版五股日线](dividend-lab/market/open-601501.png) · [历史五股同屏回放](dividend-lab/market.html) · [分红资格与止盈试验方案](dividend-market-plan.md) · [92 户止盈复盘](dividend-market-orderbook.md) · [重跑命令](dividend-market-reproduce.md) · [60 万期五股对齐图](dividend-lab/market/five-rolling-601501.png)。按股票追踪分红资格的失效和恢复。选取一股的急跌时点，同步查看其余四股的成交。
 

@@ -75,6 +75,15 @@ def check_statements(result, log, people):
 
         outside = Outside(result, people)
     prior = Counter(a["group"] for a in people if "policy" in a)
+    retired = set(result["population"].get("retired_roles", []))
+    pool = result["settings"].get("pool") or {}
+    require(
+        retired == ({"shield"} if pool.get("retire_shield") else set()),
+        "retired roles disagree with pool",
+    )
+    require(
+        retired <= set(order) and retired.isdisjoint(prior), "retired opening strategy"
+    )
     history = defaultdict(lambda: [0, 0])
     statements = {}
     roles = {a["id"]: a["group"] for a in people if "policy" in a}
@@ -137,6 +146,7 @@ def check_statements(result, log, people):
         require(
             i in roles
             and name in order
+            and name not in retired
             and (order.index(name) < 4) == people[i]["eligible"],
             "qualification change",
         )

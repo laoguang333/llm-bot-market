@@ -28,6 +28,165 @@ fn assets() -> [Belief; 2] {
 }
 
 #[test]
+fn live_income_and_ranking_do_not_buy_missing_rights_or_trade_near_ties() {
+    for slot in [0, 1] {
+        let mut p = build(false, slot);
+        p.revised = true;
+        p.state[0].income = 120.;
+        assert!(p.live_score(0, 40.) > 40.);
+        p.rights_changed(2);
+        assert!(p.live_score(0, 40.) <= 0.);
+    }
+    let mut p = build(false, 1);
+    p.revised = true;
+    p.state[0].income = 1.;
+    assert!(p.live_score(0, 40.).abs() < 10.);
+    p.state[1].income = 120.;
+    assert!(p.live_score(0, 40.) < -40.);
+}
+
+#[test]
+fn income_loss_preserves_resale_value_and_expensive_holdings_need_no_forced_trim() {
+    let mut p = build(false, 0);
+    p.revised = true;
+    let basket = [assets()[0]; 5];
+    p.state[0].slow = 12_000.;
+    p.state[0].income = 150.;
+    let before = p.live_score(0, 40.);
+    p.rights_changed(2);
+    let resale = p.live_score(0, 40.);
+    assert!(resale > 40. && (before - resale - 150.).abs() < 1e-8);
+
+    let mut o = observation(80, true);
+    o.account.equity = 1_300_000;
+    o.account.gross = 400_000;
+    assert!(matches!(
+        p.proposal(&o, &basket, 0, None),
+        Proposal::Limit(Side::Buy, _, 5)
+    ));
+    // The 75% gross guard binds even if there is spare single-stock room.
+    o.account.gross = 970_000;
+    assert!(matches!(p.proposal(&o, &basket, 0, None), Proposal::Wait));
+    // A price rise above the single-stock cap only blocks new risk.
+    o.account.shares[0] = 30;
+    assert!(matches!(p.proposal(&o, &basket, 0, None), Proposal::Wait));
+    // Repurchasing an underweight core remains possible.
+    o.account.shares[0] = 3;
+    assert!(matches!(
+        p.proposal(&o, &basket, 0, None),
+        Proposal::Limit(Side::Buy, _, 10)
+    ));
+}
+
+#[test]
+fn a_premium_cannot_liquidate_all_of_a_valuable_private_contract() {
+    let basket = [assets()[0]; 5];
+    let mut o = observation(101, true);
+    o.account.equity = 2_000_000;
+    for slot in [0, 2] {
+        let mut p = build(false, slot);
+        p.revised = true;
+        let x = &mut p.state[0];
+        x.spot = 11_000.;
+        x.income = 500.;
+        // A premium triggers a sale from the discount sleeve. The income
+        // holder can still buy, and the discount investor keeps its core.
+        let proposal = p.proposal(&o, &basket, 0, None);
+        if slot == 0 {
+            assert!(matches!(proposal, Proposal::Limit(Side::Buy, _, _)));
+        } else {
+            assert!(matches!(proposal, Proposal::Limit(Side::Sell, _, 1)));
+        }
+        p.rights_changed(2);
+        let Proposal::Limit(Side::Sell, _, qty) = p.proposal(&o, &basket, 0, None) else {
+            panic!("a vanished premium was still counted as personal income");
+        };
+        assert!(qty > 5);
+    }
+}
+
+#[test]
+fn a_wide_market_blocks_an_unfunded_flow_reversal() {
+    let mut p = build(true, 3);
+    p.revised = true;
+    p.state[0].flow = 0.8;
+    p.state[0].flow_avg = 0.8;
+    p.state[0].tape = 0.8;
+    let mut o = observation(100, true);
+    o.books[0].asks[0].price = 10_100;
+    assert!(matches!(p.proposal(&o, &assets(), 0, None), Proposal::Wait));
+    o.books[0].asks[0].price = 10_001;
+    assert!(matches!(
+        p.proposal(&o, &assets(), 0, None),
+        Proposal::Limit(Side::Buy, _, _)
+    ));
+}
+
+#[test]
+fn order_flow_needs_outside_depth_and_a_matching_print() {
+    let mut o = observation(10, true);
+    o.open_orders.push(bot_api::OpenOrder {
+        stock: 0,
+        order_id: 15,
+        side: Side::Buy,
+        placed_tick: 9,
+        price: 9990,
+        remaining: 92,
+    });
+    assert_eq!(live::outside_depth(&o, 0, 100., 100.), (8., 100.));
+    o.open_orders[0].price = 9876;
+    assert_eq!(live::outside_depth(&o, 0, 100., 100.), (100., 100.));
+    let mut p = build(true, 3);
+    p.revised = true;
+    p.state[0].flow = 0.8;
+    p.state[0].flow_avg = 0.6;
+    assert_eq!(p.live_score(0, 30.), 0.);
+    p.state[0].tape = -1.;
+    assert_eq!(p.live_score(0, 30.), 0.);
+    p.state[0].tape = 1.;
+    assert!(p.live_score(0, 30.) > 30.);
+    assert_eq!(
+        p.passive_bound(&o.books[0], p.state[0], 25., 1.),
+        Some(10009)
+    );
+    assert_eq!(
+        p.passive_bound(&o.books[0], p.state[0], -25., -1.),
+        Some(9991)
+    );
+    assert_eq!(p.passive_bound(&o.books[0], p.state[0], 75., 1.), None);
+    o.books[0].asks.clear();
+    assert_eq!(p.passive_bound(&o.books[0], p.state[0], 25., 1.), None);
+    p.state[0].bias = 1;
+    p.state[0].tape = -1.;
+    let soft = p.live_score(0, 30.);
+    assert!(soft > 0. && soft < 30.);
+    p.state[0].flow = -0.8;
+    p.state[0].flow_avg = -0.6;
+    assert!(p.live_score(0, 30.) < -30.);
+}
+
+#[test]
+fn the_first_snapshot_after_a_pause_cannot_stand_in_for_the_entire_break() {
+    let mut p = build(true, 3);
+    p.revised = true;
+    let mut o = observation(200, true);
+    p.last_update = Some(20);
+    p.state[0].flow_avg = -0.9;
+    p.update(&o, &mut assets());
+    let x = p.state[0];
+    assert!(x.flow > 0. && (x.flow_avg - x.flow / 3.).abs() < 1e-8);
+
+    o.books[0].asks[0].price = 10450;
+    o.books[0].bids[0].price = 10445;
+    p.state[0].flow_avg = 0.9;
+    p.state[0].spot = 10450.;
+    let Proposal::Limit(Side::Buy, price, qty) = p.proposal(&o, &assets(), 0, None) else {
+        panic!("missing early flow bid");
+    };
+    assert!(price < 10100 && qty == 2);
+}
+
+#[test]
 fn entry_and_exit_bands_have_memory() {
     let mut x = Signal {
         spot: 1000.,

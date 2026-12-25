@@ -30,6 +30,47 @@ fn learner(ticks: Tick) -> (Learner, Observation, Arc<Recorder>) {
 }
 
 #[test]
+fn revised_research_seat_requires_a_turn_and_a_real_fill_before_exit() {
+    let mut t = Trader::new(&start(), None);
+    t.overlay = vec![Default::default(); 2];
+    let mut o = observation(300, true);
+    t.fast[0] = 10050.;
+    t.slow[0] = 10200.;
+    assert_eq!(t.research_target(&o, 0, 0.), 20);
+    t.fast[0] = 9995.;
+    assert_eq!(t.research_target(&o, 0, 0.), 22);
+    // An unfilled IOC is not a new position. Only actual receipts change cost.
+    assert_eq!(t.research_target(&o, 0, 0.), 22);
+    let mut f = bot_api::Fill {
+        order_id: 1,
+        tick: 300,
+        stock: 0,
+        side: Side::Buy,
+        price: 10010,
+        qty: 1,
+        maker: false,
+        fee: 6,
+    };
+    t.overlay[0].receive(&f);
+    o.account.shares[0] = 21;
+    o.tick = 301;
+    assert_eq!(t.research_target(&o, 0, 0.), 21);
+    o.books[0].bids[0].price = 10220;
+    assert_eq!(t.research_target(&o, 0, 0.), 20);
+    o.books[0].bids[0].price = 9990;
+    assert_eq!(t.research_target(&o, 0, 0.), 20);
+    f.side = Side::Sell;
+    f.tick = 302;
+    t.overlay[0].receive(&f);
+    o.account.shares[0] = 20;
+    o.tick = 304;
+    assert_eq!(t.research_target(&o, 0, 0.), 20);
+    o.tick = 400;
+    assert_eq!(t.research_target(&o, 0, 0.), 22);
+    assert_eq!(t.research_target(&o, 0, -1.), 20);
+}
+
+#[test]
 fn guarded_maker_uses_one_cash_budget_for_five_unequal_books() {
     let (mut bot, mut o, _) = learner(30);
     let prices = [10_000, 10_000, 10_000, 10_000, 20_000];

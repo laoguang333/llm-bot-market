@@ -364,11 +364,19 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
         vec!["--five-world", "--entry-stock-pct", "101"],
         vec!["--five-world", "--hold-pct", "101"],
         vec!["--five-world", "--classic-pct", "101"],
-        vec!["--five-world", "--classic-trail-pct", "50"],
+        vec![
+            "--five-world",
+            "--classic-pct",
+            "0",
+            "--classic-trail-pct",
+            "50",
+        ],
         vec![
             "--five-world",
             "--classic-pct",
             "60",
+            "--classic-trail-pct",
+            "0",
             "--turtle-reset-pct",
             "100",
         ],
@@ -433,6 +441,53 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
             "invalid options accepted {flags:?}"
         );
     }
+}
+
+#[test]
+fn live_preset_recruits_daily_strategies_without_reviving_retired_desks() {
+    let tmp = std::env::temp_dir().join(format!("live-five-{}", std::process::id()));
+    fs::create_dir(&tmp).unwrap();
+    let current = tmp.join("current");
+    let opts = [
+        "--five-world",
+        "--learners",
+        "128",
+        "--sessions",
+        "100:20:70",
+        "--ticks",
+        "8500",
+    ];
+    let live = run(&current, &opts);
+    let p = &live["population"];
+    assert_eq!(p["classic_pct"], 60);
+    assert_eq!(p["classic_trail_pct"], 100);
+    assert_eq!(p["turtle_reset_pct"], 100);
+    assert_eq!(p["retired_roles"], serde_json::json!(["shield"]));
+    assert!(live["groups"].get("shield").is_none());
+    let log: Value =
+        serde_json::from_slice(&fs::read(current.join("roster.json")).unwrap()).unwrap();
+    assert!(log["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|e| e["group"] != "shield"));
+    for name in ["turtle", "sma", "bollinger", "pairs"] {
+        assert!(
+            live["groups"][name]["count"].as_u64().unwrap() > 0,
+            "{name}"
+        );
+    }
+    let mut legacy = opts;
+    legacy[0] = "--five-world-legacy";
+    let old = run(&tmp.join("frozen"), &legacy);
+    assert!(old["groups"]["shield"]["count"].as_u64().unwrap() > 0);
+    assert!(old["groups"].get("turtle").is_none());
+    assert_eq!(live["earners"], old["earners"]);
+    assert_eq!(
+        fs::read(current.join("rights.json")).unwrap(),
+        fs::read(tmp.join("frozen/rights.json")).unwrap()
+    );
+    fs::remove_dir_all(tmp).unwrap();
 }
 
 #[test]
@@ -505,8 +560,9 @@ fn open_world_keeps_private_income_and_accounts_for_cash_and_stock_separately() 
     fs::create_dir(&tmp).unwrap();
     let mut flags = vec![
         "--five-world",
+        // Let the 40-desk market finish waiting and reach real replacements.
         "--ticks",
-        "6500",
+        "14400",
         "--entry-stock-pct",
         "100",
         "--hold-pct",
@@ -517,6 +573,9 @@ fn open_world_keeps_private_income_and_accounts_for_cash_and_stock_separately() 
     let s = run(&regular, &flags);
     flags.push("--audit");
     let audited = run(&checked, &flags);
+    for style in ["turtle", "sma", "bollinger", "pairs"] {
+        assert!(s["groups"][style]["count"].as_u64().unwrap() > 0, "{style}");
+    }
     assert_eq!(s["scale"], 10000);
     assert_eq!(s["settings"]["five"]["capital"]["withdraw_pct"], 0);
     assert!(s.get("client_funds").is_none() && !regular.join("reinvestment.json").exists());

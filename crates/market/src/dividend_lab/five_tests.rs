@@ -16,6 +16,7 @@ fn scenario() -> (Config, Settings) {
         trader_pct: 40,
         seed: 57,
         trend_share: 50,
+        retire_shield: false,
     });
     (cfg, s)
 }

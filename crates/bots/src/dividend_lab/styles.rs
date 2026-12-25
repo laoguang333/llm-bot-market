@@ -6,6 +6,7 @@ pub use classic::{Charts, Exits as ClassicExits, Reason as ClassicReason, CLASSI
 mod cost;
 mod execution;
 mod feedback;
+mod live;
 mod profit;
 mod quotes;
 mod rush;
@@ -160,6 +161,8 @@ struct Signal {
     income: f64,
     sustained: f64,
     flow: f64,
+    flow_avg: f64,
+    tape: f64,
     bias: i8,
     high: f64,
     stopped: bool,
@@ -231,6 +234,7 @@ pub(super) struct Profile {
     rights: u8,
     pairs: Vec<(usize, usize, f64)>,
     lot: Qty,
+    revised: bool,
     pub(super) guard_quotes: bool,
     feedback: Option<Box<feedback::Feedback>>,
     maker_opening: Option<i64>,
@@ -387,6 +391,7 @@ impl Profile {
             rights: u8::MAX,
             pairs: Vec::new(),
             lot: start.param("lot", 8.) as Qty,
+            revised: false,
             guard_quotes: false,
             feedback: None,
             maker_opening: None,
@@ -472,6 +477,7 @@ impl Profile {
 
     pub(super) fn five(&mut self, start: &Start, a: Assignment, behavior: super::five::Behavior) {
         let super::five::Behavior {
+            revised,
             charts,
             aware,
             guard_quotes: guard,
@@ -485,6 +491,7 @@ impl Profile {
             classic_exits,
             income_ticks,
         } = behavior;
+        self.revised = revised;
         if let Classic(kind) = self.style {
             let charts = charts.expect("daily strategy without public tape");
             self.stats.source = "session_and_last";
@@ -560,6 +567,7 @@ impl Profile {
         }
         if let Some(rush) = &mut self.rush {
             rush.rolling = true;
+            rush.revised = revised;
         }
     }
 
@@ -776,6 +784,7 @@ impl Profile {
                 }
             };
             let slow = weight(self.span as f64);
+            let flow_weight = if self.revised { weight(6.) } else { 1. };
             let fast = weight(self.fast);
             let horizon = self.stats.income_horizon.map_or(self.horizon, f64::from);
             let near = self.horizon.min(horizon);
@@ -802,6 +811,7 @@ impl Profile {
                     x.income = expected / self.scale / x.slow * 10_000.;
                 }
                 if self.style == Flow
+                    || (self.revised && matches!(self.style, Discount | Fade | Trend))
                     || self.guard_quotes
                     || self.confirm_value
                     || self.stats.short_trend == Some(true)
@@ -809,6 +819,11 @@ impl Profile {
                     let b = &o.books[s];
                     let bid = b.bids.iter().map(|l| l.qty as f64).sum::<f64>();
                     let ask = b.asks.iter().map(|l| l.qty as f64).sum::<f64>();
+                    let (bid, ask) = if self.revised {
+                        live::outside_depth(o, s, bid, ask)
+                    } else {
+                        (bid, ask)
+                    };
                     let (mut net, mut vol) = (0., 0.);
                     for fill in o.trades.get(s).into_iter().flatten() {
                         vol += fill.qty as f64;
@@ -819,6 +834,13 @@ impl Profile {
                         };
                     }
                     x.flow = 0.55 * net / vol.max(1.) + 0.45 * (bid - ask) / (bid + ask).max(1.);
+                    if self.revised {
+                        x.tape = net / vol.max(1.);
+                        // Silence ages the old signal. A single fresh snapshot
+                        // after a break is still only one observation.
+                        x.flow_avg =
+                            (1. - flow_weight) * x.flow_avg + flow_weight.min(1. / 3.) * x.flow;
+                    }
                 }
             }
             // The smaller leg earns (or costs) the next set. Average the two

@@ -46,6 +46,7 @@ fn changing_the_pool_only_erases_ineligible_contracts() {
         settings.pool = Some(Pool {
             seed: 993,
             trend_share: 50,
+            retire_shield: false,
             trader_pct,
         });
         DividendWorld::new(&cfg, settings, 77)
@@ -229,6 +230,7 @@ fn public_account_never_gets_a_flat_signal_a_dividend_or_an_oracle_panel() {
     s.pool = Some(Pool {
         seed: 72,
         trend_share: 50,
+        retire_shield: false,
         trader_pct: 40,
     });
     let world = DividendWorld::new(&cfg, &s, 66).unwrap();
@@ -288,6 +290,7 @@ fn default_population_preserves_slot_and_clock_strata_when_converting_accounts()
         Pool {
             seed: 117,
             trend_share: 50,
+            retire_shield: false,
             trader_pct,
         }
         .members(&cfg)
@@ -331,6 +334,7 @@ fn trend_mix_changes_only_the_two_public_styles() {
         seed: 42,
         trader_pct: 60,
         trend_share,
+        retire_shield: false,
     };
     let baseline = pool(50).members(&cfg).unwrap();
     settings.pool = Some(pool(50));
@@ -372,6 +376,49 @@ fn trend_mix_changes_only_the_two_public_styles() {
 }
 
 #[test]
+fn retiring_forced_sellers_preserves_private_membership_and_public_desks() {
+    let (cfg, _) = load(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scenarios/dividend-five.toml")
+            .as_path(),
+    )
+    .unwrap();
+    let mut pool = Pool {
+        seed: 222,
+        trader_pct: 50,
+        trend_share: 50,
+        retire_shield: false,
+    };
+    let before = pool.members(&cfg).unwrap();
+    pool.retire_shield = true;
+    let after = pool.members(&cfg).unwrap();
+    let mut count = [0; 3];
+    for (old, new) in before.iter().zip(&after) {
+        let Some(m) = old else {
+            assert!(new.is_none());
+            continue;
+        };
+        let n = new.unwrap();
+        assert_eq!(m.trading_only, n.trading_only);
+        if m.trading_only || m.style_slot != 3 {
+            assert_eq!(m.style_slot, n.style_slot);
+        } else {
+            count[n.style_slot] += 1;
+        }
+    }
+    assert_eq!(count.iter().sum::<usize>(), 500);
+    assert!(count.iter().all(|&n| (164..=169).contains(&n)));
+    assert_eq!(
+        pool.classics(&cfg, &before, 60).unwrap(),
+        pool.classics(&cfg, &after, 60).unwrap()
+    );
+    assert_eq!(
+        pool.makers(&cfg, &before, 25).unwrap(),
+        pool.makers(&cfg, &after, 25).unwrap()
+    );
+}
+
+#[test]
 fn daily_subtypes_only_replace_their_directional_public_family() {
     let (cfg, _) = load(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -383,6 +430,7 @@ fn daily_subtypes_only_replace_their_directional_public_family() {
         seed: 20,
         trader_pct: 50,
         trend_share: 50,
+        retire_shield: false,
     };
     let people = pool.members(&cfg).unwrap();
     let mut previous = vec![None; people.len()];
@@ -419,6 +467,7 @@ fn makers_are_a_nested_subset_of_spread_accounts() {
         seed: 877,
         trader_pct: 40,
         trend_share: 65,
+        retire_shield: false,
     };
     let members = pool.members(&cfg).unwrap();
     let mut prev = vec![false; members.len()];

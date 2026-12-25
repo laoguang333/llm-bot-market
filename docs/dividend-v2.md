@@ -4,7 +4,7 @@
 
 [五股 500 日日线](dividend-lab/market/open-601501.png) · [封版场景](../archive/dividend-lab-v2/dividend-five.toml) · [参数与文件指纹](../archive/dividend-lab-v2/manifest.json)
 
-**本版入口是 `--five-world`。** `--five-world-v2` 仍指早期分红回流实验。五股同时交易，只有 S5 的分红中心从每日每股 0.03 元升至 0.30 元。各股资格独立轮换，分红归有资格的持有人。保留分时交易、个人出入金、新人带现金或股票入场，以及部分亏损者撤单等待回升的选择。
+**封版程序使用 `--five-world`，当前程序重放本版时改用 `--five-world-legacy`。** `--five-world-v2` 仍指早期分红回流实验。五股同时交易，只有 S5 的分红中心从每日每股 0.03 元升至 0.30 元。各股资格独立轮换，分红归有资格的持有人。保留分时交易、个人出入金、新人带现金或股票入场，以及部分亏损者撤单等待回升的选择。
 
 封版主局显式使用 800 个普通账户，另有 4 个特殊席位。省略 `--learners` 时默认有 4,000 个普通账户。本次核对了 500 日主局原始结果，共 41,425,718 笔成交。另用封存程序重放 21 日审计局，共 971,738 笔成交，13 份结果文件逐字节一致。
 
@@ -18,7 +18,7 @@ Set-Location ../dividend-lab-v2
 cargo build --release --locked -j 4 -p cli --bin dividend-lab
 ```
 
-从运行包根目录或上述工作目录执行。每次重跑使用新输出目录。
+以下命令适用于运行包和上述封版工作目录。使用当前源码时，把两处 `--five-world` 换成 `--five-world-legacy`。每次重跑使用新输出目录。
 
 ```powershell
 .\target\release\dividend-lab.exe --five-world --learners 400 --ticks 25200 --threads 1 --seed 601501 --audit --out runs/audit-601501

@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from statistics import mean
 
 import numpy as np
-from dividend_cycle_check import CLASSIC_ROLES
+from dividend_cycle_check import CLASSIC_ROLES, ROLES
 from dividend_five_cases import casebook, liquidity
 from dividend_five_check import load_run, matched, read, require
 from dividend_lab import ROOT, digest
@@ -54,8 +54,7 @@ def csv_file(path, rows):
 
 def style_rows(ident, people, log):
     """Survivorship-free P&L by original mandate, including all replacements."""
-    exits = Counter(e["group"] for e in log["events"] if e["kind"] == "exit")
-    leaving = {e["account"] for e in log["events"] if e["kind"] == "exit"}
+    exits = Counter(e["account"] for e in log["events"] if e["kind"] == "exit")
     cohorts = defaultdict(list)
     for p in people:
         cohorts[p["group"]].append(p)
@@ -68,19 +67,23 @@ def style_rows(ident, people, log):
         def per(key, rows=group):
             return sum(p[key] for p in rows) / (100 * len(rows))
 
-        gross = (
-            per("cash_change")
-            + per("residual_mark")
-            - per("dividends")
-            + per("fees")
-            - per("bad_debt")
-        )
+        # Excess already removes subscriptions and withdrawals. Subtract only
+        # incremental payouts and the mark on issued shares above issue cost.
+        gross = sum(
+            p["excess"]
+            - (p["dividends"] - p["passive_dividends"])
+            - p.get("outside", {}).get("issue_gain", 0)
+            + p["fees"]
+            - p.get("statement", {}).get("rebates", 0)
+            - p["bad_debt"]
+            for p in group
+        ) / (100 * n)
         yield {
             **ident,
             "group": key,
             "count": n,
-            "exits": exits[key],
-            "ever_left": sum(p["id"] in leaving for p in group),
+            "exits": sum(exits[p["id"]] for p in group),
+            "ever_left": sum(p["id"] in exits for p in group),
             "marked_gain": per("marked") - per("initial"),
             "cash_gain": per("cash_change"),
             "excess": per("excess"),
@@ -196,8 +199,16 @@ def market_row(ident, data):
     }
 
 
-def post_trade(ident, bars):
-    """Directional VWAP moves by style, not the P&L of a proposed exit order."""
+def post_trade(ident, bars, role_order=None):
+    """Directional VWAP moves after each active strategy's fills."""
+    if role_order:
+        require(role_order in (ROLES, ROLES + CLASSIC_ROLES), "unknown role order")
+        names = role_order
+        field = "net_roles"
+    else:
+        # Older experiments only stored the original eight desk families.
+        names = [*ROLES[:6], "spread+maker", "flow"]
+        field = "net_slots"
     paths = []
     for series in bars:
         price = np.array(
@@ -206,30 +217,20 @@ def post_trade(ident, bars):
                 for b in series
             ]
         )
-        net = np.array([b["net_slots"] for b in series])
+        net = np.array([b[field] for b in series])
+        require(net.shape == (len(series), len(names)), "strategy flow width")
         paths.append((price, net))
     for horizon in (5, 20, 50, 100, 200, 300, 500):
         step = horizon // 5
-        gains = np.zeros(8)
-        weights = np.zeros(8)
+        gains = np.zeros(len(names))
+        weights = np.zeros(len(names))
         for px, net in paths:
             delta = px[step:] - px[:-step]
             valid = np.isfinite(delta)
             qty = net[:-step][valid]
             weights += np.abs(qty).sum(axis=0)
             gains += delta[valid] @ qty
-        for i, key in enumerate(
-            (
-                "carry",
-                "rotation",
-                "discount",
-                "shield",
-                "trend",
-                "fade",
-                "spread+maker",
-                "flow",
-            )
-        ):
+        for i, key in enumerate(names):
             if weights[i]:
                 yield {
                     **ident,
@@ -415,7 +416,7 @@ def summarize(folder, *, verify=False):
         executions.append(liquidity(ident, j, people, log))
         cohorts = list(style_rows(ident, people, log))
         strategies.extend(cohorts)
-        moves.extend(post_trade(ident, bars))
+        moves.extend(post_trade(ident, bars, j.get("population", {}).get("role_order")))
         if balances:
             for snapshot in balances:
                 cash.append(

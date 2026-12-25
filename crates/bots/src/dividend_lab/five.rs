@@ -39,6 +39,7 @@ impl LearnQuotes {
 
 #[derive(Clone)]
 pub struct Behavior {
+    pub revised: bool,
     pub charts: Option<Arc<styles::Charts>>,
     pub aware: bool,
     pub guard_quotes: bool,

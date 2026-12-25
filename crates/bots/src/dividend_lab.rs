@@ -4,6 +4,8 @@ pub mod activity;
 mod client_cash;
 pub mod five;
 mod paired_quotes;
+mod research;
+pub use research::research_seat;
 pub mod styles;
 use styles::{Profile, Proposal};
 #[cfg(test)]
@@ -593,6 +595,7 @@ impl Bot for Learner {
 /// The extra input is a cross-sectional mean of current centers or realized
 /// samples. No access to who has cash, shares or outstanding orders.
 struct Trader {
+    overlay: Vec<research::Position>,
     clock: Option<Clock>,
     intent: Option<Intent>,
     initial: Vec<Qty>,
@@ -618,6 +621,7 @@ impl Trader {
         Self {
             clock,
             intent: None,
+            overlay: Vec::new(),
             initial: s.shares.clone(),
             fast: slow.clone(),
             slow,
@@ -638,9 +642,14 @@ impl Trader {
         s: usize,
     ) -> f64 {
         let mut surprise = 0.;
+        let (price_memory, income_memory) = if self.overlay.is_empty() {
+            (64., 120.)
+        } else {
+            (160., 600.)
+        };
         for (i, mark) in marks.enumerate() {
             self.fast[i] += (mark as f64 - self.fast[i]) / 8.;
-            self.slow[i] += (mark as f64 - self.slow[i]) / 64.;
+            self.slow[i] += (mark as f64 - self.slow[i]) / price_memory;
             if let Some(p) = &panel {
                 let totals = &p.totals[i];
                 let sum = if self.use_samples {
@@ -655,13 +664,18 @@ impl Trader {
                 if i == s {
                     surprise = (signal - self.normal[i]) / self.scale;
                 }
-                self.normal[i] += (signal - self.normal[i]) / 120.;
+                self.normal[i] += (signal - self.normal[i]) / income_memory;
             }
         }
         surprise
     }
 
     fn decide(&mut self, o: &Observation, panel: Option<DividendPanel<'_>>) -> Vec<Action> {
+        if !self.overlay.is_empty() {
+            for f in &o.fills {
+                self.overlay[f.stock].receive(f);
+            }
+        }
         let final_close = self
             .clock
             .as_ref()
@@ -712,6 +726,8 @@ impl Trader {
                 (self.fast[stock] - self.slow[stock] + surprise * 600.) / self.slow[stock].max(1.);
             let target = if wind_down {
                 base
+            } else if !self.overlay.is_empty() {
+                self.research_target(o, stock, surprise)
             } else if signal.abs() < 0.003 {
                 continue;
             } else {

@@ -4,6 +4,10 @@ use crate::news_test_support::{observation, start};
 use bot_api::{Fill, Level, Money, OpenOrder};
 
 fn profile(slot: usize) -> Profile {
+    quote_profile(slot, true)
+}
+
+fn quote_profile(slot: usize, two_sided: bool) -> Profile {
     let mut s = start();
     s.rules.dividend_scale = 1000;
     s.rules.trade_fee_bps = 2;
@@ -11,7 +15,10 @@ fn profile(slot: usize) -> Profile {
     let mut p = Profile::new(
         &s,
         Assignment {
-            family: Family::Adaptive(Adaptive::default()),
+            family: Family::Adaptive(Adaptive {
+                two_sided,
+                ..Adaptive::default()
+            }),
             trading_only: true,
             slot,
             seed: 121,
@@ -317,6 +324,7 @@ fn adverse_selection_learning_is_scoped_to_the_requested_desks() {
                     &start(),
                     assignment,
                     Behavior {
+                        revised: false,
                         charts: None,
                         classic_exits: Default::default(),
                         aware: true,
@@ -342,6 +350,36 @@ fn adverse_selection_learning_is_scoped_to_the_requested_desks() {
             }
         }
     }
+}
+
+#[test]
+fn live_makers_narrow_risk_and_spread_desks_keep_their_resting_unwind() {
+    let mut p = quote_profile(2, false);
+    p.guard_quotes = true;
+    let mut o = observation(8, true);
+    o.open_orders.push(OpenOrder {
+        order_id: 18,
+        stock: 0,
+        side: Side::Buy,
+        price: 10000,
+        remaining: 4,
+        placed_tick: 5,
+    });
+    let mut actions = vec![];
+    p.withdraw(&o, 1, &mut actions, 2);
+    assert!(actions.is_empty());
+    assert_eq!(p.quote_band(35), 7);
+    p.revised = true;
+    assert_eq!(p.quote_band(35), 5);
+    p.withdraw(&o, 1, &mut actions, 2);
+    assert!(matches!(
+        &actions[..],
+        [bot_api::Action::Cancel { order_id: 18 }]
+    ));
+    actions.clear();
+    p.working[0].qty = -4;
+    p.withdraw(&o, 1, &mut actions, 2);
+    assert!(actions.is_empty());
 }
 
 #[test]

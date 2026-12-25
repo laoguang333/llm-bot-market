@@ -42,6 +42,29 @@ fn rally(t: Tick) -> Observation {
 }
 
 #[test]
+fn revised_rush_keeps_original_price_cap_and_accounts_for_partial_purchases() {
+    let mut r = desk();
+    r.revised = true;
+    r.stretch = 600.;
+    let mut o = rally(20);
+    o.account.equity = 1_000_000;
+    assert!(matches!(
+        r.decide(&o, 20, false),
+        Some((1, Proposal::Cross { qty: 2, .. }))
+    ));
+    let cap = r.focus.as_ref().unwrap().ceiling;
+    o.tick += 1;
+    o.books[1].last += 200;
+    o.books[1].mark += 200;
+    o.account.shares[1] += 1;
+    assert!(
+        matches!(r.decide(&o, 19, false), Some((1, Proposal::Cross { qty: 1, limit, .. })) if limit <= cap)
+    );
+    o.account.shares[1] += 1;
+    assert!(matches!(r.decide(&o, 18, false), Some((1, Proposal::Wait))));
+}
+
+#[test]
 fn exit_groups_are_nested_without_changing_the_entry_draws() {
     let mut selected = 0;
     for id in 0..200 {

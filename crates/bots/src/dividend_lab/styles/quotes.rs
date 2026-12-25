@@ -78,40 +78,63 @@ impl Profile {
         }
 
         let x = self.state[s];
-        let score = match self.style {
-            // Carry favours persistent individual income. Rotation ranks this
-            // account's ten opportunities, with no information about peers.
-            Carry => x.income + 0.18 * x.gap(),
-            Rotation => {
-                let quality = |a: Signal| a.income + 0.55 * a.trend();
-                let better = self
-                    .state
-                    .iter()
-                    .filter(|&&v| quality(v) > quality(x))
-                    .count();
-                let worse = self
-                    .state
-                    .iter()
-                    .filter(|&&v| quality(v) < quality(x))
-                    .count();
-                let rank = (worse as f64 - better as f64) / self.state.len() as f64;
-                220. * rank + 0.3 * quality(x)
+        // Estimate two ticket fees and a one-tick move before opening a
+        // deviation. Reversals, actual profit sales and risk exits stay live.
+        let entry = if self.revised {
+            let p = book.mark.max(1);
+            let threshold = if self.style == Flow {
+                // A brief imbalance needs room for an immediate reversal.
+                // Account for a visible spread on both legs of a fast trade.
+                let spread = book
+                    .best_ask()
+                    .zip(book.best_bid())
+                    .map_or(1, |(ask, bid)| (ask - bid).max(1));
+                2 * (self.fee_at(p) + spread)
+            } else {
+                2 * self.fee_at(p) + 1
+            };
+            entry.max(threshold as f64 * 10_000. / p as f64)
+        } else {
+            entry
+        };
+        let score = if self.revised && self.style != Shield {
+            self.live_score(s, entry)
+        } else {
+            match self.style {
+                // Carry favours persistent individual income. Rotation ranks this
+                // account's ten opportunities, with no information about peers.
+                Carry => x.income + 0.18 * x.gap(),
+                Rotation => {
+                    let quality = |a: Signal| a.income + 0.55 * a.trend();
+                    let better = self
+                        .state
+                        .iter()
+                        .filter(|&&v| quality(v) > quality(x))
+                        .count();
+                    let worse = self
+                        .state
+                        .iter()
+                        .filter(|&&v| quality(v) < quality(x))
+                        .count();
+                    let rank = (worse as f64 - better as f64) / self.state.len() as f64;
+                    220. * rank + 0.3 * quality(x)
+                }
+                // A price discount is not self-confirming on a persistent
+                // decline. Limit the gap contribution and look at the live tape.
+                Discount if self.confirm_value => {
+                    x.income + 0.42 * x.gap().clamp(-150., 150.) + 0.22 * x.trend() + 30. * x.flow
+                }
+                Discount => x.gap() + 0.80 * x.income,
+                Shield => 0.65 * x.income + 0.75 * x.trend().min(0.) - 0.3 * x.gap().abs(),
+                Trend if self.stats.short_trend == Some(true) => {
+                    0.65 * x.trend() + 0.35 * 10_000. * (x.spot / x.fast - 1.) + 42. * x.flow
+                }
+                Trend => x.trend(),
+                Fade if self.confirm_value => 0.72 * x.gap() + 0.65 * x.trend() + 55. * x.flow,
+                Fade => x.gap() + 0.2 * x.trend(),
+                Flow => x.flow * 110. + 0.12 * x.trend(),
+                _ => unreachable!(),
             }
-            // A price discount is not self-confirming on a persistent
-            // decline. Limit the gap contribution and look at the live tape.
-            Discount if self.confirm_value => {
-                x.income + 0.42 * x.gap().clamp(-150., 150.) + 0.22 * x.trend() + 30. * x.flow
-            }
-            Discount => x.gap() + 0.80 * x.income,
-            Shield => 0.65 * x.income + 0.75 * x.trend().min(0.) - 0.3 * x.gap().abs(),
-            Trend if self.stats.short_trend == Some(true) => {
-                0.65 * x.trend() + 0.35 * 10_000. * (x.spot / x.fast - 1.) + 42. * x.flow
-            }
-            Trend => x.trend(),
-            Fade if self.confirm_value => 0.72 * x.gap() + 0.65 * x.trend() + 55. * x.flow,
-            Fade => x.gap() + 0.2 * x.trend(),
-            Flow => x.flow * 110. + 0.12 * x.trend(),
-            _ => unreachable!(),
         };
         let state = &mut self.state[s];
         if self.style == Trend && state.stopped && score > exit {
@@ -145,10 +168,19 @@ impl Profile {
         let target = match self.style {
             Carry => 1. + direction * (0.25 + 0.32 * size),
             Rotation => 1. + direction * (0.40 + 0.23 * size),
+            Discount if self.revised => {
+                // Up to 60% of a normal position follows persistent income,
+                // and a separate slice buys discounts or sells premiums.
+                // A rally cannot make the whole income book flip at once.
+                let income = (self.carry_edge(s) / (3. * entry)).clamp(-1., 1.);
+                1. + 0.60 * income + direction * 0.16 * size
+            }
             Discount => 1. + direction * 0.28 * size,
             Shield => 0.95 + direction * 0.48,
             Trend => 1. + direction * (0.18 + 0.11 * size),
+            Fade if self.revised => 1. + direction * 0.13 * size,
             Fade => 1. + direction * 0.20 * size,
+            Flow if self.revised => 1. + direction * 0.12,
             Flow => 1. + direction * 0.20,
             _ => unreachable!(),
         }
@@ -168,14 +200,33 @@ impl Profile {
         } else {
             target
         };
-        let target = (base * target).round() as Qty;
+        let mut target = (base * target).round() as Qty;
+        if self.revised && !self.stats.trading_only && target > q && target as f64 > base {
+            // Reserve capacity for independent moves in other stocks. This
+            // only limits new risk. Appreciation never forces a core sale.
+            let available = o.account.equity.max(0);
+            let room = (available - available / 4 - o.account.gross).max(0);
+            let single = if self.style == Carry && self.carry_edge(s) >= 2. * entry {
+                available / 4
+            } else {
+                available / 5
+            };
+            let price = book.best_ask().unwrap_or(book.mark).max(1);
+            let ceiling = (single / price).min(q + room / price);
+            target = target.min(ceiling.max(q).max(base.round() as Qty));
+        }
         if !self.longs.is_empty() {
             if let Some(exit) = self.take_profit(o, s, target) {
                 return exit;
             }
         }
         let diff = target - q;
-        if diff == 0 {
+        let tolerance = if self.revised && !self.defensive {
+            ((base * 0.04).floor() as Qty).min(self.lot / 2)
+        } else {
+            0
+        };
+        if diff.abs() <= tolerance {
             return Proposal::Wait;
         }
 
@@ -193,7 +244,18 @@ impl Profile {
         } else {
             urgency * score.abs()
         };
+        let adding = (q as f64 - base) * direction >= 0.;
         let anchor = match self.style {
+            // Trade an emerging imbalance. If the price has already run
+            // ahead of the mark, do not add the same forecast twice.
+            Flow if self.revised && adding && !self.defensive => {
+                let mark = book.mark as f64;
+                if direction > 0. {
+                    x.spot.min(mark)
+                } else {
+                    x.spot.max(mark)
+                }
+            }
             Discount => x.spot + 0.20 * (x.slow - x.spot),
             Fade => x.spot + 0.14 * (x.slow - x.spot),
             Carry => x.spot + 0.10 * (x.slow - x.spot),
@@ -205,8 +267,19 @@ impl Profile {
         // Staged execution needs to know the surplus at the visible touch.
         // All other paths keep the historical one-level crossing limit.
         let stage = self.adaptive.is_some_and(|opts| opts.patient) && !self.defensive;
+        let passive = if self.revised && adding && !self.defensive {
+            self.passive_bound(book, x, score, direction)
+        } else {
+            None
+        };
         if diff > 0 {
-            let p = (reservation.floor() as Price).clamp(1, 100_000_000);
+            let mut p = (reservation.floor() as Price).clamp(1, 100_000_000);
+            if let Some(bound) = passive {
+                p = p.min(bound);
+                if p < 1 {
+                    return Proposal::Wait;
+                }
+            }
             Proposal::Limit(
                 Side::Buy,
                 if stage {
@@ -217,7 +290,13 @@ impl Profile {
                 diff,
             )
         } else {
-            let p = (reservation.ceil() as Price).clamp(1, 100_000_000);
+            let mut p = (reservation.ceil() as Price).clamp(1, 100_000_000);
+            if let Some(bound) = passive {
+                p = p.max(bound);
+                if p > 100_000_000 {
+                    return Proposal::Wait;
+                }
+            }
             Proposal::Limit(
                 Side::Sell,
                 if stage {

@@ -8,7 +8,7 @@
 cargo run --release -j 1 -p cli --bin dividend-lab -- --five-world --threads 1 --seed 601501 --out runs/dividend-lab/world-601501
 ```
 
-`--five-world` 默认 4,000 个普通户、60 万期，五股同时交易。只有 S5 的分红中心分段升到十倍。每股分红资格单独轮换。保留跟踪止盈、择优补位、新人带资 3,000 元和跨股做市预算。短试可加 `--learners 400 --ticks 6500 --audit`。复现分红回流版用 `--five-world-v2`，初版用 `--five-world-v1`。单独使用 `--five` 仍按场景文件开局。
+`--five-world` 默认 4,000 个普通户、60 万期，五股同时交易。只有 S5 的分红中心分段升到十倍。每股分红资格单独轮换。保留跟踪止盈、择优补位、新人带资 3,000 元和跨股做市预算。默认加入[四种经典策略](dividend-classics.md)。想看完 55 日海龟预热，可加 `--learners 400 --ticks 96000 --audit`。复现第二版封板使用 `--five-world-legacy`，分红回流版用 `--five-world-v2`，初版用 `--five-world-v1`。单独使用 `--five` 仍按场景文件开局。
 
 | 新版默认项 | 作用 |
 |---|---|
@@ -20,7 +20,7 @@ cargo run --release -j 1 -p cli --bin dividend-lab -- --five-world --threads 1 -
 | `--investor-pct 70` | 70% 的任期有个人出入金偏好，可追加本金或提取部分利润。传 0 关闭。分红归有资格的持有人。 |
 | `--hold-pct 35` | 达到退出条件且仍有持股时，35% 的任期可以先撤单等待价格回升。传 0 直接执行原退出流程。 |
 
-以上收入估值和分红金额分开设置。复验本次 500 日试验用上方命令加 `--learners 800`。只降低分红的中间版本加 `--income-days 0`，同一资金机制下的原金额组再加 `--dividend-divisor 1`。每次选择新输出目录。此前的委托回流实验仍可通过 `--five-world-v2` 运行，具体见[资金规则](dividend-capital.md#现金从哪来到哪去)。
+以上收入估值和分红金额分开设置。复验本页历史 500 日试验，把上方命令的 `--five-world` 换成 `--five-world-legacy` 并加 `--learners 800`。只降低分红的中间版本加 `--income-days 0`，同一资金机制下的原金额组再加 `--dividend-divisor 1`。每次选择新输出目录。此前的委托回流实验仍可通过 `--five-world-v2` 运行，具体见[资金规则](dividend-capital.md#现金从哪来到哪去)。
 
 完整日历按原有决策总预算排班，收班前最后一次决策可用于撤单。休市不重置订单簿，已有委托不会凭空消失。个人时钟、资格轮换和逐期结算继续。复市后的头五期内，交易者可以根据自己的估值变化和公开盘口重新报价。首笔价格来自真实的连续撮合。没有集合竞价或预先指定的跳幅。要让不同时段连续衔接可改用 `--sessions 1200:0:70`。固定时钟 `--activity fixed` 会关闭预设交易时段。
 

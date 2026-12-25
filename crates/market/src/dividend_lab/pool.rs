@@ -16,6 +16,10 @@ pub struct Pool {
     /// each original scheduling stratum. Never changes eligibility.
     #[serde(default = "balanced", skip_serializing_if = "is_balanced")]
     pub trend_share: u32,
+    /// The live five-stock preset retires the old forced-sale mandate.
+    /// Keep the original draw for eligibility and for historical replays.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retire_shield: bool,
 }
 
 fn balanced() -> u32 {
@@ -63,6 +67,23 @@ impl Pool {
                         style_slot: styles[j],
                         band,
                     });
+                }
+            }
+            if self.retire_shield {
+                // ids are already shuffled within this activity stratum. Use
+                // an independent draw so neither income rights nor the other
+                // timing groups consume a different random sequence.
+                let mut replacements = [0, 1, 2];
+                replacements.shuffle(&mut ChaCha8Rng::seed_from_u64(
+                    self.seed ^ 0x829c_f579_061c_acd1 ^ base as u64,
+                ));
+                let mut rank = 0;
+                for &id in &ids {
+                    let m = out[id].as_mut().unwrap();
+                    if !m.trading_only && m.style_slot == 3 {
+                        m.style_slot = replacements[rank % 3];
+                        rank += 1;
+                    }
                 }
             }
             if self.trend_share != 50 {

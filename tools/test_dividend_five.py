@@ -21,6 +21,69 @@ from dividend_five_publish import continuity, quarters
 
 
 class FiveStudy(unittest.TestCase):
+    def test_strategy_ledger_removes_funding_and_counts_successors_with_their_cohort(
+        self,
+    ):
+        from dividend_five_report import style_rows
+
+        desk = {
+            "id": 7,
+            "group": "flow",
+            "cash_change": 3_400,
+            "initial": 10_000,
+            "marked": 14_500,
+            "excess": 325,
+            "dividends": 240,
+            "passive_dividends": 200,
+            "combo_dividends": 15,
+            "stock_dividends": 225,
+            "fees": 30,
+            "statement": {"rebates": 5, "deposited": 3_000},
+            "outside": {"issue_gain": 10},
+            "bad_debt": 0,
+            "trades": 8,
+        }
+        log = {
+            "events": [
+                {"account": 7, "group": g, "kind": "exit"} for g in ("flow", "turtle")
+            ]
+        }
+        (row,) = style_rows({}, [desk], log)
+        self.assertEqual((row["exits"], row["ever_left"]), (2, 1))
+        self.assertEqual(row["gross_trading"], 3)
+        self.assertEqual((row["marked_gain"], row["cash_gain"]), (45, 34))
+
+    def test_post_trade_distinguishes_daily_desks_even_if_the_family_net_is_zero(self):
+        from dividend_cycle_check import CLASSIC_ROLES, ROLES
+        from dividend_five_report import post_trade
+
+        order = ROLES + CLASSIC_ROLES
+        signed = [0] * len(order)
+        signed[order.index("trend")] = -3
+        signed[order.index("turtle")] = 3
+        bars = [
+            [
+                {
+                    "volume": 3,
+                    "turnover_cents": price * 3,
+                    "net_roles": signed,
+                    "net_slots": [0] * 8,
+                }
+                for price in [101, 104]
+            ]
+        ]
+        moves = list(post_trade({}, bars, order))
+        self.assertEqual(
+            [(r["group"], r["weight"], r["move_cents"]) for r in moves],
+            [("trend", 3, -3), ("turtle", 3, 3)],
+        )
+        with self.assertRaisesRegex(ValueError, "strategy flow width"):
+            list(post_trade({}, bars, ROLES))
+        for bar in bars[0]:
+            del bar["net_roles"]
+            bar["net_slots"][6] = 3
+        self.assertEqual(next(post_trade({}, bars))["group"], "spread+maker")
+
     def test_inspection_splits_market_makers_and_checks_unwind_aggressors(self):
         tape = [
             {

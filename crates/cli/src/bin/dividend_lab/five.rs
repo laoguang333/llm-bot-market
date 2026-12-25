@@ -14,6 +14,7 @@ use std::{
 #[derive(Default)]
 pub struct Options {
     pub enabled: bool,
+    pub revised: bool,
     pub ticks: Option<u32>,
     pub rights: Option<market::dividend_lab::Rights>,
     pub growth: Option<String>,
@@ -101,6 +102,56 @@ impl Options {
             self.stock_pct.get_or_insert(35);
             self.hold_pct.get_or_insert(35);
             self.investor_pct.get_or_insert(70);
+        }
+    }
+
+    /// Only the evolving preset changes. Explicit zero always wins and
+    /// suppresses dependent defaults, in any CLI flag order.
+    pub fn live_strategies(
+        &mut self,
+        public: bool,
+        classic: Option<u32>,
+        trail: Option<u32>,
+        reset: Option<u32>,
+    ) {
+        let daily = self.revised && self.sessions.is_some() && public;
+        self.classic_pct = classic.unwrap_or(if daily { 60 } else { 0 });
+        self.classic_trail_pct = trail.unwrap_or(if daily && self.classic_pct > 0 {
+            100
+        } else {
+            0
+        });
+        self.turtle_reset_pct = reset.unwrap_or(if daily && self.classic_trail_pct > 0 {
+            100
+        } else {
+            0
+        });
+        if self.revised && !self.legacy {
+            self.maker_reserve = true;
+            if self.learn == LearnQuotes::Off {
+                self.learn = LearnQuotes::Both;
+            }
+        }
+    }
+
+    /// Timing strata draw independently. In a small population each can
+    /// contribute a single desk of the same subtype. Restore the missing
+    /// sibling without moving any desk between families or activity windows.
+    pub fn include_both_styles(&self, desks: &mut [Option<usize>]) {
+        if !self.revised {
+            return;
+        }
+        for family in 0..2 {
+            let mut selected = desks.iter_mut().flatten().filter(|k| **k / 2 == family);
+            let Some(first) = selected.next() else {
+                continue;
+            };
+            let Some(second) = selected.next() else {
+                continue;
+            };
+            if *first == *second && selected.all(|k| *k == *first) {
+                *second ^= 1;
+            }
         }
     }
 
@@ -375,6 +426,7 @@ impl Options {
 
     pub fn behavior(&self) -> Behavior {
         Behavior {
+            revised: self.revised,
             charts: None,
             classic_exits: bots::dividend_lab::styles::ClassicExits {
                 trail_pct: self.classic_trail_pct,
@@ -481,6 +533,9 @@ impl Options {
         if !summary["settings"]["five"]["capital"].is_null() {
             summary["population"]["succession"] = json!(self.succession.unwrap_or_default());
             summary["population"]["role_order"] = json!(self.role_names());
+            if summary["settings"]["pool"]["retire_shield"] == true {
+                summary["population"]["retired_roles"] = json!(["shield"]);
+            }
             if self.classic_pct > 0 {
                 summary["population"]["classic_pct"] = self.classic_pct.into();
                 summary["population"]["classic_trail_pct"] = self.classic_trail_pct.into();
@@ -531,6 +586,26 @@ impl Options {
 }
 
 pub fn print_world(summary: &Value) {
+    if summary["population"].get("classic_pct").is_some() {
+        let count = |name: &str| summary["groups"][name]["count"].as_u64().unwrap_or(0);
+        println!(
+            "经典策略开局人数  海龟 {}，双均线 {}，布林带 {}，配对调仓 {}",
+            count("turtle"),
+            count("sma"),
+            count("bollinger"),
+            count("pairs")
+        );
+        if let (Some(ticks), Some(period)) = (
+            summary["ticks"].as_u64(),
+            summary["settings"]["five"]["earnings_cycles"]["period"].as_u64(),
+        ) {
+            if ticks <= 20 * period {
+                println!("本局不足以完成日线策略预热，最早第 21 个交易日才可能成交。");
+            } else if ticks <= 55 * period && count("turtle") > 0 {
+                println!("长周期海龟需要 55 个完整交易日，最早第 56 日才可能成交。");
+            }
+        }
+    }
     println!(
         "股票    收盘(元)    最大回撤    期末分红中心(1/{} 分)    有资格持股户/全部持股户",
         summary["scale"]
@@ -595,6 +670,63 @@ pub fn print_world(summary: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_rosters_keep_slots_and_repair_only_missing_siblings() {
+        let old = Options::default();
+        let current = Options {
+            revised: true,
+            ..Default::default()
+        };
+        let mut desks = [Some(1), Some(1), None, Some(2), Some(2), Some(2)];
+        let initial = desks;
+        old.include_both_styles(&mut desks);
+        assert_eq!(desks, initial);
+        current.include_both_styles(&mut desks);
+        assert_eq!(desks, [Some(1), Some(0), None, Some(2), Some(3), Some(2)]);
+        let repaired = desks;
+        current.include_both_styles(&mut desks);
+        assert_eq!(desks, repaired);
+        let mut single = [None, Some(0), Some(3)];
+        current.include_both_styles(&mut single);
+        assert_eq!(single, [None, Some(0), Some(3)]);
+    }
+
+    #[test]
+    fn evolving_defaults_enable_all_four_styles_and_preserve_explicit_zeroes() {
+        let mut p = Options {
+            revised: true,
+            ..Default::default()
+        };
+        p.world(&mut None);
+        p.open_world(false);
+        p.live_strategies(true, None, None, None);
+        assert_eq!(
+            (p.classic_pct, p.classic_trail_pct, p.turtle_reset_pct),
+            (60, 100, 100)
+        );
+        assert!(p.behavior().revised && p.maker_reserve && p.learn == LearnQuotes::Both);
+        p.live_strategies(true, Some(50), Some(0), None);
+        assert_eq!(
+            (p.classic_pct, p.classic_trail_pct, p.turtle_reset_pct),
+            (50, 0, 0)
+        );
+        p.live_strategies(true, Some(0), None, None);
+        assert_eq!(
+            (p.classic_pct, p.classic_trail_pct, p.turtle_reset_pct),
+            (0, 0, 0)
+        );
+        p.live_strategies(false, None, None, None);
+        assert_eq!(p.classic_pct, 0);
+        let mut frozen = Options::default();
+        frozen.world(&mut None);
+        frozen.open_world(false);
+        frozen.live_strategies(true, None, None, None);
+        assert_eq!(frozen.classic_pct, 0);
+        assert!(
+            !frozen.behavior().revised && !frozen.maker_reserve && frozen.learn == LearnQuotes::Off
+        );
+    }
 
     #[test]
     fn open_defaults_keep_private_income_and_honor_explicit_zeroes() {
