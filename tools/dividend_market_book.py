@@ -203,6 +203,46 @@ def run(root, long_root, exe, jobs, key=KEY):
         list(pool.map(one, batch))
 
 
+def receipt_stats(stage, rows):
+    """Sellers may retry or switch roles. Count distinct accounts within each slice."""
+    return {
+        "stage": stage,
+        "attempts": len(rows),
+        "offered": sum(r["offered"] for r in rows),
+        "taken": sum(r["filled"] for r in rows),
+        "trail": sum(r["filled"] for r in rows if r["trailing"]),
+        "seller_count": len({r["account"] for r in rows if r["filled"]}),
+        "net_floor_cents": sum(r["floor_cents"] for r in rows),
+    }
+
+
+def follow_receipts(rows, moments):
+    """Do temporary suppressions leave pending sells after the filter has expired?"""
+    origin = {r["stage"]: r for r in moments}
+    start, end = origin["fall"]["start"], origin["fall"]["end"]
+    for piece in moments:
+        group = [r for r in rows if piece["start"] <= r["tick"] <= piece["end"]]
+        numbers = receipt_stats(piece["stage"], group)
+        require(
+            numbers["taken"] <= piece["active_sell"], "tagged sales exceed active sales"
+        )
+        yield {"group": "all", "active": piece["active_sell"], **numbers}
+        for label in sorted({r["strategy"] for r in group}):
+            yield {
+                "group": label,
+                **receipt_stats(
+                    piece["stage"], [r for r in group if r["strategy"] == label]
+                ),
+            }
+    for left in range(start, end + 1, 5):
+        yield {
+            "group": "all",
+            **receipt_stats(
+                f"fall_{left + 4}", [r for r in rows if left <= r["tick"] <= left + 4]
+            ),
+        }
+
+
 def mini_windows(book, labels, moments):
     """Decompose the audited stages into non-overlapping five-tick intervals."""
     points = book["points"]
@@ -251,6 +291,7 @@ def verify(root, long_root, out, key=KEY, *, only=None):
     info.update(wall_seconds={}, files={})
     records, points, phase, flows, held = [], [], [], [], []
     small = []
+    receipts = []
     for name, case in cases.items():
         if only is not None and name not in only:
             continue
@@ -323,16 +364,19 @@ def verify(root, long_root, out, key=KEY, *, only=None):
             flows.extend({**ident, **r} for r in desks)
             held.extend({**ident, **r} for r in inventory)
             by_tick = {}
+            observed = []
             with (folder / "profit-orders.jsonl").open("rb") as f:
                 for line in f:
                     order = json.loads(line)
                     if order["stock"] != s or not t - 89 <= order["tick"] <= t + 200:
                         continue
+                    observed.append(order)
                     row = by_tick.setdefault(order["tick"], [0, 0, set()])
                     row[0] += order["offered"]
                     row[1] += order["filled"]
                     if order["filled"]:
                         row[2].add(order["account"])
+            receipts.extend({**ident, **r} for r in follow_receipts(observed, moments))
             book = load(folder / "book.json")
             if name == "drop":
                 labels = [a["group"] for a in people(folder)]
@@ -366,6 +410,7 @@ def verify(root, long_root, out, key=KEY, *, only=None):
         ("flows", flows),
         ("holdings", held),
         ("depth", small),
+        ("receipts", receipts),
     ]:
         write_csv(out / (fname + ".csv"), rows)
     (out / "proof.json").write_text(

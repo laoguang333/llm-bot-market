@@ -21,6 +21,39 @@ from dividend_market_tapes import A, C, D, V, control_key, mark20
 
 
 class FiveBooks(unittest.TestCase):
+    def test_no_profit_filter_does_not_relabel_later_sales(self):
+        from dividend_market_book import follow_receipts
+
+        phases = [
+            {"stage": "fall", "start": 10, "end": 39, "active_sell": 7},
+            {"stage": "recovery", "start": 40, "end": 89, "active_sell": 12},
+        ]
+        rows = [
+            {
+                "tick": t,
+                "account": 27,
+                "strategy": "shield",
+                "filled": q,
+                "offered": 7,
+                "trailing": True,
+                "floor_cents": 5 * q,
+            }
+            for t, q in [(39, 0), (40, 4), (41, 6)]
+        ]
+        stats = [r for r in follow_receipts(rows, phases) if r["group"] == "all"]
+        self.assertEqual(
+            (stats[0]["attempts"], stats[0]["taken"], stats[0]["seller_count"]),
+            (1, 0, 0),
+        )
+        self.assertEqual(
+            (stats[1]["attempts"], stats[1]["taken"], stats[1]["seller_count"]),
+            (2, 10, 1),
+        )
+        self.assertEqual(stats[-1]["stage"], "fall_39")
+        phases[1]["active_sell"] = 8
+        with self.assertRaisesRegex(ValueError, "tagged sales"):
+            list(follow_receipts(rows, phases))
+
     def test_counterfactual_uses_same_price_base_and_respects_first_changed_order(self):
         from dividend_market_impact import branches
 
