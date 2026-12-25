@@ -379,6 +379,25 @@ class FiveBooks(unittest.TestCase):
             (s["mass"], s["mass_runs"], s["mass_loss5"], s["mass_loss10"]), (2, 1, 2, 1)
         )
         self.assertEqual(s["peak_tick"], 4)
+        self.assertEqual(
+            [
+                s["worst_mass_" + k]
+                for k in (
+                    "tick",
+                    "p0",
+                    "p1",
+                    "sellers",
+                    "tagged",
+                    "trailing",
+                    "active",
+                    "after200",
+                )
+            ],
+            [4, 1000, 900, 5, 120, 0, 600, None],
+        )
+        s = intervals(np.r_[prices, np.arange(100, 151)], raw, 1, lo=1, hi=9)
+        self.assertEqual((s["worst_mass_tick"], s["worst_mass_after200"]), (9, 138))
+        self.assertIsNone(intervals(prices, raw, 0)["worst_mass_tick"])
         raw["taken"][1, 1] -= 1
         s = intervals(prices, raw, 1)
         self.assertEqual((s["mass"], s["mass_loss10"]), (1, 0))

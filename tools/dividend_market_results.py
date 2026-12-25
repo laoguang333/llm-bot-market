@@ -53,6 +53,7 @@ def intervals(close, raw, s, lo=0, hi=None):
     peak = int(quantity.argmax())
     burst = int(np.where(qualified, ratio, -1).argmax()) if qualified.any() else None
     worst = int(val.argmin())
+    selloff = int(np.where(mass, val, np.inf).argmin()) if mass.any() else None
 
     def tick(i):
         return (lo + i) * 5 + 4
@@ -74,10 +75,19 @@ def intervals(close, raw, s, lo=0, hi=None):
         "mass_loss10": int((mass & drop10).sum()),
         "mass_loss5_runs": runs(mass & drop5),
         "mass_loss10_runs": runs(mass & drop10),
-        "worst_mass_ret": float(val[mass].min()) if mass.any() else None,
-        "worst_mass_tick": tick(int(np.where(mass, val, np.inf).argmin()))
-        if mass.any()
+        "worst_mass_ret": float(val[selloff]) if selloff is not None else None,
+        "worst_mass_tick": tick(selloff) if selloff is not None else None,
+        "worst_mass_p0": int(cl[selloff]) if selloff is not None else None,
+        "worst_mass_p1": int(cl[selloff + 6]) if selloff is not None else None,
+        "worst_mass_after200": int(close[lo + selloff + 46])
+        if selloff is not None and lo + selloff + 46 < len(close)
         else None,
+        "worst_mass_sellers": int(people[selloff]) if selloff is not None else None,
+        "worst_mass_tagged": int(quantity[selloff]) if selloff is not None else None,
+        "worst_mass_trailing": int(qty["trailing"][selloff])
+        if selloff is not None
+        else None,
+        "worst_mass_active": int(active[selloff]) if selloff is not None else None,
         "min30": float(val[worst]),
         "min30_tick": tick(worst),
         "min30_tagged": int(quantity[worst]),
