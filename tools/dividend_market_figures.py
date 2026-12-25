@@ -1,0 +1,549 @@
+"""Five-book research charts. Render directly from audited values, preserving OHLC extrema."""
+
+from __future__ import annotations
+
+import argparse
+from itertools import pairwise
+from pathlib import Path
+
+import matplotlib as mpl
+import numpy as np
+
+mpl.use("Agg")
+import matplotlib.pyplot as plt
+from dividend_cycle_figures import (
+    BLUE,
+    FADE,
+    GOLD,
+    INK,
+    LINE,
+    TEAL,
+    VIOLET,
+    finish,
+    setup,
+    short_num,
+)
+from dividend_market_dynamics import landmarks
+from dividend_market_panels import DOWN, UP, Tape, candles, price_grid
+from dividend_market_results import intervals, transitions
+from dividend_market_study import study
+from dividend_market_tapes import NAMES, VIEW, A, C, D, H, L, O, V, require, take
+from matplotlib.ticker import FuncFormatter, MaxNLocator
+
+POLICIES = {
+    "waves": "资格轮换，分段增长",
+    "rolling": "按股轮换资格",
+    "fixed": "名单固定",
+    "trailing": "轮换资格与持仓跟踪止盈",
+    "baseline": "原规则",
+    "closed": "全额提取并返费",
+}
+
+
+def tape(a, s):
+    return Tape(
+        5 * np.arange(a.shape[-1]) + 4,
+        *(a[s, k] for k in (O, H, L, C, V, A)),
+        a[s, D] / 100000,
+    )
+
+
+def title(fig, head, sub):
+    fig.text(0.04, 0.94, head, fontsize=20.5, weight="bold", color=INK)
+    fig.text(0.04, 0.899, sub, fontsize=11, color=FADE)
+
+
+def percent(x):
+    return f"{x:+.2%}"
+
+
+def tone(ret):
+    return UP if ret > 0 else DOWN if ret < 0 else INK
+
+
+def compare_sellers(cache, key, dest):
+    m, a = take(cache, key)
+    _, r = study(cache, key)
+    info = intervals(a[4, C], r, 4)
+    v = tape(a, 4)
+    setup()
+    fig, axes = plt.subplots(
+        3, 2, figsize=(14.2, 9.55), gridspec_kw={"height_ratios": [1.5, 0.77, 1.24]}
+    )
+    fig.subplots_adjust(
+        left=0.069, right=0.971, top=0.784, bottom=0.113, wspace=0.155, hspace=0.38
+    )
+    title(
+        fig,
+        "最急下跌与最多止盈，放回同一局五股成交里看",
+        f"开局 {m['seed']}　·　{POLICIES[m['policy']]}　·　{m['ticks']:,} 期　·　金色区间标出两次收盘之间的 30 期　·　每根 K 线 5 期",
+    )
+    for col, (label, start) in enumerate(
+        [("S5 跌得最快", info["min30_tick"]), ("S5 止盈股数最多", info["peak_tick"])]
+    ):
+        ax, bx, cx = axes[:, col]
+        xx = ax.get_position().x0
+        t = start // 5
+        sl = slice(t + 1, t + 7)
+        total = int(r["active"][4, sl].sum())
+        tagged = int(r["taken"][4, sl].sum())
+        people = int(r["sellers_30"][4, t + 6])
+        lo = min(max(0, start - 104), m["ticks"] - 340)
+        hi = lo + 340
+        candles(ax, v, lo, hi, 5)
+        p, q = v.close[t] / 100, v.close[t + 6] / 100
+        fig.text(xx, 0.843, label, fontsize=13.7, color=INK, weight="bold")
+        fig.text(
+            xx + 0.182,
+            0.843,
+            f"{start:,} — {start + 30:,} 期",
+            fontsize=11.3,
+            color=FADE,
+        )
+        fig.text(
+            xx,
+            0.809,
+            f"{p:.2f} → {q:.2f} 元     {percent(q / p - 1)}",
+            fontsize=11.4,
+            color=tone(q - p),
+            weight="bold",
+        )
+        after = v.close[t + 46] / 100 if t + 46 < len(v.close) else None
+        if after is not None:
+            fig.text(
+                xx + 0.225,
+                0.809,
+                f"再过 200 期收 {after:.2f} 元",
+                fontsize=10,
+                color=FADE,
+            )
+        section = slice(lo // 5, hi // 5)
+        x = v.end[section] - 2
+        bx.bar(x, r["active"][4, section], width=4.55, color="#c0d5dc", zorder=2)
+        bx.bar(x, r["taken"][4, section], width=4.55, color=GOLD, zorder=3)
+        for row in [ax, bx]:
+            row.set_xlim(lo - 1, hi - 1)
+            row.set_xticks(np.arange(lo + 19, hi, 75))
+            row.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{int(x):,}"))
+            row.yaxis.set_major_locator(MaxNLocator(4))
+            row.tick_params(labelsize=9)
+            row.grid(axis="y", alpha=0.85)
+            row.axvspan(start, start + 30, color="#f7dfaa", alpha=0.63, zorder=-4)
+        ax.tick_params(labelbottom=False)
+        bx.set_ylim(bottom=0)
+        bx.set_title(
+            f"主动卖出 {total:,} 股　·　止盈 {tagged:,} 股　·　{people} 户　·　占 {tagged / total:.2%}"
+            if total
+            else "无主动卖出",
+            fontsize=10.2,
+            color=INK,
+            loc="left",
+            pad=8,
+        )
+        cx.set_axis_off()
+        cx.set(xlim=(0, 1), ylim=(0, 1))
+        columns = [0.014, 0.188, 0.442, 0.622, 0.805, 0.978]
+        for k, (x, name) in enumerate(
+            zip(
+                columns,
+                ["股票", "两端收盘 / 元", "涨跌", "成交股数", "止盈股数", "占主卖"],
+            )
+        ):
+            cx.text(
+                x,
+                0.938,
+                name,
+                color=FADE,
+                ha="left" if k == 0 else "center" if k == 1 else "right",
+                va="center",
+                fontsize=9.5,
+            )
+        cx.axhline(0.855, lw=0.9, color=LINE)
+        for s, stock in enumerate(NAMES):
+            p0, p1 = a[s, C, t] / 100, a[s, C, t + 6] / 100
+            y = 0.763 - s * 0.161
+            ret = p1 / p0 - 1
+            tp = r["taken"][s, sl].sum()
+            qty = r["active"][s, sl].sum()
+            volume = a[s, V, sl].sum()
+            if s == 4:
+                cx.axhspan(y - 0.074, y + 0.077, color="#e8f5f1", zorder=0)
+            vals = [
+                stock,
+                f"{p0:.2f} → {p1:.2f}",
+                percent(ret),
+                f"{volume:,}",
+                f"{tp:,}",
+                f"{tp / qty:.2%}" if qty else "—",
+            ]
+            for k, (x, value) in enumerate(zip(columns, vals)):
+                cx.text(
+                    x,
+                    y,
+                    value,
+                    ha="left" if k == 0 else "center" if k == 1 else "right",
+                    va="center",
+                    fontsize=10,
+                    color=tone(ret) if k == 2 else INK,
+                    weight="bold" if k == 0 or s == 4 else "normal",
+                )
+            cx.axhline(y - 0.078, color=LINE, lw=0.55)
+    fig.text(
+        0.04,
+        0.056,
+        "灰蓝柱表示 S5 主动卖出的全部股数，深金柱只表示其中由明确止盈指令成交的股数。两图纵轴独立。下表对齐每只股票的同一时段。",
+        color=FADE,
+        fontsize=9.9,
+    )
+    fig.text(
+        0.04,
+        0.028,
+        "止盈须核对专用委托、实际成交和成本。获利卖出还可能出于换股、风控或报价成交，不能都算作止盈。",
+        color=FADE,
+        fontsize=9.9,
+    )
+    finish(fig, dest)
+
+
+def five(cache, key, dest):
+    m, a = take(cache, key)
+    require(m["multiple"] == 10, "tenfold plot only")
+    c = a[4, C]
+    t = int(np.argmin(c[6:] / c[:-6])) * 5 + 4
+    price_grid(
+        [tape(a, s) for s in range(5)], m["seed"], t, dest, policy=POLICIES[m["policy"]]
+    )
+
+
+def wave_panel(cache, dest, seed=601501):
+    """The long growth component and five actual price paths at the same calendar."""
+    wm, w = take(cache, f"waves-10x-{seed}")
+    lm, linear = take(cache, f"rolling-10x-{seed}")
+    require(wm["ticks"] == lm["ticks"] == 600000, "missing paired calendar")
+    knot = landmarks(wm, w)
+    base = landmarks(lm, linear)
+    setup()
+    fig = plt.figure(figsize=(15.7, 10.5))
+    grid = fig.add_gridspec(
+        6,
+        2,
+        left=0.088,
+        right=0.977,
+        top=0.822,
+        bottom=0.095,
+        wspace=0.105,
+        hspace=0.435,
+        width_ratios=(1.05, 1),
+    )
+    title(
+        fig,
+        "分红两次回落，五只股票在同一个市场怎样走",
+        f"开局 {seed}　·　60 万期　·　按股轮换资格　·　两局仅更换 S5 长期分红的路径　·　淡绿色标出两段回落",
+    )
+    pal = [BLUE, BLUE, VIOLET, VIOLET, TEAL]
+
+    def shade(ax):
+        for x in (180000, 360000):
+            ax.axvspan(x, x + 60000, color="#d4eee6", zorder=-5)
+        ax.set_xlim(0, 600000)
+        ax.set_xticks(np.arange(0, 600001, 60000))
+        ax.xaxis.set_major_formatter(FuncFormatter(short_num))
+        ax.grid(axis="y")
+        ax.tick_params(labelsize=8.5)
+        ax.yaxis.set_major_locator(MaxNLocator(3))
+
+    for side in range(2):
+        x = grid[0, side].get_position(fig).x0
+        fig.text(
+            x,
+            0.85,
+            ["分段增长局 · 分红与五股 K 线", "8 段涨跌幅 · 两种增长路径的对照"][side],
+            fontsize=12.5,
+            weight="bold",
+        )
+    top = fig.add_subplot(grid[0, 0])
+    shade(top)
+    times = np.arange(4, 600000, 5)
+    top.plot(times, w[4, D] / 100000, color=TEAL, alpha=0.75, lw=0.55)
+    for marks, col, ls in [(knot, INK, "-"), (base, GOLD, "--")]:
+        top.plot(
+            [0, *marks["times"], 600000],
+            [25, *marks["knots"], 250],
+            color=col,
+            ls=ls,
+            lw=1.6,
+        )
+    top.set_ylim(-25, 306)
+    top.set_yticks([0, 125, 250])
+    top.tick_params(labelbottom=False)
+    fig.text(
+        0.024,
+        top.get_position().y0 + 0.042,
+        "S5",
+        color=TEAL,
+        weight="bold",
+        fontsize=14,
+    )
+    fig.text(0.024, top.get_position().y0 + 0.017, "分红中心", color=FADE, fontsize=9)
+    note = fig.add_subplot(grid[0, 1])
+    note.set_axis_off()
+    note.set(xlim=(0, 8), ylim=(0, 1))
+    note.text(
+        0, 0.89, "上行为分段增长，下行为匀速增长。红涨绿跌。", fontsize=10.8, color=INK
+    )
+    note.text(
+        0,
+        0.61,
+        "列标题为时间和 S5 分段增长局的长期中心。两组均叠加相同的短波动。",
+        fontsize=9.6,
+        color=FADE,
+    )
+    for j in range(8):
+        a, b = knot["knots"][j : j + 2]
+        note.text(
+            j + 0.5,
+            0.28,
+            f"{(j + 1) * 6}–{(j + 2) * 6}万",
+            ha="center",
+            fontsize=9.3,
+            weight="bold",
+        )
+        note.text(
+            j + 0.5,
+            0.033,
+            f"{a:g}→{b:g}",
+            ha="center",
+            fontsize=8.4,
+            color=TEAL if b < a else FADE,
+        )
+    for s, name in enumerate(NAMES):
+        ax = fig.add_subplot(grid[s + 1, 0])
+        shade(ax)
+        candles(ax, tape(w, s), 0, 600000, 1500)
+        ax.tick_params(labelbottom=s == 4)
+        ax.yaxis.set_major_locator(MaxNLocator(3))
+        fig.text(
+            0.024,
+            ax.get_position().y0 + 0.042,
+            name,
+            color=pal[s],
+            weight="bold",
+            fontsize=14,
+        )
+        fig.text(
+            0.024, ax.get_position().y0 + 0.017, "价格 · 元", color=FADE, fontsize=9
+        )
+        tab = fig.add_subplot(grid[s + 1, 1])
+        tab.set_axis_off()
+        tab.set(xlim=(0, 8), ylim=(0, 2))
+        for r, mark in enumerate([knot, base]):
+            vals = np.array(mark["vwap"])[:, s]
+            for j, ret in enumerate(vals[1:] / vals[:-1] - 1):
+                y = 1 - r
+                tab.add_patch(
+                    mpl.patches.Rectangle(
+                        (j + 0.014, y + 0.035),
+                        0.972,
+                        0.93,
+                        color=tone(ret),
+                        lw=0,
+                        alpha=0.045 + min(abs(ret) * 0.42, 0.255),
+                    )
+                )
+                tab.text(
+                    j + 0.5,
+                    y + 0.5,
+                    f"{ret:+.1%}",
+                    ha="center",
+                    va="center",
+                    fontsize=10.5,
+                    weight="bold" if r == 0 else "normal",
+                    color=tone(ret),
+                )
+        for j in [2, 5]:
+            tab.add_patch(
+                mpl.patches.Rectangle(
+                    (j + 0.006, 0.015),
+                    0.988,
+                    1.97,
+                    fc="none",
+                    ec=TEAL,
+                    lw=1,
+                    alpha=0.77,
+                )
+            )
+    fig.text(
+        0.04,
+        0.046,
+        "左上细绿线为实际分红中心，深色实线与金色虚线为两种长期水平。每股单独标价，每根 K 线 1,500 期。分红单位为千分之一分。",
+        fontsize=9.9,
+        color=FADE,
+    )
+    fig.text(
+        0.04,
+        0.02,
+        "右表比较各段两端节点之前 1,000 期的实际成交均价，绿色边框圈出分段增长局的两次长期回落。交易者看不到未来分红路径。",
+        fontsize=9.9,
+        color=FADE,
+    )
+    finish(fig, dest)
+
+
+def personal_panel(cache, dest, seed=601501):
+    """One account's actual calendar plus market-wide response at matched times."""
+    key = f"rolling-10x-{seed}"
+    m, _ = take(cache, key)
+    _, r = study(cache, key, windows=True)
+    _, fix = study(cache, f"fixed-10x-{seed}", windows=True)
+    desks = r["desks"]
+    who = int(np.flatnonzero((desks[:, 0] >= 0) & (desks[:, 0] & 16 != 0))[0])
+    times = r["windows"]
+    require(np.array_equal(times[:, :4], fix["windows"][:, :4]), "unmatched events")
+    own = times[times[:, 2] == who]
+    actions = []
+    for v in [times, fix["windows"]]:
+        rows = {
+            (x["stock"], x["side"]): x
+            for x in transitions(m, v)
+            if x["horizon"] == "t200"
+        }
+        actions.append(rows)
+    setup()
+    fig = plt.figure(figsize=(14, 8.6))
+    title(
+        fig,
+        "同一个账户，五只股票的分红资格各有起止",
+        f"开局 {seed}　·　S5 十倍　·　上图为开局时有 S5 资格的首个候选账户（编号 {who}）　·　下图统计所有合格交接",
+    )
+    ax = fig.add_axes((0.08, 0.55, 0.72, 0.265))
+    ax.set(xlim=(0, m["ticks"]), ylim=(0, 5))
+    ax.set_xticks(np.arange(0, 600001, 60000))
+    ax.xaxis.set_major_formatter(FuncFormatter(short_num))
+    ax.set_yticks(np.arange(5) + 0.5, NAMES[::-1], fontsize=11, weight="bold")
+    ax.grid(axis="x", color="white", lw=0.8)
+    ax.set_axisbelow(False)
+    fig.text(
+        0.08,
+        0.842,
+        "绿色有资格，灰色无资格。时间带表示可以参与收付的时期，实际领钱还要持有该股。",
+        fontsize=10.8,
+        color=INK,
+    )
+    fig.text(0.816, 0.845, "切换次数", color=FADE, fontsize=9.8)
+    fig.text(0.895, 0.845, "可收付时间", color=FADE, fontsize=9.8)
+    for s in range(5):
+        selected = own[own[:, 1] == s]
+        edges = np.r_[0, selected[:, 0], m["ticks"]]
+        active = bool(desks[who, 0] & (1 << s))
+        y = 4 - s
+        ax.broken_barh([(0, m["ticks"])], (y + 0.13, 0.74), facecolors="#e5ebeb")
+        parts = []
+        for u, v in pairwise(edges):
+            if active:
+                parts.append((int(u), int(v - u)))
+            active = not active
+        require(
+            sum(d - int(t == 0) for t, d in parts) == desks[who, s + 1],
+            "personal exposure",
+        )
+        ax.broken_barh(parts, (y + 0.13, 0.74), facecolors=TEAL)
+        yy = 0.55 + 0.265 * (y + 0.5) / 5
+        fig.text(
+            0.835,
+            yy,
+            str(len(selected)),
+            va="center",
+            ha="center",
+            fontsize=11.2,
+            weight="bold",
+        )
+        fig.text(
+            0.923,
+            yy,
+            f"{desks[who, s + 1] / (m['ticks'] - 1):.1%}",
+            va="center",
+            ha="center",
+            fontsize=11.2,
+        )
+    fig.text(
+        0.04,
+        0.44,
+        "资格交接后 200 期 · 单次事件平均净买入股数",
+        weight="bold",
+        fontsize=14,
+    )
+    bounds = max(1, max(abs(x["net"]) for a in actions for x in a.values()))
+    for i, side in enumerate(["loss", "grant"]):
+        ax = fig.add_axes((0.08 + i * 0.485, 0.122, 0.386, 0.236))
+        xx = np.arange(5)
+        for group, items in enumerate(actions):
+            q = [items[(s, side)]["net"] for s in NAMES]
+            pos = xx + (0.18 if group else -0.18)
+            col = "#98a6ae" if group else VIOLET if i == 0 else BLUE
+            ax.bar(pos, q, width=0.325, color=col, zorder=3)
+            for x, val in zip(pos, q, strict=True):
+                ax.text(
+                    x,
+                    val + np.sign(val or 1) * bounds * 0.07,
+                    f"{val:+.1f}",
+                    va="center",
+                    ha="center",
+                    color=INK if not group else FADE,
+                    fontsize=9.1,
+                )
+        ax.set_xticks(xx, NAMES)
+        values = [float(a[s, side]["net"]) for a in actions for s in NAMES]
+        ax.set_ylim(
+            min(0, min(values)) - 0.20 * bounds, max(0, max(values)) + 0.20 * bounds
+        )
+        ax.axhline(0, color=INK, lw=0.65)
+        ax.grid(axis="y")
+        ax.set_title(
+            ["失去资格的账户", "新获资格的账户"][i], fontsize=11, loc="left", pad=10
+        )
+    fig.text(
+        0.04,
+        0.05,
+        "彩色柱为实际轮换，灰色柱为固定名单局的相同账户、股票和时点。正数为净买，负数为净卖。排除窗口不完整或同一股再次换权的事件。",
+        color=FADE,
+        fontsize=9.7,
+    )
+    fig.text(
+        0.04,
+        0.021,
+        "两局都按自己的订单簿实际成交。比较包含价格、资金和其他参与者的反应。单户样例按账户编号选择，与交易结果无关。",
+        color=FADE,
+        fontsize=9.7,
+    )
+    finish(fig, dest)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--cache", type=Path, required=True)
+    p.add_argument("--out", type=Path, default=VIEW / "market")
+    p.add_argument("--only", nargs="+")
+    args = p.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    keys = args.only or [
+        "baseline-10x-601001",
+        "baseline-10x-601501",
+        "rolling-10x-601501",
+        "trailing-10x-601501",
+        "waves-10x-601501",
+    ]
+    if not args.only:
+        wave_panel(args.cache, args.out / "waves-601501.png")
+        personal_panel(args.cache, args.out / "personal-601501.png")
+    for key in keys:
+        m, _ = take(args.cache, key)
+        suffix = (m["policy"] + "-" if m["policy"] != "baseline" else "") + str(
+            m["seed"]
+        )
+        five(args.cache, key, args.out / f"five-{suffix}.png")
+        compare_sellers(args.cache, key, args.out / f"sales-{suffix}.png")
+        print(key, flush=True)
+
+
+if __name__ == "__main__":
+    main()

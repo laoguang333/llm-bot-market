@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import unittest
+
+import numpy as np
+from dividend_market_dynamics import window_stats
+from dividend_market_export import decode, encode, series
+from dividend_market_results import intervals, runs, transitions, verify_waves
+from dividend_market_study import distinct_sellers, roll
+from dividend_market_tapes import C, D, control_key
+
+
+class FiveBooks(unittest.TestCase):
+    def test_lossless_local_price_ranges_and_negative_centers(self):
+        rng = np.random.default_rng(901)
+        close = rng.integers(210, 90000, size=(5, 720))
+        opening = rng.integers(110, 18000, size=close.shape)
+        fields = {
+            "close": close,
+            "open": opening,
+            "high": np.maximum(close, opening) + 2,
+            "low": np.minimum(close, opening) - 1,
+            "center": rng.integers(-300000, 25000001, size=close.shape),
+            "volume": rng.integers(0, 500000, size=close.shape),
+            "netTrend": rng.integers(-22, 22, size=close.shape),
+            "rights_held": rng.integers(0, 402001, size=close.shape),
+            "net_floor_cents": rng.integers(0, 2**35, size=close.shape),
+        }
+        restored = decode(*encode(fields), 720)
+        for field, v in fields.items():
+            np.testing.assert_array_equal(v, restored[field])
+        self.assertEqual(series(close, 30, "last")[2, 0], close[2, 5])
+        self.assertEqual(series(close, 30, "first")[3, 1], close[3, 6])
+        self.assertEqual(
+            series(fields["low"], 30, "low")[1, 1], min(fields["low"][1, 6:12])
+        )
+        self.assertEqual(
+            series(fields["high"], 30, "high")[2, 0], max(fields["high"][2, :6])
+        )
+        self.assertEqual(
+            series(fields["volume"], 30, "sum")[0, 0], sum(fields["volume"][0, :6])
+        )
+
+    def test_resting_maker_receipts_and_close_boundary_count_unique_accounts(self):
+        bins = {
+            (0, 1): [0, 3, 3, 4, 12, 12, 9, 8],
+            (0, 2): [2, 8, 10, 12],
+            (1, 2): [10, 8, 4, 6, 7, 12],
+        }
+        actual = distinct_sellers(bins, 13)
+        single = distinct_sellers(bins, 13, 1)
+        for i in range(13):
+            for s in range(5):
+                direct = sum(
+                    stock == s and any(i - 6 < j <= i for j in v)
+                    for (stock, _), v in bins.items()
+                )
+                self.assertEqual(actual[s, i], direct)
+                self.assertEqual(
+                    single[s, i],
+                    sum(stock == s and i in v for (stock, _), v in bins.items()),
+                )
+        self.assertEqual(roll(np.arange(10))[1], sum(range(1, 7)))
+
+    def test_one_fifth_of_aggressive_sales_and_five_distinct_sellers(self):
+        prices = np.array([1000, 1000, 1000, 1000, 1000, 1000, 900, 950, 999])
+        n = len(prices)
+        raw = {
+            k: np.zeros((5, n), dtype=np.int64)
+            for k in [
+                "active",
+                "taken",
+                "active_gain",
+                "sold",
+                "trailing",
+                "sellers_30",
+            ]
+        }
+        raw["sellers_30"][1, 6:] = [5, 5, 4]
+        raw["active"][1] = 100
+        raw["taken"][1] = 20
+        s = intervals(prices, raw, 1)
+        self.assertEqual(
+            (s["mass"], s["mass_runs"], s["mass_loss5"], s["mass_loss10"]), (2, 1, 2, 1)
+        )
+        self.assertEqual(s["peak_tick"], 4)
+        raw["taken"][1, 1] -= 1
+        s = intervals(prices, raw, 1)
+        self.assertEqual((s["mass"], s["mass_loss10"]), (1, 0))
+        self.assertEqual(
+            runs(np.array([True, True, False, True, False, True, True])), 3
+        )
+
+    def test_segmented_lift_matches_an_equal_duration_center_with_the_same_background(
+        self,
+    ):
+        self.assertEqual(control_key("waves-10x-601501"), "rolling-1x-601501")
+        m = {"calendar": 600000, "earners": 2000, "rights": {"pct": 60}, "multiple": 10}
+        base = np.zeros((5, D + 1, 120000), dtype=np.int64)
+        waves = base.copy()
+        x = 5 * np.arange(120000) + 4
+        knots = np.array([0, 6, 6, 2, 9, 16, 12, 12, 18])
+        # Each integer offset is pooled over 1200 eligible desks.
+        delta = 270000 * np.clip(x - 60000, 0, 480000) // 480000
+        alt = np.interp(x, np.arange(1, 10) * 60000, knots * 15000)
+        warmup = np.arange(120000) % 3167
+        base[4, D] = warmup + np.rint(delta * 1e5 / 1200)
+        waves[4, D] = warmup + np.rint(np.floor(alt + 1e-8) * 1e5 / 1200)
+        verify_waves(m, base, waves)
+        waves[4, D, 87001] += 100
+        with self.assertRaisesRegex(ValueError, "unexpected S5 dividend lift"):
+            verify_waves(m, base, waves)
+
+    def test_next_bar_is_measured_after_the_profit_burst(self):
+        # Price rises 1% as the sales print, then falls 6% in the next bar.
+        a = np.zeros((5, D + 1, 12), dtype=np.int64)
+        a[:, C, :] = 10000
+        a[4, C, 2] = 10100
+        a[4, C, 3] = 9494
+        raw = {
+            name: np.zeros((5, 12), dtype=np.int64)
+            for name in ("taken", "active", "sellers_5")
+        }
+        raw["taken"][4, 2] = 25
+        raw["active"][4, :] = 125
+        raw["sellers_5"][4, 2] = 5
+        (row,) = [
+            item
+            for item in window_stats(a, raw, 1)
+            if item["stock"] == "S5" and item["min_share_pct"] == 20
+        ]
+        self.assertEqual((row["selected"], row["down5"], row["next5_fall5"]), (1, 0, 1))
+        self.assertEqual(row["peak_start"], 9)
+        self.assertAlmostEqual(row["peak_follow5"], -0.06)
+
+    def test_rolling_and_fixed_keep_identical_event_boundaries(self):
+        rows = np.zeros((6, 21), dtype=np.int32)
+        rows[:, 0] = [199, 200, 1000, 1001, 300, 900]
+        rows[:, 2] = [0, 1, 2, 3, 4, 4]
+        rows[:, 4] = 100
+        rows[:, 5:] = [1, 2, 1, 1, 3, 2, 1, 0, 5, 7, 2, 1, 7, 9, 6, 2]
+        records = list(transitions({"ticks": 2000}, rows))
+        # Account 4 changes again inside its first 1000 ticks. Its later
+        # switch has no other switch within the measured [-200,+1000) window.
+        self.assertEqual([r["events"] for r in records], [3] * 4)
+        self.assertEqual([r["net"] for r in records], [-1.0, 1.0, -1.0, -3.0])
+        self.assertEqual([r["active_sales"] for r in records], [1.0, 1.0, 3.0, 9.0])
+
+
+if __name__ == "__main__":
+    unittest.main()

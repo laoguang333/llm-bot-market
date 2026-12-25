@@ -1,0 +1,90 @@
+# 五股市场的复现与核对
+
+[实验方案](dividend-market-plan.md) · [五股回放](dividend-lab/market.html) · [原有 116 局](dividend-cycle-reproduce.md) · [场景文件](../scenarios/dividend-five.toml)
+
+## 先跑一个普通市场
+
+在仓库根目录用 PowerShell。Rust 使用 release 构建，Python 分析用 NumPy，出图另用 Matplotlib 和中文字体。每次 `--out` 选择新目录。每个市场的 `--threads 1` 便于逐笔复核，仍保留各账户的个人时钟、原有决策间隔、限价单优先级和休息时的挂单。Windows 下所有同时运行的作业合计不超过可用逻辑核的一半。
+
+```powershell
+$env:CARGO_BUILD_JOBS = "1"
+$env:RUST_TEST_THREADS = "1"
+$env:OPENBLAS_NUM_THREADS = "1"
+$env:OMP_NUM_THREADS = "1"
+$root = "runs/dividend-lab/recheck-$(Get-Date -Format yyyyMMdd-HHmmss)"
+cargo build --release --locked --offline -p cli --bin dividend-lab -j 1
+target/release/dividend-lab.exe --five --threads 1 --ticks 600000 --learners 4000 --seed 601501 --growth S5=10 --rights 60:12000 --cycle --out "$root/ordinary"
+```
+
+| 选项 | 实际含义 |
+|---|---|
+| `--five` | 启动五只股票。每只股票有独立订单簿，五股占用同一账户的现金。 |
+| `--rights 60:12000` | 每只股票从私人候选池中抽取 60%，例中为每股 1,200 户。按股交接，每段资格平均约 12,000 个人 tick。 |
+| `--rights 60:0` | 固定完全相同的初始名单。省略整个选项才恢复全体候选户同时有五股资格的历史规则。 |
+| `--growth S5=10` | S5 有资格户的当期每股平均分红中心最终为开局的十倍。`S5=1` 关闭长期增量，保留同一短波动。 |
+| `--growth-waves` | 改变上述长期增量的时间分布，增加两段横盘和两段回落。另四只股票的中心、私有噪声和资格日历沿用原开局。 |
+| `--trail-pct 40` | 未使用被套成本规则的私人候选交易者各自有 40% 的机会采用持仓跟踪止盈。0 或不传时关闭。原趋势增仓止盈另由 `--take-profit-bps` 控制。 |
+| `--cycle` | 输出逐户收付、分股净额及角色交易流。单独开启不注入新资金、不提取分红、不返还手续费。 |
+| `--entry-cash 3000 --succession merit` | 如需带资补位并按近期表现抽取策略，再加这两个选项。金额为元。此次分红路径主对照保持补位规则不变。 |
+
+资格依附账户而非操作者。纯交易户、技术席和全知席均不领分红。没有资格的股票仍可自由买卖。私人户能获知自己的资格和当期样本。真实中心、未来变动时间、他人账本、事后图表均不送入策略。组合收付还要求两腿当期都有资格。资格变化不撤旧单、不强平、不追补过去的分红，保留历期有符号的未满一分余数。策略在自己的决策时点更新估值。
+
+## 单独构建成交诊断
+
+```powershell
+cargo build --release --locked --offline -p cli --bin dividend-lab --features dividend-profit-audit --target-dir target/profit-study -j 1
+$exe = "target/profit-study/release/dividend-lab.exe"
+python -B tools/dividend_market_check.py --exe $exe --keep "$root/check" --parallel-check 2
+```
+
+`--profit-study` 只在上述专项构建中可用。它按委托编号核实止盈指令的真实成交、卖费和成本。另传 `--rights-window 12000` 时，按成交时间统计资格变动前后买卖。对于固定组，生成相同的**对照时点**，市场不会照这个清单换权。两项均不产生额外策略观察。逐户逐期的 `--audit` 另行开启。账务与报价诊断都不要求正常局保留完整逐笔流水。
+
+短测用 400 个普通户、6,500 期和更快的换权，核对相同开局的正常、诊断和完整审计路径、关掉跟踪止盈、冻结名单、原规则、分段增长与跟踪止盈。还要检验局部撤掉止盈委托时，干预前的五股 K 线与盘口未变。可选的多线程复验只要求现金与股份、活动、收付和资格合规，不要求撮合顺序等同单线程。
+
+## 只跑新实验
+
+下面的循环不依赖旧局文件。`rights` 是主开局四局，`trailing` 是跟踪止盈两局，`waves` 是主开局分段十倍一局。`replication`、`confirmation` 分别对照 603001、603002，`waves-check` 在这两个开局复查分段十倍。若只需要主开局，可只列前三个批次。
+
+```powershell
+$old = "runs/dividend-lab/long-cycle"
+foreach ($name in @("rights","trailing","waves","replication","confirmation","waves-check")) {
+    python -B tools/dividend_market_run.py --batch $name --exe $exe --out $root --jobs 1
+    if ($LASTEXITCODE -ne 0) { throw "run failed" }
+    python -B tools/dividend_market_study.py --root $root --original $old --batch $name
+    if ($LASTEXITCODE -ne 0) { throw "study failed" }
+}
+python -B tools/dividend_market_results.py --root $root --partial --out "$root/tables"
+python -B tools/dividend_market_export.py --cache "$root/tapes" --out "$root/web" --portable "$root/alone.html"
+node --v8-pool-size=1 tools/test_dividend_market.js "$root/web"
+```
+
+若只有一个主开局，也能直接打开 `alone.html`。它嵌入 601501 的全部已导出对照、账户时间带和本地 ECharts。多文件版打开 `web/market.html`，每次只加载选中局和所选对照。磁盘中的原始输出、分析缓存和打包页面分别保存。不要用单独一份多文件版 HTML 代替整个目录。
+
+## 连同历史资料重建报告
+
+此段还需要历史原始记录。`$old` 下按 [原始批次](dividend-lab/cycle/batches.json) 的目录名保留 `summary.json`、`bars.json`、`accounts.jsonl` 等文件。重放会比较存档指纹、所有五股 K 线与交易流、余额、账户、活动日历、分红过程和退出补位。缺少历史原始文件时，上一节仍能独立完成。
+
+```powershell
+python -B tools/dividend_market_tapes.py --source $old --cache "$root/tapes"
+python -B tools/dividend_market_run.py --batch attribution --exe $exe --out $root --jobs 1
+python -B tools/dividend_market_study.py --batch attribution --root $root --original $old
+python -B tools/dividend_market_results.py --root $root --out "$root/tables"
+python -B tools/dividend_market_figures.py --cache "$root/tapes" --out "$root/tables"
+python -B tools/dividend_market_book.py --root $root --original $old --exe $exe --jobs 1 --out "$root/tables/book"
+python -B tools/dividend_market_export.py --cache "$root/tapes" --out "$root/web" --portable "$root/alone.html"
+node --v8-pool-size=1 tools/test_dividend_market.js "$root/web"
+python -B -m unittest discover -s tools -p "test_dividend*.py"
+```
+
+`dividend_market_book.py` 用原 24 万期日历，从头重放 S5 最多止盈和最快下跌两个窗口。只在 `--audit --book-study` 的单线程诊断里改变指令。`no-profit:all` 从指定股票、指定时段剔除带专用止盈标记的即时卖单，保留其他指令及撤单。再跑分析时去掉 `--exe`，直接读取已完成分支。原有盘口干预的定义见[急跌复查](dividend-book-check.md)。
+
+`dividend_market_export.py --compact` 仅将未追踪的非主开局合并为 100 期一根。其余逐笔核对局与主开局仍为 5 期。页面标明当前分辨率。逐股收盘回撤、末段成交均价始终先在原始 5 期数据上计算。
+
+## 文件口径
+
+- 回放目录的 `market/prices.csv` 对每局每只股票各列一行。配对倍数为十倍组该股末段均价除以对应一倍组同一股末段均价。五只股票分别对照。
+- `markets.csv` 记录资金来源和去向、进退场及最低人数。`stocks.csv` 记录五股名额、实际持有、净分红和价格。`wealth.csv` 按开局账户分组，保留所有退出者的账务。交易毛差价加上相对原仓多得的分红，再减净费用，得到超额。
+- `orders.csv` 列完整局、抬升时段、后六成、后四成及中心稳定期。`concentration.csv` 分 30 期和 5 期，分别检验 10%、20%、30% 三个门槛。主判断使用 30 期、至少 5 户、至少 20%。相邻 30 期窗口高度重叠。
+- `events.csv` 取各股自己的时点。`simultaneous.csv` 将 S5 的时点对齐到全部五只股票。`segments.csv` 在每个 6 万期节点取此前 1,000 期成交均价。`growth.csv` 和 `contrasts.csv` 分开比较增长倍数与机制。
+- `switches.csv` 和 `switch_comparison.csv` 记录单次交接前后每户每股的平均成交。剔除时段不完整或同一账户同一股在观察区间内另有交接的事件。
+- 价格与金额默认使用分。带 `_yuan` 的金额为元。持股和成交用股。比率 0.01 表示 1%，带 `_pct` 的字段按百分数。分红中心用每股每期千分之一分。订单流和只在事后可见的数据不会影响普通账户决策。

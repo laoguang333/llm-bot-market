@@ -4,3 +4,5 @@ scenarios/dividend-five.toml text eol=lf
 docs/dividend-lab/five/data.js -diff
 docs/dividend-lab/five/cases.js -diff
 docs/dividend-lab/cycle/data.js -diff
+docs/dividend-lab/market/tape-*.js -diff
+docs/dividend-lab/market/index.js -diff
