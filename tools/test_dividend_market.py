@@ -21,6 +21,39 @@ from dividend_market_tapes import A, C, D, V, control_key, mark20
 
 
 class FiveBooks(unittest.TestCase):
+    def test_same_tick_rotation_never_creates_a_transient_zero_access_gap(self):
+        from dividend_market_results import coverage
+
+        config = {"ticks": 10, "rights": {"tenure": 100}}
+        events = np.asarray(
+            [
+                [3, 0, 0, 0],
+                [3, 0, 1, 1],
+                [3, 1, 0, 1],
+                [3, 1, 1, 0],
+                [6, 1, 0, 0],
+                [6, 1, 1, 1],
+                [8, 1, 0, 1],
+                [8, 1, 1, 0],
+            ]
+        )
+        seats = np.asarray(
+            [[1, 2, 5, 0, 0, 0], [2, 7, 4, 0, 0, 0], [-1, 0, 0, 0, 0, 0]]
+        )
+        counts = list(coverage(config, seats, events))
+        self.assertEqual(counts[0]["completed"], 1)
+        self.assertEqual(counts[0]["median_duration"], 2)
+        self.assertEqual(counts[0]["initially_eligible_with_complete"], 1)
+        self.assertAlmostEqual(counts[0]["mean_accounts"], 2 / 9)
+        self.assertEqual(counts[1]["completed"], 0)
+        self.assertEqual(counts[1]["initial"], 2)
+        seats[0, 1] += 1
+        with self.assertRaisesRegex(ValueError, "duration mismatch"):
+            list(coverage(config, seats, events))
+        config["rights"]["tenure"] = 0
+        seats[:2, 1:3] = [[9, 0], [0, 9]]
+        self.assertEqual(next(coverage(config, seats, events))["ever"], 0)
+
     def test_incomplete_stock_entitlements_never_fall_back_to_all_candidates(self):
         from dividend_market_export import prepare
 

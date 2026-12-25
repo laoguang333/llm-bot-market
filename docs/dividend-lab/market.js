@@ -119,6 +119,29 @@
       paid: row[s + 11],
     };
   }
+  // Merge all five half-open bands. Losing one right and gaining a different one
+  // at the same instant does not create a gap in dividend eligibility.
+  function accessGaps(data, ticks) {
+    const intervals = data.flatMap((q) => q.bands.map(([a, b]) => [a, b, q.s])).sort((a, b) => a[0] - b[0]);
+    const losses = [];
+    let until = 0,
+      lastStock = null,
+      missing = 0;
+    const gap = (t, nextStock) => {
+      if (t <= until) return;
+      missing += t - Math.max(until, 1);
+      if (lastStock != null) losses.push({ start: until, end: t, lost: lastStock, gained: nextStock });
+    };
+    for (const [a, b, s] of intervals) {
+      gap(a, s);
+      if (b > until) {
+        until = b;
+        lastStock = s;
+      }
+    }
+    gap(ticks, null);
+    return { missing, losses };
+  }
   async function personal(m, encoded) {
     if (!encoded) return null;
     const raw = await decompress(m.desks_sha256, encoded);
@@ -822,6 +845,7 @@
     stageTable,
     chronology,
     contract,
+    accessGaps,
     personal,
     unpack,
     locate,
@@ -1172,6 +1196,35 @@
     txt("deskTag", role + "　/　第 " + fmt(t) + " 期 · " + stocks[s]);
     const pct = (x) => ((100 * x) / m.ticks).toFixed(5);
     const data = stocks.map((_, i) => contract(desks, id, i, t, m.ticks));
+    el("allOff").hidden = mask < 0;
+    if (mask >= 0) {
+      const { missing, losses } = accessGaps(data, m.ticks);
+      const first = losses[0];
+      const n = data.filter((q) => q.active).length;
+      txt(
+        "access",
+        "当期有 " +
+          n +
+          " 只股票可领分红　·　全程有 " +
+          fmt(missing) +
+          " 期五股均无资格　·　全部失权 " +
+          losses.length +
+          " 次",
+      );
+      const loss = el("lostAll"),
+        back = el("backIn");
+      loss.disabled = !first;
+      back.disabled = first?.gained == null;
+      loss.textContent = "首次全部失权" + (first ? " · 第 " + fmt(first.start) + " 期" : "");
+      back.textContent =
+        "再次获权" + (!back.disabled ? " · 第 " + fmt(first.end) + " 期 · " + stocks[first.gained] : "");
+      loss.onclick = () => {
+        if (first) jumpAccount(first.start, first.lost);
+      };
+      back.onclick = () => {
+        if (first?.gained != null) jumpAccount(first.end, first.gained);
+      };
+    }
     const change = (e) => (e ? fmt(e.time) + " 期" + (e.active ? "获得" : "失去") : "—");
     el("strips").innerHTML = data
       .map((q) => {

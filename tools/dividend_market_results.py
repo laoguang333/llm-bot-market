@@ -183,6 +183,68 @@ def average(x):
     return None if not len(x) else float(x.mean())
 
 
+def coverage(m, desks, windows):
+    """Check aggregate access by account after all same-tick transfers settle."""
+    masks = desks[:, 0]
+    ids = np.flatnonzero(masks >= 0)
+    ticks = m["ticks"]
+    transfers = windows if (m.get("rights") or {}).get("tenure") else windows[:0]
+    t, s, who, grants = transfers[:, :4].T
+    require(np.all(masks[who] >= 0), "noncandidate received a contract")
+    code = np.r_[ids * ticks, who.astype(np.int64) * ticks + t]
+    delta = np.r_[masks[ids], (2 * grants - 1) * (1 << s)]
+    order = np.argsort(code)
+    sorted_codes = code[order]
+    at = np.flatnonzero(np.r_[True, np.diff(sorted_codes) != 0])
+    account, start = np.divmod(sorted_codes[at], ticks)
+    running = np.cumsum(np.add.reduceat(delta[order], at))
+    begins = np.flatnonzero(start == 0)
+    require(np.array_equal(account[begins], ids), "missing candidate")
+    state = running - np.repeat(
+        np.r_[0, running[begins[1:] - 1]], np.diff(np.r_[begins, len(running)])
+    )
+    require(np.all((0 <= state) & (state < 32)), "invalid combined rights")
+    ends = np.r_[account[1:] != account[:-1], True]
+    stop = np.where(ends, ticks, np.roll(start, -1))
+    # The opening observation does not earn a payment.
+    span = stop - np.maximum(start, 1)
+    for s in range(5):
+        elapsed = np.bincount(
+            account, weights=span * ((state >> s) & 1), minlength=len(masks)
+        )
+        require(
+            np.array_equal(elapsed, desks[:, s + 1]),
+            "stock eligibility duration mismatch",
+        )
+    number = np.array([k.bit_count() for k in range(32)])[state]
+    # Aggregate simultaneous changes and join adjacent intervals that have the
+    # same count even if the names of the eligible stocks change.
+    changed = np.flatnonzero((start == 0) | (number != np.roll(number, 1)))
+    total = np.add.reduceat(span, changed)
+    candidate = account[changed]
+    level = number[changed]
+    opened = start[changed] == 0
+    closed = np.r_[candidate[1:] != candidate[:-1], True]
+    require(total.sum() == (ticks - 1) * len(ids), "eligibility time gap")
+    for k in range(6):
+        match = level == k
+        complete = match & ~opened & ~closed
+        original = np.unique(candidate[complete])
+        yield {
+            "contracts": k,
+            "initial": int((opened & match).sum()),
+            "closing": int((closed & match).sum()),
+            "ever": len(np.unique(candidate[match])),
+            "mean_accounts": float(total[match].sum() / (ticks - 1)),
+            "completed": int(complete.sum()),
+            "with_complete": len(original),
+            "initially_eligible_with_complete": int((masks[original] > 0).sum()),
+            "median_duration": float(np.median(total[complete]))
+            if complete.any()
+            else None,
+        }
+
+
 def transitions(m, windows):
     # Match all four horizons on exactly the same untruncated switches.
     # A switch after t-200 or before t+1000 on the same stock would contaminate them.
@@ -766,6 +828,7 @@ def finish(cache, dest, keys, check=True):
     dest.mkdir(exist_ok=True, parents=True)
     markets, period, events, rights, income, provenance = [], [], [], [], [], []
     simultaneous, thresholds, stages = [], [], []
+    counts = []
     if check:
         check_calendars(cache, keys)
     for key in keys:
@@ -784,6 +847,9 @@ def finish(cache, dest, keys, check=True):
         events.extend({**ident, **r} for r in cases(info))
         income.extend({**ident, **r} for r in stocks(m, a, info))
         if "windows" in raw:
+            counts.extend(
+                {**ident, **r} for r in coverage(m, raw["desks"], raw["windows"])
+            )
             rights.extend({**ident, **r} for r in transitions(m, raw["windows"]))
         del raw, a
     growth = list(match_growth(income))
@@ -796,6 +862,7 @@ def finish(cache, dest, keys, check=True):
         ("orders", period),
         ("events", events),
         ("switches", rights),
+        ("coverage", counts),
         ("stocks", income),
         ("switch_comparison", switches),
         ("growth", growth),

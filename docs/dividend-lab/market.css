@@ -6,6 +6,12 @@
   margin: 14px 0;
   font-size: 13px;
 }
+#allOff[hidden] {
+  display: none;
+}
+#access {
+  color: #214e50;
+}
 .personal-controls input {
   max-width: 88px;
   padding: 0 7px;

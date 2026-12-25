@@ -12,6 +12,37 @@ const data = JSON.parse(catalog.slice("window.marketIndex=".length, -1));
 assert.equal(data.version, 1);
 const known = new Map(data.markets.map((m) => [m.key, m]));
 assert.equal(known.size, data.markets.length);
+assert.deepEqual(
+  app.accessGaps(
+    [
+      { s: 0, bands: [[0, 10]] },
+      { s: 1, bands: [[10, 20]] },
+    ],
+    20,
+  ),
+  { missing: 0, losses: [] },
+);
+assert.deepEqual(
+  app.accessGaps(
+    [
+      {
+        s: 0,
+        bands: [
+          [2, 10],
+          [15, 16],
+        ],
+      },
+    ],
+    20,
+  ),
+  {
+    missing: 10,
+    losses: [
+      { start: 10, end: 15, lost: 0, gained: 0 },
+      { start: 16, end: 20, lost: 0, gained: null },
+    ],
+  },
+);
 const get = async (m) => {
   const js = read("market/tape-" + m.key + ".js").trim();
   assert.equal(m.bytes, js.length + 1);
@@ -29,6 +60,14 @@ async function verifyPersonal(m, raw) {
   const desks = await app.personal(m, raw),
     n = desks[0].length;
   assert.equal(n, m.earners + m.public + m.research);
+  if (m.key === "rolling-10x-601501" && m.ticks === 600000) {
+    const view = [0, 1, 2, 3, 4].map((s) => app.contract(desks, 4, s, 28412, m.ticks));
+    assert(view.every((q) => !q.active));
+    const { missing, losses } = app.accessGaps(view, m.ticks);
+    assert.equal(missing, 8874);
+    assert.equal(losses.length, 5);
+    assert.deepEqual(losses[0], { start: 28412, end: 29314, lost: 0, gained: 1 });
+  }
   const slots = Array(5).fill(0),
     close = Array(5).fill(0),
     cash = Array(5).fill(0);
