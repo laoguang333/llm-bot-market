@@ -368,6 +368,9 @@ pub fn report_with_roles(
     let mut groups = std::collections::BTreeMap::<String, Cohort>::new();
     let mut seats = Vec::new();
     let mut audit_rows = 0;
+    let mut holders = [0_usize; 5];
+    let mut eligible_holders = [0_usize; 5];
+    let mut eligible_shares = [0_i64; 5];
     let mut file = BufWriter::new(std::fs::File::create(dir.join("accounts.jsonl"))?);
     let mut idx = 0;
     for group in &cfg.bots {
@@ -431,6 +434,15 @@ pub fn report_with_roles(
                 row["rights_open"] = r.initial[idx].into();
                 row["rights_close"] = r.closing[idx].into();
                 row["eligible_ticks"] = json!(r.eligible_ticks[idx]);
+                for (s, &qty) in a.shares.iter().enumerate() {
+                    if qty > 0 {
+                        holders[s] += 1;
+                        if r.closing[idx] & (1 << s) != 0 {
+                            eligible_holders[s] += 1;
+                            eligible_shares[s] += qty;
+                        }
+                    }
+                }
             }
             if let Some(flow) = statement(&a) {
                 let adjusted = marked + flow.withdrawn - flow.deposited;
@@ -517,6 +529,24 @@ pub fn report_with_roles(
     file.flush()?;
     if let Some(path) = &w.five {
         if let Some(r) = &path.rights {
+            // Closing prints can differ from the 20-tick account marks. Skip
+            // empty bars and leave the close absent if a stock never traded.
+            for (s, stock) in metrics.iter_mut().enumerate() {
+                let mut high = 0;
+                let mut drawdown = 0.0_f64;
+                let mut close = None;
+                for price in bars[s].iter().filter_map(|bar| bar.close) {
+                    close = Some(price);
+                    high = high.max(price);
+                    drawdown = drawdown.min(price as f64 / high as f64 - 1.0);
+                }
+                stock["close"] = json!(close);
+                stock["max_drawdown"] = json!(close.map(|_| drawdown));
+                stock["closing_center"] = json!(bars[s].last().map(|bar| bar.mean_center));
+                stock["holders"] = holders[s].into();
+                stock["eligible_holders"] = eligible_holders[s].into();
+                stock["eligible_shares"] = eligible_shares[s].into();
+            }
             let mut out = BufWriter::new(std::fs::File::create(dir.join("rights.json"))?);
             serde_json::to_writer(&mut out, r)?;
             out.flush()?;

@@ -461,6 +461,7 @@ impl Profile {
             aware,
             guard_quotes: guard,
             cash_rebid: _,
+            maker_budget: _,
             pace_sales,
             maker_reserve,
             learn_quotes,

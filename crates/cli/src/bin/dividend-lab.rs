@@ -26,6 +26,7 @@ use std::{path::PathBuf, time::Instant};
 fn main() -> Result<()> {
     let mut scenario = None;
     let mut five = five::Options::default();
+    let mut world = false;
     let mut out = None;
     let mut audit = false;
     let mut full_tape = false;
@@ -68,6 +69,7 @@ fn main() -> Result<()> {
         match key.as_str() {
             "--scenario" => scenario = Some(PathBuf::from(next()?)),
             "--five" => five.enabled = true,
+            "--five-world" => world = true,
             "--balances" => balances = true,
             #[cfg(feature = "dividend-profit-audit")]
             "--rights-window" => rights_window = Some(next()?.parse::<u32>()?),
@@ -94,6 +96,7 @@ fn main() -> Result<()> {
             "--cycle" => five.cycle = true,
             "--pace-sales" => five.pace_sales = true,
             "--maker-reserve" => five.maker_reserve = true,
+            "--maker-budget" => five.maker_budget = true,
             "--cash-rebid" => five.cash_rebid = true,
             "--entry-cash" => five.entry_cash = Some(next()?.parse()?),
             "--harvest-pct" => five.harvest_pct = Some(next()?.parse()?),
@@ -172,6 +175,7 @@ fn main() -> Result<()> {
             "--audit" => audit = true,
             "--full-tape" => full_tape = true,
             "--help" | "-h" => {
+                println!("Five-stock world: --five-world --out NEW_DIR [--ticks N] [--learners N]. Defaults to 600000 ticks, 4000 desks, rolling 60:12000 rights, S5=10 waves, trailing sales at 40%, merit succession, 3000 yuan per entrant, cash rebids and budgeted maker bids.");
                 println!("Five stocks: --five --out NEW_DIR [--ticks N] [--flat-centers] [--fixed-roster | --unwind-pct 0..100] [--no-pairs | --ignore-pairs] [--legacy-quotes] [--confirm-pct 0..100]");
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 #[cfg(feature = "dividend-profit-audit")]
@@ -189,6 +193,7 @@ fn main() -> Result<()> {
                 println!("Five defense: --audit --defense-study follows actual inventory 30 and 90 personal ticks after risk triggers.");
                 println!("Five risk: --pace-sales limits defensive sell size on thin visible bids, excluding mandatory exit orders.");
                 println!("Five risk: --cash-rebid caps replacement bids by cash left after other buy reservations.");
+                println!("Five risk: --maker-budget allocates available cash to unquoted books using each visible bid or mark plus fees.");
                 println!("Five risk: --maker-reserve widens risk-increasing maker quotes by up to 25 bps as the inventory buffer falls.");
                 println!("Five pricing: --learn-quotes maker|spread|both uses delayed observations after the desk's own passive fills.");
                 println!("              --learn-quotes horizon scores only two-sided makers at 32-80 ticks in basis points.");
@@ -210,6 +215,9 @@ fn main() -> Result<()> {
             }
             _ => bail!("unknown option {key}"),
         }
+    }
+    if world {
+        five.world(&mut trail_pct);
     }
     let dir = out.context("--out NEW_DIR required")?;
     let start = Instant::now();
@@ -712,5 +720,8 @@ fn main() -> Result<()> {
         start.elapsed().as_secs_f64(),
         dir.display()
     );
+    if world {
+        five::print_world(&summary);
+    }
     Ok(())
 }

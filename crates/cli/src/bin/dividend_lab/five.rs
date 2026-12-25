@@ -33,6 +33,7 @@ pub struct Options {
     pub legacy: bool,
     pub pace_sales: bool,
     pub maker_reserve: bool,
+    pub maker_budget: bool,
     pub cash_rebid: bool,
     pub learn: LearnQuotes,
     pub confirm_pct: Option<u32>,
@@ -48,6 +49,24 @@ struct Change {
 }
 
 impl Options {
+    /// A direct route to the evolving five-stock world. Resolve defaults
+    /// after parsing so explicit values win in either argument order.
+    pub fn world(&mut self, trail_pct: &mut Option<u32>) {
+        self.enabled = true;
+        self.ticks.get_or_insert(600_000);
+        self.rights.get_or_insert(market::dividend_lab::Rights {
+            pct: 60,
+            tenure: 12_000,
+        });
+        self.growth.get_or_insert_with(|| "S5=10".into());
+        self.growth_waves = true;
+        self.succession.get_or_insert(Succession::Merit);
+        self.entry_cash.get_or_insert(3000);
+        self.cash_rebid = true;
+        self.maker_budget |= !self.legacy;
+        trail_pct.get_or_insert(40);
+    }
+
     fn capital_enabled(&self) -> bool {
         self.cycle
             || self.entry_cash.is_some()
@@ -95,6 +114,7 @@ impl Options {
                     && !self.legacy
                     && !self.pace_sales
                     && !self.maker_reserve
+                    && !self.maker_budget
                     && !self.cash_rebid
                     && self.learn == LearnQuotes::Off
                     && self.confirm_pct.is_none()
@@ -114,6 +134,10 @@ impl Options {
         ensure!(
             !self.legacy || !self.maker_reserve,
             "--maker-reserve requires guarded maker quotes"
+        );
+        ensure!(
+            !self.maker_budget || (!self.legacy && population == "adaptive"),
+            "--maker-budget requires adaptive guarded quotes"
         );
         let supported = matches!(
             variant,
@@ -223,6 +247,7 @@ impl Options {
             guard_quotes: !self.legacy,
             pace_sales: self.pace_sales,
             maker_reserve: self.maker_reserve,
+            maker_budget: self.maker_budget,
             cash_rebid: self.cash_rebid,
             learn_quotes: self.learn,
             confirm_pct: self.confirm_pct.unwrap_or(55),
@@ -299,6 +324,9 @@ impl Options {
         if self.cash_rebid {
             summary["population"]["cash_rebid"] = true.into();
         }
+        if self.maker_budget {
+            summary["population"]["maker_budget"] = true.into();
+        }
         if self.maker_reserve {
             summary["population"]["maker_reserve"] = true.into();
         }
@@ -325,5 +353,70 @@ impl Options {
         )?;
         std::io::Write::flush(&mut out)?;
         Ok(())
+    }
+}
+
+pub fn print_world(summary: &Value) {
+    println!("股票    收盘(元)    最大回撤    期末分红中心(千分之一分)    有资格持股户/全部持股户");
+    for s in summary["stocks"].as_array().unwrap() {
+        let price = s["close"]
+            .as_i64()
+            .map_or_else(|| "—".into(), |x| format!("{:.2}", x as f64 / 100.));
+        let risk = s["max_drawdown"]
+            .as_f64()
+            .map_or_else(|| "—".into(), |x| format!("{:.2}%", x * 100.));
+        println!(
+            "{:<5} {:>10} {:>11} {:>19.3} {:>21}/{}",
+            s["stock"].as_str().unwrap(),
+            price,
+            risk,
+            s["closing_center"].as_f64().unwrap(),
+            s["eligible_holders"].as_u64().unwrap(),
+            s["holders"]
+        );
+    }
+    let roster = &summary["roster"];
+    println!(
+        "交易人数最低 {}，期末 {}，退出 {} 人次，补位 {} 人次",
+        roster["min_trading"], roster["end_trading"], roster["exits"], roster["entries"]
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn world_combines_real_strategies_and_preserves_explicit_overrides() {
+        let mut preset = Options::default();
+        assert!(!preset.enabled && !preset.capital_enabled() && !preset.maker_budget);
+        let mut trail = None;
+        preset.world(&mut trail);
+        assert!(preset.enabled && preset.maker_budget && preset.cash_rebid);
+        assert_eq!(preset.growth.as_deref(), Some("S5=10"));
+        assert!(preset.growth_waves);
+        assert_eq!(preset.ticks, Some(600_000));
+        assert_eq!(preset.rights.map(|r| (r.pct, r.tenure)), Some((60, 12_000)));
+        assert_eq!(trail, Some(40));
+        assert!(preset.succession == Some(Succession::Merit));
+        assert_eq!(preset.entry_cash, Some(3000));
+        assert!(preset.harvest_pct.is_none() && preset.rebate_pct.is_none());
+
+        let mut custom = Options {
+            ticks: Some(7000),
+            rights: Some(market::dividend_lab::Rights { pct: 40, tenure: 0 }),
+            entry_cash: Some(0),
+            growth: Some("S5=1".into()),
+            succession: Some(Succession::Inherit),
+            ..Options::default()
+        };
+        let mut disabled = Some(0);
+        custom.world(&mut disabled);
+        assert_eq!(custom.ticks, Some(7000));
+        assert_eq!(custom.growth.as_deref(), Some("S5=1"));
+        assert_eq!(custom.rights.map(|r| (r.pct, r.tenure)), Some((40, 0)));
+        assert_eq!(disabled, Some(0));
+        assert_eq!(custom.entry_cash, Some(0));
+        assert!(custom.succession == Some(Succession::Inherit));
     }
 }

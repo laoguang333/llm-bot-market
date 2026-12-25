@@ -141,6 +141,7 @@ struct Learner {
     capital: bool,
     yield_hurdle: bool,
     cash_rebid: bool,
+    maker_budget: bool,
 }
 
 impl Learner {
@@ -179,6 +180,7 @@ impl Learner {
             capital: s.param("value_inventory", 0.) == 1.,
             yield_hurdle: s.param("yield_hurdle", 0.) == 1.,
             cash_rebid: false,
+            maker_budget: false,
         }
     }
 

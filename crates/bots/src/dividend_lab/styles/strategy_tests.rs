@@ -321,6 +321,7 @@ fn adverse_selection_learning_is_scoped_to_the_requested_desks() {
                         guard_quotes: true,
                         pace_sales: false,
                         maker_reserve: true,
+                        maker_budget: false,
                         cash_rebid: true,
                         learn_quotes: mode,
                         confirm_pct: 55,

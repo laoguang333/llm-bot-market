@@ -43,6 +43,7 @@ pub struct Behavior {
     pub guard_quotes: bool,
     pub pace_sales: bool,
     pub maker_reserve: bool,
+    pub maker_budget: bool,
     pub cash_rebid: bool,
     pub learn_quotes: LearnQuotes,
     pub confirm_pct: u32,
@@ -167,6 +168,7 @@ fn operator(
     trader.cash_rebid = behavior.cash_rebid;
     let mut p = Profile::new(start, a);
     p.five(start, a, behavior);
+    trader.maker_budget = behavior.maker_budget && p.bilateral();
     if let Some(log) = log {
         p.log_costs(log);
     }

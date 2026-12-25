@@ -29,6 +29,95 @@ fn learner(ticks: Tick) -> (Learner, Observation, Arc<Recorder>) {
 }
 
 #[test]
+fn guarded_maker_uses_one_cash_budget_for_five_unequal_books() {
+    let (mut bot, mut o, _) = learner(30);
+    let prices = [10_000, 10_000, 10_000, 10_000, 20_000];
+    bot.assets.resize(5, bot.assets[0]);
+    o.account.shares = vec![20; 5];
+    o.account.sellable = o.account.shares.clone();
+    o.books = vec![o.books[1].clone(); 5];
+    for (book, &price) in o.books.iter_mut().zip(&prices) {
+        book.mark = price;
+        book.bids[0].price = price;
+        book.asks[0].price = price + 20;
+    }
+    // One side has no standing bid. The capital estimate must use the mark.
+    o.books[4].bids.clear();
+    let cash = 2 * (4 * 10_005 + 20_010);
+    o.account.cash = cash;
+    o.account.buying_power = cash;
+    let quote = |b: &Learner, view: &Observation, s: usize| {
+        b.paired_quotes(view, s, prices[s], prices[s] + 20, 10).0
+    };
+    let amount = |orders: &[Action]| {
+        orders
+            .iter()
+            .find_map(|a| match a {
+                Action::Limit {
+                    side: Side::Buy,
+                    qty,
+                    ..
+                } => Some(*qty),
+                _ => None,
+            })
+            .unwrap_or(0)
+    };
+    assert_eq!(amount(&quote(&bot, &o, 0)), 8);
+    bot.maker_budget = true;
+    for (s, &price) in prices.iter().enumerate() {
+        let n = amount(&quote(&bot, &o, s));
+        assert_eq!(n, 2);
+        o.account.reserved_buy += n * (price + price / 2000);
+        o.account.buying_power = cash - o.account.reserved_buy;
+        o.open_orders.push(OpenOrder {
+            order_id: s as u64 + 1,
+            stock: s,
+            side: Side::Buy,
+            price,
+            remaining: n,
+            placed_tick: 0,
+        });
+    }
+    assert_eq!(o.account.buying_power, 0);
+    // Re-evaluating a fully funded book preserves the queue, not a second order.
+    assert!(!quote(&bot, &o, 4).iter().any(|a| matches!(
+        a,
+        Action::Cancel { .. }
+            | Action::Limit {
+                side: Side::Buy,
+                ..
+            }
+    )));
+}
+
+#[test]
+fn scarce_bid_capacity_respects_real_fees_and_skips_full_books() {
+    let (mut bot, mut o, _) = learner(30);
+    bot.maker_budget = true;
+    let mut qty = |cash, other| {
+        o.account.cash = cash;
+        o.account.buying_power = 2_000_000;
+        o.account.shares[1] = other;
+        let (orders, _, _) = bot.paired_quotes(&o, 0, 10_000, 10_020, 4);
+        orders
+            .iter()
+            .find_map(|a| match a {
+                Action::Limit {
+                    side: Side::Buy,
+                    qty,
+                    ..
+                } => Some(*qty),
+                _ => None,
+            })
+            .unwrap_or(0)
+    };
+    assert_eq!(qty(10004, 20), 0);
+    assert_eq!(qty(10005, 20), 1);
+    assert_eq!(qty(40020, 20), 2);
+    assert_eq!(qty(40020, 24), 4);
+}
+
+#[test]
 fn paired_maker_respects_cash_inventory_and_queue_priority() {
     let (mut bot, mut o, _) = learner(30);
     o.account.sellable = o.account.shares.clone();
