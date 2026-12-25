@@ -1,5 +1,7 @@
 # 私人分红股票世界
 
+**[第二版封板 · dividend-lab-v2](dividend-v2.md)**　使用 `--five-world` 复验低分红、个人出入金、新人带股和亏损等待机制。[封版参数与指纹](../archive/dividend-lab-v2/manifest.json)
+
 **[五股轮换资格与止盈实测](dividend-market.md)**　[五股世界的开收盘、个人出入金与持仓等待](dividend-market-reproduce.md) · [新版五股日线](dividend-lab/market/open-601501.png) · [历史五股同屏回放](dividend-lab/market.html) · [分红资格与止盈试验方案](dividend-market-plan.md) · [92 户止盈复盘](dividend-market-orderbook.md) · [重跑命令](dividend-market-reproduce.md) · [60 万期五股对齐图](dividend-lab/market/five-rolling-601501.png)。按股票追踪分红资格的失效和恢复。选取一股的急跌时点，同步查看其余四股的成交。
 
 **[十倍分红长局](dividend-cycle.md)**　[交互回放](dividend-lab/cycle.html) · [S5 价格路径](dividend-price-path.md) · [换人和资金规则](dividend-capital.md) · [逐笔急跌重放](dividend-book-check.md) · [分批卖出](dividend-pacing.md) · [重跑命令](dividend-cycle-reproduce.md)。用 24 万和 60 万个人 tick，对比相同开局下分红与股价的变化。可显式开启按近期表现补位、新人带资、分红提取和返费。

@@ -1,0 +1,99 @@
+{
+  "tag": "dividend-lab-v2",
+  "code_commit": "25089312b0b71804a2a37d93379ad763890cc33f",
+  "plan": "five-world",
+  "scenario": "dividend-five.toml",
+  "scenario_sha256": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+  "windows_sha256": "0aee817f66b418142c5633348d27fb13c56a34d2c295f99f74dfb90398c3993d",
+  "platform": "x86_64-pc-windows-msvc",
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "cargo_lock_sha256_lf": "16e81ee98ac39ded27a8d5e915faa0ca2ce0a5b4e18c7c774d920d9cc8478c5f",
+  "runs": [
+    {
+      "name": "baseline",
+      "source": "runs/dividend-lab/open-v3/outlook10",
+      "args": [
+        "--five-world",
+        "--threads",
+        "1",
+        "--learners",
+        "800",
+        "--seed",
+        "601501",
+        "--ticks",
+        "600000"
+      ],
+      "seed": 601501,
+      "threads": 1,
+      "ticks": 600000,
+      "accounts": 804,
+      "trades": 41425718,
+      "audited_account_ticks": 0,
+      "closing_prices_cents": {
+        "S1": 2950,
+        "S2": 2293,
+        "S3": 2143,
+        "S4": 2048,
+        "S5": 4010
+      },
+      "economic_sha256": {
+        "accounts.jsonl": "552b34b433c85c4f04c802bc2a076790002d58dc74098cb01c463b4f8dca30e3",
+        "activity.json": "13da88c9b2d84980a5954c1a5450c4c3ab4a6c5988c6a1ac2800e4055fd408e6",
+        "balances.json": "f9bcfa02f32a4c2e60789680e04f034adc7dd3d3ceebfbe442054d1fbab5cddd",
+        "bars.json": "50a421200434f8eb5c35096877825fc97d3ed322a2bba5b45f3cbc0f053db26c",
+        "input.toml": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+        "regimes.json": "1e6d686da1af35c4e9007a91c0e553cd1c979d748bb52c0296844e7105027cf9",
+        "rights.json": "8dd5bc090d53180afaedfd28ea29fbdc812715aeee8152de0973d7b34b1c90f9",
+        "roster.json": "1603136c9de329f764723c0d3fd48047a9913d24457a5ea6eddc6034582251ed",
+        "sessions.json": "48e14f3f5675761d24596c4b18bb1d77f076b8460161daedd6a28bfad333eb48",
+        "shifts.json": "8ec867fac9039c4cdc1a7adeaa0bc80e7091845aa3e5ab00952f3ff1dbb1920c"
+      },
+      "summary_normalized_sha256": "b48d65b2344689644418233233a87021eb142f234c4cb3fcefef407662558d00"
+    },
+    {
+      "name": "audit",
+      "source": "runs/dividend-lab/open-v3/term-audit",
+      "args": [
+        "--five-world",
+        "--learners",
+        "400",
+        "--ticks",
+        "25200",
+        "--threads",
+        "1",
+        "--seed",
+        "601501",
+        "--audit"
+      ],
+      "seed": 601501,
+      "threads": 1,
+      "ticks": 25200,
+      "accounts": 404,
+      "trades": 971738,
+      "audited_account_ticks": 10180800,
+      "closing_prices_cents": {
+        "S1": 1343,
+        "S2": 1601,
+        "S3": 1275,
+        "S4": 937,
+        "S5": 1644
+      },
+      "economic_sha256": {
+        "accounts.jsonl": "e36da154d746163f6162c63834068135944f5c4751601816b25f8adbb4e930e8",
+        "activity.json": "fb05a9f4e676bd06e0e04279570e58d755f76ee4e77a7dfd83cd5ba8080481f6",
+        "balances.json": "4c8c03f070dd4d1cdcbc68d26b7d169b2c3faf2cec7ea2d36d9148b976c5758a",
+        "bars.json": "7d96bdb7dcdc82cdbe585585324c4457b70a15b353b4bd6f41009b3f2e105ca9",
+        "input.toml": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+        "learning.csv": "e93339a0f95617513655284461e23172dfc71abbe279e345d2896c68a7fee108",
+        "regimes.json": "b882a048f95ebc2d3fb666f00fdbd84fe29c686e515a4daaeb5a6d931d22dc58",
+        "rights.json": "ec76422a32864d1615035d12e7246fd3a74e0c7edcbc664558dbad7326fdd0aa",
+        "roster.json": "e7d034cf93f9d69e90eff7fb7e119d95c5424388d56117cde21ef63cba6edf83",
+        "session.json": "b914744569680d674912d046c99fb539d409788b7ed57a313e666d5a56f03d85",
+        "sessions.json": "d61f3464349009a21a4782c588db41283f5be341a4eacc9812a9d36503835cec",
+        "shifts.json": "b2cfc7d46b2fced6f6aa6b1bea50612535c3f0a3aa2cf0f31e475bf4595d194a",
+        "unwind.json": "5a4613f2849afef677748a9c752e206f5abda4b3dde4c95fca717b48a9ec681d"
+      },
+      "summary_normalized_sha256": "548e049bc1ef3b21b153a52ece621f3a552d9a85afc726ed14526e1c7cf0ecc9"
+    }
+  ]
+}
