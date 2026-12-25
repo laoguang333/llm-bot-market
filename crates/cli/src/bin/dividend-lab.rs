@@ -177,6 +177,7 @@ fn main() -> Result<()> {
                 #[cfg(feature = "dividend-profit-audit")]
                 println!("Five diagnostics: --profit-study records actual tagged sales and fee-inclusive cost at disposal. Add --rights-window 12000 to compare the same switches under rolling and frozen rights.");
                 println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in --audit.");
+                println!("Book study only: --intervene no-profit:all:5340:5374 removes new tagged take-profit sell IOCs, preserving other actions.");
                 println!("Five order-book audit: --audit --threads 1 --book-study S5:5200:5574 [--intervene keep-bid:maker:5340:5374]");
                 println!("              --calendar-ticks N preserves activity during a short book audit. Use --growth-ticks N to preserve a long dividend ramp.");
                 println!("Five capital: --cycle tracks investor cashflows, per-role fills and balances. --entry-cash 3000 (yuan), --harvest-pct 50 and --rebate-pct 50 imply --cycle.");

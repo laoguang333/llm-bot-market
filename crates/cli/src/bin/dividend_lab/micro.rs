@@ -6,6 +6,7 @@ use bot_api::{
     AckStatus, Action, Bot, DividendPolicy, DividendRest, Money, Observation, OrderId, Price, Qty,
     Side, Tick, Tif,
 };
+use bots::dividend_lab::styles::{PROFIT_TAG, TRAIL_TAG};
 use market::{
     account::Account,
     config::{Config, MAX_PRICE},
@@ -77,6 +78,7 @@ impl Plan {
                             | "join-ask"
                             | "post-sell"
                             | "no-sell"
+                            | "no-profit"
                             | "no-buy"
                     ),
                     "unknown intervention {rule}"
@@ -86,6 +88,10 @@ impl Plan {
             ensure!(
                 !plan.has("skip-replace") || plan.rules.len() == 1,
                 "skip-replace is a separate control for keep-bid"
+            );
+            ensure!(
+                !plan.has("no-profit") || plan.rules.len() == 1,
+                "no-profit is a separate control for actual profit-taking orders"
             );
             for g in fields[1].split(',') {
                 ensure!(
@@ -181,6 +187,12 @@ impl Plan {
             if stock != s {
                 return true;
             }
+            // The client marks only explicit profit-taking sell IOCs.
+            // Do not undo a cancellation or remove any other profitable sale.
+            if self.has("no-profit") && profit_sale(a, s) {
+                changed = true;
+                return false;
+            }
             if (side == Side::Buy && self.has("no-buy"))
                 || (side == Side::Sell && self.has("no-sell"))
             {
@@ -212,6 +224,10 @@ impl Plan {
             self.first_change.fetch_min(o.tick, Relaxed);
         }
     }
+}
+
+fn profit_sale(a: &Action, s: usize) -> bool {
+    matches!(a,Action::Limit {stock, cid, side:Side::Sell, tif:Tif::Ioc,..} if *stock==s && cid & (PROFIT_TAG | TRAIL_TAG) != 0)
 }
 
 fn suppress_replacement(actions: &mut Vec<Action>, s: usize, id: OrderId, keep: bool) -> bool {
@@ -589,6 +605,29 @@ impl MatchObserver for Study<'_> {
     fn finish(&self, a: &Account) {
         self.next.finish(a);
     }
+}
+
+#[test]
+fn no_profit_removes_only_tagged_aggressive_sales_of_the_requested_stock() {
+    use bots::dividend_lab::styles::{EXIT_TAG, RELEASE_TAG};
+    let order = |stock, side, tif, cid| Action::Limit {
+        stock,
+        side,
+        tif,
+        cid,
+        qty: 3,
+        price: 1200,
+    };
+    for tag in [PROFIT_TAG, TRAIL_TAG] {
+        assert!(profit_sale(&order(4, Side::Sell, Tif::Ioc, tag | 1050), 4));
+        assert!(!profit_sale(&order(3, Side::Sell, Tif::Ioc, tag | 1050), 4));
+        assert!(!profit_sale(&order(4, Side::Buy, Tif::Ioc, tag | 1050), 4));
+        assert!(!profit_sale(&order(4, Side::Sell, Tif::Gtc, tag | 1050), 4));
+    }
+    for tag in [0, RELEASE_TAG, EXIT_TAG] {
+        assert!(!profit_sale(&order(4, Side::Sell, Tif::Ioc, tag | 1050), 4));
+    }
+    assert!(!profit_sale(&Action::Cancel { order_id: 1 }, 4));
 }
 
 #[test]
