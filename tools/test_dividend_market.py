@@ -21,6 +21,21 @@ from dividend_market_tapes import A, C, D, V, control_key, mark20
 
 
 class FiveBooks(unittest.TestCase):
+    def test_incomplete_stock_entitlements_never_fall_back_to_all_candidates(self):
+        from dividend_market_export import prepare
+
+        with (
+            patch(
+                "dividend_market_export.take",
+                return_value=(
+                    {"ticks": 5, "rights": {"pct": 60}},
+                    np.ones((5, 11, 1), dtype=np.int64),
+                ),
+            ),
+            self.assertRaisesRegex(ValueError, "stock-specific entitlement"),
+        ):
+            prepare(Path("."), "unpublished", 5)
+
     def test_no_profit_filter_does_not_relabel_later_sales(self):
         from dividend_market_book import follow_receipts
 

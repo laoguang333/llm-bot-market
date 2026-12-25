@@ -79,6 +79,10 @@ def prepare(cache, key, width):
         ]
     }
     traced = (cache / "studies" / f"{key}.npz").is_file()
+    require(
+        traced or not m.get("rights"),
+        "finish the stock-specific entitlement study before publishing",
+    )
     raw = None
     summary = None
     if traced:
