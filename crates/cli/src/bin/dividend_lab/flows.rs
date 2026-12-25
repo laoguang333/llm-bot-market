@@ -3,7 +3,7 @@
 //! one sale per decision. No history is exposed to agents or used for prices.
 use anyhow::{ensure, Result};
 use bot_api::{Action, Money, Observation, Qty, Side, Tick, Tif};
-use bots::dividend_lab::styles::PROFIT_TAG;
+use bots::dividend_lab::styles::{PROFIT_TAG, TRAIL_TAG};
 use market::{
     account::Account,
     dividend_lab::{LearningAudit, Member},
@@ -17,6 +17,7 @@ struct Sale {
     stock: usize,
     tick: Tick,
     seller: u32,
+    trailing: bool,
     entry: Money,
     limit: Money,
     qty: Qty,
@@ -53,12 +54,13 @@ impl MatchObserver for Attribution<'_> {
                 tif: Tif::Ioc,
             } = *action
             {
-                if cid & PROFIT_TAG != 0 {
+                if cid & (PROFIT_TAG | TRAIL_TAG) != 0 {
                     self.sales.lock().unwrap().push(Sale {
                         stock,
                         tick,
                         seller: a.idx as u32,
-                        entry: (cid & !PROFIT_TAG) as Money,
+                        trailing: cid & TRAIL_TAG != 0,
+                        entry: (cid & !(PROFIT_TAG | TRAIL_TAG)) as Money,
                         limit: price,
                         qty,
                     });
@@ -201,11 +203,14 @@ impl<'a> Attribution<'a> {
             b.profit_attempts += 1;
             b.profit_offered += item.qty;
             ensure!(
-                slots[item.seller as usize] == 4
-                    && keys
-                        .insert((item.seller, item.tick, item.stock), item)
-                        .is_none(),
-                "exit must have one trend seller per key"
+                (if item.trailing {
+                    slots[item.seller as usize] < 4
+                } else {
+                    slots[item.seller as usize] == 4
+                }) && keys
+                    .insert((item.seller, item.tick, item.stock), item)
+                    .is_none(),
+                "exit must have one eligible tagged seller per key"
             );
         }
         // A forced sale could otherwise share the same key.
@@ -229,7 +234,7 @@ impl<'a> Attribution<'a> {
                     (maker, taker)
                 };
                 b.trade(buyer, seller, buy_taker, trade.qty);
-                if !buy_taker && seller == 4 {
+                if !buy_taker && seller <= 4 {
                     if let Some(sale) = keys.get_mut(&(trade.taker, trade.tick, s)) {
                         let fee = shared.rules.fill_fee(trade.price, trade.qty);
                         b.matched(sale, buyer, trade.price, trade.qty, fee)?;
@@ -251,6 +256,7 @@ mod tests {
         let mut f = Flow::default();
         let mut order = Sale {
             seller: 5,
+            trailing: false,
             stock: 0,
             tick: 2,
             entry: 1201,

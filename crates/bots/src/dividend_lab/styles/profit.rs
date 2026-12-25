@@ -6,7 +6,7 @@ use bot_api::Fill;
 /// A tagged sell is an IOC. Only the owner and an optional post-run study see
 /// the client id. The low bits carry a conservative entry cost in cents.
 pub const PROFIT_TAG: u64 = 1 << 63;
-const UNIT: i128 = 1_000_000;
+pub(super) const UNIT: i128 = 1_000_000;
 
 /// Include pro-rata buy fees even when only a part of the fill is tracked.
 pub(super) fn bought(average: i128, old: Qty, f: &Fill, added: Qty) -> i128 {

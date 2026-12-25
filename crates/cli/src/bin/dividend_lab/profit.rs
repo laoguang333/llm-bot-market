@@ -3,7 +3,7 @@
 //! A profitable disposal is not evidence of the trader's intention.
 use anyhow::Result;
 use bot_api::{Action, Fill, Money, Observation, Price, Qty, Side, Tick, Tif};
-use bots::dividend_lab::styles::{EXIT_TAG, PROFIT_TAG, RELEASE_TAG};
+use bots::dividend_lab::styles::{EXIT_TAG, PROFIT_TAG, RELEASE_TAG, TRAIL_TAG};
 use market::account::Account;
 use serde::Serialize;
 use std::{
@@ -60,6 +60,7 @@ struct Bar {
     attempts: u64,
     offered: Qty,
     taken: Qty,
+    trailing: Qty,
     net_floor_cents: i128,
     #[serde(skip_serializing_if = "Option::is_none")]
     rights_held: Option<Qty>,
@@ -71,6 +72,7 @@ struct Bar {
 
 #[derive(Serialize)]
 struct Ticket {
+    trailing: bool,
     tick: Tick,
     stock: usize,
     account: usize,
@@ -150,12 +152,13 @@ impl Data {
             else {
                 continue;
             };
-            if cid & (PROFIT_TAG | RELEASE_TAG | EXIT_TAG) == 0 {
+            if cid & (PROFIT_TAG | RELEASE_TAG | EXIT_TAG | TRAIL_TAG) == 0 {
                 continue;
             }
             let ack = a.inbox.acks.iter().find(|x| x.cid == cid);
             assert!(ack.is_some() || a.inbox.rejects.iter().any(|r| r.action == *act));
-            let cost = (cid & !PROFIT_TAG) as Money;
+            let trailing = cid & TRAIL_TAG != 0;
+            let cost = (cid & !(PROFIT_TAG | TRAIL_TAG)) as Money;
             let (mut filled, mut amount, mut fee) = (0, 0i128, 0);
             for f in a
                 .inbox
@@ -189,9 +192,13 @@ impl Data {
             b.attempts += 1;
             b.offered += qty;
             b.taken += filled;
+            if trailing {
+                b.trailing += filled;
+            }
             b.net_floor_cents += floor;
             let policy = a.bot.as_ref().unwrap().dividend_policy().unwrap();
             self.tickets.push(Ticket {
+                trailing,
                 tick: o.tick,
                 stock,
                 account: a.idx,

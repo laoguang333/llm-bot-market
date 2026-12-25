@@ -11,8 +11,10 @@ pub use cost::{CostLog, Episode, LockChanges, RELEASE_TAG};
 pub use rush::{CHASE_TAG, EXIT_TAG};
 #[cfg(test)]
 mod strategy_tests;
+mod trailing;
 use profit::TrendLot;
 pub use profit::PROFIT_TAG;
+pub use trailing::TRAIL_TAG;
 #[cfg(test)]
 mod tests;
 use bot_api::{DividendPolicy, Observation, Price, Qty, Side, Start, Tick};
@@ -35,6 +37,8 @@ pub struct Adaptive {
     pub two_sided: bool,
     pub take_profit_bps: u32,
     pub take_profit_from: Tick,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trail_pct: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pressure: Option<Pressure>,
 }
@@ -72,6 +76,7 @@ impl Default for Adaptive {
             two_sided: true,
             take_profit_bps: 150,
             take_profit_from: 0,
+            trail_pct: None,
             pressure: None,
         }
     }
@@ -229,6 +234,7 @@ pub(super) struct Profile {
     protect_income: bool,
     adaptive: Option<Adaptive>,
     profit_threshold: u32,
+    trailing: Option<Box<trailing::Trailing>>,
     longs: Vec<TrendLot>,
     holders: Option<Box<cost::Holder>>,
     rush: Option<Box<rush::Rush>>,
@@ -358,6 +364,12 @@ impl Profile {
             0
         };
         let pressure = adaptive.and_then(|p| p.pressure);
+        let holders = pressure.and_then(|settings| cost::Holder::new(start, a, style, settings));
+        // Keep old loss-lock / recovery behaviour separate from profit trailing.
+        let trailing = adaptive
+            .and_then(|opts| opts.trail_pct)
+            .filter(|_| holders.is_none())
+            .and_then(|pct| trailing::Trailing::new(start, a, pct));
         Self {
             style,
             rights: u8::MAX,
@@ -371,7 +383,8 @@ impl Profile {
             protect_income: false,
             adaptive,
             profit_threshold,
-            holders: pressure.and_then(|settings| cost::Holder::new(start, a, style, settings)),
+            holders,
+            trailing,
             rush: pressure.and_then(|settings| rush::Rush::new(start, a, style, settings)),
             longs: if profit_threshold > 0 {
                 vec![TrendLot::default(); start.shares.len()]
@@ -508,6 +521,9 @@ impl Profile {
     }
 
     pub fn fills(&mut self, fills: &[bot_api::Fill]) {
+        if let Some(trail) = &mut self.trailing {
+            trail.receive(fills);
+        }
         if let Some(feedback) = &mut self.feedback {
             feedback.fills(fills);
         }
@@ -562,6 +578,8 @@ impl Profile {
     ) -> Proposal {
         if let Some(holder) = &mut self.holders {
             holder.decide(o, s, self.defensive, ordinary)
+        } else if let Some(trail) = &mut self.trailing {
+            trail.decide(o, s, ordinary, self.defensive, self.fee, self.minimum)
         } else {
             ordinary
         }

@@ -44,6 +44,7 @@ fn main() -> Result<()> {
     let mut trend_share = None;
     let mut profit = None;
     let mut profit_from = None;
+    let mut trail_pct = None;
     let mut immediate = false;
     let mut maker_pct = None;
     let mut attribution = false;
@@ -132,6 +133,7 @@ fn main() -> Result<()> {
             "--trend-share" => trend_share = Some(next()?.parse::<u32>()?),
             "--take-profit-bps" => profit = Some(next()?.parse::<u32>()?),
             "--take-profit-from" => profit_from = Some(next()?.parse::<u32>()?),
+            "--trail-pct" => trail_pct = Some(next()?.parse::<u32>()?),
             "--immediate" => immediate = true,
             "--maker-pct" => maker_pct = Some(next()?.parse::<u32>()?),
             "--attribution" => attribution = true,
@@ -192,6 +194,7 @@ fn main() -> Result<()> {
                 println!("Timing: --activity fixed|independent|clustered (default clustered) --execution rotate|follow (default follow for windows) --window-min 20 --window-max 80 --clusters 8 --activity-seed N --continuous-seats");
                 println!("Population: --population classic|control|memory|mixed|adaptive (default mixed) --trader-pct 0..99 (mixed/adaptive 40, others 0) --profile-seed N --common-prices --no-drawdown");
                 println!("Mixed/adaptive: --trend-share 0..100 (% of trend + fade, default 50) --attribution (full tape and matched counterparties)");
+                println!("Five: --trail-pct 0..100 samples private adaptive desks without cost locks for trailing take-profit on whole positions.");
                 println!("Adaptive: --take-profit-bps 0..10000 (default 150, 0 disables) --take-profit-from T --immediate --maker-pct 0..100 (% of spread desks, default 25)");
                 println!("Adaptive loss aversion: --holders-pct 0..100 (carry, rotation, discount, trend, fade) --release hold|sell --release-from T --release-premium-bps 0..1000 --freeze-locked");
                 println!("--release-existing NAME limits relief sales to already-qualified shares of one stock at the start of --release-from.");
@@ -400,6 +403,10 @@ fn main() -> Result<()> {
             || !(attribution || trend_share.is_some()),
         "trend-share and attribution require mixed or adaptive"
     );
+    ensure!(
+        trail_pct.is_none_or(|n| is_five && population == "adaptive" && n <= 100),
+        "--trail-pct requires five adaptive stocks and 0..100"
+    );
     let maker_pct = maker_pct.unwrap_or(if population == "adaptive" { 25 } else { 0 });
     let family = match population.as_str() {
         "classic" => {
@@ -422,6 +429,7 @@ fn main() -> Result<()> {
                 two_sided: maker_pct > 0,
                 take_profit_bps: profit.unwrap_or(Adaptive::default().take_profit_bps),
                 take_profit_from: profit_from.unwrap_or(0),
+                trail_pct,
                 pressure,
             };
             ensure!(
