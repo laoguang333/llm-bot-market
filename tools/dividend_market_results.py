@@ -27,6 +27,10 @@ from dividend_market_tapes import (
     verify_pairs,
 )
 
+# Optional replication arms remain runnable, but aren't needed for the
+# published cohort. Keep exact manifest and completion checks for that set.
+REPORT_BATCHES = tuple(b for b in BATCHES if b not in {"confirmation", "recruit"})
+
 
 def runs(mask):
     return int(np.count_nonzero(mask & ~np.r_[False, mask[:-1]]))
@@ -1030,6 +1034,8 @@ def main():
         expected = set()
         for batch in BATCHES:
             path = args.root / batch
+            if batch not in REPORT_BATCHES and not (path / "manifest.json").exists():
+                continue
             obj = json.loads((path / "manifest.json").read_bytes())
             require(obj["commands"] == commands(batch), "unexpected market settings")
             expected.update(obj["commands"])

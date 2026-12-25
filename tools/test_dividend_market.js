@@ -353,6 +353,33 @@ async function test() {
       const control = known.get(
         m.key.replace("waves-", "rolling-").replace("swing-", "trailing-").replace("-10x-", "-1x-"),
       );
+      if (!control && m.policy === "waves") {
+        // This opening is a standalone path. No matched price counterfactual.
+        assert.equal(m.seed, 603002);
+        assert.equal(m.recipients, 1200);
+        assert.equal(rows[4].center.at(-1), 25_000_000);
+        const source = known.get("baseline-1x-" + m.seed);
+        if (source) {
+          // Different pool sizes round the same background dividend schedule
+          // separately. Cross-check centers, not trades or private entitlements.
+          const reference = await get(source);
+          const step = Math.max(m.width, source.width);
+          const tol = Math.ceil(1e5 * (1 / m.recipients + 1 / source.recipients)) + 1;
+          for (let t = step - 1; t < m.ticks; t += step) {
+            const a = Math.floor(t / m.width),
+              b = Math.floor(t / source.width);
+            const x = Math.min(8, Math.max(0, t / (m.calendar / 10) - 1));
+            const j = Math.min(7, Math.floor(x));
+            const v = m.segments.knots;
+            const rise = (v[j] + (v[j + 1] - v[j]) * (x - j) - v[0]) * 100000;
+            for (let s = 0; s < 5; s++) {
+              const delta = rows[s].center[a] - reference[s].center[b];
+              assert.ok(Math.abs(delta - (s === 4 ? rise : 0)) <= (s === 4 ? tol * 2 : tol));
+            }
+          }
+        }
+        continue;
+      }
       assert.ok(control);
       const other = await get(control);
       const multiple = Math.max(m.width, control.width);
