@@ -73,6 +73,7 @@ python -B tools/dividend_market_figures.py --cache "$root/tapes" --out "$root/ta
 python -B tools/dividend_market_book.py --root $root --original $old --exe $exe --jobs 1 --out "$root/tables/book"
 python -B tools/dividend_market_book.py --root $root --original $old --exe $exe --jobs 1 --primary --out "$root/tables/book-rolling"
 python -B tools/dividend_market_book.py --root $root --original $old --exe $exe --jobs 1 --trailing --out "$root/tables/book-trailing"
+python -B tools/dividend_market_impact.py --tables "$root/tables"
 python -B tools/dividend_market_export.py --cache "$root/tapes" --out "$root/web" --portable "$root/alone.html"
 node --v8-pool-size=1 tools/test_dividend_market.js "$root/web"
 python -B -m unittest discover -s tools -p "test_dividend*.py"
@@ -87,7 +88,9 @@ python -B -m unittest discover -s tools -p "test_dividend*.py"
 - 回放目录的 `market/prices.csv` 对每局每只股票各列一行。配对倍数为十倍组该股末段均价除以对应一倍组同一股末段均价。五只股票分别对照。表中的 `close_yuan` 是期末最后成交，`mark20_yuan` 是最后 20 期成交均价截取到整分的账户估值价，`vwap_last_yuan` 用最后 5% 的成交计算。
 - `markets.csv` 记录资金来源和去向、进退场及最低人数。`stocks.csv` 记录五股名额、实际持有、净分红和价格。`wealth.csv` 按开局账户分组，保留所有退出者的账务。交易毛差价加上相对原仓多得的分红，再减净费用，得到超额。
 - `operators.csv` 按实际任期汇总交易、业绩和进退。`hiring.csv` 分开列最后一次分派、未离场与仍在交易的人数。`probation.csv` 检查新人的首次考核。`subscriptions.csv` 单独核算本金。正式汇总自动复核这四表，阶段性汇总可以传 `--partial --staff`。
-- `orders.csv` 列完整局、抬升时段、后六成、后四成及中心稳定期。`concentration.csv` 分 30 期和 5 期，分别检验 10%、20%、30% 三个门槛。主判断使用 30 期、至少 5 户、至少 20%。相邻 30 期窗口高度重叠。
+- `openings.csv` 按同一机制、倍数、股票、阶段列出每个开局的统计值和等权平均、最小、最大。平均价格倍数先按各开局配对计算，不按成交量加权。开局数只计独立种子。
+- `orders.csv` 列完整局、抬升时段、抬升前后两半、后六成、后四成及中心稳定期。字段 `abs30_p95` 是所有 30 期绝对收益率的第 95 百分位，`abs_cents30_p95` 则以分计算绝对价格差。`concentration.csv` 分 30 期和 5 期，分别检验 10%、20%、30% 三个门槛。主判断使用 30 期、至少 5 户、至少 20%。相邻 30 期窗口高度重叠。
 - `events.csv` 取各股自己的时点。`simultaneous.csv` 将 S5 的时点对齐到全部五只股票。`segments.csv` 在每个 6 万期节点取此前 1,000 期成交均价。`growth.csv` 和 `contrasts.csv` 分开比较增长倍数与机制。相对比价的分母为 S1 到 S4 各自同期成交均价的算术平均。
 - `switches.csv` 和 `switch_comparison.csv` 记录单次交接前后每户每股的平均成交。剔除时段不完整或同一账户同一股在观察区间内另有交接的事件。
+- `book_effects.csv` 每行比较一条干预路径与它对应的原样重放。价格差按干预组减原样组，除以共同的窗口起点价，再乘 100，单位为百分点。`changed_decisions` 指干预组被改变的决策次数，包含再次尝试。不能作为原样组的止盈单数。每条记录都核对时点、首次改动前的逐期成交价以及原窗口实际止盈股数。
 - 价格与金额默认使用分。带 `_yuan` 的金额为元。持股和成交用股。比率 0.01 表示 1%，带 `_pct` 的字段按百分数。分红中心用每股每期千分之一分。订单流和只在事后可见的数据不会影响普通账户决策。

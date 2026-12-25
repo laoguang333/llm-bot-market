@@ -979,7 +979,7 @@
     query(".stage").dataset.mode = id;
     for (const b of all(".mobile button")) setPressed(b, b.dataset.mode === id);
   }
-  function jump(mode, t = state.t, s = state.s, automatic = false) {
+  function jump(mode, t = state.t, s = state.s, automatic = false, preferredSide = null) {
     const a = state;
     if (!a.m) return;
     for (const opt of el("phase").options) {
@@ -1007,8 +1007,9 @@
       a.width = a.m.width;
       el("bar").value = String(a.width);
     }
-    if (mode === "profit" || mode === "trail") a.side = "tag";
-    if (mode === "gain" || mode === "loss" || mode === "cluster" || mode === "burst") a.side = "pressure";
+    if (preferredSide) a.side = preferredSide;
+    else if (mode === "profit" || mode === "trail") a.side = "tag";
+    else if (mode === "gain" || mode === "loss" || mode === "cluster" || mode === "burst") a.side = "pressure";
     draw();
   }
   function showError(e) {
@@ -1042,7 +1043,8 @@
         width,
       );
       const allowed = (k) => !["pressure", "tag", "shares"].includes(k) || m.traced;
-      state.side = allowed(side) && Object.hasOwn(rates, side) ? side : "center";
+      const requestedSide = allowed(side) && Object.hasOwn(rates, side) ? side : null;
+      state.side = requestedSide || "center";
       for (const opt of el("side").options) opt.disabled = !allowed(opt.value);
       el("at").max = m.ticks - interval(m) - 1;
       txt("scope", markets.length + " 局　/　" + markets.length * 5 + " 条单股路径　/　离线");
@@ -1056,7 +1058,7 @@
               : "分红中心回到开局水平。"),
       );
       txt("state", fmt(m.ticks) + " 期　·　最细 " + m.width + " 期");
-      jump(mode, t, s, true);
+      jump(mode, t, s, true, requestedSide);
       if (width && duration.includes(width) && state.width !== width) {
         state.width = width;
         el("bar").value = String(width);
@@ -1462,7 +1464,7 @@
       Number(params.get("t")) || 0,
       stock < 0 ? 4 : stock,
       params.has("width") ? Number(params.get("width")) : null,
-      params.get("side") || "center",
+      params.get("side"),
     ).then(() => {
       if (state.desks && state.m?.key === first.key && /^\d+$/.test(params.get("own") || "")) {
         state.ownTick = clamp(Number(params.get("own")), 0, state.m.ticks - 1);

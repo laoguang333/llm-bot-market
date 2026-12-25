@@ -57,8 +57,13 @@ def intervals(close, raw, s, lo=0, hi=None):
     def tick(i):
         return (lo + i) * 5 + 4
 
+    mag = np.quantile(np.abs(val), [0.5, 0.95, 0.99])
     stats = {
         "windows": len(val),
+        "abs30_p50": float(mag[0]),
+        "abs30_p95": float(mag[1]),
+        "abs30_p99": float(mag[2]),
+        "abs_cents30_p95": float(np.quantile(np.abs(cl[6:] - cl[:-6]), 0.95)),
         "mass": int(mass.sum()),
         "mass_runs": runs(mass),
         "loss5": int(drop5.sum()),
@@ -109,6 +114,8 @@ def periods(m, a, raw):
     parts = [
         ("full", 0, n),
         ("lift", cal // 10, cal * 9 // 10),
+        ("lift_first", cal // 10, cal // 2),
+        ("lift_last", cal // 2, cal * 9 // 10),
         ("late", n * 2 // 5, n),
         ("last40", n * 3 // 5, n),
         ("plateau", cal * 19 // 20, n),
@@ -634,6 +641,107 @@ def window_contrasts(rows):
         }
 
 
+def seed_ranges(rows, group_fields, metrics):
+    """Average seed-level ratios with equal weight. Never pool trades across runs."""
+    series = {}
+    for record in rows:
+        group = tuple(record[name] for name in group_fields)
+        for name in metrics:
+            value = record[name]
+            if value is None:
+                continue
+            samples = series.setdefault((group, name), {})
+            seed = int(record["seed"])
+            require(seed not in samples, "duplicate opening within a group")
+            samples[seed] = float(value)
+    for (group, name), values in sorted(series.items()):
+        yield {
+            **dict(zip(group_fields, group, strict=True)),
+            "metric": name,
+            "openings": len(values),
+            "mean": sum(values.values()) / len(values),
+            "min": min(values.values()),
+            "max": max(values.values()),
+            **{f"seed_{k}": v for k, v in sorted(values.items())},
+        }
+
+
+def summaries(period, growth, markets, stages, switches):
+    """Separate individual markets with other time horizons or strategy variants."""
+    tracked = {
+        m["key"]: m
+        for m in markets
+        if m["policy"] in {"fixed", "rolling", "waves"} and m["ticks"] == 600000
+    }
+
+    def keep(rows):
+        return [
+            {**identity(tracked[r["key"]]), **r} for r in rows if r["key"] in tracked
+        ]
+
+    common = ("policy", "multiple", "stock")
+    group = [
+        (
+            "growth",
+            growth,
+            common,
+            (
+                "ratio",
+                "relative_ratio",
+                "held10",
+                "held1",
+                "last10",
+                "last1",
+                "end10",
+                "end1",
+            ),
+        ),
+        (
+            "orders",
+            period,
+            (*common, "phase"),
+            (
+                "dd",
+                "min30",
+                "abs30_p50",
+                "abs30_p95",
+                "abs30_p99",
+                "abs_cents30_p95",
+                "loss5_runs",
+                "loss10_runs",
+                "mass_loss5_runs",
+                "min30_tagged",
+                "tag_fraction",
+                "peak_qty",
+                "peak_share",
+                "max_share",
+                "rights_avg",
+            ),
+        ),
+        (
+            "switch_comparison",
+            switches,
+            (*common, "side", "horizon"),
+            ("events", "rolling", "fixed", "net_diff"),
+        ),
+        (
+            "segments",
+            stages,
+            (*common, "segment"),
+            ("vwap_change", "relative_change", "dd", "profit_fraction"),
+        ),
+        (
+            "markets",
+            markets,
+            ("policy", "multiple"),
+            ("paid", "fees", "cash", "cash_x", "exits", "min_active", "trades"),
+        ),
+    ]
+    for source, records, fields, metrics in group:
+        for row in seed_ranges(keep(records), fields, metrics):
+            yield {"source": source, **row}
+
+
 def finish(cache, dest, keys, check=True):
     dest.mkdir(exist_ok=True, parents=True)
     markets, period, events, rights, income, provenance = [], [], [], [], [], []
@@ -658,6 +766,8 @@ def finish(cache, dest, keys, check=True):
         if "windows" in raw:
             rights.extend({**ident, **r} for r in transitions(m, raw["windows"]))
         del raw, a
+    growth = list(match_growth(income))
+    switches = list(window_contrasts(rights))
     for name, rows in [
         ("markets", markets),
         ("simultaneous", simultaneous),
@@ -667,8 +777,9 @@ def finish(cache, dest, keys, check=True):
         ("events", events),
         ("switches", rights),
         ("stocks", income),
-        ("switch_comparison", list(window_contrasts(rights))),
-        ("growth", list(match_growth(income))),
+        ("switch_comparison", switches),
+        ("growth", growth),
+        ("openings", list(summaries(period, growth, markets, stages, switches))),
         ("contrasts", list(compare_cash(markets, income, period))),
     ]:
         write_csv(dest / (name + ".csv"), rows)

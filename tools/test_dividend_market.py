@@ -9,12 +9,83 @@ from dividend_cycle_replay import source_history
 from dividend_five_check import centers
 from dividend_market_dynamics import window_stats
 from dividend_market_export import decode, encode, series
-from dividend_market_results import intervals, runs, transitions, verify_waves
+from dividend_market_results import (
+    intervals,
+    runs,
+    seed_ranges,
+    transitions,
+    verify_waves,
+)
 from dividend_market_study import distinct_sellers, roll
 from dividend_market_tapes import A, C, D, V, control_key, mark20
 
 
 class FiveBooks(unittest.TestCase):
+    def test_counterfactual_uses_same_price_base_and_respects_first_changed_order(self):
+        from dividend_market_impact import branches
+
+        cases = []
+        tape = []
+        for arm, taken, change in [("replay", 7, ""), ("remove", 0, 90)]:
+            cents = 870 if arm == "replay" else 980
+            cases.append(
+                {
+                    "case": "mass",
+                    "arm": arm,
+                    "tick": 100,
+                    "stock": "S4",
+                    "first_change": change,
+                    "active": 50,
+                    "taken": taken,
+                    "trailing": taken,
+                    "changed": int(bool(change)),
+                    "start": 10,
+                    "trigger": cents / 100,
+                    "next50": cents / 100,
+                    "next200": cents / 100,
+                }
+            )
+            for t in range(11, 301):
+                tape.append(
+                    {
+                        "case": "mass",
+                        "arm": arm,
+                        "end_tick": 100,
+                        "tick": t,
+                        "stock": "S4",
+                        "last": 1000 if t < 90 else cents,
+                        "taken": taken if t == 90 else 0,
+                        "bid_5c": 7,
+                    }
+                )
+
+        def compare():
+            with patch("dividend_market_impact.read", side_effect=[cases, tape]):
+                return branches(Path("."), "mass").comparison("remove", "book-trailing")
+
+        self.assertAlmostEqual(compare()["trigger_gap_pp"], 11)
+        # Even a single price disagreement just before the first changed order fails.
+        tape[-212]["last"] += 1
+        self.assertEqual(tape[-212]["tick"], 89)
+        with self.assertRaisesRegex(ValueError, "diverged earlier"):
+            compare()
+        tape[-212]["last"] -= 1
+        tape[-211]["taken"] += 1
+        with self.assertRaisesRegex(ValueError, "lost tagged sales"):
+            compare()
+
+    def test_growth_ratios_are_equal_weighted_across_distinct_openings(self):
+        rows = [
+            {"seed": 1, "stock": "S5", "ratio": 2.25, "trades": 1},
+            {"seed": 2, "stock": "S5", "ratio": 1.5, "trades": 10},
+        ]
+        (x,) = seed_ranges(rows, ("stock",), ("ratio",))
+        self.assertEqual(
+            (x["openings"], x["mean"], x["min"], x["max"]), (2, 1.875, 1.5, 2.25)
+        )
+        with self.assertRaisesRegex(ValueError, "duplicate opening"):
+            list(seed_ranges(rows + rows, ("stock",), ("ratio",)))
+
     def test_terminal_trade_and_account_mark_are_distinct(self):
         bars = np.zeros((D + 1, 5), dtype=np.int64)
         bars[C] = [1000, 2001, 2001, 2001, 2300]

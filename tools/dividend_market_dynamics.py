@@ -38,6 +38,7 @@ def segments(m, a, raw):
         left = (j + 1) * cal // 10
         right = (j + 2) * cal // 10
         lo, hi = left // 5, right // 5
+        basket0, basket1 = (sum(marks["vwap"][k][:4]) / 4 for k in (j, j + 1))
         for s, name in enumerate(NAMES):
             c = a[s, C, lo - 1 : hi]
             dd = c / np.maximum.accumulate(c) - 1
@@ -64,6 +65,8 @@ def segments(m, a, raw):
                 "vwap0": p0,
                 "vwap1": p1,
                 "vwap_change": p1 / p0 - 1,
+                "basket_change": basket1 / basket0 - 1,
+                "relative_change": (p1 / basket1) / (p0 / basket0) - 1,
                 "dd": float(dd[trough]),
                 "dd_peak": left - 1 + peak * 5,
                 "dd_bottom": left - 1 + trough * 5,
