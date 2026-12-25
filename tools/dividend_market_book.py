@@ -216,7 +216,7 @@ def receipt_stats(stage, rows):
     }
 
 
-def follow_receipts(rows, moments):
+def follow_receipts(rows, moments, sellers=None):
     """Do temporary suppressions leave pending sells after the filter has expired?"""
     origin = {r["stage"]: r for r in moments}
     start, end = origin["fall"]["start"], origin["fall"]["end"]
@@ -233,6 +233,21 @@ def follow_receipts(rows, moments):
                 **receipt_stats(
                     piece["stage"], [r for r in group if r["strategy"] == label]
                 ),
+            }
+    if sellers:
+        for label, left, right in [
+            ("fall", start, end),
+            ("recovery", end + 1, end + 50),
+            ("after", end + 51, end + 200),
+            ("next200", end + 1, end + 200),
+            ("overall", start, end + 200),
+        ]:
+            sample = [r for r in rows if left <= r["tick"] <= right]
+            if label in ("next200", "overall"):
+                yield {"group": "all", **receipt_stats(label, sample)}
+            yield {
+                "group": "original_sellers",
+                **receipt_stats(label, [r for r in sample if r["account"] in sellers]),
             }
     for left in range(start, end + 1, 5):
         yield {
@@ -376,7 +391,16 @@ def verify(root, long_root, out, key=KEY, *, only=None):
                     row[1] += order["filled"]
                     if order["filled"]:
                         row[2].add(order["account"])
-            receipts.extend({**ident, **r} for r in follow_receipts(observed, moments))
+            if arm == "replay":
+                reference["profits"] = {
+                    r["account"]
+                    for r in observed
+                    if t - 29 <= r["tick"] <= t and r["filled"]
+                }
+            receipts.extend(
+                {**ident, **r}
+                for r in follow_receipts(observed, moments, reference["profits"])
+            )
             book = load(folder / "book.json")
             if name == "drop":
                 labels = [a["group"] for a in people(folder)]

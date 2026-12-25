@@ -65,6 +65,15 @@ class FiveBooks(unittest.TestCase):
             (2, 10, 1),
         )
         self.assertEqual(stats[-1]["stage"], "fall_39")
+        cohorts = {
+            (r["stage"], r["group"]): r for r in follow_receipts(rows, phases, {27})
+        }
+        self.assertEqual(cohorts["next200", "original_sellers"]["seller_count"], 1)
+        cohorts = {
+            (r["stage"], r["group"]): r for r in follow_receipts(rows, phases, {24})
+        }
+        self.assertEqual(cohorts["next200", "original_sellers"]["taken"], 0)
+        self.assertEqual(cohorts["overall", "all"]["taken"], 10)
         phases[1]["active_sell"] = 8
         with self.assertRaisesRegex(ValueError, "tagged sales"):
             list(follow_receipts(rows, phases))
