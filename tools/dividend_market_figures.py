@@ -32,6 +32,10 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 
 POLICIES = {
     "waves": "资格轮换，分段增长",
+    "swing": "分段增长与跟踪止盈",
+    "draw": "分段止盈局，随机补位",
+    "selection": "分段止盈局，择优补位",
+    "inflow": "分段增长、跟踪止盈、择优带资",
     "rolling": "按股轮换资格",
     "fixed": "名单固定",
     "trailing": "轮换资格与持仓跟踪止盈",
@@ -213,6 +217,120 @@ def five(cache, key, dest):
     price_grid(
         [tape(a, s) for s in range(5)], m["seed"], t, dest, policy=POLICIES[m["policy"]]
     )
+
+
+def compare_market(cache, dest, seed=601501):
+    """Pair the same five securities, with identical clocks and eligibility dates."""
+    p, a = take(cache, f"rolling-10x-{seed}")
+    q, b = take(cache, f"rolling-1x-{seed}")
+    n = p["ticks"]
+    require(n == q["ticks"] == 600000, "expect complete, aligned markets")
+    require(np.array_equal(a[:4, D], b[:4, D]), "unmatched centers")
+    require(np.array_equal(a[:, :, :12000], b[:, :, :12000]), "unmatched opening")
+    width = 1000
+
+    def vwap(x):
+        def bins(column):
+            return x[:, column].reshape(5, -1, width // 5).sum(axis=-1)
+
+        return bins(A) / bins(V) / 100
+
+    def tail(x):
+        start = n * 19 // 100
+        return x[:, A, start:].sum(axis=-1) / x[:, V, start:].sum(axis=-1) / 100
+
+    pair = [vwap(r) for r in (a, b)]
+    rel = [x / x[:4].mean(axis=0) for x in pair]
+    ends = [tail(x) for x in (a, b)]
+    premium = ends[0] / ends[1]
+    relative = premium * ends[1][:4].mean() / ends[0][:4].mean()
+    dd = a[:, C] / np.maximum.accumulate(a[:, C], axis=1) - 1
+    low = 100 * dd.reshape(5, -1, width // 5).min(axis=-1)
+    ticks = np.arange(width, n + 1, width)
+    setup()
+    fig, axes = plt.subplots(
+        5, 3, figsize=(15.5, 10.4), gridspec_kw={"width_ratios": [1.06, 1, 1]}
+    )
+    fig.subplots_adjust(
+        left=0.107, right=0.98, top=0.81, bottom=0.122, wspace=0.167, hspace=0.49
+    )
+    title(
+        fig,
+        "分红增长与五股价格　/　同一开局的两种走法",
+        f"开局 {seed}　·　60 万期　·　五股资格按相同日历轮换　·　两局只改变 S5 的长期分红增量",
+    )
+    for i, (head, desc) in enumerate(
+        [
+            ("每股成交均价　元", "每 1,000 期一段，末段数值看最后 3 万期"),
+            ("相对 S1 至 S4 均价　倍", "每股价格除以四股价格的算术平均"),
+            ("十倍组的收盘回撤　%", "每 1,000 期中距历史前高最深的 5 期收盘"),
+        ]
+    ):
+        x = axes[0, i].get_position().x0
+        fig.text(x, 0.855, head, fontsize=13, weight="bold")
+        fig.text(x, 0.832, desc, fontsize=9.5, color=FADE)
+    fig.text(0.68, 0.941, "━　S5 十倍组", fontsize=11.4, color=TEAL, weight="bold")
+    fig.text(0.81, 0.941, "━　S5 一倍组", fontsize=11.4, color=BLUE, weight="bold")
+    for s, name in enumerate(NAMES):
+        y = axes[s, 0].get_position().y0
+        fig.text(
+            0.028,
+            y + 0.058,
+            name,
+            fontsize=17,
+            weight="bold",
+            color=TEAL if s == 4 else INK,
+        )
+        fig.text(0.028, y + 0.027, f"{premium[s]:.2f} 倍", fontsize=10, color=FADE)
+        for j, ax in enumerate(axes[s]):
+            ax.set_xlim(0, n)
+            ax.set_xticks(np.arange(0, n + 1, 120000))
+            ax.xaxis.set_major_formatter(FuncFormatter(short_num))
+            ax.tick_params(labelbottom=s == 4, labelsize=9)
+            ax.grid(axis="y")
+            ax.yaxis.set_major_locator(MaxNLocator(3, prune="both"))
+            if j < 2:
+                ax.axvspan(0.95 * n, n, color="#e8f4ea", zorder=-4)
+                series = [pair, rel][j]
+                for vals, col in zip(series, [TEAL, BLUE], strict=True):
+                    ax.plot(ticks, vals[s], color=col, lw=1.05)
+                ax.margins(y=0.15)
+                if j == 0:
+                    caption = f"末段 {ends[0][s]:.2f} 元  /  {ends[1][s]:.2f} 元"
+                else:
+                    ax.axhline(1, color=FADE, lw=0.75, ls="--", alpha=0.7)
+                    caption = f"末段比价相差 {(relative[s] - 1) * 100:+.1f}%"
+            else:
+                ax.set_ylim(-51, 0)
+                ax.set_yticks([-40, -20, 0])
+                ax.fill_between(ticks, low[s], 0, color="#8ebfbc", alpha=0.42)
+                ax.plot(ticks, low[s], lw=0.85, color=TEAL)
+                at = int(dd[s].argmin())
+                caption = f"最深 {dd[s, at]:.2%}　·　第 {at * 5 + 4:,} 期"
+            ax.text(
+                0,
+                1.04,
+                caption,
+                fontsize=9.5,
+                transform=ax.transAxes,
+                va="bottom",
+                color=INK,
+            )
+    fig.text(
+        0.028,
+        0.053,
+        "行名下的倍数为十倍组末段均价除以同股一倍组末段均价。中列先在各局换算成比价，再比较两局。淡绿色标出末段。",
+        color=INK,
+        fontsize=10,
+    )
+    fig.text(
+        0.028,
+        0.023,
+        "右列五股共用回撤刻度。回撤按每 5 期最后成交计算，从此前最高收盘起算。左、中两列用成交量加权均价，短时急跌请看局部 K 线。",
+        color=FADE,
+        fontsize=9.6,
+    )
+    finish(fig, dest)
 
 
 def wave_panel(cache, dest, seed=601501):
@@ -485,7 +603,7 @@ def personal_panel(cache, dest, seed=601501):
                 ax.text(
                     x,
                     val + np.sign(val or 1) * bounds * 0.07,
-                    f"{val:+.1f}",
+                    f"{val:+.1f}" if abs(val) >= 0.05 else "≈0",
                     va="center",
                     ha="center",
                     color=INK if not group else FADE,
@@ -531,8 +649,10 @@ def main():
         "rolling-10x-601501",
         "trailing-10x-601501",
         "waves-10x-601501",
+        "inflow-10x-601501",
     ]
     if not args.only:
+        compare_market(args.cache, args.out / "paired-601501.png")
         wave_panel(args.cache, args.out / "waves-601501.png")
         personal_panel(args.cache, args.out / "personal-601501.png")
     for key in keys:

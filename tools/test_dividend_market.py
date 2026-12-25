@@ -1,16 +1,102 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
+from dividend_cycle_replay import source_history
+from dividend_five_check import centers
 from dividend_market_dynamics import window_stats
 from dividend_market_export import decode, encode, series
 from dividend_market_results import intervals, runs, transitions, verify_waves
 from dividend_market_study import distinct_sellers, roll
-from dividend_market_tapes import C, D, control_key
+from dividend_market_tapes import A, C, D, V, control_key, mark20
 
 
 class FiveBooks(unittest.TestCase):
+    def test_terminal_trade_and_account_mark_are_distinct(self):
+        bars = np.zeros((D + 1, 5), dtype=np.int64)
+        bars[C] = [1000, 2001, 2001, 2001, 2300]
+        bars[V] = [100, 1, 1, 2, 1]
+        bars[A] = bars[C] * bars[V]
+        self.assertEqual(mark20(bars), 2060)
+        self.assertEqual(bars[C, -1], 2300)
+
+    def test_hidden_centers_use_active_contracts_on_a_prefix_calendar(self):
+        # The first 8 ticks only. The tenfold growth window has not begun.
+        # Seven candidates, 60 percent rounded to four contracts. One step
+        # from 25 toward 31 moves the total from 100 to 102.
+        settings = {
+            "centers": [25] * 5,
+            "five": {
+                "rights": {"pct": 60},
+                "growth": {"stock": 4, "multiple": 10},
+                "growth_ticks": 100,
+                "regimes": {
+                    "min_move": 2,
+                    "duration": [10, 10],
+                    "amplitude": 6,
+                    "min_moving": 2,
+                },
+            },
+        }
+        j = {
+            "settings": settings,
+            "accounts": 8,
+            "earners": 7,
+            "ticks": 8,
+            "book_study": {},
+            "audited_account_ticks": 64,
+            "calendar_ticks": 100,
+        }
+        path = {
+            "segments": [
+                {"stock": s, "start": 0, "end": 10, "from": 25, "to": 31}
+                for s in range(5)
+            ]
+        }
+        bars = [[{"end": 1, "mean_center": 25.5}] for _ in range(5)]
+        for waves in (False, True):
+            settings["five"]["growth_waves"] = waves
+            values, _ = centers(j, path, bars)
+            self.assertTrue((values[:, 1] == 25.5).all())
+        bars[4][0]["mean_center"] = 25 + 4 / 7
+        with self.assertRaisesRegex(ValueError, "mean center"):
+            centers(j, path, bars)
+
+    def test_replay_reconciles_extra_attribution_without_losing_volume_checks(self):
+        slots = list(range(8))
+        slots[6] += 8
+        tape = [[{"net_slots": slots, "volume": 59}] for _ in range(5)]
+        roster = {
+            "changes": [{"tick": 0, "trading": 400}],
+            "events": [{"tick": 4, "cash": 105}],
+        }
+
+        def compare():
+            ref = {
+                "bars": [
+                    [{"net_slots": slots, "net_roles": list(range(9)), "volume": 59}]
+                    for _ in range(5)
+                ]
+            }
+            log = {
+                "changes": roster["changes"],
+                "events": [{"tick": 4, "cash": 105, "statement": {"cost": 1}}],
+            }
+            with patch("dividend_cycle_replay.read", side_effect=[ref, log]):
+                source_history(Path("."), tape, roster, 5, True)
+
+        compare()
+        roster["events"][0]["cash"] = 106
+        with self.assertRaisesRegex(ValueError, "event history"):
+            compare()
+        roster["events"][0]["cash"] = 105
+        tape[2][0]["volume"] -= 1
+        with self.assertRaisesRegex(ValueError, "replay differs"):
+            compare()
+
     def test_lossless_local_price_ranges_and_negative_centers(self):
         rng = np.random.default_rng(901)
         close = rng.integers(210, 90000, size=(5, 720))

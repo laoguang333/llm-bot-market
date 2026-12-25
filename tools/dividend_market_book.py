@@ -1,7 +1,7 @@
-"""Recreate two S5 windows in a separate order-book audit and isolate order changes.
+"""Audit selected market windows and isolate the effect of changing orders.
 
-The highlighted market has not been chosen by looking at any intervention outcome.
-The anchors come from its largest 30-tick fall and largest realized profit-taking volume.
+The base cases use S5's fastest fall and largest realized profit-taking volume.
+The follow-up targets S5 and S4 observations from the trailing-exit trial.
 """
 
 from __future__ import annotations
@@ -16,39 +16,107 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from dividend_cycle_replay import audit_arm, plan
-from dividend_market_results import write_csv
+from dividend_market_results import intervals, write_csv
 from dividend_market_study import study
-from dividend_market_tapes import VIEW, load, original, require, sha
+from dividend_market_tapes import NAMES, VIEW, C, load, original, require, sha, take
 
 KEY = "baseline-10x-601001"
+PRIMARY = "rolling-10x-601501"
 
 
-def prepare(root, long_root):
-    ((source, ref),) = [(p, r) for k, p, r in original(long_root) if k == KEY]
-    for name in ["input.toml", "summary.json", "bars.json", "roster.json"]:
-        require(sha(source / name) == ref["files"][name], "reference market changed")
-    idx = ref["ident"]
-    info, raw = study(root / "tapes", KEY)
-    require(
-        info["replay"] and idx["multiple"] == 10 and idx["ticks"] == 240000,
-        "unexpected source",
-    )
-    cases = {}
-    for kind in ("taken", "drop"):
+TRAIL = "trailing-10x-601501"
+DATA = {
+    KEY: ("book-601001", "book"),
+    PRIMARY: ("book-601501", "book-rolling"),
+    TRAIL: ("book-trailing", "book-trailing"),
+}
+
+
+def cases_for(key, root, info, raw):
+    def find(stock, phase, event):
         (ev,) = [
             r
             for r in info["events"]
-            if r["phase"] == "full" and r["stock"] == "S5" and r["event"] == kind
+            if r["phase"] == phase and r["stock"] == stock and r["event"] == event
         ]
+        return ev
+
+    if key != TRAIL:
+        return {kind: find("S5", "full", kind) for kind in ("taken", "drop")}
+    _, a = take(root / "tapes", key)
+    close = a[4, C]
+    row = intervals(close, raw, 4)
+    t = row["worst_mass_tick"]
+    require(t is not None and row["worst_mass_ret"] <= -0.05, "missing S5 burst")
+    return {
+        "mass": {
+            "stock": "S5",
+            "end": t + 30,
+            "p0": int(close[t // 5]),
+            "p1": int(close[t // 5 + 6]),
+        },
+        "sharp": find("S5", "full", "drop"),
+        "lift": find("S5", "lift", "taken"),
+        "s4": find("S4", "lift", "taken"),
+    }
+
+
+def prepare(root, long_root, key=KEY):
+    primary = key != KEY
+    info, raw = study(root / "tapes", key)
+    extra = []
+    if primary:
+        source = root / ("trailing" if key == TRAIL else "rights") / key
+        j = load(source / "summary.json")
+        cfg = j["settings"]["five"]
+        require(
+            j["threads"] == 1
+            and j["seed"] == 601501
+            and j["ticks"] == 600000
+            and j["accounts"] == 4004
+            and cfg["rights"] == {"pct": 60, "tenure": 12000}
+            and cfg["growth"] == {"stock": 4, "multiple": 10}
+            and not cfg.get("growth_waves")
+            and not info["replay"],
+            "unexpected rolling market",
+        )
+        idx = {
+            "seed": j["seed"],
+            "ticks": j["ticks"],
+            "learners": 4000,
+            "multiple": 10,
+            "policy": key.split("-")[0],
+        }
+        ref = {"files": {**info["source"], "input.toml": sha(source / "input.toml")}}
+        # --cycle is incompatible with a book audit. Only the per-role
+        # breakdowns disappear. Check all common fields against the long run.
+        extra = ["--rights", "60:12000"]
+        if key == TRAIL:
+            extra.extend(["--trail-pct", "40"])
+        for flag, value in zip(extra[::2], extra[1::2], strict=True):
+            require(j["args"][j["args"].index(flag) + 1] == value, "command mismatch")
+    else:
+        ((source, ref),) = [(p, r) for k, p, r in original(long_root) if k == key]
+        idx = ref["ident"]
+        require(
+            info["replay"] and idx["multiple"] == 10 and idx["ticks"] == 240000,
+            "unexpected source",
+        )
+    for name in ["input.toml", "summary.json", "bars.json", "roster.json"] + (
+        ["rights.json", "profit-bars.json"] if primary else []
+    ):
+        require(sha(source / name) == ref["files"][name], "reference market changed")
+    cases = {}
+    for kind, ev in cases_for(key, root, info, raw).items():
         end = ev["end"]
         ident = {
             "tick": end,
-            "stock": "S5",
+            "stock": ev["stock"],
             "price_start": ev["p0"] / 100,
             "price_trigger": ev["p1"] / 100,
         }
-        base = plan(idx, ident)
-        if kind == "taken":
+        base = plan(idx, ident, sellers=key == PRIMARY)
+        if kind != "drop":
             arms = {
                 "replay": base["replay"],
                 "remove": [
@@ -63,6 +131,8 @@ def prepare(root, long_root):
                 "unexpected profit order in the known crash",
             )
             arms = {k: base[k] for k in ["replay", "keep", "post", "join", "rebound"]}
+            if primary:
+                arms["trend"] = base["trend"]
             arms["skip"] = [
                 *base["replay"],
                 "--intervene",
@@ -70,14 +140,14 @@ def prepare(root, long_root):
             ]
         cases[kind] = {
             "event": ident,
-            "commands": {k: [*v, "--profit-study"] for k, v in arms.items()},
+            "commands": {k: [*v, *extra, "--profit-study"] for k, v in arms.items()},
         }
     return source, idx, ref, cases, raw
 
 
-def run(root, long_root, exe, jobs):
-    _, idx, ref, cases, _ = prepare(root, long_root)
-    path = root / "book-601001"
+def run(root, long_root, exe, jobs, key=KEY):
+    _, idx, ref, cases, _ = prepare(root, long_root, key)
+    path = root / DATA[key][0]
     path.mkdir(parents=True, exist_ok=False)
     binary = path / exe.name
     shutil.copy2(exe, binary)
@@ -92,7 +162,7 @@ def run(root, long_root, exe, jobs):
         "worker limit",
     )
     meta = {
-        "key": KEY,
+        "key": key,
         "source": idx,
         "input": ref["files"],
         "scenario_sha256": sha(Path("scenarios/dividend-five.toml")),
@@ -122,22 +192,31 @@ def run(root, long_root, exe, jobs):
         list(pool.map(one, batch))
 
 
-def verify(root, long_root, out):
-    path = root / "book-601001"
-    source, idx, ref, cases, raw = prepare(root, long_root)
+def verify(root, long_root, out, key=KEY, *, only=None):
+    primary = key != KEY
+    source, idx, ref, cases, raw = prepare(root, long_root, key)
+    path = root / DATA[key][0]
+    schedule = load(source / "rights.json") if primary else None
     info = load(path / "manifest.json")
     require(
-        info["cases"] == cases
+        info["key"] == key
+        and info["cases"] == cases
         and info["source"] == idx
         and info["input"] == ref["files"],
         "different cases",
     )
+    if only is not None:
+        require(only and set(only) <= set(cases), "unknown event selection")
+        info["partial"] = list(only)
     info.update(wall_seconds={}, files={})
     records, points, phase, flows, held = [], [], [], [], []
     for name, case in cases.items():
+        if only is not None and name not in only:
+            continue
         reference = {}
         event = case["event"]
         t = event["tick"]
+        s = NAMES.index(event["stock"])
         for arm, cmd in case["commands"].items():
             k = f"{name}-{arm}"
             wall = load(path / (k + ".wall.json"))
@@ -147,14 +226,25 @@ def verify(root, long_root, out):
             info["wall_seconds"][k] = wall["seconds"]
             folder = path / k
             proof, row, moments, desks, inventory = audit_arm(
-                folder, cmd, arm, idx, event, source, reference
+                folder, cmd, arm, idx, event, source, reference, cycle_reference=primary
             )
             for fn in ("profit-orders.jsonl", "profit-bars.json"):
                 proof[fn] = sha(folder / fn)
+            summary = load(folder / "summary.json")
+            if primary:
+                schedule_replay = load(folder / "rights.json")
+                require(
+                    schedule_replay["initial"] == schedule["initial"]
+                    and schedule_replay["recipients"] == schedule["recipients"] == 1200
+                    and schedule_replay["swaps"]
+                    == [r for r in schedule["swaps"] if r[0] < summary["ticks"]],
+                    "different eligibility dates in the prefix",
+                )
+                proof["rights.json"] = sha(folder / "rights.json")
             info["files"][k] = proof
-            config = load(folder / "summary.json")["book_study"]
-            bar_data = load(folder / "profit-bars.json")[4]
-            # For each new world also match every earlier S5 sale and tagged order.
+            config = summary["book_study"]
+            bar_data = load(folder / "profit-bars.json")[s]
+            # Match every earlier bar of both active and tagged sales.
             cut = t + 201 if arm == "replay" else config["first"]
             for i in range(cut // 5):
                 for field in [
@@ -165,7 +255,7 @@ def verify(root, long_root, out):
                     "net_floor_cents",
                 ]:
                     require(
-                        bar_data[i][field] == raw[field][4, i],
+                        bar_data[i][field] == raw[field][s, i],
                         "receipt history before intervention differs",
                     )
             segment = bar_data[(t - 29) // 5 : t // 5 + 1]
@@ -175,12 +265,13 @@ def verify(root, long_root, out):
                     config["changed"] > 0 and not any(b["attempts"] for b in segment),
                     "profit sales remain",
                 )
-            ident = {"case": name, "arm": arm, "tick": t}
+            ident = {"case": name, "stock": event["stock"], "arm": arm, "tick": t}
             records.append(
                 {
                     **ident,
                     **row,
                     "taken": profit,
+                    "trailing": sum(b.get("trailing", 0) for b in segment),
                     "active": sum(b["active"] for b in segment),
                     "first_change": config["first_change"]
                     if config["changed"]
@@ -194,7 +285,7 @@ def verify(root, long_root, out):
             with (folder / "profit-orders.jsonl").open("rb") as f:
                 for line in f:
                     order = json.loads(line)
-                    if order["stock"] != 4 or not t - 89 <= order["tick"] <= t + 200:
+                    if order["stock"] != s or not t - 89 <= order["tick"] <= t + 200:
                         continue
                     row = by_tick.setdefault(order["tick"], [0, 0, set()])
                     row[0] += order["offered"]
@@ -211,6 +302,7 @@ def verify(root, long_root, out):
                 points.append(
                     {
                         "case": name,
+                        "stock": event["stock"],
                         "arm": arm,
                         "end_tick": t,
                         **tick,
@@ -238,7 +330,18 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--original", type=Path, required=True)
-    p.add_argument("--out", type=Path, default=VIEW / "market" / "book")
+    p.add_argument("--out", type=Path)
+    selection = p.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--trailing",
+        action="store_true",
+        help="Audit actual S4 and S5 profit-taking bursts in the trailing exit trial.",
+    )
+    selection.add_argument(
+        "--primary",
+        action="store_true",
+        help="Audit the 600,000-tick primary rolling-rights market, seed 601501.",
+    )
     p.add_argument(
         "--exe",
         type=Path,
@@ -246,9 +349,11 @@ def main():
     )
     p.add_argument("--jobs", type=int, default=1)
     args = p.parse_args()
+    key = TRAIL if args.trailing else PRIMARY if args.primary else KEY
     if args.exe:
-        run(args.root, args.original, args.exe, args.jobs)
-    verify(args.root, args.original, args.out)
+        run(args.root, args.original, args.exe, args.jobs, key)
+    out = args.out or VIEW / "market" / DATA[key][1]
+    verify(args.root, args.original, out, key)
 
 
 if __name__ == "__main__":

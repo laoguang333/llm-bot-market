@@ -123,7 +123,43 @@ def validate_source(ref, record):
     require(read(ref / "summary.json")["seed"] == j["seed"], "wrong original seed")
 
 
-def audit_arm(path, flags, arm, j, event, original, reference):
+def source_history(original, bars, log, cut, cycle_reference=False):
+    """Require the entire common five-stock tape up to the first changed order.
+
+    A reference recorded with --cycle can have extra attribution columns.
+    That option cannot be combined with --book-study. Positions, trades,
+    turnover, prices, role slots and every ordinary roster field still match.
+    """
+    history = read(original / "bars.json")["bars"]
+    if cycle_reference:
+        for series in history:
+            for i in range(cut // 5):
+                roles = series[i].pop("net_roles")
+                slots = roles[:8]
+                slots[6] += roles[8]
+                require(
+                    len(roles) == 9 and slots == series[i]["net_slots"],
+                    "reference role totals",
+                )
+    same_history(history, bars, cut)
+    del history
+    roster = read(original / "roster.json")
+    if cycle_reference:
+        for r in roster["events"]:
+            if r["tick"] < cut:
+                for k in ("statement", "marks", "entry_withdrawn", "assessment"):
+                    r.pop(k, None)
+    same_events(roster, log, cut)
+    require(
+        [a for a in roster["changes"] if a["tick"] < cut]
+        == [a for a in log["changes"] if a["tick"] < cut],
+        "unmatched active trader counts",
+    )
+
+
+def audit_arm(
+    path, flags, arm, j, event, original, reference, *, cycle_reference=False
+):
     summary, _, bars, people, log, _, _, _ = load_run(path)
     require(
         summary["seed"] == j["seed"]
@@ -148,8 +184,7 @@ def audit_arm(path, flags, arm, j, event, original, reference):
     require(config == summary["book_study"], "book plan")
     check_window(book, bars[idx], labels, (idx, t - 89, t + 200))
     if arm == "replay":
-        same_history(read(original / "bars.json")["bars"], bars, t + 201)
-        same_events(read(original / "roster.json"), log, t + 201)
+        source_history(original, bars, log, t + 201, cycle_reference)
         require(
             round(event["price_start"] * 100) == bars[idx][(t - 30) // 5]["close"]
             and round(event["price_trigger"] * 100) == bars[idx][t // 5]["close"],

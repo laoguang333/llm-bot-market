@@ -21,6 +21,9 @@ BATCHES = (
     "replication",
     "confirmation",
     "waves-check",
+    "joint",
+    "recruit",
+    "inflow",
 )
 
 
@@ -80,6 +83,23 @@ def commands(batch):
             k.replace("rolling-", "trailing-"): [*v, "--trail-pct", "40"]
             for k, v in rolling([601501]).items()
             if k.startswith("rolling-")
+        }
+    if batch in {"joint", "recruit", "inflow"}:
+        # Each adjacent pair changes one rule. For swing 1x the wave term is
+        # zero, so reuse the existing trailing 1x control.
+        plans = {
+            "joint": {"swing": []},
+            "recruit": {
+                "draw": ["--succession", "lottery"],
+                "selection": ["--succession", "merit"],
+            },
+            "inflow": {"inflow": ["--succession", "merit", "--entry-cash", "3000"]},
+        }
+        return {
+            k.replace("trailing-", policy + "-"): [*v, "--growth-waves", *extra]
+            for k, v in commands("trailing").items()
+            for policy, extra in plans[batch].items()
+            if policy != "swing" or "-10x-" in k
         }
     if batch == "replication":
         return rolling([603001])

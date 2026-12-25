@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 from dividend_market_study import ROLES, roll
-from dividend_market_tapes import NAMES, A, C, D, L, V, require
+from dividend_market_tapes import NAMES, WAVES, A, C, D, L, V, require
 
 PHASES = ("rise", "pause", "fall", "rise", "rise", "fall", "pause", "rise")
 
@@ -15,7 +15,7 @@ def landmarks(m, a):
         return None
     mid = (
         np.array([0, 6, 6, 2, 9, 16, 12, 12, 18], dtype=float)
-        if m["policy"] == "waves"
+        if m["policy"] in WAVES
         else np.linspace(0, 18, 9)
     )
     mid = 25 + mid * (m["multiple"] - 1) * 25 / 18

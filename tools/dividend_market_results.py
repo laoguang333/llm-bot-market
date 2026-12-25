@@ -14,12 +14,14 @@ from dividend_market_study import HORIZONS, ROLES, SIGNS, roll, study
 from dividend_market_tapes import (
     NAMES,
     VIEW,
+    WAVES,
     A,
     C,
     D,
     P,
     V,
     control_key,
+    mark20,
     require,
     take,
     verify_pairs,
@@ -68,6 +70,9 @@ def intervals(close, raw, s, lo=0, hi=None):
         "mass_loss5_runs": runs(mass & drop5),
         "mass_loss10_runs": runs(mass & drop10),
         "worst_mass_ret": float(val[mass].min()) if mass.any() else None,
+        "worst_mass_tick": tick(int(np.where(mass, val, np.inf).argmin()))
+        if mass.any()
+        else None,
         "min30": float(val[worst]),
         "min30_tick": tick(worst),
         "min30_tagged": int(quantity[worst]),
@@ -250,6 +255,7 @@ def stocks(m, a, info):
         yield {
             **row,
             "end_price_cents": int(a[s, C, -1]),
+            "mark20_cents": mark20(a[s]),
             "last_vwap_cents": float(a[s, A, last].sum() / a[s, V, last].sum()),
             "center_min": float(mid.min()),
             "center_max": float(mid.max()),
@@ -351,18 +357,71 @@ def wealth(p, ident):
         }
 
 
-def accounts_table(root, keys, out):
+def paths_for(root):
     paths = {}
     for batch in BATCHES:
         path = root / batch
         if (path / "manifest.json").is_file():
             plans = json.loads((path / "manifest.json").read_bytes())["commands"]
             paths.update({k: path / k for k in plans})
+    return paths
+
+
+def accounts_table(root, keys, out):
+    paths = paths_for(root)
     rows = []
     for k in keys:
-        m, _ = take(root / "tapes", k)
+        m, tape = take(root / "tapes", k)
+        summary = json.loads((paths[k] / "summary.json").read_bytes())
+        require(
+            [mark20(stock) for stock in tape]
+            == [row["mark"] for row in summary["stocks"]],
+            "20-tick valuation mismatch",
+        )
         rows.extend(wealth(paths[k], identity(m)))
     write_csv(out / "wealth.csv", rows)
+
+
+def staff_one(folder):
+    """Reconcile generations and policy changes against the five-stock ledger."""
+    from dividend_cycle_economy import (
+        closing_roles,
+        financing,
+        hiring,
+        operator_accounts,
+    )
+    from dividend_five_check import load_run
+
+    j, path, _, accounts, log, *_rest = load_run(folder)
+    operators = operator_accounts(j, path, accounts, log)
+    decisions = hiring(j, accounts, log)
+    hiring_rows = closing_roles({"operators": operators, "hiring": decisions["hiring"]})
+    return {
+        "operators": operators,
+        "hiring": hiring_rows,
+        "probation": decisions["probation"],
+        "subscriptions": financing(j, accounts),
+    }
+
+
+def staff_tables(root, keys, out):
+    """Extra offline checks for paired 1x/10x succession and funding cases."""
+    paths = paths_for(root)
+    rows = {}
+    for key in keys:
+        policy = key.split("-")[0]
+        if (
+            policy not in ("swing", "draw", "selection", "inflow")
+            and key != "trailing-1x-601501"
+        ):
+            continue
+        m, _ = take(root / "tapes", key)
+        ident = identity(m)
+        for name, items in staff_one(paths[key]).items():
+            rows.setdefault(name, []).extend({**ident, **record} for record in items)
+        print(key, "generation-by-generation verification passed", flush=True)
+    for name, items in rows.items():
+        write_csv(out / (name + ".csv"), items)
 
 
 def write_csv(f, rows):
@@ -384,10 +443,17 @@ def compare_cash(markets, stocks_data, window_rows):
     w = {(r["key"], r["stock"]): r for r in stocks_data}
     active = {(r["key"], r["stock"]): r for r in window_rows if r["phase"] == "full"}
     for k, x in u.items():
-        if not k.startswith("rolling-"):
-            continue
-        for p in ("fixed", "trailing", "waves"):
-            other = k.replace("rolling-", p + "-")
+        group = x["policy"]
+        comparisons = {
+            "rolling": ("fixed", "trailing", "waves"),
+            "trailing": ("swing",) if x["multiple"] == 10 else ("draw",),
+            "waves": ("swing",),
+            "swing": ("draw",),
+            "draw": ("selection",),
+            "selection": ("inflow",),
+        }
+        for p in comparisons.get(group, ()):
+            other = k.replace(group + "-", p + "-")
             if other not in u:
                 continue
             y = u[other]
@@ -438,6 +504,10 @@ def match_growth(stocks_data):
         a, b = pair_keys(k)
         if (b, s) not in tab:
             continue
+        basket10, basket1 = [
+            sum(tab[q, symbol]["last_vwap_cents"] for symbol in NAMES[:4]) / 4
+            for q in (a, b)
+        ]
         for name in NAMES:
             x, y = tab[a, name], tab[b, name]
             yield {
@@ -449,6 +519,12 @@ def match_growth(stocks_data):
                 "last10": x["last_vwap_cents"],
                 "last1": y["last_vwap_cents"],
                 "ratio": x["last_vwap_cents"] / y["last_vwap_cents"],
+                "basket10": basket10,
+                "basket1": basket1,
+                "relative10": x["last_vwap_cents"] / basket10,
+                "relative1": y["last_vwap_cents"] / basket1,
+                "relative_ratio": (x["last_vwap_cents"] / basket10)
+                / (y["last_vwap_cents"] / basket1),
                 "held10": x["held_fraction"],
                 "held1": y["held_fraction"],
                 "dividends10": x["income_cents"],
@@ -456,7 +532,7 @@ def match_growth(stocks_data):
             }
 
 
-def verify_waves(m, straight, waves):
+def verify_waves(m, straight, waves, *, same_strategy=True):
     # Compare the two hidden center series to an independent integer reconstruction.
     ticks = m["calendar"]
     start, full = ticks // 10, ticks * 9 // 10
@@ -478,7 +554,10 @@ def verify_waves(m, straight, waves):
     require(np.array_equal(observed, path - slope), "unexpected S5 dividend lift")
     require(
         np.array_equal(straight[:4, D], waves[:4, D])
-        and np.array_equal(straight[:, :, : start // 5], waves[:, :, : start // 5]),
+        and (
+            not same_strategy
+            or np.array_equal(straight[:, :, : start // 5], waves[:, :, : start // 5])
+        ),
         "unmatched background stocks or opening",
     )
 
@@ -497,7 +576,7 @@ def check_calendars(cache, keys):
         for partner in (
             key.replace("rolling-", "fixed-"),
             key.replace("rolling-", "trailing-"),
-            key.replace("rolling-", "waves-"),
+            *(key.replace("rolling-", p + "-") for p in WAVES),
             key.replace("-10x-", "-1x-"),
         ):
             if key == partner or partner not in seen:
@@ -509,8 +588,14 @@ def check_calendars(cache, keys):
                 and np.array_equal(a[:4, D], b[:4, D]),
                 "inconsistent private calendar",
             )
-            if partner.startswith("waves-"):
-                verify_waves(m, a, b)
+            if other["policy"] in WAVES:
+                verify_waves(m, a, b, same_strategy=other["policy"] == "waves")
+                if (
+                    other["policy"] == "swing"
+                    and key.replace("rolling-", "trailing-") in seen
+                ):
+                    _, reference = take(cache, key.replace("rolling-", "trailing-"))
+                    verify_waves(m, reference, b)
             elif m["multiple"] == other["multiple"]:
                 require(np.array_equal(a[4, D], b[4, D]), "S5 center mismatch")
             _, z = study(cache, partner, windows=True)
@@ -608,6 +693,11 @@ def main():
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--out", type=Path, default=VIEW / "market")
     p.add_argument("--partial", action="store_true", help="read completed cases only")
+    p.add_argument(
+        "--staff",
+        action="store_true",
+        help="audit individual operator changes even during an incomplete research batch",
+    )
     args = p.parse_args()
     cache = args.root / "tapes"
     keys = sorted(
@@ -645,6 +735,8 @@ def main():
         )
     finish(cache, args.out, keys)
     accounts_table(args.root, keys, args.out)
+    if not args.partial or args.staff:
+        staff_tables(args.root, keys, args.out)
 
 
 if __name__ == "__main__":

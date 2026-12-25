@@ -113,6 +113,7 @@ async function test() {
         m.stocks[s].volume,
       );
       assert.equal(r.close.at(-1), m.stocks[s].close);
+      assert.ok(m.stocks[s].mark20 > 0);
       if (m.traced) {
         assert.equal(r.sellers_30.length, count);
         assert.equal(r.sellers_5.length, count);
@@ -182,7 +183,12 @@ async function test() {
             assert.ok(tp * a.active <= active * a.tagged);
           }
         }
-        if (mode === "trail") assert.ok(a.trailing > 0 && a.trailing <= a.tagged && m.policy === "trailing");
+        if (mode === "trail")
+          assert.ok(
+            a.trailing > 0 &&
+              a.trailing <= a.tagged &&
+              ["trailing", "swing", "draw", "selection", "inflow"].includes(m.policy),
+          );
         assert.equal(t % m.width, m.width - 1);
         assert.ok(t >= 0 && t + app.interval(m) < m.ticks);
       }
@@ -195,7 +201,8 @@ async function test() {
       assert.equal(table.split("<button").length, 41);
       assert.equal(table.split('aria-pressed="true"').length, 2);
       assert.doesNotMatch(table, /NaN|Infinity|undefined/);
-      if (m.policy === "waves") assert.deepEqual(m.segments.knots, [25, 100, 100, 50, 137.5, 225, 175, 175, 250]);
+      if (m.multiple === 10 && ["waves", "swing", "draw", "selection", "inflow"].includes(m.policy))
+        assert.deepEqual(m.segments.knots, [25, 100, 100, 50, 137.5, 225, 175, 175, 250]);
     }
     const anchor = app.locate(m, rows, 4, "drop", 0);
     const width = Math.ceil(m.ticks / 400 / m.width) * m.width;
@@ -214,6 +221,22 @@ async function test() {
     if (m.traced) verified++;
     if (!pilot && m.key === "baseline-10x-601501") {
       assert.equal(anchor, 188624);
+      if (m.traced) {
+        for (const [phase, tick] of Object.entries({
+          full: 21874,
+          lift: 83809,
+          late: 262449,
+          last40: 392959,
+          plateau: 599489,
+        })) {
+          assert.equal(app.locate(m, rows, 4, "profit", 0, phase), tick);
+          const [lo, hi] = app.bounds(m, phase);
+          for (const mode of ["cluster", "drop", "trough", "profit", "gain"]) {
+            const at = app.locate(m, rows, 4, mode, 0, phase);
+            if (at !== null) assert.ok(at >= lo * m.width && at + 30 < hi * m.width);
+          }
+        }
+      }
       const stats = app.snapshot(m, rows, anchor);
       assert.deepEqual(
         stats.map((v) => v.p0),
@@ -241,6 +264,9 @@ async function test() {
       render(fine, "price", anchor, small);
       render(all, "center", anchor);
       render(all, "drawdown", anchor);
+      render(all, "relative", anchor);
+      assert.equal(fine.rows[4][fine.pos].relative, (4 * 5709) / (4415 + 4741 + 3299 + 3873));
+      assert.match(app.readout(fine, 4, fine.pos, "relative"), /四股均价的 1\.399 倍/);
       render(fine, "volume", anchor);
       render(fine, "trend", anchor);
       for (const w of [5, 50, 500, 1000, 6000]) {
@@ -248,8 +274,31 @@ async function test() {
         assert.ok(g.first[g.pos] <= anchor && anchor <= g.times[g.pos]);
       }
     }
+    if (!pilot && m.key === "trailing-10x-601501") {
+      assert.deepEqual(app.clusters(m, rows[4]), { n: 6, groups: 2, down: 1, falls: 1, at: 24394 });
+      assert.equal(app.locate(m, rows, 4, "burst", 0, "full"), 24394);
+      assert.equal(app.locate(m, rows, 4, "burst", 0, "lift"), null);
+      assert.equal(app.locate(m, rows, 3, "burst", 0, "lift"), 103099);
+      assert.equal(app.clusters(m, rows[3], "full").falls, 12);
+    }
     if (m.key === "rolling-10x-601501") {
       assert.equal(m.recipients, pilot ? 120 : 1200);
+      if (!pilot) {
+        assert.deepEqual(
+          m.stocks.map((v) => v.close),
+          [8464, 8077, 7104, 6742, 14040],
+        );
+        assert.deepEqual(
+          m.stocks.map((v) => v.mark20),
+          [8427, 8077, 7093, 6731, 14097],
+        );
+        assert.equal(anchor, 120984);
+        assert.equal(app.locate(m, rows, 4, "burst", 0), null);
+        const sell = app.locate(m, rows, 4, "profit", 0, "lift");
+        assert.equal(sell, 84369);
+        assert.equal(app.snapshot(m, rows, sell)[4].tagged, 1435);
+        assert.equal(app.snapshot(m, rows, anchor)[4].tagged, 0);
+      }
       assert.ok(m.switches > (pilot ? 5000 : 100000));
       const fine = app.bars(m, rows, 5, anchor, false);
       for (const mode of ["pressure", "tag"]) render(fine, mode, anchor);
@@ -257,7 +306,9 @@ async function test() {
       assert.ok(m.stocks.every((stock) => stock.changes > 0));
     }
     if (!pilot && m.multiple === 10) {
-      const control = known.get(m.key.replace("waves-", "rolling-").replace("-10x-", "-1x-"));
+      const control = known.get(
+        m.key.replace("waves-", "rolling-").replace("swing-", "trailing-").replace("-10x-", "-1x-"),
+      );
       assert.ok(control);
       const other = await get(control);
       const multiple = Math.max(m.width, control.width);

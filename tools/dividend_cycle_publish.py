@@ -341,7 +341,18 @@ def publish(cache, book, data_dir, out, events=()):
     out.mkdir(exist_ok=True, parents=True)
     payload = "window.cycleStudy=" + compact(bundle) + ";"
     (data_dir / "data.js").write_text(payload + "\n", encoding="utf8", newline="\n")
+    standalone(out, payload)
+    print(
+        f"{len(markets)} markets, {len(pairs)} pairs, {len(payload) / 1048576:.1f} MiB of data"
+    )
+
+
+def standalone(out, payload):
     html = (VIEW / "cycle.html").read_text(encoding="utf8")
+    if not (out / "market.html").is_file():
+        html = "\n".join(
+            line for line in html.split("\n") if 'class="market-jump"' not in line
+        )
     css = (VIEW / "cycle.css").read_text(encoding="utf8")
     html = html.replace(
         '<link rel="stylesheet" href="cycle.css" />', "<style>" + css + "</style>"
@@ -362,9 +373,6 @@ def publish(cache, book, data_dir, out, events=()):
             tag, "<script>" + js.replace("</script>", r"<\/script>") + "</script>"
         )
     (out / "cycle.html").write_text(html, encoding="utf8", newline="\n")
-    print(
-        f"{len(markets)} markets, {len(pairs)} pairs, {len(payload) / 1048576:.1f} MiB of data"
-    )
 
 
 if __name__ == "__main__":

@@ -5,6 +5,10 @@
     fixed: "相同名额 · 固定名单",
     waves: "轮换资格 · 分段增长与回落",
     trailing: "轮换资格 · 持仓跟踪止盈",
+    swing: "轮换 · 分段增长与跟踪止盈",
+    draw: "轮换 · 跟踪止盈与随机补位",
+    selection: "轮换 · 跟踪止盈与择优补位",
+    inflow: "轮换 · 跟踪止盈与择优带资",
     baseline: "原规则 · 分红户五股通领",
     early: "提前进入平台期",
     earlyclosed: "提前进入平台期 · 全提全返",
@@ -26,6 +30,7 @@
   const rates = {
     center: ["分红中心", "千分之一分"],
     drawdown: ["距前高回撤", "区间最深 · %"],
+    relative: ["相对四股均价", "收盘 ÷ S1–S4 均价"],
     shares: ["有权持股", "占总股本"],
     volume: ["成交股数", "局部"],
     pressure: ["主动卖出", "金色为止盈 · 股"],
@@ -36,6 +41,7 @@
     drop: "急跌最快",
     profit: "明确止盈成交最多",
     cluster: "止盈占比最高（至少 5 户）",
+    burst: "集中止盈时跌幅最大",
     trail: "持仓跟踪止盈最多",
     gain: "获利主动卖出最多",
     loss: "失权后主动卖出最多",
@@ -172,18 +178,84 @@
     return rows;
   }
 
-  function locate(m, rows, s, mode, t) {
+  function bounds(m, phase) {
+    const n = m.ticks / m.width,
+      cal = m.calendar / m.width;
+    switch (phase) {
+      case "lift":
+        return [Math.floor(cal / 10), Math.min(n, Math.floor((cal * 9) / 10))];
+      case "late":
+        return [Math.floor((n * 2) / 5), n];
+      case "last40":
+        return [Math.floor((n * 3) / 5), n];
+      case "plateau":
+        return [Math.floor((cal * 19) / 20), n];
+      default:
+        return [0, n];
+    }
+  }
+  const groupedWindows = new WeakMap();
+  function clusters(m, row, phase = "full") {
+    if (!row.sellers_30 || m.width !== 5) return null;
+    let cache = groupedWindows.get(row);
+    if (!cache) groupedWindows.set(row, (cache = new Map()));
+    if (cache.has(phase)) return cache.get(phase);
+    const [lo, hi] = bounds(m, phase);
+    let last = -2,
+      lastFall = -2,
+      lowest = Infinity;
+    const counts = { n: 0, groups: 0, down: 0, falls: 0, at: null };
+    for (let i = lo; i + 6 < hi; i++) {
+      if (row.sellers_30[i + 6] < 5) continue;
+      const qty = sum(row.taken, i + 1, i + 7),
+        active = sum(row.active, i + 1, i + 7);
+      if (!active || 5 * qty < active) continue;
+      counts.n++;
+      if (last !== i - 1) counts.groups++;
+      last = i;
+      if (row.close[i + 6] * 100 > row.close[i] * 95) continue;
+      counts.down++;
+      if (lastFall !== i - 1) counts.falls++;
+      lastFall = i;
+      const ratio = row.close[i + 6] / row.close[i];
+      if (ratio < lowest) {
+        lowest = ratio;
+        counts.at = end(i, m);
+      }
+    }
+    cache.set(phase, counts);
+    return counts;
+  }
+  function locate(m, rows, s, mode, t, phase = "full") {
     const row = rows[s],
       c = row.close,
       n = c.length,
       span = interval(m) / m.width;
+    const [lo, hi] = bounds(m, phase);
     if (mode === "loss" && !(m.rights?.tenure > 0)) return null;
+    if (hi - lo <= span && mode !== "custom" && mode !== "plateau") return null;
     let idx = offset(t, m);
-    if (mode === "trough") idx = offset(m.stocks[s].trough, m) - span;
+    if (mode === "trough") {
+      if (phase === "full") idx = offset(m.stocks[s].trough, m) - span;
+      else {
+        let peak = c[lo],
+          worst = Infinity,
+          bottom = lo;
+        for (let i = lo; i < hi; i++) {
+          peak = Math.max(peak, c[i]);
+          const dd = c[i] / peak - 1;
+          if (dd < worst) {
+            worst = dd;
+            bottom = i;
+          }
+        }
+        idx = Math.max(lo, bottom - span);
+      }
+    }
     if (mode === "plateau") idx = offset(Math.floor(m.calendar * 0.95) - 1, m);
     if (mode === "drop") {
       let best = Infinity;
-      for (let i = 0; i + span < n; i++) {
+      for (let i = lo; i + span < hi; i++) {
         const ret = c[i + span] / c[i] - 1;
         if (ret < best) {
           best = ret;
@@ -191,10 +263,11 @@
         }
       }
     }
+    if (mode === "burst") return clusters(m, row, phase)?.at ?? null;
     if (mode === "cluster") {
       if (!row.sellers_30 || m.width !== 5) return null;
       let best = -1;
-      for (let i = 0; i + span < n; i++) {
+      for (let i = lo; i + span < hi; i++) {
         if (row.sellers_30[i + span] < 5) continue;
         const active = sum(row.active, i + 1, i + span + 1);
         const fraction = sum(row.taken, i + 1, i + span + 1) / active;
@@ -207,11 +280,11 @@
     }
     if (Object.hasOwn(fields, mode)) {
       const v = row[fields[mode]];
-      if (!v || !v.some((x, i) => i > 0 && x > 0)) return null;
+      if (!v || !v.subarray(lo + 1, hi).some((x) => x > 0)) return null;
       let best = -1,
-        value = sum(v, 1, span + 1);
-      for (let i = 0; i + span < n; i++) {
-        if (i) value += v[i + span] - v[i];
+        value = sum(v, lo + 1, lo + span + 1);
+      for (let i = lo; i + span < hi; i++) {
+        if (i > lo) value += v[i + span] - v[i];
         if (value > best) {
           best = value;
           idx = i;
@@ -268,6 +341,7 @@
       const begin = x * step,
         stop = Math.min(limit, begin + step);
       const last = stop - 1;
+      const basket = (rows[0].close[last] + rows[1].close[last] + rows[2].close[last] + rows[3].close[last]) / 4;
       times.push(end(last, m));
       first.push(begin * m.width);
       rows.forEach((r, s) => {
@@ -287,6 +361,7 @@
           prev = begin ? r.close[begin - 1] : 1200;
         out[s].push({
           drawdown,
+          relative: c / basket,
           o,
           c,
           prev,
@@ -352,6 +427,7 @@
     if (a.tag != null) bits.push("止盈 " + fmt(a.tag) + " 股");
     if (a.shares != null) bits.push("有权持股 " + a.shares.toFixed(2) + "%");
     if (side === "drawdown") bits.push("区间最深回撤 " + a.drawdown.toFixed(2) + "%");
+    if (side === "relative") bits.push("四股均价的 " + a.relative.toFixed(3) + " 倍");
     if (side === "pressure") bits.push("主卖 " + fmt(a.active));
     if (side === "trend") bits.push("趋势净买 " + sign(a.turn));
     return bits.map((v) => "<span>" + v + "</span>").join("");
@@ -432,7 +508,12 @@
           fontSize: 10.5,
           margin: 6,
           hideOverlap: true,
-          formatter: (x) => (["shares", "drawdown"].includes(mode) ? +x.toFixed(1) + "%" : abbreviation(x)),
+          formatter: (x) =>
+            ["shares", "drawdown"].includes(mode)
+              ? +x.toFixed(1) + "%"
+              : mode === "relative"
+                ? +x.toFixed(3) + "×"
+                : abbreviation(x),
         },
         axisTick: { show: false },
         axisLine: { show: false },
@@ -488,7 +569,7 @@
             silent: true,
             lineStyle: { width: 1.2, color: colors.blue, type: "dashed" },
           });
-      } else if (mode === "center" || mode === "shares" || mode === "drawdown") {
+      } else if (["center", "shares", "drawdown", "relative"].includes(mode)) {
         const color = s === 4 ? "#107266" : s < 2 ? "#355d9a" : "#8064a8";
         option.series.push({
           ...layer,
@@ -499,7 +580,7 @@
           name: rates[mode][0],
           data: row.map((x) => x[mode]),
           lineStyle: { width: mode === "center" ? 1 : 1.2, color, opacity: 0.89 },
-          areaStyle: mode === "center" ? undefined : { color, opacity: 0.1, origin: "end" },
+          areaStyle: ["center", "relative"].includes(mode) ? undefined : { color, opacity: 0.1, origin: "end" },
         });
       } else {
         const source = { volume: "v", trend: "turn", tag: "tag", pressure: "active" }[mode];
@@ -549,6 +630,7 @@
         const fact = [
           v.name,
           price(v.close),
+          price(v.mark20),
           price(v.vwap),
           percent(v.maxDD),
           (v.endCenter / 1e5).toFixed(2),
@@ -740,6 +822,8 @@
     personal,
     unpack,
     locate,
+    bounds,
+    clusters,
     snapshot,
     bars,
     plot,
@@ -760,7 +844,17 @@
   const unique = (values) => [...new Set(values)];
   const txt = (id, v) => (el(id).textContent = v);
   const setPressed = (b, yes) => b.setAttribute("aria-pressed", yes ? "true" : "false");
-  const state = { m: null, rows: [], s: 4, t: 0, event: "drop", side: "center", width: 5, other: null };
+  const state = {
+    m: null,
+    rows: [],
+    s: 4,
+    t: 0,
+    phase: "full",
+    event: "drop",
+    side: "center",
+    width: 5,
+    other: null,
+  };
   state.id = null;
   state.desks = null;
   state.ownTick = null;
@@ -853,7 +947,14 @@
     const other = worlds
       .filter((v) => v.key !== m.key)
       .sort((a, b) => {
-        const rank = (v) => (v.policy === policy ? 0 : policy === "waves" && v.policy === "rolling" ? 1 : 2);
+        const rank = (v) =>
+          v.policy === policy
+            ? 0
+            : (policy === "waves" && v.policy === "rolling") || (policy === "swing" && v.policy === "trailing")
+              ? v.multiple === 1
+                ? 1
+                : 2
+              : 3;
         return rank(a) - rank(b) || sort(a.policy) - sort(b.policy);
       });
     select("compare", [["", "不叠加"], ...other.map((v) => [v.key, label(v)])], reference);
@@ -863,6 +964,7 @@
   function writeHash() {
     const { m, t, s, event, side, width, other } = state;
     const hash = new URLSearchParams({ market: m.key, stock: stocks[s], event, t, side, width });
+    if (state.phase !== "full") hash.set("phase", state.phase);
     if (other) hash.set("compare", other.m.key);
     if (state.desks) {
       hash.set("id", state.id);
@@ -880,11 +982,18 @@
   function jump(mode, t = state.t, s = state.s, automatic = false) {
     const a = state;
     if (!a.m) return;
-    let at = locate(a.m, a.rows, s, mode, t);
+    for (const opt of el("phase").options) {
+      const [lo, hi] = bounds(a.m, opt.value);
+      opt.disabled = hi - lo <= interval(a.m) / a.m.width;
+      opt.title = opt.disabled ? "当前精度不足" : fmt(lo * a.m.width) + "–" + fmt(hi * a.m.width - 1) + " 期";
+      if (opt.value === "lift") opt.textContent = a.m.multiple > 1 ? "增长窗口（10%–90%）" : "同期对照（10%–90%）";
+    }
+    if (el("phase").selectedOptions[0]?.disabled) a.phase = el("phase").value = "full";
+    let at = locate(a.m, a.rows, s, mode, t, a.phase);
     if (at === null) {
       if (automatic) {
         mode = "drop";
-        at = locate(a.m, a.rows, s, mode, t);
+        at = locate(a.m, a.rows, s, mode, t, a.phase);
       } else {
         txt("state", "这个股票没有对应记录");
         return;
@@ -894,12 +1003,12 @@
     a.t = at;
     a.ownTick = null;
     a.event = mode;
-    if (["gain", "profit", "drop", "loss", "trail", "cluster"].includes(mode)) {
+    if (["gain", "profit", "drop", "loss", "trail", "cluster", "burst"].includes(mode)) {
       a.width = a.m.width;
       el("bar").value = String(a.width);
     }
     if (mode === "profit" || mode === "trail") a.side = "tag";
-    if (mode === "gain" || mode === "loss" || mode === "cluster") a.side = "pressure";
+    if (mode === "gain" || mode === "loss" || mode === "cluster" || mode === "burst") a.side = "pressure";
     draw();
   }
   function showError(e) {
@@ -940,7 +1049,7 @@
       txt(
         "headline",
         "S1 与 S2 同持奖励，S3 与 S4 同持扣减。S5 独立，" +
-          (m.policy === "waves"
+          (m.multiple === 10 && ["waves", "swing", "draw", "selection", "inflow"].includes(m.policy)
             ? "长期分红经历两段横盘和两次回落，最终到十倍。"
             : m.multiple === 10
               ? "分红中心升至十倍。"
@@ -959,7 +1068,7 @@
   }
 
   function sideInterval() {
-    return ["center", "shares", "drawdown"].includes(state.side);
+    return ["center", "shares", "drawdown", "relative"].includes(state.side);
   }
   function cursor(id, s, i) {
     const g = grids[id];
@@ -1175,20 +1284,35 @@
     txt("against", other ? "对照收盘" : "");
     txt("spans", fmt(span) + " 期，左栏百分比为区间涨跌");
     for (const b of all("#focus button")) setPressed(b, +b.dataset.stock === s);
+    const [lo, hi] = bounds(m, state.phase);
+    const stats = clusters(m, rows[s], state.phase);
     for (const b of all("#events button")) {
       const k = b.dataset.e,
         field = fields[k];
       const enabled =
-        (!field || rows[s][field]?.some((x, i) => i > 0 && x > 0)) &&
+        (!field || rows[s][field]?.subarray(lo + 1, hi).some((x) => x > 0)) &&
         (k !== "loss" || m.rights?.tenure > 0) &&
-        (k !== "cluster" || rows[s].sellers_30?.some((v, i) => i >= 6 && v >= 5));
+        (k !== "burst" || stats?.at != null) &&
+        (k !== "cluster" || rows[s].sellers_30?.subarray(lo + 6, hi).some((v) => v >= 5));
       if (k === "trail") b.hidden = !rows[s].trailing;
       b.disabled = !enabled;
-      b.title = enabled ? "定位 " + stocks[s] + " 的" + events[k] : "本局无相应记录";
+      b.title = enabled ? "定位 " + stocks[s] + " 的" + events[k] : "这个阶段无相应记录";
       setPressed(b, k === event);
     }
-    txt("eventTitle", stocks[s] + "　" + events[event] + "　·　" + fmt(t) + "–" + fmt(t + span) + " 期");
-    txt("eventNote", "以 " + span + " 期为窗口　/　" + (m.traced ? "逐笔卖单已核对" : "未追踪逐笔止盈"));
+    const prefix =
+      event === "custom" || event === "plateau" || state.phase === "full"
+        ? ""
+        : el("phase").selectedOptions[0].textContent + " · ";
+    txt("eventTitle", stocks[s] + "　" + prefix + events[event] + "　·　" + fmt(t) + "–" + fmt(t + span) + " 期");
+    const note = stats
+      ? el("phase").selectedOptions[0].textContent +
+        " · 集中止盈 " +
+        fmt(stats.groups) +
+        " 段 · 同时跌 ≥5% " +
+        fmt(stats.falls) +
+        " 段"
+      : "未追踪逐笔止盈";
+    txt("eventNote", "窗口 " + span + " 期　/　" + note);
     txt("interpretation", describe(m, point[s]));
     query("#episode tbody").innerHTML = flowTable(point, s);
     const sequence = chronology(m, rows[s], t, s);
@@ -1243,6 +1367,13 @@
     requireOk(window.echarts, "请检查本地 ECharts 文件。");
     const params = new URLSearchParams(location.hash.slice(1));
     if (/^\d+$/.test(params.get("id") || "")) state.id = Number(params.get("id"));
+    if (Array.from(el("phase").options).some((q) => q.value === params.get("phase")))
+      state.phase = el("phase").value = params.get("phase");
+    el("phase").onchange = () => {
+      state.phase = el("phase").value;
+      if (state.m)
+        jump(["custom", "plateau"].includes(state.event) ? "drop" : state.event, state.t, state.s, true);
+    };
     bindAccounts();
     const requested =
       byKey.get(params.get("market")) ||

@@ -7,7 +7,7 @@ finished when we open the output. No policy can read this module's results.
 import json
 from collections import Counter
 from hashlib import sha256
-from itertools import groupby
+from itertools import groupby, pairwise
 from pathlib import Path
 
 import numpy as np
@@ -67,6 +67,10 @@ def centers(result, path, bars):
     """Reconstruct the cross-sectional SUM from the segment endpoints."""
     ticks = result["ticks"]
     n = result["earners"]
+    rights = result["settings"]["five"].get("rights")
+    if rights:
+        n = (n * rights["pct"] + 50) // 100
+        require(0 < n < result["earners"], "empty or universal right")
     base = result["settings"]["centers"]
     rule = result["settings"]["five"]["regimes"]
     total = np.zeros((5, ticks), dtype=np.int64)
@@ -122,9 +126,21 @@ def centers(result, path, bars):
         wave = np.sign(delta) * (
             abs(delta) * (settled - t.clip(full, settled)) // (settled - full)
         )
-        lift = (
-            initial * (multiple - 1) * (t.clip(start, full) - start) // (full - start)
-        )
+        elapsed = t.clip(start, full) - start
+        span = full - start
+        amount = initial * (multiple - 1)
+        if settings.get("growth_waves"):
+            # Reconstruct each knot on the original calendar, even in a short replay.
+            levels = [0, 6, 6, 2, 9, 16, 12, 12, 18]
+            lift = np.zeros_like(elapsed)
+            u = elapsed * 8
+            for k, (a, b) in enumerate(pairwise(levels)):
+                here = (u >= k * span) & (u < (k + 1) * span)
+                num = a * span + (b - a) * (u[here] - k * span)
+                lift[here] = amount * num // (18 * span)
+            lift[elapsed == span] = amount
+        else:
+            lift = amount * elapsed // span
         total[i] = initial + wave + lift
         require(
             int(total[i, 0]) == initial
@@ -225,7 +241,9 @@ def accounts(result, path, people, bars, log=None):
                     and units == item["paid"] * scale + item["remainder"],
                     "signed pair ledger",
                 )
-                if p:
+                # For per-stock rights verify_rights reconstructs both eligible
+                # legs from the complete ledger of exchanges in load_run().
+                if p and not result.get("settings", {}).get("five", {}).get("rights"):
                     baseline = min(start[rule["a"]], start[rule["b"]])
                     require(sets == baseline * (ticks - 1), "passive paired sets")
 
@@ -666,6 +684,10 @@ def load_run(folder, *, verify=True):
     balances = read(folder / "balances.json") if "balances_every" in result else None
     levels, direction = centers(result, path, bars)
     if verify:
+        if result["settings"]["five"].get("rights"):
+            from dividend_market_check import verify_rights
+
+            verify_rights(folder)
         accounts(result, path, people, bars, log)
         roster(result, log, people, balances)
         if result.get("unwind_audit"):

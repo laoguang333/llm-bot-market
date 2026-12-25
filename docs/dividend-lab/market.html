@@ -34,6 +34,7 @@
           >右栏<select id="side">
             <option value="center">分红中心</option>
             <option value="drawdown">距前高回撤</option>
+            <option value="relative">相对四股均价</option>
             <option value="shares">有权持股</option>
             <option value="volume">成交量</option>
             <option value="pressure">主动卖出</option>
@@ -46,10 +47,18 @@
         <div class="actions">
           <div class="focus" id="focus" aria-label="定位股票"></div>
           <div class="events" id="events">
+            <select id="phase" aria-label="事件搜索范围" title="在选定阶段内，搜索当前股票的急跌与卖出">
+              <option value="full">全程</option>
+              <option value="lift">增长窗口（10%–90%）</option>
+              <option value="late">最后 60%</option>
+              <option value="last40">最后 40%</option>
+              <option value="plateau">稳定期（最后 5%）</option>
+            </select>
             <button data-e="drop">急跌最快</button><button data-e="profit">止盈最多</button
-            ><button data-e="cluster">止盈占比最高</button><button data-e="trail" hidden>跟踪止盈最多</button
-            ><button data-e="gain">获利卖出最多</button><button data-e="loss">失权卖出最多</button>
-            <button data-e="trough">最大回撤</button><button data-e="plateau">中心稳定期</button>
+            ><button data-e="cluster">止盈占比最高</button><button data-e="burst">集中止盈急跌</button
+            ><button data-e="trail" hidden>跟踪止盈最多</button><button data-e="gain">获利卖出最多</button
+            ><button data-e="loss">失权卖出最多</button>
+            <button data-e="trough">最大回撤</button>
           </div>
           <div class="locate">
             <button id="prev" title="向前半个窗口" aria-label="向前半个窗口">‹</button
@@ -157,6 +166,7 @@
               <tr>
                 <th>股票</th>
                 <th>收盘价</th>
+                <th>估值价</th>
                 <th>末段均价</th>
                 <th>最大回撤</th>
                 <th>期末中心</th>
@@ -224,12 +234,16 @@
           S5 在有资格账户中的每股平均分红中心从 25 变为 250，单位是千分之一分。其他股票继续按各自的周期变化。
         </p>
         <p>
-          金色区间取锚点收盘之后的成交。急跌最快按两端收盘价计算，最大回撤比较每根 5
+          收盘价取最后一笔成交，账户估值价取最后 20
+          期的成交均价，截取到整分。金色区间取锚点收盘之后的成交。急跌最快按两端收盘价计算，最大回撤比较每根 5
           期收盘与此前最高收盘。末段均价是最后 5%
           时间内的成交金额除以成交股数。对照线使用同种子、同局长的独立世界，在相同时间格内取最后收盘。
+          “相对四股均价”用每只股票的收盘价除以同一时点 S1 至 S4 收盘价的算术平均。五只股票共用这个分母，开局都为 1
+          倍。这个比价可以看出谁涨得更快，不能单独识别现金增加对价格的影响。
         </p>
         <p>
-          止盈占比最高只比较至少有 5 个账户实际止盈的 30 期窗口。集中止盈还要求止盈股数达到主动卖出的
+          止盈占比最高只比较至少有 5 个账户实际止盈的 30 期窗口。“集中止盈急跌”要求集中止盈且同期下跌至少
+          5%，点选后定位到跌幅最大的一个。每 5 期滚动一次，连续达标记为一段。集中止盈还要求止盈股数达到主动卖出的
           20%。明确止盈只统计专用止盈委托的实际成交量。原规则只允许趋势户对超出接手时仓位的部分止盈。持仓跟踪止盈实验还允许部分分红候选户在浮盈回落时出售底仓，按接手价和之后的实际买入成本判断。获利主动卖出按整个账户的移动平均持仓成本与双边实际费用核算，开仓成本含初始持股。两个口径可能重叠，不能求和。失权后主卖和获权后主买分别取该股资格失去和获得后
           200 期内的主动卖出和主动买入，无法据此直接判断动机。
         </p>

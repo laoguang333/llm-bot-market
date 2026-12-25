@@ -12,6 +12,7 @@ from dividend_five_check import require
 from dividend_five_report import VIEW
 
 NAMES = ["S1", "S2", "S3", "S4", "S5"]
+WAVES = ("waves", "swing", "draw", "selection", "inflow")
 FIELDS = (
     "open",
     "high",
@@ -153,6 +154,14 @@ def read_ohlc(p, j):
     return out
 
 
+def mark20(series):
+    """Scenario valuation uses the final 20 ticks' VWAP, truncated to cents."""
+    qty = int(series[V, -4:].sum())
+    if not qty:
+        return int(series[C, -1])
+    return int(series[A, -4:].sum()) // qty
+
+
 def cache_market(p, key, cache, ref=None):
     cache.mkdir(exist_ok=True, parents=True)
     target = cache / f"{key}.npz"
@@ -170,13 +179,17 @@ def cache_market(p, key, cache, ref=None):
     facts = account_summary(p, j)
     a = read_ohlc(p, j)
     require(
+        [mark20(series) for series in a] == [row["mark"] for row in j["stocks"]],
+        "invalid five-stock end marks",
+    )
+    require(
         np.array_equal(facts["open_public"] + a[:, P].sum(axis=1), facts["end_public"]),
         "unpaid traders' holdings",
     )
     five = j["settings"]["five"]
     g = five["growth"]
     require(
-        bool(five.get("growth_waves")) == key.startswith("waves-"),
+        bool(five.get("growth_waves")) == (key.split("-")[0] in WAVES),
         "wrong long growth path",
     )
     require(
@@ -211,7 +224,11 @@ def take(cache, key):
 
 
 def control_key(key):
-    return key.replace("waves-", "rolling-").replace("-10x-", "-1x-")
+    return (
+        key.replace("waves-", "rolling-")
+        .replace("swing-", "trailing-")
+        .replace("-10x-", "-1x-")
+    )
 
 
 def verify_pairs(cache, keys):

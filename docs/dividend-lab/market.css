@@ -276,6 +276,12 @@ button[aria-pressed="true"]:hover:not(:disabled) {
   font-weight: 700;
   min-width: 35px;
 }
+.events {
+  flex-wrap: wrap;
+}
+.events select {
+  font-size: inherit;
+}
 .events button[aria-pressed="true"],
 .events button[aria-pressed="true"]:hover {
   background: #fff5dd;

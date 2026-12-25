@@ -26,6 +26,7 @@ from dividend_market_tapes import (
     T,
     V,
     control_key,
+    mark20,
     require,
     take,
 )
@@ -120,6 +121,7 @@ def prepare(cache, key, width):
                 "name": name,
                 "start": 1200,
                 "close": int(end),
+                "mark20": mark20(a[s]),
                 "vwap": float(vwap),
                 "maxDD": round(float(dd), 7),
                 "trough": bottom * 5 + 4,
@@ -313,6 +315,7 @@ def pricepaths(markets):
                 "stock": stock["name"],
                 "initial_yuan": stock["start"] / 100,
                 "close_yuan": stock["close"] / 100,
+                "mark20_yuan": stock["mark20"] / 100 if "mark20" in stock else None,
                 "vwap_last_yuan": current / 100,
                 "paired_1x_market": control["key"] if control else None,
                 "paired_vwap_last_yuan": base["vwap"] / 100 if base else None,

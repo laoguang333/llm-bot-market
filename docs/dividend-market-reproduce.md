@@ -1,6 +1,6 @@
 # 五股市场的复现与核对
 
-[实验方案](dividend-market-plan.md) · [五股回放](dividend-lab/market.html) · [原有 116 局](dividend-cycle-reproduce.md) · [场景文件](../scenarios/dividend-five.toml)
+[结果](dividend-market.md) · [实验方案](dividend-market-plan.md) · [五股回放](dividend-lab/market.html) · [原有 116 局](dividend-cycle-reproduce.md) · [场景文件](../scenarios/dividend-five.toml)
 
 ## 先跑一个普通市场
 
@@ -43,11 +43,11 @@ python -B tools/dividend_market_check.py --exe $exe --keep "$root/check" --paral
 
 ## 只跑新实验
 
-下面的循环不依赖旧局文件。`rights` 是主开局四局，`trailing` 是跟踪止盈两局，`waves` 是主开局分段十倍一局。`replication`、`confirmation` 分别对照 603001、603002，`waves-check` 在这两个开局复查分段十倍。若只需要主开局，可只列前三个批次。
+下面的循环不依赖旧局文件。`rights` 是主开局四局，`trailing` 是跟踪止盈两局，`waves` 是主开局分段十倍一局。`replication`、`confirmation` 分别对照 603001、603002，`waves-check` 在这两个开局复查分段十倍。后续七局用 `joint`、`recruit`、`inflow` 分别跑机制合用、随机与择优选择、择优带资。只复核最初的主开局时可只列前三个批次。
 
 ```powershell
 $old = "runs/dividend-lab/long-cycle"
-foreach ($name in @("rights","trailing","waves","replication","confirmation","waves-check")) {
+foreach ($name in @("rights","trailing","waves","replication","confirmation","waves-check","joint","recruit","inflow")) {
     python -B tools/dividend_market_run.py --batch $name --exe $exe --out $root --jobs 1
     if ($LASTEXITCODE -ne 0) { throw "run failed" }
     python -B tools/dividend_market_study.py --root $root --original $old --batch $name
@@ -71,20 +71,23 @@ python -B tools/dividend_market_study.py --batch attribution --root $root --orig
 python -B tools/dividend_market_results.py --root $root --out "$root/tables"
 python -B tools/dividend_market_figures.py --cache "$root/tapes" --out "$root/tables"
 python -B tools/dividend_market_book.py --root $root --original $old --exe $exe --jobs 1 --out "$root/tables/book"
+python -B tools/dividend_market_book.py --root $root --original $old --exe $exe --jobs 1 --primary --out "$root/tables/book-rolling"
+python -B tools/dividend_market_book.py --root $root --original $old --exe $exe --jobs 1 --trailing --out "$root/tables/book-trailing"
 python -B tools/dividend_market_export.py --cache "$root/tapes" --out "$root/web" --portable "$root/alone.html"
 node --v8-pool-size=1 tools/test_dividend_market.js "$root/web"
 python -B -m unittest discover -s tools -p "test_dividend*.py"
 ```
 
-`dividend_market_book.py` 用原 24 万期日历，从头重放 S5 最多止盈和最快下跌两个窗口。只在 `--audit --book-study` 的单线程诊断里改变指令。`no-profit:all` 从指定股票、指定时段剔除带专用止盈标记的即时卖单，保留其他指令及撤单。再跑分析时去掉 `--exe`，直接读取已完成分支。原有盘口干预的定义见[急跌复查](dividend-book-check.md)。
+`dividend_market_book.py` 默认用原 24 万期日历，加 `--primary` 对应 601501 的 60 万期轮换主局。两者都从头重放 S5 最多止盈和最快下跌两个窗口。加 `--trailing` 则检验跟踪止盈组的三段 S5 与一段 S4。主局盘口核对不带 `--cycle`，因为盘口诊断不能同时做资金策略实验。逐个检查五股 K 线、公开交易流、原有人数与交易员事件、相同的分红名单及所有交接时点。`net_roles` 先验算为相同的策略分组净额，核对时仅排除长局特有的归因、估值与考核字段。只在 `--audit --book-study` 的单线程诊断里改变指令。`no-profit:all` 从指定股票、指定时段剔除带专用止盈标记的即时卖单，保留其他指令及撤单。再跑分析时去掉 `--exe`，直接读取已完成分支。原有盘口干预的定义见[急跌复查](dividend-book-check.md)。
 
 `dividend_market_export.py --compact` 仅将未追踪的非主开局合并为 100 期一根。其余逐笔核对局与主开局仍为 5 期。页面标明当前分辨率。逐股收盘回撤、末段成交均价始终先在原始 5 期数据上计算。
 
 ## 文件口径
 
-- 回放目录的 `market/prices.csv` 对每局每只股票各列一行。配对倍数为十倍组该股末段均价除以对应一倍组同一股末段均价。五只股票分别对照。
+- 回放目录的 `market/prices.csv` 对每局每只股票各列一行。配对倍数为十倍组该股末段均价除以对应一倍组同一股末段均价。五只股票分别对照。表中的 `close_yuan` 是期末最后成交，`mark20_yuan` 是最后 20 期成交均价截取到整分的账户估值价，`vwap_last_yuan` 用最后 5% 的成交计算。
 - `markets.csv` 记录资金来源和去向、进退场及最低人数。`stocks.csv` 记录五股名额、实际持有、净分红和价格。`wealth.csv` 按开局账户分组，保留所有退出者的账务。交易毛差价加上相对原仓多得的分红，再减净费用，得到超额。
+- `operators.csv` 按实际任期汇总交易、业绩和进退。`hiring.csv` 分开列最后一次分派、未离场与仍在交易的人数。`probation.csv` 检查新人的首次考核。`subscriptions.csv` 单独核算本金。正式汇总自动复核这四表，阶段性汇总可以传 `--partial --staff`。
 - `orders.csv` 列完整局、抬升时段、后六成、后四成及中心稳定期。`concentration.csv` 分 30 期和 5 期，分别检验 10%、20%、30% 三个门槛。主判断使用 30 期、至少 5 户、至少 20%。相邻 30 期窗口高度重叠。
-- `events.csv` 取各股自己的时点。`simultaneous.csv` 将 S5 的时点对齐到全部五只股票。`segments.csv` 在每个 6 万期节点取此前 1,000 期成交均价。`growth.csv` 和 `contrasts.csv` 分开比较增长倍数与机制。
+- `events.csv` 取各股自己的时点。`simultaneous.csv` 将 S5 的时点对齐到全部五只股票。`segments.csv` 在每个 6 万期节点取此前 1,000 期成交均价。`growth.csv` 和 `contrasts.csv` 分开比较增长倍数与机制。相对比价的分母为 S1 到 S4 各自同期成交均价的算术平均。
 - `switches.csv` 和 `switch_comparison.csv` 记录单次交接前后每户每股的平均成交。剔除时段不完整或同一账户同一股在观察区间内另有交接的事件。
 - 价格与金额默认使用分。带 `_yuan` 的金额为元。持股和成交用股。比率 0.01 表示 1%，带 `_pct` 的字段按百分数。分红中心用每股每期千分之一分。订单流和只在事后可见的数据不会影响普通账户决策。
