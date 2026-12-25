@@ -171,7 +171,13 @@ fn waves_preserve_the_center_endpoints_and_integral_without_adding_new_random_dr
         let b = linear.frame(t);
         assert_eq!(a.rights, b.rights);
         assert_eq!(flat.frame(t).rows, control.frame(t).rows);
-        for (x, y) in a.rows.chunks_exact(5).zip(b.rows.chunks_exact(5)) {
+        for (x, y) in a
+            .rows
+            .as_chunks::<WIDTH>()
+            .0
+            .iter()
+            .zip(b.rows.as_chunks::<WIDTH>().0)
+        {
             assert_eq!(x[..4], y[..4]);
             assert_eq!(x[4].realized - x[4].center, y[4].realized - y[4].center);
         }
@@ -197,7 +203,13 @@ fn growth_is_a_paired_change_of_one_hidden_center_with_an_exact_endpoint() {
     for t in 0..cfg.ticks {
         let a = control.frame(t);
         let b = trend.frame(t);
-        for (x, y) in a.rows.chunks_exact(5).zip(b.rows.chunks_exact(5)) {
+        for (x, y) in a
+            .rows
+            .as_chunks::<WIDTH>()
+            .0
+            .iter()
+            .zip(b.rows.as_chunks::<WIDTH>().0)
+        {
             assert_eq!(x[..4], y[..4]);
             assert_eq!(x[4].realized - x[4].center, y[4].realized - y[4].center);
         }
@@ -265,7 +277,13 @@ fn early_plateau_survives_the_growth_calendar_without_shortening_the_world() {
         if t <= 200 {
             assert_eq!(a.rows, b.rows);
         }
-        for (x, y) in a.rows.chunks_exact(5).zip(b.rows.chunks_exact(5)) {
+        for (x, y) in a
+            .rows
+            .as_chunks::<WIDTH>()
+            .0
+            .iter()
+            .zip(b.rows.as_chunks::<WIDTH>().0)
+        {
             assert_eq!(x[..4], y[..4]);
             assert_eq!(x[4].realized - x[4].center, y[4].realized - y[4].center);
             sample_varies |= t >= 1900 && y[4].realized != y[4].center;
@@ -313,14 +331,14 @@ fn staggered_paths_cover_every_tick_and_do_not_anticipate_the_end() {
     let n = 2000;
     let mut directions = [false; 3];
     for seed in 0..12 {
-        let (segments, levels) = timeline(
+        let (segments, levels, _) = timeline(
             &s,
             Some(c),
             seed,
             n,
             &mut vec![[0; 3]; cfg.ticks as usize * WIDTH],
         );
-        let (_, shorter) = timeline(&s, Some(c), seed, n, &mut vec![[0; 3]; 3251 * WIDTH]);
+        let (_, shorter, _) = timeline(&s, Some(c), seed, n, &mut vec![[0; 3]; 3251 * WIDTH]);
         assert_eq!(&levels[..3251], shorter);
         let mut covered = vec![0; cfg.ticks as usize];
         let mut tail = [(0, 25); WIDTH];
@@ -546,4 +564,62 @@ fn invalid_pairs_and_unbounded_or_inconsistent_settings_are_rejected() {
         .unwrap()
         .floor_pct = 0;
     assert!(s.validate(&cfg).is_err());
+}
+
+#[test]
+fn earnings_reports_and_rotating_sectors_preserve_the_single_tenfold_endpoint() {
+    let (_, mut s) = scenario();
+    let ticks = 24000;
+    let n = 240;
+    let five = s.five.as_mut().unwrap();
+    five.earnings_cycles = Some(crate::dividend_lab::EarningsCycles {
+        period: 600,
+        closed: 120,
+    });
+    five.growth_waves = true;
+    five.regimes.as_mut().unwrap().duration = [450, 4200];
+    let terms = five.regimes;
+    let make = |settings: &mut Settings, multiple| {
+        settings.five.as_mut().unwrap().growth = Some(Growth { stock: 4, multiple });
+        let (_, values, factors) =
+            timeline(settings, terms, 99, n, &mut vec![[0; 3]; ticks * WIDTH]);
+        assert!(factors.is_some());
+        values
+    };
+    let main = make(&mut s, 10);
+    let flat = make(&mut s, 1);
+    assert_eq!(main[0], [25 * n; WIDTH]);
+    assert_eq!(main[..ticks / 10], flat[..ticks / 10]);
+    for (i, (x, y)) in main.iter().zip(flat).enumerate() {
+        assert_eq!(x[..4], y[..4]);
+        if i >= ticks * 19 / 20 {
+            assert_eq!(x[4], 250 * n);
+            assert_eq!(y[4], 25 * n);
+        }
+    }
+}
+
+#[test]
+fn transfers_require_both_an_investor_and_a_trading_pool() {
+    let (cfg, mut s) = scenario();
+    let rule = crate::dividend_lab::Reinvestment {
+        period: 1200,
+        pct: 60,
+        redeem_pct: 3,
+    };
+    s.five.as_mut().unwrap().reinvestment = Some(rule);
+    assert!(DividendWorld::new(&cfg, &s, 50).is_err());
+    s.five.as_mut().unwrap().capital = Some(crate::dividend_lab::Capital {
+        withdraw_pct: 70,
+        ..Default::default()
+    });
+    assert!(DividendWorld::new(&cfg, &s, 50).is_ok());
+    s.five.as_mut().unwrap().reinvestment = Some(crate::dividend_lab::Reinvestment {
+        redeem_pct: 101,
+        ..rule
+    });
+    assert!(DividendWorld::new(&cfg, &s, 50).is_err());
+    s.five.as_mut().unwrap().reinvestment = Some(rule);
+    s.pool.as_mut().unwrap().trader_pct = 0;
+    assert!(DividendWorld::new(&cfg, &s, 50).is_err());
 }

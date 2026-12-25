@@ -7,9 +7,12 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
+#[path = "sessions.rs"]
+mod sessions;
 #[cfg(test)]
 #[path = "activity_tests.rs"]
 mod tests;
+pub use sessions::{Sessions, Shift};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -34,6 +37,8 @@ pub struct Settings {
     pub max_active: Tick,
     pub clusters: u32,
     pub continuous_seats: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<Sessions>,
     pub seed: u64,
 }
 
@@ -52,7 +57,16 @@ impl Settings {
         // ceil(ticks/2). Both rounded active/mean and ceil(active/max)
         // are bounded by ceil(active/mean), plus space for a wrapped span.
         let mean = (self.min_active + self.max_active) / 2;
-        let bound = u64::from(ticks.div_ceil(2).div_ceil(mean)) + 2;
+        let bound = if let Some(session) = self.sessions {
+            session.validate()?;
+            if self.mode == Mode::Fixed {
+                return Err("session windows need independent or clustered activity");
+            }
+            let days = ticks.div_ceil(session.period);
+            u64::from((days * session.period).div_ceil(2).div_ceil(mean) + days + 2)
+        } else {
+            u64::from(ticks.div_ceil(2).div_ceil(mean)) + 2
+        };
         if self.mode != Mode::Fixed && bound * accounts as u64 > 32_000_000 {
             return Err("too many private intervals, reduce ticks/accounts or increase window-min");
         }
@@ -82,7 +96,16 @@ fn quota(total: Tick, every: Tick, phase: Tick) -> Tick {
 /// apportioned separately from a second, positive integer weight per gap.
 /// Rotating the resulting circle avoids synchronized opens at tick zero.
 fn intervals(s: Settings, account: usize, ticks: Tick, every: Tick) -> Vec<Span> {
-    let active = quota(ticks, every, account as Tick);
+    partition(
+        s,
+        account,
+        ticks,
+        every,
+        quota(ticks, every, account as Tick),
+    )
+}
+
+fn partition(s: Settings, account: usize, ticks: Tick, every: Tick, active: Tick) -> Vec<Span> {
     if active == 0 {
         return Vec::new();
     }
@@ -184,6 +207,7 @@ pub struct Counts {
 pub struct Recorder {
     calendar: Option<Tick>,
     planned: AtomicU64,
+    shifts: Mutex<Vec<Shift>>,
     trace: Option<(usize, Mutex<Vec<Decision>>)>,
     ticks: usize,
     shards: usize,
@@ -226,6 +250,7 @@ impl Recorder {
         Arc::new(Self {
             calendar,
             planned: AtomicU64::new(0),
+            shifts: Mutex::new(Vec::new()),
             trace: account.map(|id| (id, Mutex::new(Vec::new()))),
             shards,
             ticks: ticks as usize,
@@ -233,6 +258,10 @@ impl Recorder {
                 .map(|_| Counters::default())
                 .collect(),
         })
+    }
+
+    pub fn shifts(&self) -> Vec<Shift> {
+        self.shifts.lock().unwrap().clone()
     }
 
     pub fn planned(&self) -> u64 {
@@ -267,6 +296,7 @@ pub(super) struct Clock {
     spans: Vec<Span>,
     current: usize,
     fixed: bool,
+    sessions: Option<Sessions>,
     next_slot: Tick,
     pub follow: bool,
     pub trace: bool,
@@ -276,9 +306,10 @@ pub(super) struct Clock {
 
 impl Clock {
     pub fn new(start: &Start, settings: Settings, seat: bool, recording: Arc<Recorder>) -> Self {
-        let fixed = settings.mode == Mode::Fixed || (seat && settings.continuous_seats);
+        let continuous = seat && settings.continuous_seats;
+        let fixed = settings.mode == Mode::Fixed || (continuous && settings.sessions.is_none());
         let every = if seat {
-            if fixed {
+            if fixed || continuous {
                 1
             } else {
                 2
@@ -288,17 +319,18 @@ impl Clock {
         };
         let ticks = start.rules.ticks_total;
         let phase = start.account_index as Tick;
+        let calendar = recording.calendar.unwrap_or(ticks);
+        let mut info = None;
         let spans = if fixed {
             Vec::new()
+        } else if let Some(schedule) = settings.sessions {
+            let (shift, v) = schedule.windows(settings, start.account_index, calendar, every, seat);
+            info = Some(shift);
+            v
         } else {
-            intervals(
-                settings,
-                start.account_index,
-                recording.calendar.unwrap_or(ticks),
-                every,
-            )
+            intervals(settings, start.account_index, calendar, every)
         };
-        let planned = if recording.calendar.is_some() && !fixed {
+        let planned = if (recording.calendar.is_some() || info.is_some()) && !fixed {
             spans
                 .iter()
                 .map(|s| s.end.min(ticks).saturating_sub(s.start))
@@ -306,10 +338,15 @@ impl Clock {
         } else {
             quota(ticks, every, phase)
         };
+        if let Some(mut shift) = info {
+            shift.planned = planned;
+            recording.shifts.lock().unwrap().push(shift);
+        }
         recording.planned.fetch_add(u64::from(planned), Relaxed);
         Self {
             spans,
             current: 0,
+            sessions: settings.sessions,
             fixed,
             next_slot: phase.div_ceil(every),
             follow: !fixed && settings.execution == Execution::Follow,
@@ -335,6 +372,24 @@ impl Clock {
 
     pub fn is_fixed(&self) -> bool {
         self.fixed
+    }
+
+    pub(super) fn last_of_session(&self, t: Tick, b: Budget) -> bool {
+        b.left == 1
+            && self.sessions.is_some_and(|s| {
+                self.spans
+                    .get(self.current + 1)
+                    .is_none_or(|w| w.start / s.period != t / s.period)
+            })
+    }
+
+    pub(super) fn final_close(&self, ticks: Tick) -> Tick {
+        self.sessions.map_or(ticks, |s| s.final_close(ticks))
+    }
+
+    pub(super) fn reopening(&self, t: Tick) -> bool {
+        self.sessions
+            .is_some_and(|s| s.closed > 0 && t >= s.period && t % s.period < 5)
     }
 
     pub fn next_stock(&mut self, width: usize) -> usize {

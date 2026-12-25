@@ -20,6 +20,10 @@ pub struct Options {
     pub growth_ticks: Option<u32>,
     pub growth_waves: bool,
     pub cycle: bool,
+    pub sessions: Option<bots::dividend_lab::activity::Sessions>,
+    pub earnings_cycles: bool,
+    pub reinvest_pct: Option<u32>,
+    pub redeem_pct: Option<u32>,
     pub entry_cash: Option<u32>,
     pub harvest_pct: Option<u32>,
     pub rebate_pct: Option<u32>,
@@ -67,11 +71,28 @@ impl Options {
         trail_pct.get_or_insert(40);
     }
 
+    pub fn next_world(&mut self, fixed_clock: bool, public: bool) {
+        if !fixed_clock {
+            self.sessions
+                .get_or_insert(bots::dividend_lab::activity::Sessions {
+                    period: 1200,
+                    closed: 240,
+                    limited_pct: 70,
+                });
+        }
+        self.earnings_cycles = true;
+        if *self.harvest_pct.get_or_insert(70) > 0 && public {
+            self.reinvest_pct.get_or_insert(60);
+        }
+    }
+
     fn capital_enabled(&self) -> bool {
         self.cycle
             || self.entry_cash.is_some()
             || self.harvest_pct.is_some()
             || self.rebate_pct.is_some()
+            || self.reinvest_pct.is_some()
+            || self.redeem_pct.is_some()
             || self.succession.is_some()
     }
     pub fn path(&self, scenario: Option<PathBuf>) -> Result<PathBuf> {
@@ -105,6 +126,8 @@ impl Options {
                     && self.growth_ticks.is_none()
                     && !self.growth_waves
                     && !self.capital_enabled()
+                    && !self.earnings_cycles
+                    && self.sessions.is_none()
                     && self.unwind_pct.is_none()
                     && !self.flat
                     && !self.fixed
@@ -188,6 +211,18 @@ impl Options {
         if let Some(n) = self.growth_ticks {
             five.growth_ticks = Some(n);
         }
+        let (period, closed) = self.sessions.map_or((1200, 0), |s| (s.period, s.closed));
+        if self.earnings_cycles {
+            five.earnings_cycles = Some(market::dividend_lab::EarningsCycles { period, closed });
+            // The historical 420..1300 tick leg would typically reverse within
+            // one 1200-tick session. Allow both short and multi-day moves.
+            if let Some(r) = &mut five.regimes {
+                r.duration = [
+                    period.saturating_mul(3) / 4,
+                    period.saturating_mul(7).min(100_000),
+                ];
+            }
+        }
         if self.flat {
             five.regimes = None;
         }
@@ -204,6 +239,23 @@ impl Options {
             }
             if let Some(n) = self.rebate_pct {
                 c.refund_pct = n;
+            }
+            if let Some(pct) = self.reinvest_pct {
+                if pct > 0 && self.harvest_pct.is_none() && c.withdraw_pct == 0 {
+                    c.withdraw_pct = 70;
+                }
+                five.reinvestment = (pct > 0).then(|| market::dividend_lab::Reinvestment {
+                    period,
+                    pct,
+                    redeem_pct: self.redeem_pct.unwrap_or(3),
+                });
+            }
+            if let Some(r) = self.redeem_pct {
+                ensure!(r <= 100, "--redeem-pct requires 0..100");
+                five.reinvestment
+                    .as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("--redeem-pct needs --reinvest-pct above zero"))?
+                    .redeem_pct = r;
             }
         }
         if self.succession.is_some_and(|s| s != Succession::Inherit) {
@@ -279,8 +331,9 @@ impl Options {
                     "review" => reviews += 1,
                     "stop" => {
                         stops += 1;
-                        let distributions =
-                            e.statement.map_or(0, |s| s.withdrawn) - e.entry_withdrawn.unwrap_or(0);
+                        let distributions = e.statement.map_or(0, |s| s.withdrawn - s.deposited)
+                            - e.entry_withdrawn.unwrap_or(0)
+                            + e.entry_deposited;
                         recent_only += usize::from(e.equity + distributions >= e.entry_equity);
                     }
                     "exit" => exits += 1,
@@ -375,6 +428,22 @@ pub fn print_world(summary: &Value) {
             s["holders"]
         );
     }
+    if let Some(gaps) = summary["sessions"].as_array() {
+        let count = |k: &str| gaps.iter().map(|r| r[k].as_u64().unwrap()).sum::<u64>();
+        println!("五股合计 {} 次相邻时段有成交，首笔较上段收盘跳动至少 1% 有 {} 次，整段高低区间不重叠 {} 次",
+            count("observed"),count("at_least_1pct"),count("separate_ranges"));
+    }
+    if let Some(f) = summary["client_funds"].as_object() {
+        let yuan = |k: &str| f[k].as_i64().unwrap() as f64 / 100.;
+        println!(
+            "资金（元）  取出分红 {:.2}，转入交易本金 {:.2}，返还本金 {:.2}，已到期未付 {:.2}，另有新人带资 {:.2}",
+            yuan("harvested"),
+            yuan("subscribed"),
+            yuan("returned"),
+            yuan("overdue"),
+            yuan("admissions")
+        );
+    }
     let roster = &summary["roster"];
     println!(
         "交易人数最低 {}，期末 {}，退出 {} 人次，补位 {} 人次",
@@ -401,6 +470,16 @@ mod tests {
         assert!(preset.succession == Some(Succession::Merit));
         assert_eq!(preset.entry_cash, Some(3000));
         assert!(preset.harvest_pct.is_none() && preset.rebate_pct.is_none());
+        assert!(preset.sessions.is_none() && !preset.earnings_cycles);
+        preset.next_world(false, true);
+        assert_eq!(preset.harvest_pct, Some(70));
+        assert_eq!(preset.reinvest_pct, Some(60));
+        assert!(preset.earnings_cycles);
+        let hours = preset.sessions.unwrap();
+        assert_eq!(
+            (hours.period, hours.closed, hours.limited_pct),
+            (1200, 240, 70)
+        );
 
         let mut custom = Options {
             ticks: Some(7000),
@@ -418,5 +497,18 @@ mod tests {
         assert_eq!(disabled, Some(0));
         assert_eq!(custom.entry_cash, Some(0));
         assert!(custom.succession == Some(Succession::Inherit));
+        custom.harvest_pct = Some(0);
+        custom.next_world(true, true);
+        assert!(custom.sessions.is_none() && custom.reinvest_pct.is_none());
+        assert_eq!(custom.harvest_pct, Some(0));
+        let mut no_public = Options::default();
+        no_public.next_world(false, false);
+        assert!(no_public.reinvest_pct.is_none());
+        let mut explicit = Options {
+            reinvest_pct: Some(0),
+            ..Options::default()
+        };
+        explicit.next_world(false, true);
+        assert_eq!(explicit.reinvest_pct, Some(0));
     }
 }

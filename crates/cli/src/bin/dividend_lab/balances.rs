@@ -77,6 +77,7 @@ pub struct Samples<'a> {
     pub pairs: &'a [ComboRule],
     pub ticks: Tick,
     pub audit: bool,
+    pub shifts: std::sync::OnceLock<(Tick, Vec<bots::dividend_lab::activity::Shift>)>,
     #[cfg(feature = "dividend-profit-audit")]
     pub profits: Option<super::profit::Study>,
     bins: Mutex<BTreeMap<(Tick, &'static str), Row>>,
@@ -192,6 +193,15 @@ impl MatchObserver for Samples<'_> {
         actions: &[Action],
         gross: Money,
     ) {
+        if self.audit {
+            if let Some((period, shifts)) = self.shifts.get() {
+                let shift = &shifts[a.idx];
+                assert_eq!(shift.account, a.idx);
+                if !(shift.start..shift.end).contains(&(t % period)) {
+                    assert!(obs.is_none() && actions.is_empty(), "off-shift action");
+                }
+            }
+        }
         if let Some(next) = self.next {
             next.step(a, t, obs, actions, gross);
         }

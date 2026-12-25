@@ -54,6 +54,61 @@ impl Profile {
         }
     }
 
+    /// Size an investor-funded market maker's entire neutral basket at
+    /// current marks. With a 20% inventory band, 70% neutral leaves room
+    /// to accept fills across five books and still pay the investor.
+    pub(in crate::dividend_lab) fn size_inventory(
+        &mut self,
+        o: &Observation,
+        assets: &[Belief],
+        due: i64,
+    ) {
+        if !self.guard_quotes || self.last_update != Some(o.tick) {
+            return;
+        }
+        let basket = assets
+            .iter()
+            .zip(&o.books)
+            .map(|(a, b)| a.initial as f64 * b.mark as f64)
+            .sum::<f64>();
+        self.inventory_scale =
+            (0.70 * (o.account.equity - due).max(0) as f64 / basket.max(1.)).min(1.);
+    }
+
+    pub(in crate::dividend_lab) fn neutral_inventory(&self, initial: Qty) -> Qty {
+        if self.inventory_scale >= 1. {
+            initial
+        } else {
+            ((initial as f64 * self.inventory_scale).floor() as Qty).max(1)
+        }
+    }
+
+    /// The single-sided desk also sells excess core at a passive price.
+    /// Only actual sold shares reduce the intended buyback. Keep the net
+    /// cost of the remaining working lot; custody and P&L never move here.
+    pub(super) fn trim_core(&mut self, o: &Observation, s: usize, target: Qty) -> Option<Proposal> {
+        let lot = &mut self.working[s];
+        let held = o.account.shares[s];
+        if lot.qty < 0 {
+            let need = (target - held).max(0).min(-lot.qty);
+            lot.cash = lot.cash * i128::from(need) / i128::from(-lot.qty);
+            lot.qty = -need;
+        }
+        if held <= target || lot.qty != 0 {
+            return None;
+        }
+        let b = &o.books[s];
+        let ask = b
+            .best_ask()
+            .unwrap_or(b.mark)
+            .max(b.best_bid().unwrap_or(0) + 1);
+        Some(if (1..=100_000_000).contains(&ask) {
+            Proposal::Limit(Side::Sell, ask, (held - target).min(self.lot))
+        } else {
+            Proposal::Wait
+        })
+    }
+
     /// Fraction of the operator's initial cash cushion which is no longer
     /// covered by equity after marking its neutral share target. A new
     /// operator has its own entry equity and targets. No assumed fill.
@@ -287,6 +342,17 @@ impl Profile {
                 (touch - 1).min(same.unwrap_or(book.last) + step)
             } else {
                 (touch + 1).max(same.unwrap_or(book.last) - step)
+            }
+        } else if self.opening_income.is_some() {
+            // Yesterday's one-tick improvement would pin the first print
+            // to the previous close. Start partway to our own limit. An
+            // actual opposing order must still cross this quote to trade.
+            let fair = book.mark as f64 * (1. + self.revision(s) / 10_000.);
+            let first = ((fair + bound as f64) * 0.5).round() as Price;
+            if buy {
+                same.map_or(first, |p| first.max(p + step))
+            } else {
+                same.map_or(first, |p| first.min(p - step))
             }
         } else {
             // There is no immediately executable price. Improve the near side

@@ -229,6 +229,7 @@ pub(super) struct Profile {
     pub(super) guard_quotes: bool,
     feedback: Option<Box<feedback::Feedback>>,
     maker_opening: Option<i64>,
+    inventory_scale: f64,
     confirm_value: bool,
     pub(super) window_left: Tick,
     protect_income: bool,
@@ -247,7 +248,8 @@ pub(super) struct Profile {
     fast: f64,
     equity_peak: i64,
     // Distributions count for drawdown, never for buying power.
-    pub(super) withdrawn: i64,
+    pub(super) net_withdrawn: i64,
+    opening_income: Option<[f64; 5]>,
     local_peak: i64,
     resume: Tick,
     benchmark: Option<Vec<Qty>>,
@@ -378,6 +380,7 @@ impl Profile {
             guard_quotes: false,
             feedback: None,
             maker_opening: None,
+            inventory_scale: 1.,
             confirm_value: false,
             window_left: Tick::MAX,
             protect_income: false,
@@ -437,7 +440,8 @@ impl Profile {
             span,
             fast: (span as f64 / 7.).max(2.),
             equity_peak: equity,
-            withdrawn: 0,
+            net_withdrawn: 0,
+            opening_income: None,
             local_peak: equity,
             resume: 0,
             benchmark: a.trading_only.then(|| start.shares.clone()),
@@ -625,6 +629,31 @@ impl Profile {
         self.stats.defensive_ticks += u32::from(self.defensive);
     }
 
+    pub(super) fn set_opening(&mut self, active: bool) {
+        if active && self.opening_income.is_none() {
+            // Freeze only the trader's own last estimates. Public desks do
+            // not have income estimates and never see the current panel.
+            self.opening_income = Some(std::array::from_fn(|s| {
+                self.state.get(s).map_or(0., |x| x.income)
+            }));
+        } else if !active {
+            self.opening_income = None;
+        }
+    }
+
+    fn revision(&self, s: usize) -> f64 {
+        let Some(before) = &self.opening_income else {
+            return 0.;
+        };
+        let x = self.state[s];
+        let private = if self.stats.trading_only {
+            0.
+        } else {
+            before.get(s).map_or(0., |prior| x.income - prior)
+        };
+        (0.65 * private + 0.20 * x.trend() + 20. * x.flow).clamp(-225., 225.)
+    }
+
     pub(super) fn rights_changed(&mut self, mask: u8) {
         self.rights = mask;
         // Reprice at the next self-scheduled valuation, never wake a resting bot.
@@ -648,7 +677,7 @@ impl Profile {
                     .map(|(&q, (b, book))| q * (book.mark - b.opening))
                     .sum()
             });
-        self.risk_check(o.tick, o.account.equity + self.withdrawn, benchmark_pnl);
+        self.risk_check(o.tick, o.account.equity + self.net_withdrawn, benchmark_pnl);
         if self.legacy_anchor() {
             self.stats.updates += 1;
             return;

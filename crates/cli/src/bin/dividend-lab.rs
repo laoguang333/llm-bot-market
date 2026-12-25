@@ -27,6 +27,7 @@ fn main() -> Result<()> {
     let mut scenario = None;
     let mut five = five::Options::default();
     let mut world = false;
+    let mut old_world = false;
     let mut out = None;
     let mut audit = false;
     let mut full_tape = false;
@@ -70,6 +71,11 @@ fn main() -> Result<()> {
             "--scenario" => scenario = Some(PathBuf::from(next()?)),
             "--five" => five.enabled = true,
             "--five-world" => world = true,
+            "--five-world-v1" => old_world = true,
+            "--sessions" => five.sessions = Some(timing::parse_sessions(&next()?)?),
+            "--earnings-cycles" => five.earnings_cycles = true,
+            "--reinvest-pct" => five.reinvest_pct = Some(next()?.parse()?),
+            "--redeem-pct" => five.redeem_pct = Some(next()?.parse()?),
             "--balances" => balances = true,
             #[cfg(feature = "dividend-profit-audit")]
             "--rights-window" => rights_window = Some(next()?.parse::<u32>()?),
@@ -176,6 +182,10 @@ fn main() -> Result<()> {
             "--full-tape" => full_tape = true,
             "--help" | "-h" => {
                 println!("Five-stock world: --five-world --out NEW_DIR [--ticks N] [--learners N]. Defaults to 600000 ticks, 4000 desks, rolling 60:12000 rights, S5=10 waves, trailing sales at 40%, merit succession, 3000 yuan per entrant, cash rebids and budgeted maker bids.");
+                println!("World also enables --sessions 1200:240:70 --earnings-cycles --harvest-pct 70 --reinvest-pct 60 --redeem-pct 3. Use --five-world-v1 for the previous preset.");
+                println!("Five sessions: --sessions PERIOD:PAUSE:LIMITED_PCT. Last PAUSE ticks are quiet. Early, middle, late and flexible desks. Use multiples of 5. Fixed activity disables the preset calendar.");
+                println!("Five income: --earnings-cycles enables demand, sector rotation and company reports. Default cycle without sessions is 1200 ticks.");
+                println!("Five investors: --reinvest-pct 0..100 allocates this share of collected cash to rotating trading mandates next period. --redeem-pct 0..100 requests principal back from free cash. Pass --harvest-pct 0 to disable the preset transfers.");
                 println!("Five stocks: --five --out NEW_DIR [--ticks N] [--flat-centers] [--fixed-roster | --unwind-pct 0..100] [--no-pairs | --ignore-pairs] [--legacy-quotes] [--confirm-pct 0..100]");
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 #[cfg(feature = "dividend-profit-audit")]
@@ -216,9 +226,17 @@ fn main() -> Result<()> {
             _ => bail!("unknown option {key}"),
         }
     }
-    if world {
+    ensure!(!(world && old_world), "choose one five-world preset");
+    if world || old_world {
         five.world(&mut trail_pct);
     }
+    if world {
+        five.next_world(
+            timing.activity.as_deref() == Some("fixed"),
+            trader_pct != Some(0),
+        );
+    }
+    timing.sessions = five.sessions;
     let dir = out.context("--out NEW_DIR required")?;
     let start = Instant::now();
     let path = five.path(scenario)?;
@@ -616,6 +634,16 @@ fn main() -> Result<()> {
     })?;
     if audit {
         dividend_lab::enable_audit(&mut shared)?;
+        if let Some(s) = timing.sessions {
+            let shifts = timing::shifts(&ordinary, &seats);
+            ensure!(shifts.len() == shared.n_accounts(), "missing shift");
+            samples
+                .as_ref()
+                .unwrap()
+                .shifts
+                .set((s.period, shifts))
+                .unwrap();
+        }
         shared.observer = Some(&learning);
     }
     if attribution {
@@ -644,8 +672,14 @@ fn main() -> Result<()> {
     std::fs::copy(&path, dir.join("input.toml"))?;
     let run = shared.run()?;
     let elapsed = start.elapsed().as_secs_f64();
-    let mut summary =
-        dividend_lab::report_with_roles(&shared, &run, seed, &dir, role_flows.as_ref())?;
+    let mut summary = dividend_lab::report_with_sessions(
+        &shared,
+        &run,
+        seed,
+        &dir,
+        role_flows.as_ref(),
+        timing.sessions.map(|s| (s.period, s.closed)),
+    )?;
     if attribution {
         flows.save(
             &shared,
@@ -720,7 +754,7 @@ fn main() -> Result<()> {
         start.elapsed().as_secs_f64(),
         dir.display()
     );
-    if world {
+    if world || old_world {
         five::print_world(&summary);
     }
     Ok(())

@@ -60,6 +60,7 @@ def verify_choice(draw, actual, prior, history, tick, public, merit):
 def check_statements(result, log, people):
     """A change of manager moves custody, never volume, between strategies."""
     config = result["settings"]["five"]["capital"]
+    recycling = result["settings"]["five"].get("reinvestment")
     order = result["population"]["role_order"]
     mode = result["population"]["succession"]
     require(order == ROLES and log is not None, "capital study requires roster")
@@ -89,9 +90,14 @@ def check_statements(result, log, people):
         transfer(role, people[i]["opening_shares"], -1)
 
     def check(i, s, generation):
-        require(s["deposited"] == generation * config["entry_cents"], "subscription")
+        desk = people[i]
+        client = desk.get("client_funds", {}) if recycling else {}
+        principal = s["deposited"] - generation * config["entry_cents"]
+        require(0 <= principal <= client.get("subscribed", 0), "subscription")
+        if not desk["eligible"]:
+            require(s["withdrawn"] <= principal, "return above client capital")
         require(s["rebates"] == config["refund_pct"] * s["fees"] // 100, "fee rebate")
-        if not config["withdraw_pct"] or not people[i]["eligible"]:
+        if not config["withdraw_pct"] or (not desk["eligible"] and not client):
             require(s["withdrawn"] == 0, "unearned distribution")
         prev = statements.get(i, {})
         for k in (
@@ -148,9 +154,9 @@ def check_statements(result, log, people):
         )
         require(("assessment" in e) == (k in ("review", "exit")), "assessment timing")
         if k in ("review", "exit"):
-            start, opening, cash, shares, withdrawn = bases[i]
+            start, opening, cash, shares, prior_net = bases[i]
             ref = cash + sum(q * p for q, p in zip(shares, marks, strict=True))
-            adjusted = e["equity"] + s["withdrawn"] - withdrawn
+            adjusted = e["equity"] + s["withdrawn"] - s["deposited"] - prior_net
             raw = div0(
                 (2 * adjusted - opening - ref) * 10_000_000,
                 2 * max(1, opening) * max(300, t - start),
@@ -171,7 +177,13 @@ def check_statements(result, log, people):
             row[0] += score
             row[1] += 1
         if k in ("review", "entry"):
-            bases[i] = t, e["equity"], e["cash"], e["shares"], s["withdrawn"]
+            bases[i] = (
+                t,
+                e["equity"],
+                e["cash"],
+                e["shares"],
+                s["withdrawn"] - s["deposited"],
+            )
 
     transfers = refunds = 0
     for a in people:
@@ -206,7 +218,8 @@ def check_statements(result, log, people):
         refunds += s["rebates"]
     require(
         sum(a["statement"]["deposited"] for a in people)
-        == config["entry_cents"] * result["roster"]["entries"],
+        == config["entry_cents"] * result["roster"]["entries"]
+        + (result["client_funds"]["subscribed"] if recycling else 0),
         "total subscriptions",
     )
     return net, transfers, refunds

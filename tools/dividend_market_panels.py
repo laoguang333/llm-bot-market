@@ -96,6 +96,11 @@ def candles(ax, series, start, stop, width):
     hi = parts(series.high).max(axis=1)
     lo = parts(series.low).min(axis=1)
     x = np.arange(start, stop, width) + width / 2 - 0.5
+    draw_ohlc(ax, x, o, c, hi, lo, width)
+    ax.set_xlim(start - 1, stop - 1)
+
+
+def draw_ohlc(ax, x, o, c, hi, lo, width):
     colors = np.where(c > o, UP, np.where(c < o, DOWN, "#70888b"))
     ax.add_collection(
         LineCollection(
@@ -112,9 +117,7 @@ def candles(ax, series, start, stop, width):
         PolyCollection(rects, facecolors=colors, edgecolors=colors, linewidths=0.56)
     )
     span = max(0.01, max(hi) - min(lo))
-    ax.set(
-        xlim=(start - 1, stop - 1), ylim=(min(lo) - span * 0.09, max(hi) + span * 0.09)
-    )
+    ax.set_ylim(min(lo) - span * 0.09, max(hi) + span * 0.09)
 
 
 def price_grid(
@@ -264,11 +267,171 @@ def price_grid(
     plt.close(fig)
 
 
+def session_grid(source, summary, start, dest):
+    """Draw real daily OHLC. Align all five books at a single reopening."""
+    from dividend_five_check import centers, read
+
+    data = read(source / "sessions.json")
+    require(data["stocks"] == NAMES, "five stocks required")
+    series = data["bars"]
+    days = len(series[0])
+    period, closed = data["period"], data["closed"]
+    require(days and all(len(s) == days for s in series), "empty or unequal sessions")
+    if start is None:
+
+        def size(day):
+            return (
+                abs(day["range_gap"] or 0) / (day["previous_close"] or 1),
+                abs(day["gap_bps"] or 0),
+            )
+
+        focus = max(range(days), key=lambda j: max(size(s[j]) for s in series))
+    else:
+        require(0 <= start < summary["ticks"], "tick outside this run")
+        focus = start // period
+    levels, _ = centers(summary, read(source / "regimes.json"), [])
+    lo = max(0, min(focus - 12, days - 29))
+    hi = min(days, lo + 29)
+    day_no = focus + 1
+    x = np.arange(1, days + 1)
+    setup()
+    fig, axes = plt.subplots(
+        5, 3, figsize=(15.8, 10.2), gridspec_kw={"width_ratios": [1.45, 1.04, 1.0]}
+    )
+    fig.subplots_adjust(
+        left=0.098, right=0.977, top=0.814, bottom=0.095, wspace=0.19, hspace=0.61
+    )
+    fig.text(
+        0.024, 0.937, f"五股分时交易　{days:,} 个交易日", weight="bold", fontsize=21
+    )
+    fig.text(
+        0.024,
+        0.895,
+        f"开局 {summary['seed']}　·　{summary['roster']['initial']:,} 户　·　每日 {period - closed:,} 期连续撮合，休市 {closed:,} 期　·　红涨绿跌，各行纵轴分别缩放",
+        color=FADE,
+        fontsize=11,
+    )
+    for ax, heading in zip(
+        axes[0],
+        ["全程日 K 线（元）", f"第 {day_no} 日开盘前后（元）", "每日收市时的分红中心"],
+    ):
+        fig.text(ax.get_position().x0, 0.85, heading, weight="bold", fontsize=12)
+    for i, (rows, (a, b, c)) in enumerate(zip(series, axes, strict=True)):
+        box = a.get_position()
+        y = (box.y0 + box.y1) / 2
+        fig.text(
+            0.024, y + 0.008, NAMES[i], fontsize=17, weight="bold", color=COLORS[i]
+        )
+        latest = next((r["close"] for r in reversed(rows) if r["close"]), None)
+        fig.text(
+            0.024,
+            y - 0.019,
+            f"{latest / 100:.2f} 元" if latest else "无成交",
+            fontsize=9,
+            color=FADE,
+        )
+        for ax, left, right in [(a, 0, days), (b, lo, hi)]:
+            valid = [j for j in range(left, right) if rows[j]["open"] is not None]
+            if valid:
+                price = (
+                    np.array(
+                        [
+                            [rows[j][key] for j in valid]
+                            for key in ("open", "close", "high", "low")
+                        ]
+                    )
+                    / 100
+                )
+                draw_ohlc(ax, x[valid], *price, 1)
+            ax.set_xlim(left + 0.5, right + 0.5)
+        selected = rows[focus]
+        change = selected["gap_bps"]
+        if change is not None:
+            b.text(
+                0.005,
+                1.04,
+                f"前收 {selected['previous_close'] / 100:.2f}　开 {selected['open'] / 100:.2f}　{change / 100:+.2f}%",
+                transform=b.transAxes,
+                weight="bold",
+                fontsize=9.4,
+                color=UP if change > 0 else DOWN if change < 0 else FADE,
+            )
+            if selected["range_gap"]:
+                b.text(
+                    0.995,
+                    1.04,
+                    f"全天缺口 {selected['range_gap'] / 100:+.2f} 元",
+                    transform=b.transAxes,
+                    ha="right",
+                    color=GOLD,
+                    weight="bold",
+                    fontsize=9.4,
+                )
+            b.scatter(
+                [day_no],
+                [selected["open"] / 100],
+                s=28,
+                color=GOLD,
+                edgecolors="white",
+                linewidths=0.7,
+                zorder=4,
+            )
+        b.axvspan(day_no - 0.5, day_no + 0.5, color=GOLD, alpha=0.17, zorder=-1)
+        level = levels[i, [r["end"] - 1 for r in rows]]
+        c.text(
+            0.005,
+            1.04,
+            f"开局 {summary['settings']['centers'][i]}　→　第 {days} 日收市 {level[-1]:.2f}",
+            transform=c.transAxes,
+            fontsize=9.4,
+            weight="bold",
+            color=COLORS[i],
+        )
+        c.plot(x, level, color=COLORS[i], linewidth=0.85)
+        c.axhline(0, color=FADE, alpha=0.7, linestyle="--", lw=0.7)
+        c.set_xlim(0.5, days + 0.5)
+        for ax in (a, c):
+            ax.axvline(day_no, color=GOLD, ls="--", lw=1.0)
+        for ax in (a, b, c):
+            ax.grid(axis="y")
+            ax.yaxis.set_major_locator(MaxNLocator(3))
+            ax.xaxis.set_major_locator(MaxNLocator(6, integer=True))
+            ax.tick_params(labelsize=8.5, labelbottom=i == 4)
+    fig.text(
+        0.024,
+        0.039,
+        f"金色标记对齐第 {day_no} 日，圆点为当天首笔成交。开盘涨跌按前一日最后成交价计算。空日不补价。",
+        fontsize=10,
+    )
+    fig.text(
+        0.024,
+        0.014,
+        "横轴为交易日序号。分红中心按当期有资格账户计算，单位为千分之一分／股／期。实际分红还取决于本人资格、样本和持仓。",
+        color=FADE,
+        fontsize=9.5,
+    )
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(dest, dpi=140)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--start", type=int, default=188624)
+    p.add_argument(
+        "--start",
+        type=int,
+        help="tick to magnify, defaults to the widest full-day gap for sessions",
+    )
     a = p.parse_args()
     j = json.loads((a.source / "summary.json").read_bytes())
-    price_grid(load_prices(a.source), j["seed"], a.start, a.out)
+    if "sessions" in j:
+        session_grid(a.source, j, a.start, a.out)
+    else:
+        price_grid(
+            load_prices(a.source),
+            j["seed"],
+            188624 if a.start is None else a.start,
+            a.out,
+        )

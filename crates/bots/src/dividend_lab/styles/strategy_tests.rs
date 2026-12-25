@@ -414,3 +414,44 @@ fn a_paced_defensive_sale_uses_only_current_depth_and_respects_reservation() {
     assert!(matches!(p.pace_sale(&o,0,offer()), Proposal::Limit(_,9950,q) if q==lot));
     assert_eq!(p.stats.paced_sells, Some(3));
 }
+
+#[test]
+fn opening_reprices_an_empty_book_without_violating_a_limit_or_sharing_income() {
+    let mut p = profile(1);
+    let mut o = observation(1200, true);
+    o.books[0].bids.clear();
+    o.books[0].asks.clear();
+    let budget = Budget {
+        start: o.tick,
+        left: 6,
+    };
+    let price = |owner: &Profile, side, bound| match owner.stage(
+        &o,
+        0,
+        budget,
+        None,
+        Proposal::Limit(side, bound, 4),
+    ) {
+        Proposal::Limit(_, p, 4) => p,
+        _ => unreachable!(),
+    };
+    assert_eq!(price(&p, Side::Buy, 10200), 10001);
+    p.set_opening(true);
+    p.state[0].income = 10_000.;
+    assert_eq!(price(&p, Side::Buy, 10200), 10100);
+    assert_eq!(price(&p, Side::Sell, 9800), 9900);
+    assert_eq!(price(&p, Side::Buy, 9950), 9950);
+    assert_eq!(price(&p, Side::Sell, 10050), 10050);
+    p.set_opening(false);
+    assert_eq!(price(&p, Side::Sell, 9800), 9999);
+    p.stats.trading_only = false;
+    p.state[0].income = 0.;
+    p.set_opening(true);
+    p.state[0].income = 200.;
+    assert!(price(&p, Side::Buy, 10200) > 10100);
+    p.set_opening(true);
+    p.state[0].income = -200.;
+    assert!(price(&p, Side::Sell, 9800) < 9900);
+    p.set_opening(false);
+    assert_eq!(p.revision(0), 0.);
+}

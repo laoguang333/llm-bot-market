@@ -18,6 +18,7 @@ fn learner(ticks: Tick) -> (Learner, Observation, Arc<Recorder>) {
         max_active: 80,
         clusters: 1,
         continuous_seats: false,
+        sessions: None,
         seed: 77,
     };
     let clock = Clock::new(&s, settings, false, rec.clone());

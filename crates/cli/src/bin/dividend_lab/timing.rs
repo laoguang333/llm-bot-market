@@ -1,5 +1,5 @@
 use anyhow::{bail, ensure, Result};
-use bots::dividend_lab::activity::{Counts, Execution, Mode, Recorder, Settings};
+use bots::dividend_lab::activity::{Counts, Execution, Mode, Recorder, Sessions, Settings, Shift};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -12,6 +12,27 @@ pub struct Options {
     pub clusters: Option<u32>,
     pub seed: Option<u64>,
     pub continuous_seats: bool,
+    pub sessions: Option<Sessions>,
+}
+
+pub fn parse_sessions(value: &str) -> Result<Sessions> {
+    let parts: Vec<_> = value.split(':').collect();
+    ensure!(
+        parts.len() == 3,
+        "use --sessions DAY_LENGTH:QUIET_TICKS:LIMITED_PCT"
+    );
+    Ok(Sessions {
+        period: parts[0].parse()?,
+        closed: parts[1].parse()?,
+        limited_pct: parts[2].parse()?,
+    })
+}
+
+pub fn shifts(ordinary: &Recorder, seats: &Recorder) -> Vec<Shift> {
+    let mut shifts = ordinary.shifts();
+    shifts.extend(seats.shifts());
+    shifts.sort_unstable_by_key(|s| s.account);
+    shifts
 }
 
 impl Options {
@@ -32,6 +53,7 @@ impl Options {
         let settings = Settings {
             mode,
             execution,
+            sessions: self.sessions,
             min_active: self.min.unwrap_or(20),
             max_active: self.max.unwrap_or(80),
             clusters: self.clusters.unwrap_or(8),
@@ -111,6 +133,15 @@ pub fn save(
             timing[label]["vacant_decisions"] = unstaffed.into();
         }
         timing[label]["skipped"] = skipped.into();
+    }
+    if settings.sessions.is_some() {
+        let shifts = shifts(ordinary, seats);
+        let mut counts = std::collections::BTreeMap::new();
+        for shift in &shifts {
+            *counts.entry(shift.group).or_insert(0usize) += 1;
+        }
+        timing["shifts"] = json!(counts);
+        std::fs::write(dir.join("shifts.json"), serde_json::to_vec(&shifts)?)?;
     }
     summary["activity"] = timing;
     if let Some((account, rows)) = ordinary.take_audit() {

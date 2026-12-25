@@ -10,6 +10,7 @@ fn settings(mode: Mode) -> Settings {
         clusters: 8,
         seed: 1045772,
         continuous_seats: false,
+        sessions: None,
     }
 }
 

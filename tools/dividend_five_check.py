@@ -98,6 +98,12 @@ def centers(result, path, bars):
         tail[s] = (end, finish)
     require(min(t for t, _ in tail) >= ticks, "uncovered center tail")
     settings = result["settings"]["five"]
+    cycles = settings.get("earnings_cycles")
+    require(bool(cycles) == ("factors" in path), "unmatched earnings cycles")
+    if cycles:
+        from dividend_session_check import apply_factors
+
+        apply_factors(total, n, cycles, path["factors"])
     growth = settings.get("growth")
     calendar = settings.get("growth_ticks", ticks)
     require(growth or "growth_ticks" not in settings, "growth calendar without growth")
@@ -151,7 +157,10 @@ def centers(result, path, bars):
     moving = np.sum(direction != 0, axis=0)
     if rule:
         require(int(moving.min()) >= rule["min_moving"], "gap in moving centers")
-    if growth:
+    if cycles:
+        direction.fill(0)
+        direction[:, :-1] = np.sign(np.diff(total, axis=1))
+    elif growth:
         direction[i, :-1] = np.sign(np.diff(total[i]))
     for i, series in enumerate(bars):
         for row in series:
@@ -354,7 +363,8 @@ def roster(result, log, people, balances=None):
                 current < (t, i) and 0 <= t < result["ticks"], "transition sequence"
             )
             current = t, i
-            out = e.get("statement", {}).get("withdrawn", 0)
+            statement = e.get("statement", {})
+            out = statement.get("withdrawn", 0) - statement.get("deposited", 0)
             if k == "entry" and succession != "inherit":
                 strategy[i] = e["group"]
             require(i in seats and strategy[i] == e["group"], "group identity")
@@ -464,10 +474,13 @@ def roster(result, log, people, balances=None):
                 if not result["groups"][e["group"]]["liquidations"]:
                     require(before["shares"] == e["shares"], "vacancy changed holdings")
                     if not seats[i]["eligible"]:
+                        change = (recycling or {}).get("entry_cents", 0)
+                        if result["settings"]["five"].get("reinvestment"):
+                            prev = before["statement"]
+                            change = prev["withdrawn"] - prev["deposited"] - out
                         require(
-                            before["cash"] + (recycling or {}).get("entry_cents", 0)
-                            == e["cash"],
-                            "public replacement received cash",
+                            before["cash"] + change == e["cash"],
+                            "public replacement received cash outside settled flows",
                         )
                 absent[i] += t - before["tick"] - 1
                 phase[i] = "trading"
@@ -688,6 +701,14 @@ def load_run(folder, *, verify=True):
             from dividend_market_check import verify_rights
 
             verify_rights(folder)
+        if result["settings"]["five"].get("reinvestment"):
+            from dividend_session_check import verify_capital
+
+            verify_capital(folder, result, people, log)
+        if result.get("activity", {}).get("settings", {}).get("sessions"):
+            from dividend_session_check import verify_sessions
+
+            verify_sessions(folder, result, raw, people)
         accounts(result, path, people, bars, log)
         roster(result, log, people, balances)
         if result.get("unwind_audit"):

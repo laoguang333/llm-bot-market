@@ -7,6 +7,9 @@ use bot_api::Side;
 use serde_json::{json, Value};
 use std::io::{BufWriter, Write};
 
+#[path = "session_bars.rs"]
+mod session_bars;
+
 pub(super) const BAR: Tick = 5;
 
 #[derive(Clone, Default, Serialize)]
@@ -236,6 +239,17 @@ pub fn report_with_roles(
     dir: &Path,
     roles: Option<&RoleFlows>,
 ) -> Result<Value> {
+    report_with_sessions(shared, run, seed, dir, roles, None)
+}
+
+pub fn report_with_sessions(
+    shared: &Shared<'_>,
+    run: &RunOutput,
+    seed: u64,
+    dir: &Path,
+    roles: Option<&RoleFlows>,
+    calendar: Option<(Tick, Tick)>,
+) -> Result<Value> {
     let w = shared.dividends.as_ref().context("not a dividend lab")?;
     let cfg = shared.cfg;
     let n = shared.n_accounts();
@@ -368,6 +382,8 @@ pub fn report_with_roles(
     let mut groups = std::collections::BTreeMap::<String, Cohort>::new();
     let mut seats = Vec::new();
     let mut audit_rows = 0;
+    let mut overdue = 0;
+    let mut late_accounts = 0;
     let mut holders = [0_usize; 5];
     let mut eligible_holders = [0_usize; 5];
     let mut eligible_shares = [0_i64; 5];
@@ -447,6 +463,24 @@ pub fn report_with_roles(
             if let Some(flow) = statement(&a) {
                 let adjusted = marked + flow.withdrawn - flow.deposited;
                 row["statement"] = json!(flow);
+                if let Some(m) = a
+                    .private
+                    .as_ref()
+                    .and_then(|w| w.funding.as_ref())
+                    .and_then(|f| f.mandate.as_ref())
+                {
+                    row["client_funds"] = json!(m);
+                    overdue += m.requested - m.returned;
+                    late_accounts += usize::from(m.requested > m.returned);
+                    if let Some(rank) = w
+                        .five
+                        .as_ref()
+                        .and_then(|p| p.reinvestment.as_ref())
+                        .and_then(|plan| plan.rank(idx))
+                    {
+                        row["client_funds"]["rank"] = rank.into();
+                    }
+                }
                 row["dividends_by_stock"] = json!(
                     a.private
                         .as_ref()
@@ -527,7 +561,28 @@ pub fn report_with_roles(
         }
     }
     file.flush()?;
+    let mut cash_plan = None;
     if let Some(path) = &w.five {
+        if let Some(plan) = &path.reinvestment {
+            let records = plan.records(cfg.ticks);
+            let subscribed: Money = records.iter().map(|r| r.subscribed).sum();
+            let redeemed: Money = records.iter().map(|r| r.returned).sum();
+            let harvested: Money = groups
+                .values()
+                .map(|r| r.withdrawn.unwrap_or(0))
+                .sum::<Money>()
+                - redeemed;
+            let external: Money = groups
+                .values()
+                .map(|r| r.deposited.unwrap_or(0))
+                .sum::<Money>()
+                - subscribed;
+            cash_plan = Some(
+                json!({"harvested":harvested,"subscribed":subscribed,"returned":redeemed,
+                "outstanding":subscribed-redeemed,"admissions":external,"overdue":overdue,"late_accounts":late_accounts}),
+            );
+            std::fs::write(dir.join("reinvestment.json"), serde_json::to_vec(&records)?)?;
+        }
         if let Some(r) = &path.rights {
             // Closing prints can differ from the 20-tick account marks. Skip
             // empty bars and leave the close absent if a stock never traded.
@@ -551,13 +606,17 @@ pub fn report_with_roles(
             serde_json::to_writer(&mut out, r)?;
             out.flush()?;
         }
-        std::fs::write(
-            dir.join("regimes.json"),
-            serde_json::to_vec(&json!({
-                "segments":path.segments, "pairs":path.pairs, "scale":w.scale, "opening":opening,
-            }))?,
-        )?;
+        let mut regimes = json!({
+            "segments":path.segments, "pairs":path.pairs, "scale":w.scale, "opening":opening,
+        });
+        if let Some(factors) = &path.factors {
+            regimes["factors"] = json!(factors);
+        }
+        std::fs::write(dir.join("regimes.json"), serde_json::to_vec(&regimes)?)?;
     }
+    let sessions = calendar
+        .map(|(period, closed)| session_bars::save(dir, &bars, &names, cfg.ticks, period, closed))
+        .transpose()?;
     if cfg.ticks > 100_000 {
         // Avoid a second JSON tree for hundreds of thousands of wide bars.
         let mut output = BufWriter::new(std::fs::File::create(dir.join("bars.json"))?);
@@ -582,8 +641,7 @@ pub fn report_with_roles(
             serde_json::to_vec(&json!({"stocks":names,"width":BAR,"bars":bars}))?,
         )?;
     }
-    Ok(
-        json!({"seed":seed,"ticks":cfg.ticks,"threads":run.threads,"engine_seconds":run.wall_seconds,
+    let mut result = json!({"seed":seed,"ticks":cfg.ticks,"threads":run.threads,"engine_seconds":run.wall_seconds,
         "max_tick_skew":cfg.schedule.max_tick_skew,"accounts":n,"earners":w.earners,"trades":trades,
         "trading_only":w.roles.iter().filter(|&&r|r==Role::Public).count(),
         "audits":shared.audits.load(Ordering::Relaxed),"audited_account_ticks":audit_rows,
@@ -592,6 +650,12 @@ pub fn report_with_roles(
         "archived_trades":archived,
         "tape_used_bytes":retained*std::mem::size_of::<TapeEntry>(),
         "tape_capacity_bytes":tape_capacity_bytes,
-        "groups":groups,"stocks":metrics,"seats":seats}),
-    )
+        "groups":groups,"stocks":metrics,"seats":seats});
+    if let Some(s) = sessions {
+        result["sessions"] = s;
+    }
+    if let Some(f) = cash_plan {
+        result["client_funds"] = f;
+    }
+    Ok(result)
 }

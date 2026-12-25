@@ -82,6 +82,8 @@ pub struct Event {
     pub draw: Option<Draw>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_withdrawn: Option<Money>,
+    #[serde(skip)]
+    pub entry_deposited: Money,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paced_sells: Option<Tick>,
 }
@@ -220,7 +222,8 @@ struct Desk {
     opening_style: &'static str,
     statement: Option<DividendStatement>,
     entry_withdrawn: Money,
-    review_withdrawn: Money,
+    entry_deposited: Money,
+    review_net: Money,
     tenure: DividendTenure,
     phase: Phase,
     breached: Option<Tick>,
@@ -259,7 +262,8 @@ impl Desk {
             opening_style: agent.dividend_policy().unwrap().style,
             statement: None,
             entry_withdrawn: 0,
-            review_withdrawn: 0,
+            entry_deposited: 0,
+            review_net: 0,
             agent,
             tenure: DividendTenure {
                 generation: 0,
@@ -303,7 +307,7 @@ impl Desk {
         self.schedule_review(self.tenure.entered, self.tenure.initial_equity);
     }
     fn schedule_review(&mut self, tick: Tick, equity: Money) {
-        self.review_withdrawn = self.withdrawn();
+        self.review_net = self.net_to_client();
         self.tenure.reviewed = tick;
         self.tenure.review_equity = equity;
         self.due = self.roster.rule.review_ticks.map_or(Tick::MAX, |range| {
@@ -322,17 +326,21 @@ impl Desk {
                 .map(|(&q, b)| q * b.mark)
                 .sum::<Money>()
     }
-    fn withdrawn(&self) -> Money {
-        self.statement.map_or(0, |s| s.withdrawn)
+    // Subscriptions buy real inventory but aren't strategy profits. Measure
+    // net distributions relative to the current operator, including redemptions.
+    fn net_to_client(&self) -> Money {
+        self.statement.map_or(0, |s| {
+            (s.withdrawn - self.entry_withdrawn) - (s.deposited - self.entry_deposited)
+        })
     }
     fn assessment(&self, o: &Observation) -> Option<Assessment> {
-        self.statement.map(|s| {
+        self.statement.map(|_| {
             Assessment::new(
                 self.tenure.reviewed,
                 o.tick,
                 self.tenure.review_equity,
                 self.reference(o),
-                o.account.equity + s.withdrawn - self.review_withdrawn,
+                o.account.equity + self.net_to_client() - self.review_net,
             )
         })
     }
@@ -373,6 +381,7 @@ impl Desk {
             assessment,
             draw,
             entry_withdrawn: self.statement.map(|_| self.entry_withdrawn),
+            entry_deposited: self.entry_deposited,
             paced_sells: if kind == "exit" {
                 self.policy.paced_sells
             } else {
@@ -387,9 +396,9 @@ impl Desk {
         let t = self.tenure;
         let rule = self.roster.rule;
         let base = i128::from(t.initial_equity);
-        let wealth = i128::from(o.account.equity) + i128::from(self.withdrawn());
-        let recent = wealth - i128::from(self.review_withdrawn);
-        let absolute = (base - (wealth - i128::from(self.entry_withdrawn))) * 10_000;
+        let wealth = i128::from(o.account.equity) + i128::from(self.net_to_client());
+        let recent = wealth - i128::from(self.review_net);
+        let absolute = (base - wealth) * 10_000;
         let hard = absolute >= base.max(1) * i128::from(t.loss_bps);
         let active = t.active_loss_bps.is_some_and(|cutoff| {
             let period = i128::from(t.review_equity);
@@ -496,7 +505,8 @@ impl Desk {
         self.tenure.entered = o.tick;
         self.tenure.initial_equity = o.account.equity;
         self.tenure.generation += 1;
-        self.entry_withdrawn = self.withdrawn();
+        self.entry_withdrawn = self.statement.map_or(0, |s| s.withdrawn);
+        self.entry_deposited = self.statement.map_or(0, |s| s.deposited);
         let draw = if self.roster.selection != Succession::Inherit {
             let ticket = self.draw([0, u32::MAX], 0x8760_ba7e_93fe_019d);
             Some(
@@ -526,6 +536,7 @@ impl Desk {
         let clock = self.agent.clock.take().unwrap();
         let rights = self.agent.rights;
         self.agent = operator(&self.template, clock, a, self.behavior, self.log.as_ref());
+        self.agent.redemption = self.statement.and_then(|s| s.redemption);
         if rights != u8::MAX {
             self.agent.on_dividend_rights(rights);
         }
@@ -572,8 +583,10 @@ impl Bot for Desk {
     }
     fn on_dividend_statement(&mut self, statement: DividendStatement) {
         self.statement = Some(statement);
+        self.agent.redemption = statement.redemption;
+        let net = self.net_to_client();
         if let Some(p) = &mut self.agent.profile {
-            p.withdrawn = statement.withdrawn - self.entry_withdrawn;
+            p.net_withdrawn = net;
         }
     }
     fn dividend_estimate(&self, stock: usize) -> Option<f64> {

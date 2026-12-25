@@ -1,6 +1,7 @@
 //! Strategies exclusively for the private-dividend study. No dependency on the
 //! engine, scheduled shocks, dividend groups, or latent individual paths.
 pub mod activity;
+mod client_cash;
 pub mod five;
 mod paired_quotes;
 pub mod styles;
@@ -142,6 +143,8 @@ struct Learner {
     yield_hurdle: bool,
     cash_rebid: bool,
     maker_budget: bool,
+    // Unfrozen trading cash earmarked by this desk for its own investor.
+    redemption: Option<Money>,
 }
 
 impl Learner {
@@ -181,6 +184,7 @@ impl Learner {
             yield_hurdle: s.param("yield_hurdle", 0.) == 1.,
             cash_rebid: false,
             maker_budget: false,
+            redemption: None,
         }
     }
 
@@ -263,12 +267,12 @@ impl Learner {
             let release = old
                 .filter(|ord| ord.side == Side::Buy)
                 .map_or(0, |ord| reserve(ord.price) * ord.remaining);
-            let budget = if self.cash_rebid {
+            let budget = if self.cash_rebid || self.redemption.is_some() {
                 Self::cash_after_cancel(o, release)
             } else {
                 o.account.buying_power + release
             };
-            let afford = budget / reserve(p);
+            let afford = (budget - self.redemption.unwrap_or(0)).max(0) / reserve(p);
             let limit = b.limit(o.account.equity, p, self.assets.len(), self.capital);
             afford.min(limit - q)
         };
@@ -448,13 +452,15 @@ impl Bot for Learner {
         };
         let mut focused = false;
         let proposal = if let Some(p) = &mut self.profile {
+            p.set_opening(self.clock.as_ref().is_some_and(|c| c.reopening(o.tick)));
             p.update(o, &mut self.assets);
             if self.clock.as_ref().is_some_and(|c| !c.is_fixed()) {
                 p.window_left = budget.left;
             }
-            if p.guard_quotes
-                && budget.left == 1
-                && self.clock.as_ref().is_some_and(|c| !c.is_fixed())
+            if budget.left == 1
+                && self.clock.as_ref().is_some_and(|c| {
+                    (!c.is_fixed() && p.guard_quotes) || c.last_of_session(o.tick, budget)
+                })
             {
                 // One real cancellation on the last available tick. Orders
                 // still trade through an unexpected lag skip or a lost race.
@@ -467,6 +473,24 @@ impl Bot for Learner {
                 clock.record(o.tick, !actions.is_empty(), false);
                 if clock.trace {
                     clock.inspect(o, budget, s, false, None, &actions);
+                }
+                return actions;
+            }
+            if let Some(due) = self.redemption {
+                p.size_inventory(o, &self.assets, due);
+            }
+            if self
+                .redemption
+                .is_some_and(|due| due > 0 && o.account.cash - o.account.reserved_buy < due)
+            {
+                // A redemption may require cancelling both sides. Never leave
+                // the other half of a paired quote live during an urgent sale.
+                let (stock, actions) = self.prepare_redemption(o, s);
+                if let Some(clock) = &self.clock {
+                    clock.record(o.tick, !actions.is_empty(), false);
+                    if clock.trace {
+                        clock.inspect(o, budget, stock, false, None, &actions);
+                    }
                 }
                 return actions;
             }
@@ -636,7 +660,11 @@ impl Trader {
     }
 
     fn decide(&mut self, o: &Observation, panel: Option<DividendPanel<'_>>) -> Vec<Action> {
-        let wind_down = o.ticks_total - o.tick <= 120;
+        let final_close = self
+            .clock
+            .as_ref()
+            .map_or(o.ticks_total, |c| c.final_close(o.ticks_total));
+        let wind_down = final_close.saturating_sub(o.tick) <= 120;
         let mut s = (o.tick as usize + self.offset) % o.books.len();
         let mut follow_until = None;
         if let Some(clock) = &mut self.clock {

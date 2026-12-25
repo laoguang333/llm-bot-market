@@ -32,6 +32,10 @@ pub struct Five {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capital: Option<super::Capital>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reinvestment: Option<super::Reinvestment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earnings_cycles: Option<super::EarningsCycles>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rights: Option<super::Rights>,
 }
 
@@ -97,6 +101,14 @@ impl Five {
             cfg.stocks.len() == WIDTH && s.shocks.is_empty() && s.rotation.is_none(),
             "five requires five stocks and its own regime process, no shocks or cohort rotation"
         );
+        if let Some(c) = self.earnings_cycles {
+            ensure!(
+                self.regimes.is_some()
+                    && (100..=60_000).contains(&c.period)
+                    && c.closed <= c.period / 2,
+                "earnings cycles need regimes and a valid session calendar"
+            );
+        }
         if let Some(c) = self.capital {
             ensure!(
                 self.turnover.is_some()
@@ -104,6 +116,21 @@ impl Five {
                     && c.withdraw_pct <= 100
                     && c.refund_pct <= 100,
                 "capital requires turnover, entry 0..10000 yuan and percentages in 0..100"
+            );
+        }
+        if let Some(r) = self.reinvestment {
+            let ordinary: usize = cfg
+                .bots
+                .iter()
+                .filter(|g| g.bot == "learner")
+                .map(|g| g.count)
+                .sum();
+            ensure!(
+                self.capital.is_some_and(|c| c.withdraw_pct>0) && earners < ordinary
+                && (1..=100).contains(&r.pct) && r.redeem_pct <= 100
+                && (100..=MAX_FIVE_TICKS).contains(&r.period)
+                && r.period > cfg.schedule.max_tick_skew + 1,
+                "reinvestment needs harvested cash, trading-only desks, a 100..600000 tick period and valid percentages"
             );
         }
         let protected = (earners * s.resilient_bps as usize).div_ceil(10_000);
@@ -209,7 +236,8 @@ impl Five {
         } else {
             (earners, earners - protected)
         };
-        let amplitude = i128::from(self.regimes.map_or(0, |c| c.amplitude));
+        let amplitude = i128::from(self.regimes.map_or(0, |c| c.amplitude))
+            + i128::from(self.earnings_cycles.map_or(0, |_| super::cycles::BOUND));
         let low = i128::from(*s.centers.iter().min().unwrap()) - amplitude;
         let offset = i128::from(s.permanent) + i128::from(s.changing) + 1;
         let bound = offset.max(i128::from(s.resilient_floor) - low);
@@ -250,12 +278,22 @@ fn timeline(
     seed: u64,
     n: i64,
     paths: &mut [[i32; 3]],
-) -> (Vec<Segment>, Vec<[i64; WIDTH]>) {
+) -> (
+    Vec<Segment>,
+    Vec<[i64; WIDTH]>,
+    Option<super::cycles::Factors>,
+) {
     let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0x7254_198d_0c33_f839);
     let waves = s.five.as_ref().is_some_and(|f| f.growth_waves);
     let mut segments = Vec::new();
     let mut current = [Segment::default(); WIDTH];
     let ticks = (paths.len() / WIDTH) as Tick;
+    let factors = s
+        .five
+        .as_ref()
+        .and_then(|f| f.earnings_cycles)
+        .map(|r| r.draw(seed, ticks));
+    let mut cursor = [0; 7];
     let growth = s.five.as_ref().and_then(|f| f.growth);
     let calendar = s
         .five
@@ -265,6 +303,9 @@ fn timeline(
     let mut sums = Vec::with_capacity(paths.len() / WIDTH);
     for (t, row) in paths.as_chunks_mut::<WIDTH>().0.iter_mut().enumerate() {
         let t = t as Tick;
+        let offsets = factors
+            .as_ref()
+            .map_or([0; WIDTH], |v| v.offsets(t, n, &mut cursor));
         let mut levels = [0; WIDTH];
         for i in 0..WIDTH {
             let base = s.centers[i];
@@ -299,7 +340,7 @@ fn timeline(
             }
             let r = current[i];
             let step = i64::from(r.to - r.from) * i64::from(t - r.start) * n;
-            levels[i] = n * i64::from(r.from) + step / i64::from(r.end - r.start);
+            levels[i] = n * i64::from(r.from) + step / i64::from(r.end - r.start) + offsets[i];
             if let Some(g) = growth.filter(|g| g.stock == i) {
                 levels[i] = g.target(n * i64::from(base), levels[i], t, calendar, waves);
             }
@@ -307,12 +348,14 @@ fn timeline(
         }
         sums.push(levels);
     }
-    (segments, sums)
+    (segments, sums, factors)
 }
 
 pub(super) struct Path {
+    pub(super) reinvestment: Option<super::reinvestment::Plan>,
     pub(super) rights: Option<super::rights::Plan>,
     pub(super) segments: Vec<Segment>,
+    pub(super) factors: Option<super::cycles::Factors>,
     targets: Vec<[i64; WIDTH]>,
     flexible: i64,
     // Stable random ranks for integer rounding, excluding protected contracts.
@@ -358,9 +401,19 @@ impl Path {
         let (active, flexible) = spec.rights.map_or((n, flexible as usize), |r| {
             r.quotas(n, n - flexible as usize).unwrap()
         });
-        let (segments, targets) = timeline(s, spec.regimes, seed, active as i64, paths);
+        let (segments, targets, factors) = timeline(s, spec.regimes, seed, active as i64, paths);
         Self {
+            reinvestment: spec.reinvestment.map(|r| {
+                super::reinvestment::Plan::new(
+                    r,
+                    roles,
+                    seed,
+                    cfg.schedule.max_tick_skew,
+                    cfg.ticks,
+                )
+            }),
             segments,
+            factors,
             targets,
             flexible: flexible as i64,
             ranks,

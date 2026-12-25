@@ -233,3 +233,39 @@ fn spread_provider_posts_on_one_side_and_respects_the_touch() {
         Proposal::Limit(Side::Sell, 11001, _)
     ));
 }
+
+#[test]
+fn client_inventory_scales_as_one_basket_and_only_real_sales_retire_buybacks() {
+    let mut p = build(true, 2);
+    p.guard_quotes = true;
+    let mut o = observation(2, true);
+    o.account.equity = 410_000;
+    o.account.cash = 10_000;
+    p.last_update = Some(o.tick);
+    p.size_inventory(&o, &assets(), 10_000);
+    assert_eq!(p.neutral_inventory(20), 14);
+    assert!(matches!(
+        p.proposal(&o, &assets(), 0, None),
+        Proposal::Limit(Side::Sell, 10010, 6)
+    ));
+    // A rejected or missing fill does not reduce quantity.
+    assert!(matches!(
+        p.proposal(&o, &assets(), 0, None),
+        Proposal::Limit(Side::Sell, _, 6)
+    ));
+    p.working[0] = RoundTrip {
+        cash: 80_000,
+        qty: -8,
+        since: 1,
+    };
+    o.account.shares[0] = 12;
+    assert!(p.trim_core(&o, 0, 14).is_none());
+    assert_eq!((p.working[0].qty, p.working[0].cash), (-2, 20_000));
+    o.account.equity = 800_000;
+    o.tick += 1;
+    p.size_inventory(&o, &assets(), 10_000);
+    assert_eq!(p.neutral_inventory(20), 14);
+    p.last_update = Some(o.tick);
+    p.size_inventory(&o, &assets(), 10_000);
+    assert_eq!(p.neutral_inventory(20), 20);
+}

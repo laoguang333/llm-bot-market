@@ -21,6 +21,20 @@ impl Profile {
             assets.len(),
             self.capital && self.style != Spread,
         );
+        // Relative mandates invest part of newly subscribed principal and
+        // scale back on redemption. Value-based desks already scale with
+        // equity. Makers use available cash and real inventory bands instead.
+        let base = if self.stats.trading_only
+            && !self.capital
+            && self.style != Spread
+            && self.net_withdrawn != 0
+        {
+            let adjustment =
+                -(self.net_withdrawn as f64) / (2. * assets.len() as f64 * book.mark as f64);
+            base + adjustment.clamp(-0.35 * base, 0.50 * base)
+        } else {
+            base
+        };
         let position = q as f64 / base;
         let entry = f64::from(self.stats.entry_bps);
         let exit = f64::from(self.stats.exit_bps);
@@ -45,10 +59,16 @@ impl Profile {
             );
         }
         if self.style == Spread {
+            let neutral = self.neutral_inventory(assets[s].initial);
             if self.bilateral() {
-                return self.maker(o, s, assets[s].initial, self.reserve_spread(o, assets));
+                return self.maker(o, s, neutral, self.reserve_spread(o, assets));
             }
             if self.guard_quotes {
+                if neutral < assets[s].initial {
+                    if let Some(order) = self.trim_core(o, s, neutral) {
+                        return order;
+                    }
+                }
                 return self.guarded_post(o, s, entry);
             }
             if self.defensive && (position - 1.).abs() < 0.01 {
@@ -179,7 +199,9 @@ impl Profile {
             Carry => x.spot + 0.10 * (x.slow - x.spot),
             _ => x.spot,
         };
-        let reservation = anchor * (1. + direction * edge.min(175.) / 10_000.);
+        // Revalue the last mark when the desk first returns after a pause.
+        // The order is still constrained by its own inventory and cash.
+        let reservation = anchor * (1. + (self.revision(s) + direction * edge.min(175.)) / 10_000.);
         // Staged execution needs to know the surplus at the visible touch.
         // All other paths keep the historical one-level crossing limit.
         let stage = self.adaptive.is_some_and(|opts| opts.patient) && !self.defensive;

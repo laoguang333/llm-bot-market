@@ -2,6 +2,12 @@
 use super::*;
 
 impl Learner {
+    fn maker_target(&self, asset: &Belief) -> Qty {
+        self.profile
+            .as_ref()
+            .map_or(asset.initial, |p| p.neutral_inventory(asset.initial))
+    }
+
     fn reserve_per_share(&self, price: Price) -> Money {
         price + self.min_fee.max((price * self.fee + 9999) / 10000)
     }
@@ -26,7 +32,8 @@ impl Learner {
             }
             let estimate = book.best_bid().unwrap_or(book.mark).max(1);
             let cap = asset.limit(o.account.equity, estimate, self.assets.len(), self.capital);
-            let upper = (asset.initial + (asset.initial / 5).max(1)).min(cap);
+            let neutral = self.maker_target(asset);
+            let upper = (neutral + (neutral / 5).max(1)).min(cap);
             if o.account.shares[j] < upper {
                 basket += self.reserve_per_share(estimate);
             }
@@ -54,10 +61,10 @@ impl Learner {
             .open_orders
             .iter()
             .find(|a| a.stock == s && a.side == Side::Sell);
-        let initial = self.assets[s].initial;
+        let initial = self.maker_target(&self.assets[s]);
         let position = o.account.shares[s];
         let released = old_bid.map_or(0, |a| a.remaining * self.reserve_per_share(a.price));
-        let cash = Self::cash_after_cancel(o, released);
+        let cash = (Self::cash_after_cancel(o, released) - self.redemption.unwrap_or(0)).max(0);
         let available = o.account.sellable[s] + old_ask.map_or(0, |a| a.remaining);
         let bid_qty = if (1..=100_000_000).contains(&bid) && bid < ask {
             let cap = self.assets[s].limit(o.account.equity, bid, self.assets.len(), self.capital);

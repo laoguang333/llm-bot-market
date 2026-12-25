@@ -14,6 +14,7 @@ pub struct Capital {
 }
 
 pub(super) struct Funding {
+    pub(super) mandate: Option<Box<super::reinvestment::Mandate>>,
     rules: Capital,
     generation: u32,
     deposited: Money,
@@ -30,6 +31,7 @@ fn proportion(cents: Money, pct: u32) -> Money {
 impl Funding {
     pub(super) fn new(rules: Capital) -> Self {
         Self {
+            mandate: None,
             rules,
             generation: 0,
             deposited: 0,
@@ -73,8 +75,13 @@ pub fn statement(a: &Account) -> Option<DividendStatement> {
     let f = a.private.as_ref()?.funding.as_ref()?;
     let s = &a.stats;
     Some(DividendStatement {
-        deposited: f.deposited,
-        withdrawn: f.withdrawn,
+        redemption: f
+            .mandate
+            .as_ref()
+            .filter(|m| m.subscribed > 0)
+            .map(|m| m.notice),
+        deposited: f.deposited + f.mandate.as_ref().map_or(0, |m| m.subscribed),
+        withdrawn: f.withdrawn + f.mandate.as_ref().map_or(0, |m| m.returned),
         rebates: f.rebates,
         paid: s.dividends + s.combo_dividends,
         combo: s.combo_dividends,
@@ -92,14 +99,27 @@ fn transfer(cash: &mut Money, treasury: &AtomicI64, amount: Money) {
     }
 }
 
-pub(super) fn settle(a: &mut Account, treasury: &AtomicI64) {
+pub(super) fn settle(
+    a: &mut Account,
+    treasury: &AtomicI64,
+    tick: bot_api::Tick,
+    plan: Option<&super::reinvestment::Plan>,
+) {
     let f = a.private.as_mut().unwrap().funding.as_mut().unwrap();
     let refund = f.rebate(a.stats.trade_fees);
     let out = f.withdraw(
         a.stats.dividends + a.stats.combo_dividends,
         a.cash + refund - a.reserved_buy,
     );
-    transfer(&mut a.cash, treasury, refund - out);
+    let mut net = refund - out;
+    if let Some(m) = &mut f.mandate {
+        if tick == m.next {
+            let free = a.cash + net - a.reserved_buy;
+            let client = plan.unwrap().settle(m, a.idx, tick, f.withdrawn, free);
+            net += client;
+        }
+    }
+    transfer(&mut a.cash, treasury, net);
 }
 
 pub(crate) fn final_refund(a: &mut Account, treasury: &AtomicI64) {

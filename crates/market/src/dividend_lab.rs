@@ -3,6 +3,8 @@
 mod capital;
 pub(crate) use capital::final_refund;
 pub use capital::{statement, Capital};
+mod cycles;
+pub use cycles::EarningsCycles;
 mod evidence;
 mod five;
 pub use five::{Five, Growth, Regimes, MAX_FIVE_TICKS};
@@ -13,7 +15,9 @@ pub use pool::{Member, Pool};
 #[cfg(test)]
 mod tests;
 pub(crate) use evidence::TradeArchive;
-pub use evidence::{enable_compaction, report, report_with_roles};
+pub use evidence::{enable_compaction, report, report_with_roles, report_with_sessions};
+mod reinvestment;
+pub use reinvestment::Reinvestment;
 mod rights;
 pub use rights::{rights_reference, Rights, RightsReference};
 mod roles;
@@ -681,7 +685,13 @@ impl DividendWorld {
                 .five
                 .as_ref()
                 .and_then(|x| x.capital)
-                .map(|rules| Box::new(capital::Funding::new(rules)));
+                .map(|rules| {
+                    let mut funds = capital::Funding::new(rules);
+                    if let Some(plan) = self.five.as_ref().and_then(|p| p.reinvestment.as_ref()) {
+                        funds.mandate = plan.start(self.roles[a.idx]);
+                    }
+                    Box::new(funds)
+                });
         }
         let before = a.inbox.income.len();
         let mut total = 0;
@@ -759,7 +769,7 @@ impl DividendWorld {
         if let Some(path) = &self.five {
             path.pay(a, tick, eligible, self.scale, treasury);
             if a.private.as_ref().unwrap().funding.is_some() {
-                capital::settle(a, treasury);
+                capital::settle(a, treasury, tick, path.reinvestment.as_ref());
             }
         }
     }

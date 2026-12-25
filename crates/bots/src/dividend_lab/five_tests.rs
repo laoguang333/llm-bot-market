@@ -33,6 +33,7 @@ fn setup() -> (Start, styles::Assignment, Settings, Arc<Roster>) {
         max_active: 10,
         clusters: 1,
         continuous_seats: false,
+        sessions: None,
         seed: 777,
     };
     let r = Roster::new(
@@ -451,4 +452,124 @@ fn a_review_resets_only_the_active_benchmark_and_does_not_erase_pending_losses()
     assert_eq!(events[1].breached, Some(15));
     assert_eq!(events[1].reference, 2_600_000);
     assert_eq!(rec.planned(), 100);
+}
+
+#[test]
+fn subscriptions_cannot_hide_losses_or_redemptions_trigger_a_stop() {
+    let (mut s, mut assignment, timing, roster) = setup();
+    s.rules.stocks.resize(5, s.rules.stocks[0].clone());
+    s.shares.resize(5, 0);
+    assignment.trading_only = true;
+    let trader = agent(&s, assignment, timing, &Recorder::new(100), true);
+    let mut desk = Desk::new(
+        &s,
+        assignment,
+        Behavior {
+            aware: true,
+            guard_quotes: true,
+            pace_sales: false,
+            maker_reserve: false,
+            maker_budget: false,
+            cash_rebid: false,
+            learn_quotes: LearnQuotes::Off,
+            confirm_pct: 50,
+            short_trend_pct: 50,
+        },
+        roster,
+        None,
+        trader,
+    );
+    let mut o = observation(5, true);
+    o.books.resize(5, o.books[0].clone());
+    o.account.shares.resize(5, 0);
+    o.account.sellable.resize(5, 0);
+    let mut statement = DividendStatement {
+        deposited: 600_000,
+        ..Default::default()
+    };
+    desk.on_dividend_statement(statement);
+    o.account.equity = 3_000_000;
+    o.account.cash = 2_600_000;
+    assert_eq!(desk.assessment(&o).unwrap().adjusted, 2_400_000);
+    assert!(!desk.stop(&o));
+    desk.schedule_review(o.tick, o.account.equity);
+    desk.template.cash = o.account.cash;
+    // Contracting the balance sheet is neutral to the review and to lifetime P&L.
+    statement.withdrawn = 450_000;
+    desk.on_dividend_statement(statement);
+    o.account.equity -= 450_000;
+    o.account.cash -= 450_000;
+    o.tick = 9;
+    assert_eq!(desk.assessment(&o).unwrap().adjusted, 3_000_000);
+    assert!(!desk.stop(&o));
+    assert!(desk.breached.is_none());
+    // Even well above entry equity, a 300k trading loss breaches the 10% stop.
+    statement.deposited += 900_000;
+    desk.on_dividend_statement(statement);
+    o.account.equity += 600_000;
+    o.account.cash += 600_000;
+    o.tick = 10;
+    assert!(!desk.stop(&o));
+    o.tick = 12;
+    assert!(desk.stop(&o));
+    desk.enter(&o);
+    assert_eq!(desk.net_to_client(), 0);
+    assert_eq!(desk.assessment(&o).unwrap().adjusted, o.account.equity);
+}
+
+#[test]
+fn non_makers_choose_to_cancel_before_the_market_pause() {
+    let (mut s, a, mut timing, _) = setup();
+    s.rules.ticks_total = 200;
+    timing.sessions = Some(activity::Sessions {
+        period: 100,
+        closed: 20,
+        limited_pct: 0,
+    });
+    let mut trader = agent(&s, a, timing, &Recorder::new(200), true);
+    trader.profile.as_mut().unwrap().guard_quotes = false;
+    let mut o = observation(79, true);
+    o.open_orders.push(bot_api::OpenOrder {
+        order_id: 2,
+        stock: 1,
+        side: Side::Sell,
+        price: 10050,
+        remaining: 2,
+        placed_tick: 77,
+    });
+    assert_eq!(trader.on_tick(&o), [Action::CancelAll { stock: None }]);
+    assert!((80..100).all(|t| trader.dividend_waiting(t)));
+    assert!(!trader.dividend_waiting(100));
+    let clock = trader.clock.as_ref().unwrap();
+    assert!(!clock.reopening(0) && clock.reopening(100) && !clock.reopening(105));
+}
+
+#[test]
+fn funded_maker_uses_the_same_reduced_neutral_for_quoting_and_size() {
+    let (mut s, mut a, timing, _) = setup();
+    s.cash = 30_000;
+    a.trading_only = true;
+    a.slot = 2;
+    let mut maker = agent(&s, a, timing, &Recorder::new(100), true);
+    maker.maker_budget = true;
+    maker.redemption = Some(10_000);
+    let mut o = observation(2, true);
+    o.account.equity = 430_000;
+    o.account.cash = 30_000;
+    let p = maker.profile.as_mut().unwrap();
+    p.update(&o, &mut maker.assets);
+    p.size_inventory(&o, &maker.assets, 10_000);
+    assert_eq!(p.neutral_inventory(20), 14);
+    let Proposal::Both { bid, ask, band } = p.proposal(&o, &maker.assets, 0, None) else {
+        panic!()
+    };
+    assert_eq!(band, 2);
+    // Holdings are still real: above the smaller upper band, only ask.
+    let (_, buy, sell) = maker.paired_quotes(&o, 0, bid, ask, band);
+    assert!(!buy && sell);
+    assert_eq!(maker.assets[0].initial, 20);
+    o.account.shares[0] = 14;
+    o.account.cash += 60_000;
+    let (_, buy, sell) = maker.paired_quotes(&o, 0, bid, ask, band);
+    assert!(buy && sell);
 }

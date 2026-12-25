@@ -168,7 +168,7 @@ def operator_accounts(result, path, people, log):
         trading = equity + saved - hold - delta["paid"] - delta["bad_debt"]
         if name == "vacancy":
             require(trading == 0 and not delta["trades"], "trading in vacancy")
-        else:
+        elif not result["settings"]["five"].get("reinvestment") or seats[i]["eligible"]:
             require(delta["deposited"] == 0, "subscription during an active tenure")
         row.update(
             {

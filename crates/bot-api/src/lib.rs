@@ -787,6 +787,10 @@ pub struct DividendTenure {
 /// Cash flows are in cents. No future terms or counterparty information.
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct DividendStatement {
+    /// This account's own scheduled principal repayment, including arrears.
+    /// No other mandates, future deposits, or prices are disclosed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redemption: Option<Money>,
     pub deposited: Money,
     pub withdrawn: Money,
     pub rebates: Money,
