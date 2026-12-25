@@ -90,6 +90,7 @@ fn main() -> Result<()> {
             }
             "--growth" => five.growth = Some(next()?),
             "--growth-ticks" => five.growth_ticks = Some(next()?.parse()?),
+            "--growth-waves" => five.growth_waves = true,
             "--cycle" => five.cycle = true,
             "--pace-sales" => five.pace_sales = true,
             "--maker-reserve" => five.maker_reserve = true,
@@ -181,6 +182,7 @@ fn main() -> Result<()> {
                 println!("Five capital: --cycle tracks investor cashflows, per-role fills and balances. --entry-cash 3000 (yuan), --harvest-pct 50 and --rebate-pct 50 imply --cycle.");
                 println!("Five recruitment: --succession inherit|lottery|merit preserves dividend eligibility. Implies --cycle.");
                 println!("Five rights: --rights 60:12000 gives each stock to 60% of the private pool for about 12000 personal ticks per spell. Use 60:0 to freeze the same initial rights. Omit for legacy universal private rights.");
+                println!("Five growth: --growth-waves adds two long pauses and declines to the lift, with matched endpoints and mean before rounding.");
                 println!("Five growth: --ticks 240000 --growth S5=10 ends at 10x the starting center. Match with --growth S5=1. --growth-ticks 60000 holds the final center from tick 57000 until market close. No price target.");
                 println!("Five risk: --entry-risk always measures from operator entry, disabling staggered reviews.");
                 println!("Five defense: --audit --defense-study follows actual inventory 30 and 90 personal ticks after risk triggers.");

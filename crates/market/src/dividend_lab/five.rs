@@ -22,6 +22,9 @@ pub struct Five {
     /// Optional growth calendar. Trading and background paths keep their full duration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub growth_ticks: Option<Tick>,
+    /// Two pauses and two declines in the low-frequency component only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub growth_waves: bool,
     // Only the audited prefix runner can raise the horizon bound above cfg.ticks.
     // Never accepted from a scenario or included in an ordinary observation.
     #[serde(skip)]
@@ -42,16 +45,26 @@ pub struct Growth {
 }
 
 impl Growth {
-    fn target(self, base: i64, raw: i64, t: Tick, ticks: Tick) -> i64 {
+    fn target(self, base: i64, raw: i64, t: Tick, ticks: Tick, waves: bool) -> i64 {
         let start = ticks / 10;
         let full = ticks * 9 / 10;
         let settled = ticks * 19 / 20;
         // Separate truncation is important for identical fluctuations across
         // controls, including when a negative deviation crosses zero.
-        let lift = i128::from(base)
-            * i128::from(self.multiple - 1)
-            * i128::from(t.clamp(start, full) - start)
-            / i128::from(full - start);
+        let height = i128::from(base) * i128::from(self.multiple - 1);
+        let elapsed = i128::from(t.clamp(start, full) - start);
+        let span = i128::from(full - start);
+        let lift = if waves {
+            // Opposite knots sum to 18. The integral and both endpoints match
+            // the straight ramp, before integer truncation. No extra RNG draws.
+            const PATH: [i128; 9] = [0, 6, 6, 2, 9, 16, 12, 12, 18];
+            let cell = (8 * elapsed / span).min(7);
+            let part = 8 * elapsed - cell * span;
+            let i = cell as usize;
+            height * (PATH[i] * (span - part) + PATH[i + 1] * part) / (18 * span)
+        } else {
+            height * elapsed / span
+        };
         let wave = i128::from(raw - base) * i128::from(settled - t.clamp(full, settled))
             / i128::from(settled - full);
         base + (lift + wave) as i64
@@ -113,6 +126,10 @@ impl Five {
                     .growth_ticks
                     .is_none_or(|n| self.growth.is_some() && (100..=calendar).contains(&n)),
             "growth_ticks requires growth and 100..=calendar"
+        );
+        ensure!(
+            !self.growth_waves || self.growth.is_some(),
+            "growth_waves requires growth"
         );
         if let Some(g) = self.growth {
             ensure!(
@@ -235,6 +252,7 @@ fn timeline(
     paths: &mut [[i32; 3]],
 ) -> (Vec<Segment>, Vec<[i64; WIDTH]>) {
     let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0x7254_198d_0c33_f839);
+    let waves = s.five.as_ref().is_some_and(|f| f.growth_waves);
     let mut segments = Vec::new();
     let mut current = [Segment::default(); WIDTH];
     let ticks = (paths.len() / WIDTH) as Tick;
@@ -283,7 +301,7 @@ fn timeline(
             let step = i64::from(r.to - r.from) * i64::from(t - r.start) * n;
             levels[i] = n * i64::from(r.from) + step / i64::from(r.end - r.start);
             if let Some(g) = growth.filter(|g| g.stock == i) {
-                levels[i] = g.target(n * i64::from(base), levels[i], t, calendar);
+                levels[i] = g.target(n * i64::from(base), levels[i], t, calendar, waves);
             }
             row[i] = [levels[i].div_euclid(n) as i32; 3];
         }

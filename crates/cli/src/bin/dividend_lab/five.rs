@@ -18,6 +18,7 @@ pub struct Options {
     pub rights: Option<market::dividend_lab::Rights>,
     pub growth: Option<String>,
     pub growth_ticks: Option<u32>,
+    pub growth_waves: bool,
     pub cycle: bool,
     pub entry_cash: Option<u32>,
     pub harvest_pct: Option<u32>,
@@ -83,6 +84,7 @@ impl Options {
                     && self.rights.is_none()
                     && self.growth.is_none()
                     && self.growth_ticks.is_none()
+                    && !self.growth_waves
                     && !self.capital_enabled()
                     && self.unwind_pct.is_none()
                     && !self.flat
@@ -158,6 +160,7 @@ impl Options {
                 multiple: multiple.parse()?,
             });
         }
+        five.growth_waves |= self.growth_waves;
         if let Some(n) = self.growth_ticks {
             five.growth_ticks = Some(n);
         }

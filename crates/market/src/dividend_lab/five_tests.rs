@@ -133,6 +133,55 @@ fn reject_bad_private_rights_parameters_before_initializing_the_calendar() {
 }
 
 #[test]
+fn waves_preserve_the_center_endpoints_and_integral_without_adding_new_random_draws() {
+    let g = Growth {
+        stock: 4,
+        multiple: 10,
+    };
+    let n = 1200;
+    let lift = |t, waves| g.target(25 * n, 25 * n, t, 600_000, waves);
+    let knots = [50, 200, 200, 100, 275, 450, 350, 350, 500];
+    for (i, twice_avg) in knots.iter().enumerate() {
+        assert_eq!(2 * lift((i as Tick + 1) * 60_000, true), twice_avg * n);
+    }
+    let diff: i64 = (0..600_000).map(|t| lift(t, true) - lift(t, false)).sum();
+    // Each tick has less than one thousandth of a cent of rounding
+    // over the entire pool. Actual cash payments still depend on holdings.
+    assert!(diff.abs() < 600_000);
+    let (mut cfg, mut s) = scenario();
+    cfg.ticks = 2503;
+    s.five.as_mut().unwrap().growth_waves = true;
+    assert!(DividendWorld::new(&cfg, &s, 771).is_err());
+    let mut make = |waves, multiple| {
+        let spec = s.five.as_mut().unwrap();
+        spec.growth_waves = waves;
+        spec.growth = Some(Growth { stock: 4, multiple });
+        spec.rights = Some(crate::dividend_lab::Rights {
+            pct: 60,
+            tenure: 190,
+        });
+        DividendWorld::new(&cfg, &s, 771).unwrap()
+    };
+    let wave = make(true, 10);
+    let linear = make(false, 10);
+    let flat = make(false, 1);
+    let control = make(true, 1);
+    for t in 0..cfg.ticks {
+        let a = wave.frame(t);
+        let b = linear.frame(t);
+        assert_eq!(a.rights, b.rights);
+        assert_eq!(flat.frame(t).rows, control.frame(t).rows);
+        for (x, y) in a.rows.chunks_exact(5).zip(b.rows.chunks_exact(5)) {
+            assert_eq!(x[..4], y[..4]);
+            assert_eq!(x[4].realized - x[4].center, y[4].realized - y[4].center);
+        }
+        if t <= cfg.ticks / 10 || t >= cfg.ticks * 9 / 10 {
+            assert_eq!(a.rows, b.rows);
+        }
+    }
+}
+
+#[test]
 fn growth_is_a_paired_change_of_one_hidden_center_with_an_exact_endpoint() {
     let (mut cfg, mut s) = scenario();
     cfg.ticks = 20_003;
