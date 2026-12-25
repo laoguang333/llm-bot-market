@@ -2,7 +2,15 @@
 
 [结果](dividend-market.md) · [实验方案](dividend-market-plan.md) · [五股回放](dividend-lab/market.html) · [原有 116 局](dividend-cycle-reproduce.md) · [场景文件](../scenarios/dividend-five.toml)
 
-## 先跑一个普通市场
+## 直接运行完整五股世界
+
+```powershell
+cargo run --release -j 1 -p cli --bin dividend-lab -- --five-world --threads 1 --seed 601501 --out runs/dividend-lab/world-601501
+```
+
+`--five-world` 使用 4,000 个普通户和 60 万期。内含 `--growth S5=10 --growth-waves --rights 60:12000 --trail-pct 40 --succession merit --entry-cash 3000 --cash-rebid --maker-budget`。补位资金来自场外。默认不提取分红、不返费。缩短试运行可追加 `--learners 400 --ticks 6500`。按需改参数，如 `--entry-cash 0`。终端直接输出五股收盘、回撤、期末中心、持股人数与有资格的持股人数。此入口使用新的做市预算规则，和下文的历史对照分开。
+
+## 重跑报告中的主局
 
 在仓库根目录用 PowerShell。Rust 使用 release 构建，Python 分析用 NumPy，出图另用 Matplotlib 和中文字体。每次 `--out` 选择新目录。每个市场的 `--threads 1` 便于逐笔复核，仍保留各账户的个人时钟、原有决策间隔、限价单优先级和休息时的挂单。Windows 下所有同时运行的作业合计不超过可用逻辑核的一半。
 
@@ -18,12 +26,13 @@ target/release/dividend-lab.exe --five --threads 1 --ticks 600000 --learners 400
 
 | 选项 | 实际含义 |
 |---|---|
+| `--maker-budget` | 双边做市户跨股安排可用买入资金，见[报价规则](dividend-capital.md)。 |
 | `--five` | 启动五只股票。每只股票有独立订单簿，五股占用同一账户的现金。 |
 | `--rights 60:12000` | 每只股票从私人候选池中抽取 60%，例中为每股 1,200 户。按股交接，每段资格平均约 12,000 个人 tick。 |
 | `--rights 60:0` | 固定完全相同的初始名单。省略整个选项才恢复全体候选户同时有五股资格的历史规则。 |
 | `--growth S5=10` | S5 有资格户的当期每股平均分红中心最终为开局的十倍。`S5=1` 关闭长期增量，保留同一短波动。 |
 | `--growth-waves` | 改变上述长期增量的时间分布，增加两段横盘和两段回落。另四只股票的中心、私有噪声和资格日历沿用原开局。 |
-| `--trail-pct 40` | 未使用被套成本规则的私人候选交易者各自有 40% 的机会采用持仓跟踪止盈。0 或不传时关闭。原趋势增仓止盈另由 `--take-profit-bps` 控制。 |
+| `--trail-pct 40` | 未使用被套成本规则的私人候选交易者各自有 40% 的机会采用持仓跟踪止盈。传 0 关闭。原 `--five` 不传时关闭。原趋势增仓止盈另由 `--take-profit-bps` 控制。 |
 | `--cycle` | 输出逐户收付、分股净额及角色交易流。单独开启不注入新资金、不提取分红、不返还手续费。 |
 | `--entry-cash 3000 --succession merit` | 如需带资补位并按近期表现抽取策略，再加这两个选项。金额为元。此次分红路径主对照保持补位规则不变。 |
 
@@ -43,11 +52,11 @@ python -B tools/dividend_market_check.py --exe $exe --keep "$root/check" --paral
 
 ## 只跑新实验
 
-下面的循环不依赖旧局文件。`rights` 是主开局四局，`trailing` 是跟踪止盈两局，`waves` 是主开局分段十倍一局。`replication`、`confirmation` 分别对照 603001、603002，`waves-check` 在这两个开局复查分段十倍。后续七局用 `joint`、`recruit`、`inflow` 分别跑机制合用、随机与择优选择、择优带资。再用 `withdraw90`、`refund100`、`both90` 做提取九成、全额返费和两者合用的六局资金对照。只复核最初的主开局时可只列前三个批次。
+下面的循环不依赖旧局文件。`rights` 是主开局四局，`trailing` 是跟踪止盈两局，`waves` 是主开局分段十倍一局。`replication` 复核 603001，`waves-check` 在 603001、603002 复查分段十倍。603002 的分段局没有配套的一倍组。`joint` 与 `inflow` 共三局检验机制合用与择优带资。再用 `withdraw90`、`refund100`、`both90` 做提取九成、全额返费和两者合用的六局资金对照。只复核最初的主开局时可只列前三个批次。
 
 ```powershell
 $old = "runs/dividend-lab/long-cycle"
-foreach ($name in @("rights","trailing","waves","replication","confirmation","waves-check","joint","recruit","inflow","withdraw90","refund100","both90")) {
+foreach ($name in @("rights","trailing","waves","replication","waves-check","joint","inflow","withdraw90","refund100","both90")) {
     python -B tools/dividend_market_run.py --batch $name --exe $exe --out $root --jobs 1
     if ($LASTEXITCODE -ne 0) { throw "run failed" }
     python -B tools/dividend_market_study.py --root $root --original $old --batch $name

@@ -1,0 +1,559 @@
+[
+  {
+    "key": "baseline-10x-601001",
+    "seed": 601001,
+    "ticks": 240000,
+    "policy": "baseline",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "3e72bb45ce6e8a78f36d7332bfc8656bb7ea9acd84d5085d266601142710426c",
+      "bars.json": "e51df15997ef984f3f6740f90b72b40c35f59bc27a4b1d6473f6c55618e4880e",
+      "accounts.jsonl": "e1a31a8b625511fa70d9e5f8dc1d122ac1f375b3af5ec048faafc96176449e03",
+      "regimes.json": "10d43b3971052d50145a601db20cadff5d4005fb3a117f0b64eee9d528a448be",
+      "activity.json": "052b8048c6db9bd902e1e1e254070e6dcc32f5696718ccfc0422f9d3daffb039",
+      "roster.json": "28e4e9ba58e8fa2c4a9da2a9818238cff204ccfd99ea494ce78ea2bb22d6eaa8",
+      "balances.json": "9bef314ed7f498f92e60a4ad7dbb7fc35406cf2a0786f518456a219b1a01e7d7",
+      "profit-bars.json": "bac308ca794b8ab2eda6eba7c77d42bfab8bfef97a454a81eb4206cd39d0d02a",
+      "profit-orders.jsonl": "ef32a54aae5d520759351fd29eb15660b6816c51364f6bf94f0d2b9814f6d162"
+    },
+    "replay": true
+  },
+  {
+    "key": "baseline-10x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "baseline",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "f38b7f558273ecf0d7bff0f5540decac8219fbc79770eb4ddf93112b023ad18c",
+      "bars.json": "ca53deffe2680f99c576d2aa8abf285a0686c43fa47e35cff2d17ef2bf957e98",
+      "accounts.jsonl": "7b171a1dc36a2cfba866f200479494318aeee31166a602a742625eb290584137",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "bebe3f87a96c2dea92cdb3f8698e77f138467c6d919961bedd84311c72ed2cbe",
+      "roster.json": "6e044c54006e09dbe27e1688aeb950166e5855c74cab72ed3bea851b05d3759f",
+      "balances.json": "2003824e1c6a0dae6a664702ea4913af96c87a3674de0f57db57220a353fcb6f",
+      "profit-bars.json": "a68cdef6a78f7e22401369885edfaa51cac830baf3e3e2150c8170c096754d00",
+      "profit-orders.jsonl": "77edf6f53505bc4947759facfe81d2bbbfea60a3de0419c6b846e4b87a231efb"
+    },
+    "replay": true
+  },
+  {
+    "key": "baseline-10x-603001",
+    "seed": 603001,
+    "ticks": 600000,
+    "policy": "baseline",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "efe8131357348bbad469efb9cec624ad7420b0d4048427b41255ede2cee1f669",
+      "bars.json": "6cac8ebfdae4b310c059844e9cdae51496d736c0482e26583018e5ddb37d694a",
+      "accounts.jsonl": "11a5a17a556eead0d83418d6bc1949a281aacbd62524f45e27d7f5e27b43741f",
+      "regimes.json": "9c9f9e65b428a262f12b09e835392690ecf61ed70bd774e22bd1b99f5906e342",
+      "activity.json": "d01ba34e564696dd8f8707eea6da96e356a3a6f53f7c79e5b026065597ad6e7d",
+      "roster.json": "744e3022e51d930a4c2b4e95bef49a3530899adf5c9ee13e891d7f25cdfb36bf",
+      "balances.json": "1fe4c742e08706f81b66232cadcc3bb92ce9fc6d2e9b8e90ead253d998624c4b",
+      "profit-bars.json": "cc37163a58e220386a37537c279fb174297636637f121f1f19b304793cee52d1",
+      "profit-orders.jsonl": "5d846bf97081c73424801f29e42ed57fa4a6f542e29e58d312fdd7e9e426bb6c"
+    },
+    "replay": true
+  },
+  {
+    "key": "baseline-10x-603002",
+    "seed": 603002,
+    "ticks": 600000,
+    "policy": "baseline",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "26bafa1a09e5e8400cf6b7d4d222c70d0382fd4872a48cfc803beb8b5f9c77cd",
+      "bars.json": "bb86c7f365a358aa1d974a5832e8f19735e3406bf8bd6dbb84a03f1b75927152",
+      "accounts.jsonl": "6d833298e4c03ea0b72ebcac078a658f72c384c32f1da653b16b9aa2ccdb1a89",
+      "regimes.json": "636931170815d0b93a6bf1cc4525942c9729ce003183c179a3ebb6bbad80393b",
+      "activity.json": "f85e72faada5a211f680d5c2092d2a9d07ea61cf038ffdbe5c66da724b8500c1",
+      "roster.json": "6fd1f4e7b163e528f8fcf81f1a8876e9f4503893f24c6939cb06aafe8023b13a",
+      "balances.json": "f57fcb95a9321512d8d47a19e9f0542f37a8f3dc6b840fe2ee07dcc85a4c5ed7",
+      "profit-bars.json": "b18da154e84d27335d7dfa329de8bd917b58e90425c9d1ffac3f1643aca022f0",
+      "profit-orders.jsonl": "de6fa16ed67e95b412d444cdfb3dff8c9703579535fc2110f6b1a92874ef01cd"
+    },
+    "replay": true
+  },
+  {
+    "key": "both90-10x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "both90",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "33b13579baf0da59988f6d60a2aa5536fb692df0df1b08f3a0440e2986e71f4d",
+      "bars.json": "195ecf3e11bf2606d410e8c76616bff9bb36fbd195c1d11cd4dd83c274f61789",
+      "accounts.jsonl": "75d69c8ac1c6c2db646c7b803f3f3bdf0cc0ac815ffdb6d20ff675026882fb6b",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "83333a997155eff218f078e264e31db5bf6c1b3db1c14f953b3af9e69045ed8b",
+      "roster.json": "8dcb2696460e6990367f3107e1e0f766c87737d50e2df5f4911cd4a8ec236281",
+      "balances.json": "0d8a3622d201f5f1372b8683d6489d5c62ca0fb15857bd31fa42ddcf4ad34ee9",
+      "profit-bars.json": "ee7bf6d0bad5e8dc2ec610078f0705bd59dcfe8d0e043427939c4ede2a9b4e8c",
+      "profit-orders.jsonl": "a4ddc12b479f9e99d8d4057581f2ce478d144091d48fe6e9bb72179ba3a6eeb4",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "2511549ac9407aacc099f2298ea7a856d197afda3d194206875845574ca7b20b"
+    },
+    "replay": false
+  },
+  {
+    "key": "both90-1x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "both90",
+    "multiple": 1,
+    "inputs": {
+      "summary.json": "3fed188be4a15844ffcea4484985d75ff91fb17c206a97b52054167f70c8c3aa",
+      "bars.json": "8cb5906650a2430e0a3feb6312b0a506f509b708b58e596e411cca552d4230d0",
+      "accounts.jsonl": "405b9ae7ba4ffe60280135db44f34667e3e6605fb6509b7304609b6232866fb4",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "2f28680a5d2653074aaf233c542e31a6ffa76d396de09c14603d871cd53ff3a8",
+      "roster.json": "624edb32e55106716ecb5b1eeb2de69dcd6f45d52353aa6fa8bd602347beb97d",
+      "balances.json": "3963c316ef656bf00b4e246b80e5b5f2818b232d6d16d63abe14fabceae0733e",
+      "profit-bars.json": "8e56b0e732d6a92021b1c19d204681faeb507e90d15d0b5cd13630304a00d189",
+      "profit-orders.jsonl": "46121e1b2da92198cd13a1a0f91181a967be764c966e06a010d9f68df2fde601",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "6d4924e56b7b65d69bc00d03e8d19ccbb6557234cca722533294203c2f1f7247"
+    },
+    "replay": false
+  },
+  {
+    "key": "closed-10x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "closed",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "2dae4218d751840cbc70a8d6cd30be3f350c52fda491d2b13302b5a907a67059",
+      "bars.json": "8da8df73db5d3bb3f97aa5d19814b72945555625b7c8355ba97554b290492bc3",
+      "accounts.jsonl": "7f1e0b16e1165ca74b2b771b71fc67b54350261e9d313a4d7c5ece8e9d660bad",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "128f555d7a07ac06aef6d2e1b48a23dca6503741a58131906313f40f3a030ff3",
+      "roster.json": "4d8967d87afd57eaf0927b11b4857967c772edc7022f1bc3fe2d04c790e823aa",
+      "balances.json": "c57f18955d9786503748906ff3a86b66bd11f8d4df8bf8b86a7c0540019f10ad",
+      "profit-bars.json": "97a1f7240f64a85c2e2f618abf942737e1ad36a33def22ff06f34c506e50a258",
+      "profit-orders.jsonl": "0175498728b0ddf4e3b00a6b38eadde2ab9ed7950f78fdbc5fe0d8377e825b12"
+    },
+    "replay": true
+  },
+  {
+    "key": "fixed-10x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "fixed",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "00678a0ca7015af0ad7e2d1d3872354e041f8a7d69c189f0b37be30f68886c62",
+      "bars.json": "ed28e9b048cadad0f76c5ca6dea37575359ac44d8e2f21aae1f0f3afeb2ef4be",
+      "accounts.jsonl": "d331b6b4e7b838ebbcc5dfde7b51dcd10f4894b921c68dc0802f809506f59b19",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "4768a29d003d190f00eff4305f5f1e8f1a3c651275170f24cce831201b8aff15",
+      "roster.json": "c79bc7331b91b00accc0239f2a75819c2a5ee58330be696f6000ad8d637544d2",
+      "balances.json": "8425bc3684b3d07b176380c5d21aa0b7ac23ba664ce8c2ab11429a38bcaebad7",
+      "profit-bars.json": "fc2eab4546127699040468a04c4ad38db46620708e17793827b0ae7c84a15132",
+      "profit-orders.jsonl": "6217eea66ac789b48fa1e76112e461272550b59bd0202129620b693ccf1bcaa9",
+      "rights.json": "1dde35795ded299fbf7aa2bb5c105def1be37de13f4b4c3c279b64b01ec7af81",
+      "rights-flow.jsonl": "d2c805d7ce00cde7cada59225a067a89580aed7b964d9c234c3d8a065a521ffb"
+    },
+    "replay": false
+  },
+  {
+    "key": "fixed-10x-603001",
+    "seed": 603001,
+    "ticks": 600000,
+    "policy": "fixed",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "88cb8a252dd7f3d0c76462af84cb5fbad7196c2bd272e0790ab0faff606105e3",
+      "bars.json": "397b064bf66dcadec970e830aa71eb93f3c3a227263550ad7ef90a398c24680c",
+      "accounts.jsonl": "602572270ac48a931b814311898f43a9bde1d853c0f3c5d9ba39afa29bbb50f7",
+      "regimes.json": "9c9f9e65b428a262f12b09e835392690ecf61ed70bd774e22bd1b99f5906e342",
+      "activity.json": "3ecd930b4db7d54f93a722e5263bdced1d5c478cd1d32d8cf03864e709db7648",
+      "roster.json": "4086b2502a73da130157b32bdb4d1d400b27bb4a6814cdd7514239e344dba17b",
+      "balances.json": "f6b111067d04022286b83b11ae4ae9ab41d11a8f9004e3ee9197a6b5a8b844c1",
+      "profit-bars.json": "d41bfa3df89baffa55146a0eabae48da6b893b4a4160e57c5e1b9a49423a12b9",
+      "profit-orders.jsonl": "283149282f5d2b978b05ead423327d603f7ca1a51882f528daa287ef08534828",
+      "rights.json": "a05b09de1c8cf17853acc58d634e4121216f63087c530974bbe02637ada6b9ec",
+      "rights-flow.jsonl": "b8ba466220f34b73a89bc023c59f5ab3e75d17c2dfc40dc64c95b03bd7418e0b"
+    },
+    "replay": false
+  },
+  {
+    "key": "fixed-1x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "fixed",
+    "multiple": 1,
+    "inputs": {
+      "summary.json": "c957fd3a3fa6f17505bdae064bf60e6a51537e51151cb4ee2f94265c8bd58e13",
+      "bars.json": "e810263a800df288229fb5ddd1601af4d1deebc7712fcef0945c9c7896ca0f75",
+      "accounts.jsonl": "d5014e184b4de3952f46a9e26272a4c5c08745c97694b92b3158f50d473593f9",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "7ceb9c8a07d4350ea3613919541dc3854334c0cdca881104ad2b5877d5068eea",
+      "roster.json": "c0aea3170c00f8e60955d194e89130de903d353ca99565ef9ffd8ca847acdff7",
+      "balances.json": "7821578291b3deb155811b32012d1224175cde720a2687af914913440bf5862d",
+      "profit-bars.json": "4d47c406791b1d5dca97e74263fc5245b8f75071834556cb986e2fba1ae1e4ce",
+      "profit-orders.jsonl": "998ed9f4de1102bf8babfb661fe878e7df384ab99588474e3da4e0c60c650fc8",
+      "rights.json": "1dde35795ded299fbf7aa2bb5c105def1be37de13f4b4c3c279b64b01ec7af81",
+      "rights-flow.jsonl": "388ecab23b69795a46b0e08f047e4cffe373555a60942ea3b1331193a2a8bb16"
+    },
+    "replay": false
+  },
+  {
+    "key": "fixed-1x-603001",
+    "seed": 603001,
+    "ticks": 600000,
+    "policy": "fixed",
+    "multiple": 1,
+    "inputs": {
+      "summary.json": "14d302455418a7cd6853a75d1709d292ef005d145b60db686a2362126ce92983",
+      "bars.json": "82f6cb0e6400bdf43b158ce038e83e49b2f76da5d9717d642aa1bfbe158cfd78",
+      "accounts.jsonl": "74d2ab2ce570d72d5dabe5ee1b2556f4a7bbe5a045dc6c768e647c49c35aff65",
+      "regimes.json": "9c9f9e65b428a262f12b09e835392690ecf61ed70bd774e22bd1b99f5906e342",
+      "activity.json": "aa9a77ca8d4e5daacd8b87bf683ad930b71d21b78c8d67794983b8ca49203419",
+      "roster.json": "0f3e1c15ca152fddb424a3c913c52b5cc6874aef2b0302b740c4c5dcc6903b66",
+      "balances.json": "c31ae02365f5c068aed9ef4485f48011d6d4fb973b9586b784b0e232af004e65",
+      "profit-bars.json": "a64a4e2355b2671ed4dbc1e21624ef317afc30a5c084774e2993bcce267148a2",
+      "profit-orders.jsonl": "e8898e775b6f4503fae1a8be76486b385f43ef28490a20c303c6d7b6892f95b7",
+      "rights.json": "a05b09de1c8cf17853acc58d634e4121216f63087c530974bbe02637ada6b9ec",
+      "rights-flow.jsonl": "909447529b79df40e9ca033a4ec1d9ba63215dd95aa0208f43f13d7ddfd597e2"
+    },
+    "replay": false
+  },
+  {
+    "key": "inflow-10x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "inflow",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "eea5131bced2b164be4aba9034a55a9ede4bb1f625f848c20fdbca8f96192986",
+      "bars.json": "f9b2ae2df43d12b57557da961558620db1f24c7d80b615003b3be6fa703b2764",
+      "accounts.jsonl": "b94859632e34b2b6b4d84bfa5cddd585fdd510299ccbc208940de71854b0897e",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "51c37d79e79d0f2efd627892a519d18997827b6b882052b67b23c66df39a51db",
+      "roster.json": "bd23b8b2e0eab7b13545a4f26d52c933de3297c125a08648b088985149ceea22",
+      "balances.json": "887009bd134f97fca1680a0fe352b9ca5deeae7494d3037597f81cd84d5c84e5",
+      "profit-bars.json": "4c5ebe8bbf85dc4da38272f4c9249617fdcfe7236907a331989d572fcc4fddea",
+      "profit-orders.jsonl": "ebbf3ff5f33193648714b986c9fd80a1f993c6efccdc76a37f2dba106ed00f6e",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "9edf172b57eec224845e7ed041b0f91d7fb35e16ceba3767f23db5492d8ccd31"
+    },
+    "replay": false
+  },
+  {
+    "key": "inflow-1x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "inflow",
+    "multiple": 1,
+    "inputs": {
+      "summary.json": "9ed2dff88633c4e380ac557d91930338780d684f8782b541eee5516c6a8d4729",
+      "bars.json": "2ccccc8858ef346d1303c7359fb85431a50dfea52f427bbdde0619291cc28eec",
+      "accounts.jsonl": "c8577ddf8f732e2db9e7f8e2ebe6f4792c3d0c0115ca9f5ebd4139d2b279119a",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "6f0b7a40bc88147e82de04ed91103602811738d1600fc54d64328afd3cc9d696",
+      "roster.json": "13048ef5726c53c9d86c9ee56e81551a35427f5e4bfcbf55f46271f6ad2d93df",
+      "balances.json": "b8fdabd4f9394c6fa8d002daba306777a4afa348646fd09c7c4a83bfb3982e9e",
+      "profit-bars.json": "518a7211bb15376fc804abe9ca7b756b317b6fa684d190e95530668debc4ca63",
+      "profit-orders.jsonl": "849103c6c618a9b51c543b16e51513f874968462661af21f9450614c8e709f75",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "488ee290effa489d4e4b80e3c39a057ed4170c4d885cae3f91000e1363a44bd0"
+    },
+    "replay": false
+  },
+  {
+    "key": "refund100-10x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "refund100",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "58003135c9fc9ac8e899650384747937342b5bac587cf9743eb4b03049946c32",
+      "bars.json": "b783a2c5e80d7de6b4d00925443758c7e0ab3ec837cf19d40f02a1d136a4aebf",
+      "accounts.jsonl": "a87daac19a2f58eb046411e472cb5b7e151ae6f9c5c77ededfb0ec3c8fb4bcf8",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "767e10965b5707bd2e03facabf9a043fa4eb7d2af72e60e35544970bd18125d1",
+      "roster.json": "188c567ae385bb86c1972eb48e11198cdc8f04dbddef6a940040495e7049d7b3",
+      "balances.json": "f07840604a3e22dca5b248b6363381c9660cb140befe10896e4584714ea1c64e",
+      "profit-bars.json": "ba93812dbd9076048f38bc7c07e41c0c55736278ab344dfb15e45a2c129fe1f2",
+      "profit-orders.jsonl": "647e32f21222a8cd0b485381f1c697e0152e71738899ca65a7b6b876286daff0",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "f4fa3a6ca03b0965f825dc41ed7b3b6c67d376f86ab84fabc5ca1fee75f25f40"
+    },
+    "replay": false
+  },
+  {
+    "key": "refund100-1x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "refund100",
+    "multiple": 1,
+    "inputs": {
+      "summary.json": "891ba7cf1a799dedce24546c8cb1c4e29ae403a46b41e4d15927f409df5b3d92",
+      "bars.json": "376e771bd382ba894c20622d29f94fe989eaf5d35399b6bba52b1021d0091a88",
+      "accounts.jsonl": "fb0775e4cbf7300f74c0f34891d59f92edb830f6a4f627babbcc8e1f3e35bdf8",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "25a002283690ed8d7983c1a50f96b3d1cb59b9facec1d86f99854bf97399aa61",
+      "roster.json": "10300b0f88eaffcced4206327a64525873de028c502510177864192ac8d53329",
+      "balances.json": "35531377b9eabd3bb8f2a31e7be2662b064fa354ea07be2bc9ad7caa7c80b7ef",
+      "profit-bars.json": "2304f92f709ef5bf3fbdc4f5f4384b285b652306bd34dd8be8f4ace0a040173f",
+      "profit-orders.jsonl": "3684ec2a6ea5ce6ad770dd9c95db87bb1ba60c2212cd452d13a001e8eb0c0055",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "0ad0531043489074f2d36a87378737f8ab18e550b02c7029beef00c4f200c89f"
+    },
+    "replay": false
+  },
+  {
+    "key": "rolling-10x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "rolling",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "78c632852bed0d9051b6c1663a0d8fa64612df23e55839bf14b1206ff3182a45",
+      "bars.json": "d97b4cc25d46c10dfa7828448f9b226408d1218f1d57eba86d8b0e5fa3fdefa4",
+      "accounts.jsonl": "5d356290d34be11bcb30b3d25ed4ffbce82a2c8f608105b83acb7090e6a6c7f9",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "c51be6befeba6c6b2613b6b2d391776827fd4b379704c9fef341b4e5dbfb96ce",
+      "roster.json": "7be98851bcef3bad53a3f66d1591da7a62223d96dcf7c9e6138a71111633ef59",
+      "balances.json": "448294944f79f5743b289c7cddf533d7347a417e1ca11ba83506ba10e3cdecae",
+      "profit-bars.json": "f29607daca15c8a9eba18907915bee80597c4a71ab15ef07c4b57987d38f5aa8",
+      "profit-orders.jsonl": "245ae2ac277609c7907ad30d01f4711b9574055594894285249c790acaac9e42",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "2a1ab5d97852e97bde486f9de9ccebe1f35bc6efd103ea2d1503486619d17b9b"
+    },
+    "replay": false
+  },
+  {
+    "key": "rolling-10x-603001",
+    "seed": 603001,
+    "ticks": 600000,
+    "policy": "rolling",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "5f3bf74cad3e32e02b8626840890509adca9f8d27544792762be3df35ef233be",
+      "bars.json": "f2de330a48f5ec53a633511360e80628a55842afc7c5cc388b733a512c94df5e",
+      "accounts.jsonl": "a712fb17c3e4e7fd222f3319f33d668ff49e746fcf44ea427c96cee1c369fec1",
+      "regimes.json": "9c9f9e65b428a262f12b09e835392690ecf61ed70bd774e22bd1b99f5906e342",
+      "activity.json": "bb656bba9abe52d2997d72be6d7459b4f54185af8ac0c82060e015991d09ef6b",
+      "roster.json": "e235c433569d2a488b86d14a8bca5f274b9ab9b9d8d65f12c16871fb5176c030",
+      "balances.json": "42d159c7821e367a2174ad346e734fcc1d462e546e25744b177956599a0e4314",
+      "profit-bars.json": "e366ccb9fe1445271cdfbb1c7497e3c0f3794ef42a0b44895685539a466eb2bc",
+      "profit-orders.jsonl": "039391e529e402222665e50cfccd5f0bfd2453d67720582bde62da18ebc4ceb7",
+      "rights.json": "ec67e096ddfb2dcab45648cf4b12ea2510fdccacc41d231a8e803b016c8a320d",
+      "rights-flow.jsonl": "b821d497f8c7ab159a4eee259af532d81057098813921b847cd8c2f1d7e32c47"
+    },
+    "replay": false
+  },
+  {
+    "key": "rolling-1x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "rolling",
+    "multiple": 1,
+    "inputs": {
+      "summary.json": "1f191218780de690207681179bdd889f895c3816ca879d7324e65dc6f8cfb370",
+      "bars.json": "495c386a0c307dc6709719fb09a991400ecba5f6a10036046515b151e08d747f",
+      "accounts.jsonl": "765b3d62ab8f03ee9790a28c76221126938e997cddaaba64cb117e4efee9807b",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "3de8a350a2c87153a5f55f74d51a8764c9b23d756d1d054510d80b682b1210b9",
+      "roster.json": "a466eeed8659fb00b6f4041d0cb3e5790d525fcd213abfb4230c88ff58729692",
+      "balances.json": "59e7029fb4601fcddaf66f4566fa9e7cd56c4f7fc8fc73c89b566cacfd3cec00",
+      "profit-bars.json": "477a3922e69a1912e7c07b8ee512a7258ebd6d27f4a809c9d9be537bf729b591",
+      "profit-orders.jsonl": "529b9b9f84b43f6c814c81f8620032ef0501af94ec83ec772a863bdc3d9e2c90",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "bb353b2f9b61159383bdbe75c0fc2b77c6a29376959377eb990078f3bf5ec34f"
+    },
+    "replay": false
+  },
+  {
+    "key": "rolling-1x-603001",
+    "seed": 603001,
+    "ticks": 600000,
+    "policy": "rolling",
+    "multiple": 1,
+    "inputs": {
+      "summary.json": "b08f9d49888f0f82f6de3313d15b8017afb95eec9a8a1d3567a9a5668dd3f1d4",
+      "bars.json": "c4bf9171ae26888384da3c411e88b76ed0b379c258a82a5e9c4af37a5cc930f8",
+      "accounts.jsonl": "6283dcc663dbf84c1e19bedfbeade0c0bcb96811b5514fa9c8a0dac41a1cdc19",
+      "regimes.json": "9c9f9e65b428a262f12b09e835392690ecf61ed70bd774e22bd1b99f5906e342",
+      "activity.json": "c29892590e60fa72f8447fc92afa0c4fcd7c10dc2ff3009f302b726cd9b04b9f",
+      "roster.json": "fd6477c2d303f5117e837f6c025c852787148164c1b5b50b33d7c7f8cc50a13b",
+      "balances.json": "45785658574d1ff0ec0e6d0de2a5dd7753ba80dac17d72df16e7a0aef5a11780",
+      "profit-bars.json": "06e312ccaff88bc2d8532b4954ef22a37d552f701d5e2625bec48d228c0e1e9d",
+      "profit-orders.jsonl": "4a8bc4870ee8f5011b386407bbe0eacc170cbba78e32ab6c56697aea57f78d59",
+      "rights.json": "ec67e096ddfb2dcab45648cf4b12ea2510fdccacc41d231a8e803b016c8a320d",
+      "rights-flow.jsonl": "caab4c7948efdb4f6e5e0443bc1137266e5decfb33f67927448457cab4f8a83c"
+    },
+    "replay": false
+  },
+  {
+    "key": "swing-10x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "swing",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "28c7570c9414d911b63a6ec36b3d842451464fcb4da734a89a610b4cebeaab4d",
+      "bars.json": "fa333f8b0baaf02f3eb8f067e64cd27a529bc50d7f5af67d6db85194afe6ee3d",
+      "accounts.jsonl": "8abad67c75ba98e15e5629f4cc43489287f6f9bc80160f0ec678bcdf3a38228d",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "dfd5cb9e0a6f5acaf181ff4704464da8b5247e15183935f593775b18a939eead",
+      "roster.json": "32da579e1049940c478154433dd4059d65ad50a2022dad81031fc07d864f7bfa",
+      "balances.json": "c6f71f178b74bfdf917c1fc29556672bbcb198cb27794638df0e2022acb9d9f8",
+      "profit-bars.json": "7d338aa08aed579972f96c300736a471baa688b79bf8e98205226fe466588751",
+      "profit-orders.jsonl": "96b43166908cd15a86698ae8ee05005d528b9a0bea6e953baa518373644998e8",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "686518ff0e4c36814e696b7e94e6426d949c1db9170d1d6cd02c938973305538"
+    },
+    "replay": false
+  },
+  {
+    "key": "trailing-10x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "trailing",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "e3c4b582c996a8b367df7985380364fea4d15cc838a6a4e311b8c6e1c7c22c76",
+      "bars.json": "7152dae3103ac0457c07b86c899801a3d6542e9737b7a02cee2fc4614bf73648",
+      "accounts.jsonl": "e9aa30dbd6764b00a85a4c38e5e271ea3f73b76dfa20896e879603f08b64ff70",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "47c754f62595313a50d453ebf9ed013aa1c187109608a063063782a7cc9f1aa8",
+      "roster.json": "396eb0601858a1df9c3f001425abbd95b9eac8750a37e2cce574de6e982db9c8",
+      "balances.json": "7c689232d7ff4df717cde7f84dd1dd84b5ba6419f86aca270f09b5593c6c8c2a",
+      "profit-bars.json": "32286f094ac14c0e5311a0bdc92fbb7677a881f370672f2e452633c011d93e1f",
+      "profit-orders.jsonl": "dbede3310304857f07902f02e1f639129ac619632fe7d6cfedb7696a3361310c",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "328a71f3ec605fdaa25368e9f287c115e5c020902511225f2a219449166bc831"
+    },
+    "replay": false
+  },
+  {
+    "key": "trailing-1x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "trailing",
+    "multiple": 1,
+    "inputs": {
+      "summary.json": "f0160439907821e7e18e7b69c6ccc00d082cc9d65e43c4839b3ed3ad6ab0e791",
+      "bars.json": "64aa31dc248ef2ad8bb3d6e347489fbe7cd587afa96192137e36ae6a1bceb857",
+      "accounts.jsonl": "321a0a9f08871e871601ee7c516b9608c677faaad1640b3ba3eb2bb452df012f",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "1804b83c90234b574e3cee3578222ff1f75f8d0f84b4650f5845bb22126508ae",
+      "roster.json": "64ac76b97bf1c5aa7ce1cab9ee6c0b877b81ffb303c329f4bd576dac41ff63f7",
+      "balances.json": "535db82fafbd52084024a1bd9631103379ba368bf052abd7ece564ae9962c053",
+      "profit-bars.json": "1ef903c221c16599242a1a8d4cc380f85b9ee4fedc2926d71d5e97e67cc79195",
+      "profit-orders.jsonl": "3d54989b9a450e226723b4485096e288b2988e51c1a1a272987fcaefa526fb53",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "29ea02db2fdc020599b9bc8092132953119ccc2ce4ef4c516146151b6d09e241"
+    },
+    "replay": false
+  },
+  {
+    "key": "waves-10x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "waves",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "7d4f36292aadef64e1d2990395cf7d36e4b7f2736c47c857c7d82eec0c0b6b2c",
+      "bars.json": "7a6806e9bf7aa019a8d287b17bf26e0b4ef81e7a6f2cc906fc0b276355cc49c6",
+      "accounts.jsonl": "232e6b252ba968e3f280bd28df298b9c633660306cbcc39e4fdf05dd4c556793",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "40018239ece7845080afa4b96980824b598258901b256127de060e2df3767589",
+      "roster.json": "9082e47de5d7a29fd5ef06fc9510d0f8a5c40946eb5d66add2285490cd0d07ec",
+      "balances.json": "65db0e5cc0d8a258246d3577230acc3f607333fce6dd2b29b80ed3b4e706c3d9",
+      "profit-bars.json": "30112acfb49f0dd57519d99f236537c35c2c7ea1bf538824de1859f80f7d910b",
+      "profit-orders.jsonl": "949e6691dbc4c138d171edb386d54fc33df56b172784c8daf23645f250e0005e",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "c23324db732ac9a18fc771b0b4cf699d99446559b44737c98988e7120aa1f01a"
+    },
+    "replay": false
+  },
+  {
+    "key": "waves-10x-603001",
+    "seed": 603001,
+    "ticks": 600000,
+    "policy": "waves",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "1498de90813fd3c3479fe8df967ea164fefd3c30586d8f76f91e6c22255b5bc4",
+      "bars.json": "9712c272e1723ebad362ac7b4c6b3ee4abf4a93df620004829fd5b501306e59f",
+      "accounts.jsonl": "bee3c398bc3d1fdeff745774c20cb4ebefe186349292bd18e05cd2e6a43268e8",
+      "regimes.json": "9c9f9e65b428a262f12b09e835392690ecf61ed70bd774e22bd1b99f5906e342",
+      "activity.json": "097191e525bd07316dcb3eba85212c37c6993a13669c8d57cd21cff194d5b396",
+      "roster.json": "4ffa87eb28b9cd1d3502fda6dfd7986f67fe58e658e6198a02b952735278a87c",
+      "balances.json": "0436b616146822a3e08c98d211b487c4d3cb02e3eb6fcb57a0cbeeab6f21c964",
+      "profit-bars.json": "8360ac812d6436caabf868e0b743181f37437d880ff44db7a31b350c0250ea9f",
+      "profit-orders.jsonl": "a5006af39fc0b5fde302e55143ccadbc277d78f17f92cf85b36ac98157c17a28",
+      "rights.json": "ec67e096ddfb2dcab45648cf4b12ea2510fdccacc41d231a8e803b016c8a320d",
+      "rights-flow.jsonl": "4c983940b931b020eede2ef9b7d124c48f949203e2652a2f2f3dfec1408cf22e"
+    },
+    "replay": false
+  },
+  {
+    "key": "waves-10x-603002",
+    "seed": 603002,
+    "ticks": 600000,
+    "policy": "waves",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "7235f20fb403bdd818b1681aece04b798faa09496153f44b6ff8d696811a7821",
+      "bars.json": "1231d8547bff7967b06a8e5a8ef11f6f3e3dc0ec5c9fe46bd0218901c4a4560b",
+      "accounts.jsonl": "2cfa9a2de90d7320ef414b42b0f83e0ed966147f904b1bfd39ad11727fe1e8ee",
+      "regimes.json": "636931170815d0b93a6bf1cc4525942c9729ce003183c179a3ebb6bbad80393b",
+      "activity.json": "11f81a72f83ce9d3105ff8570ea4d55f3ad4473b9dc620d7565cf08e5c70b56b",
+      "roster.json": "3fd1c5a68b671277fe9bcea560b9bcc73ca721ebae90e2e1bfbb94bee5fbf818",
+      "balances.json": "d5a331c65a0983c8387abb47d7600d62f8f1aaa374fda06e16ca658c038060b7",
+      "profit-bars.json": "e75e4cbe1d17fa72bdc8c59ec28abd131d8dda038a3663ecf2062ba97b99a495",
+      "profit-orders.jsonl": "c48d2617097f313e61c7a9503e6fb031be54e9f43ecd10de4f417c986181de73",
+      "rights.json": "de8a459a4278c30c0b34ca9739c6de6566fc8d096869cff9ee2510bfd37aa067",
+      "rights-flow.jsonl": "f561a398ac97cffae0774833fdba60d96b3f47fc117fb3ede473d34d50a75d4a"
+    },
+    "replay": false
+  },
+  {
+    "key": "withdraw90-10x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "withdraw90",
+    "multiple": 10,
+    "inputs": {
+      "summary.json": "577871fbf9a4a9a1598835fc32aea568320d7570d4c37cfd7c75ca83235b1a48",
+      "bars.json": "4180318b73c42385cc4cdd759da219b069f4ab93d53891c05488cf3f7a2d65a8",
+      "accounts.jsonl": "9676ac3d52e27574b1e0e5b4900d366bb731df7f1db5d4a66d6f04ee73eb6cfe",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "d0c0b8eab0d092b226af1da09530562ec1bc80671b4a632643c75715c87e7eb5",
+      "roster.json": "0696722fedd5d607a9bf7d4044e5c6b7778fda4a32f936d04d1b304e8e7abb9a",
+      "balances.json": "56bec0fd828c9ede4dbdbb698849fb019707c596e239eb1ffcd76c302027fbce",
+      "profit-bars.json": "0347f7e730d3e48b67b90c6826d37cacd4433e76dbc0e62506b0429f2af21cd3",
+      "profit-orders.jsonl": "a6d23e34b4a967e2c2519957300f99362b5abf30c169407a5909a39e2d9d1b5f",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "fa6426265ffbd39f81adf1c799c8f542cc3f4d6e1d6eb2948c3bab0e9a40d8c2"
+    },
+    "replay": false
+  },
+  {
+    "key": "withdraw90-1x-601501",
+    "seed": 601501,
+    "ticks": 600000,
+    "policy": "withdraw90",
+    "multiple": 1,
+    "inputs": {
+      "summary.json": "eeedcdae9c53a55e780781732946442d605e8578e72ecdad64404c07b99be87f",
+      "bars.json": "8f6ce727ba8d40f48507a6938d7f44a65a3f51fc05d0ea229829d820ecff3726",
+      "accounts.jsonl": "81de909d0d66585b4fbb5c18f3669a1a35ed399a080cd4fd9f389afe58cd9c5d",
+      "regimes.json": "c972265e10b5acd28d3be8e1d40e0dc9d5e905a94a183a0ed1ea09cbb14b3b9a",
+      "activity.json": "2419b677897d2c9b9fca1ad5f98ed6e906d92b1d2cd170d46f17b4d08b6523b4",
+      "roster.json": "dbbc3d48249ce0a794d6d2dbd9d84ae3874bd38135b65b0679cb70f654d1e7df",
+      "balances.json": "8ace85edade97ab1c6df59e18a61c687469ea91d937ef4f03f94d0d02f2d4d3c",
+      "profit-bars.json": "6292cd5e5918731cdbc6fb43795716d9d348fb8384f92896369066c7676a7b0e",
+      "profit-orders.jsonl": "f4e4434c484ae94edeca0e8dc769b1d1068a56c0c62f2fa54f8e8c43b004cb16",
+      "rights.json": "765304e86d65d57edbe898b14dc08800f670c70941f1af3a2c9fe41e46feb689",
+      "rights-flow.jsonl": "3240067d02a8b508760b52450ea3d56fba2e8f0c38b0263c86e504e370a21bad"
+    },
+    "replay": false
+  }
+]

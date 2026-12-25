@@ -2,6 +2,8 @@
 
 ## Tier 0 · 私人分红股票世界
 
+**[五股市场](docs/dividend-market.md)**　[用 `--five-world` 开局](docs/dividend-market-reproduce.md) ·　[同屏回放](docs/dividend-lab/market.html) · [五股同步急跌图](docs/dividend-lab/market/five-rolling-601501.png) · [实验口径](docs/dividend-market-plan.md)。`--five --growth S5=10 --rights 60:12000` 让五股各自轮换分红资格。`--rights 60:0` 冻结相同的开局名单。
+
 **[分红升至十倍，股价怎样走](docs/dividend-cycle.md)**　[打开 24 万与 60 万 tick 交互回放](docs/dividend-lab/cycle.html) · [流动性与急跌](docs/dividend-book-check.md) · [机制与命令](docs/dividend-cycle-reproduce.md)。五股长局对照保留相同开局和个人扰动，可切换分红路径、择优补位、新人带资、提取和返费。
 
 **[五股分红市场](docs/dividend-five.md)**　[打开实验回放](docs/dividend-lab/five.html) · [查看总览](docs/dividend-lab/five/overview.png)。用 `dividend-lab --five --out 新目录` 启动。S1 和 S2 配对奖励，S3 和 S4 配对扣款，S5 独立。至少两只股票的分红中心持续移动，亏损交易员离场后由新人接管原账户。省略 `--five` 保留十股入口。

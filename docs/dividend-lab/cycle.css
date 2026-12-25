@@ -52,6 +52,11 @@ header {
   padding: 0 0 16px;
   border-bottom: 1px solid #d0dadb;
 }
+.market-jump {
+  color: var(--petrol);
+  font-weight: 650;
+  text-underline-offset: 4px;
+}
 .wordmark {
   font-weight: 700;
   font-size: 14px;
