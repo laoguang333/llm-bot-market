@@ -404,7 +404,10 @@ def staff_one(folder):
     decisions = hiring(j, accounts, log)
     hiring_rows = closing_roles({"operators": operators, "hiring": decisions["hiring"]})
     return {
-        "operators": operators,
+        "operators": [
+            {("seat_ticks" if k == "ticks" else k): value for k, value in item.items()}
+            for item in operators
+        ],
         "hiring": hiring_rows,
         "probation": decisions["probation"],
         "subscriptions": financing(j, accounts),
@@ -434,6 +437,10 @@ def staff_tables(root, keys, out):
         m, _ = take(root / "tapes", key)
         ident = identity(m)
         for name, items in staff_one(paths[key]).items():
+            require(
+                not any(record.keys() & ident.keys() for record in items),
+                "operator field masks market identity",
+            )
             rows.setdefault(name, []).extend({**ident, **record} for record in items)
         print(key, "generation-by-generation verification passed", flush=True)
     for name, items in rows.items():

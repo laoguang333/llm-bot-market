@@ -87,7 +87,7 @@ python -B -m unittest discover -s tools -p "test_dividend*.py"
 
 - 回放目录的 `market/prices.csv` 对每局每只股票各列一行。配对倍数为十倍组该股末段均价除以对应一倍组同一股末段均价。五只股票分别对照。表中的 `close_yuan` 是期末最后成交，`mark20_yuan` 是最后 20 期成交均价截取到整分的账户估值价，`vwap_last_yuan` 用最后 5% 的成交计算。
 - `markets.csv` 记录资金来源和去向、进退场及最低人数。`stocks.csv` 记录五股名额、实际持有、净分红和价格。`wealth.csv` 按开局账户分组，保留所有退出者的账务。交易毛差价加上相对原仓多得的分红，再减净费用，得到超额。
-- `operators.csv` 按实际任期汇总交易、业绩和进退。`hiring.csv` 分开列最后一次分派、未离场与仍在交易的人数。`probation.csv` 检查新人的首次考核。`subscriptions.csv` 单独核算本金。正式汇总自动复核这四表，阶段性汇总可以传 `--partial --staff`。
+- `operators.csv` 按实际任期汇总交易、业绩和进退。`ticks` 为每局期数，`seat_ticks` 按该策略实际占据的席位累加任期期数，`mean_seats` 为两者之比。`operators.csv` 和 `subscriptions.csv` 沿用原资金研究的元口径，`_per_1k` 表示每千席位期的金额。`hiring.csv` 分开列最后一次分派、未离场与仍在交易的人数。`probation.csv` 检查新人的首次考核。`subscriptions.csv` 单独核算本金。正式汇总自动复核这四表，阶段性汇总可以传 `--partial --staff`。
 - `openings.csv` 按同一机制、倍数、股票、阶段列出每个开局的统计值和等权平均、最小、最大。平均价格倍数先按各开局配对计算，不按成交量加权。开局数只计独立种子。
 - `orders.csv` 列完整局、抬升时段、抬升前后两半、后六成、后四成及中心稳定期。字段 `abs30_p95` 是所有 30 期绝对收益率的第 95 百分位，`abs_cents30_p95` 则以分计算绝对价格差。`concentration.csv` 分 30 期和 5 期，分别检验 10%、20%、30% 三个门槛。主判断使用 30 期、至少 5 户、至少 20%。相邻 30 期窗口高度重叠。
 - `events.csv` 取各股自己的时点。`simultaneous.csv` 将 S5 的时点对齐到全部五只股票。`segments.csv` 在每个 6 万期节点取此前 1,000 期成交均价。`growth.csv` 和 `contrasts.csv` 分开比较增长倍数与机制。相对比价的分母为 S1 到 S4 各自同期成交均价的算术平均。
