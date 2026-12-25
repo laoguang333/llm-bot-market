@@ -11,6 +11,9 @@ mod flows;
 mod micro;
 #[path = "dividend_lab/pressure.rs"]
 mod pressure;
+#[cfg(feature = "dividend-profit-audit")]
+#[path = "dividend_lab/profit.rs"]
+mod profit;
 #[path = "dividend_lab/timing.rs"]
 mod timing;
 use anyhow::{bail, ensure, Context, Result};
@@ -27,6 +30,10 @@ fn main() -> Result<()> {
     let mut audit = false;
     let mut full_tape = false;
     let mut balances = false;
+    #[cfg(feature = "dividend-profit-audit")]
+    let mut profit_study = false;
+    #[cfg(feature = "dividend-profit-audit")]
+    let mut rights_window = None;
     let mut watch_defense = false;
     let mut seed = None;
     let mut threads = None;
@@ -61,8 +68,25 @@ fn main() -> Result<()> {
             "--scenario" => scenario = Some(PathBuf::from(next()?)),
             "--five" => five.enabled = true,
             "--balances" => balances = true,
+            #[cfg(feature = "dividend-profit-audit")]
+            "--rights-window" => rights_window = Some(next()?.parse::<u32>()?),
+            #[cfg(feature = "dividend-profit-audit")]
+            "--profit-study" => {
+                profit_study = true;
+                balances = true;
+            }
             "--defense-study" => watch_defense = true,
             "--ticks" => five.ticks = Some(next()?.parse()?),
+            "--rights" => {
+                let arg = next()?;
+                let (pct, tenure) = arg
+                    .split_once(':')
+                    .context("use --rights 60:12000 or --rights 60:0")?;
+                five.rights = Some(dividend_lab::Rights {
+                    pct: pct.parse()?,
+                    tenure: tenure.parse()?,
+                });
+            }
             "--growth" => five.growth = Some(next()?),
             "--growth-ticks" => five.growth_ticks = Some(next()?.parse()?),
             "--cycle" => five.cycle = true,
@@ -147,11 +171,14 @@ fn main() -> Result<()> {
             "--help" | "-h" => {
                 println!("Five stocks: --five --out NEW_DIR [--ticks N] [--flat-centers] [--fixed-roster | --unwind-pct 0..100] [--no-pairs | --ignore-pairs] [--legacy-quotes] [--confirm-pct 0..100]");
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
+                #[cfg(feature = "dividend-profit-audit")]
+                println!("Five diagnostics: --profit-study records actual tagged sales and fee-inclusive cost at disposal. Add --rights-window 12000 to compare the same switches under rolling and frozen rights.");
                 println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in --audit.");
                 println!("Five order-book audit: --audit --threads 1 --book-study S5:5200:5574 [--intervene keep-bid:maker:5340:5374]");
                 println!("              --calendar-ticks N preserves activity during a short book audit. Use --growth-ticks N to preserve a long dividend ramp.");
                 println!("Five capital: --cycle tracks investor cashflows, per-role fills and balances. --entry-cash 3000 (yuan), --harvest-pct 50 and --rebate-pct 50 imply --cycle.");
                 println!("Five recruitment: --succession inherit|lottery|merit preserves dividend eligibility. Implies --cycle.");
+                println!("Five rights: --rights 60:12000 gives each stock to 60% of the private pool for about 12000 personal ticks per spell. Use 60:0 to freeze the same initial rights. Omit for legacy universal private rights.");
                 println!("Five growth: --ticks 240000 --growth S5=10 ends at 10x the starting center. Match with --growth S5=1. --growth-ticks 60000 holds the final center from tick 57000 until market close. No price target.");
                 println!("Five risk: --entry-risk always measures from operator entry, disabling staggered reviews.");
                 println!("Five defense: --audit --defense-study follows actual inventory 30 and 90 personal ticks after risk triggers.");
@@ -495,6 +522,29 @@ fn main() -> Result<()> {
         };
         let mut samples = balances::Samples::new(cfg.ticks, rules, audit, next);
         samples.flows = role_flows.as_ref();
+        #[cfg(feature = "dividend-profit-audit")]
+        if profit_study {
+            let people = cfg
+                .bots
+                .iter()
+                .flat_map(|g| {
+                    std::iter::repeat_n(
+                        std::array::from_fn(|s| {
+                            g.shares
+                                .get(&cfg.stocks[s].name)
+                                .copied()
+                                .unwrap_or(g.shares_each)
+                        }),
+                        g.count,
+                    )
+                })
+                .collect();
+            samples.profits = Some(profit::Study::new(
+                cfg.ticks,
+                std::array::from_fn(|s| cfg.stocks[s].initial_price),
+                people,
+            ));
+        }
         samples.defense =
             watch_defense.then(|| defense::Study::new(members.as_ref().unwrap().len()));
         samples
@@ -553,6 +603,14 @@ fn main() -> Result<()> {
         shared.observer = Some(&flows);
     } else if !audit && !full_tape {
         dividend_lab::enable_compaction(&mut shared)?;
+    }
+    #[cfg(feature = "dividend-profit-audit")]
+    if let Some(life) = rights_window {
+        let study = samples
+            .as_ref()
+            .and_then(|s| s.profits.as_ref())
+            .context("--rights-window requires --profit-study")?;
+        study.reference(dividend_lab::rights_reference(&shared, seed, life)?);
     }
     if let Some(observer) = samples.as_ref() {
         shared.observer = Some(observer);

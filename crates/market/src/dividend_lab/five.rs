@@ -28,6 +28,8 @@ pub struct Five {
     replay_calendar: Option<Tick>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capital: Option<super::Capital>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rights: Option<super::Rights>,
 }
 
 /// Long-run experiment. Indexed like regimes.json. Not part of Start or
@@ -176,16 +178,25 @@ impl Five {
         }
         // Include the worst possible cross-sectional centering correction
         // (also for tiny populations), the floor and all incident pair payments.
+        let (active, flexible) = if let Some(r) = self.rights {
+            let quotas = r.quotas(earners, protected)?;
+            if r.tenure > 0 {
+                let upper =
+                    10 + (2 * WIDTH * quotas.0) as u64 * u64::from(cfg.ticks) / u64::from(r.tenure);
+                ensure!(
+                    upper <= 8_000_000,
+                    "too many rights transfers, increase tenure or reduce population"
+                );
+            }
+            quotas
+        } else {
+            (earners, earners - protected)
+        };
         let amplitude = i128::from(self.regimes.map_or(0, |c| c.amplitude));
         let low = i128::from(*s.centers.iter().min().unwrap()) - amplitude;
         let offset = i128::from(s.permanent) + i128::from(s.changing) + 1;
         let bound = offset.max(i128::from(s.resilient_floor) - low);
-        Ok(peak
-            + amplitude
-            + 1
-            + bound * earners as i128 / (earners - protected) as i128
-            + 1
-            + extra)
+        Ok(peak + amplitude + 1 + bound * active as i128 / flexible as i128 + 1 + extra)
     }
 }
 
@@ -282,6 +293,7 @@ fn timeline(
 }
 
 pub(super) struct Path {
+    pub(super) rights: Option<super::rights::Plan>,
     pub(super) segments: Vec<Segment>,
     targets: Vec<[i64; WIDTH]>,
     flexible: i64,
@@ -321,13 +333,21 @@ impl Path {
             }
             assert_eq!(next, flexible);
         }
-        let (segments, targets) = timeline(s, spec.regimes, seed, n as i64, paths);
+        let pairs = cfg.rules(&[0; WIDTH]).combos;
+        let rights = spec
+            .rights
+            .map(|r| super::rights::Plan::new(r, roles, contracts, &pairs, cfg.ticks, seed));
+        let (active, flexible) = spec.rights.map_or((n, flexible as usize), |r| {
+            r.quotas(n, n - flexible as usize).unwrap()
+        });
+        let (segments, targets) = timeline(s, spec.regimes, seed, active as i64, paths);
         Self {
             segments,
             targets,
-            flexible,
+            flexible: flexible as i64,
             ranks,
-            pairs: cfg.rules(&[0; WIDTH]).combos,
+            pairs,
+            rights,
         }
     }
 
@@ -335,6 +355,10 @@ impl Path {
     /// within one rate unit *in the sum*. Payment noise remains untouched.
     /// Only the current panel is read. No account locks or holdings here.
     pub(super) fn center(&self, frame: &mut Frame, t: Tick) {
+        if let Some(plan) = &self.rights {
+            plan.project(frame, self.targets[t as usize], self.flexible);
+            return;
+        }
         let mut split = [(0, 0); WIDTH];
         for (s, x) in frame.totals.iter_mut().enumerate() {
             let gap = self.targets[t as usize][s] - x.centers;
@@ -380,6 +404,10 @@ impl Path {
         }
         let mut total = 0;
         for (i, (rule, entry)) in self.pairs.iter().zip(&mut wallet.pairs).enumerate() {
+            let both = (1 << rule.a) | (1 << rule.b);
+            if wallet.rights & both != both {
+                continue;
+            }
             let sets = rule.sets(&a.shares);
             let amount = entry.accrue(sets, rule.bonus, scale);
             if amount != 0 {

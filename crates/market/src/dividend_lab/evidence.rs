@@ -299,15 +299,15 @@ pub fn report_with_roles(
             min_positive[s] = min_positive[s].min(tot.positive);
             if t == bars[s][(t / BAR) as usize].end {
                 let b = &mut bars[s][(t / BAR) as usize];
-                b.mean_center = tot.centers as f64 / w.earners as f64;
-                b.positive_fraction = tot.positive as f64 / w.earners as f64;
-                b.mean_sample = tot.realized as f64 / w.earners as f64;
+                b.mean_center = tot.centers as f64 / f.earners as f64;
+                b.positive_fraction = tot.positive as f64 / f.earners as f64;
+                b.mean_sample = tot.realized as f64 / f.earners as f64;
                 b.positive_sample_fraction = f
                     .rows
                     .chunks_exact(w.width)
                     .filter(|row| row[s].realized > 0)
                     .count() as f64
-                    / w.earners as f64;
+                    / f.earners as f64;
             }
         }
         if t == 0 {
@@ -397,11 +397,13 @@ pub fn report_with_roles(
             let mut passive_pairs = Vec::new();
             if let Some(path) = &w.five {
                 if w.roles[idx] == Role::Earner {
-                    for pair in &path.pairs {
+                    for (j, pair) in path.pairs.iter().enumerate() {
                         passive_pairs.push(five::Payment::passive(
                             pair.sets(&a.initial_shares),
                             pair.bonus,
-                            cfg.ticks - 1,
+                            path.rights
+                                .as_ref()
+                                .map_or(cfg.ticks - 1, |r| r.pair_ticks[idx][j]),
                             w.scale,
                         ));
                     }
@@ -425,6 +427,11 @@ pub fn report_with_roles(
                 "dividends":paid, "passive_dividends":baseline,
                 "fees":st.trade_fees,"trades":st.trades,"inventory_change":residual,
                 "residual_mark":value(&residual,&marks),"bad_debt":st.bad_debt});
+            if let Some(r) = w.five.as_ref().and_then(|p| p.rights.as_ref()) {
+                row["rights_open"] = r.initial[idx].into();
+                row["rights_close"] = r.closing[idx].into();
+                row["eligible_ticks"] = json!(r.eligible_ticks[idx]);
+            }
             if let Some(flow) = statement(&a) {
                 let adjusted = marked + flow.withdrawn - flow.deposited;
                 row["statement"] = json!(flow);
@@ -509,6 +516,11 @@ pub fn report_with_roles(
     }
     file.flush()?;
     if let Some(path) = &w.five {
+        if let Some(r) = &path.rights {
+            let mut out = BufWriter::new(std::fs::File::create(dir.join("rights.json"))?);
+            serde_json::to_writer(&mut out, r)?;
+            out.flush()?;
+        }
         std::fs::write(
             dir.join("regimes.json"),
             serde_json::to_vec(&json!({

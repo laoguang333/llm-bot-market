@@ -833,6 +833,9 @@ pub struct DividendPolicy {
 /// A trading strategy. Created by a factory from `Start`.
 pub trait Bot: Send {
     fn on_tick(&mut self, obs: &Observation) -> Vec<Action>;
+    /// Own current five-stock entitlements, on first observation or a change.
+    /// Bit zero is stock 0. No dates or other accounts' rights are disclosed.
+    fn on_dividend_rights(&mut self, _active: u8) {}
     /// Advance this account's own calendar to the actual personal tick.
     /// A true result replaces this decision by a passive update.
     fn dividend_waiting(&mut self, _tick: Tick) -> bool {

@@ -14,6 +14,8 @@ pub use pool::{Member, Pool};
 mod tests;
 pub(crate) use evidence::TradeArchive;
 pub use evidence::{enable_compaction, report, report_with_roles};
+mod rights;
+pub use rights::{rights_reference, Rights, RightsReference};
 mod roles;
 pub use roles::RoleFlows;
 
@@ -127,6 +129,8 @@ struct Contract {
 }
 
 pub(crate) struct Wallet {
+    rights: u8,
+    notified_rights: u8,
     remainder: Vec<i64>,
     pairs: Vec<five::Payment>,
     pub(crate) observed: Vec<Money>,
@@ -161,9 +165,20 @@ pub fn enable_audit(shared: &mut crate::engine::Shared<'_>) -> Result<()> {
     Ok(())
 }
 
+/// For the research observer, after settlement. Only accounts in the
+/// private pool have a current mask. Legacy markets have no extra filter.
+pub fn private_mask(a: &Account) -> Option<u8> {
+    a.private
+        .as_ref()
+        .map(|w| w.rights)
+        .filter(|&r| r != u8::MAX)
+}
+
 impl Wallet {
     pub(crate) fn new(n: usize) -> Self {
         Self {
+            rights: u8::MAX,
+            notified_rights: u8::MAX,
             remainder: vec![0; n],
             pairs: Vec::new(),
             observed: vec![0; n],
@@ -193,13 +208,17 @@ pub(crate) fn rest(
     treasury: &AtomicI64,
 ) -> bool {
     let bot = a.bot.as_mut().unwrap();
+    let wallet = a.private.as_mut().unwrap();
+    if wallet.rights != wallet.notified_rights {
+        bot.on_dividend_rights(wallet.rights);
+        wallet.notified_rights = wallet.rights;
+    }
     if !bot.dividend_waiting(tick) {
         if a.private.as_ref().unwrap().funding.is_some() {
             capital::before_decision(a, treasury);
         }
         return false;
     }
-    let wallet = a.private.as_mut().unwrap();
     for (out, price) in wallet.rest_marks.iter_mut().zip(marks) {
         *out = price.load(Ordering::Relaxed);
     }
@@ -241,6 +260,7 @@ pub(crate) struct Frame {
     earners: usize,
     totals: Vec<DividendTotals>,
     rows: Vec<DividendSample>,
+    rights: Vec<u8>,
 }
 impl Frame {
     pub(crate) fn panel(&self) -> DividendPanel<'_> {
@@ -546,6 +566,7 @@ impl DividendWorld {
                     earners,
                     totals: vec![DividendTotals::default(); width],
                     rows: vec![DividendSample::default(); contracts.len()],
+                    rights: Vec::new(),
                 })
             })
             .collect();
@@ -596,12 +617,19 @@ impl DividendWorld {
             .as_ref()
             .filter(|r| t >= r.start)
             .map(|r| (r, r.shift(t, self.earners)));
+        if let Some(r) = self.five.as_ref().and_then(|p| p.rights.as_ref()) {
+            r.prepare(f, t);
+        }
         f.totals.fill(DividendTotals::default());
         for (a, row) in f.rows.chunks_exact_mut(self.width).enumerate() {
             if self.roles[a] != Role::Earner {
                 continue;
             }
             for (stock, cell) in row.iter_mut().enumerate() {
+                if !f.rights.is_empty() && f.rights[a] & (1 << stock) == 0 {
+                    *cell = DividendSample::default();
+                    continue;
+                }
                 let mut contract = self.contracts[a * self.width + stock];
                 if let Some((r, shift)) = rotation {
                     if r.stock == stock {
@@ -658,8 +686,15 @@ impl DividendWorld {
         let before = a.inbox.income.len();
         let mut total = 0;
         let eligible = self.roles[a.idx] == Role::Earner;
+        if eligible && !f.rights.is_empty() {
+            wallet.rights = f.rights[a.idx];
+        }
         let start = a.idx * self.width;
         for (s, sample) in f.rows[start..start + self.width].iter().enumerate() {
+            if wallet.rights != u8::MAX && wallet.rights & (1 << s) == 0 {
+                wallet.observed[s] = 0;
+                continue;
+            }
             let q = a.shares[s];
             let extra = if q == 0 && eligible {
                 noise(
@@ -706,7 +741,8 @@ impl DividendWorld {
                 if qty > 0 {
                     assert_eq!(wallet.observed[s], i64::from(sample.realized));
                 }
-                if self.roles[a.idx] != Role::Earner {
+                if !eligible || (wallet.rights != u8::MAX && wallet.rights & (1 << s) == 0) {
+                    assert_eq!(wallet.observed[s], 0);
                     assert_eq!(sample, DividendSample::default());
                 }
             }

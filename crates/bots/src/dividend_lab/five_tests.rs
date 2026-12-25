@@ -79,6 +79,37 @@ fn agent(
 }
 
 #[test]
+fn private_rights_revalue_only_the_changed_contract_and_require_both_legs() {
+    let (s, a, timing, _) = setup();
+    let o = observation(1, true);
+    let mut aware = agent(&s, a, timing, &Recorder::new(100), true);
+    let mut blind = agent(&s, a, timing, &Recorder::new(100), false);
+    for bot in [&mut aware, &mut blind] {
+        bot.assets[0].mean = 78.;
+        bot.assets[1].mean = 96.;
+        bot.on_dividend_rights(1);
+        assert_eq!(bot.dividend_estimate(0), Some(78.));
+        assert_eq!(bot.dividend_estimate(1), Some(0.));
+        bot.profile.as_mut().unwrap().update(&o, &mut bot.assets);
+    }
+    for i in 0..2 {
+        assert_eq!(
+            aware.profile.as_ref().unwrap().forecast(i),
+            blind.profile.as_ref().unwrap().forecast(i)
+        );
+    }
+    for bot in [&mut aware, &mut blind] {
+        bot.on_dividend_rights(3);
+        assert_eq!(bot.dividend_estimate(0), Some(78.));
+        assert_eq!(bot.dividend_estimate(1), Some(bot.hurdle));
+        bot.profile.as_mut().unwrap().update(&o, &mut bot.assets);
+    }
+    assert!(
+        aware.profile.as_ref().unwrap().forecast(0) > blind.profile.as_ref().unwrap().forecast(0)
+    );
+}
+
+#[test]
 fn benefit_and_cost_move_to_the_short_leg_and_public_desks_are_blind() {
     let (mut s, mut a, timing, _) = setup();
     let mut o = observation(1, true);
@@ -184,6 +215,9 @@ fn drawdown_needs_confirmation_then_cancels_unwinds_and_restarts_at_actual_equit
         "vacant"
     );
     for t in 11..14 {
+        if t == 12 {
+            desk.on_dividend_rights(1);
+        }
         assert!(desk.dividend_waiting(t));
     }
     assert!(!desk.dividend_waiting(14));
@@ -191,7 +225,9 @@ fn drawdown_needs_confirmation_then_cancels_unwinds_and_restarts_at_actual_equit
     o.account.cash += 55;
     o.account.equity += 55;
     o.books[0].dividend = 25;
+    o.books[1].dividend = 0;
     desk.on_tick(&o);
+    assert_eq!(desk.dividend_estimate(1), Some(0.));
     assert_eq!(desk.dividend_estimate(0), Some(25.));
     let meta = desk.dividend_policy().unwrap().tenure.unwrap();
     assert_eq!(

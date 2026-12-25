@@ -218,6 +218,7 @@ struct RoundTrip {
 
 pub(super) struct Profile {
     style: Style,
+    rights: u8,
     pairs: Vec<(usize, usize, f64)>,
     lot: Qty,
     pub(super) guard_quotes: bool,
@@ -359,6 +360,7 @@ impl Profile {
         let pressure = adaptive.and_then(|p| p.pressure);
         Self {
             style,
+            rights: u8::MAX,
             pairs: Vec::new(),
             lot: start.param("lot", 8.) as Qty,
             guard_quotes: false,
@@ -604,6 +606,12 @@ impl Profile {
         self.stats.defensive_ticks += u32::from(self.defensive);
     }
 
+    pub(super) fn rights_changed(&mut self, mask: u8) {
+        self.rights = mask;
+        // Reprice at the next self-scheduled valuation, never wake a resting bot.
+        self.last_update = None;
+    }
+
     /// All signals are current or historical and local to the decision.
     /// Valuation is sample-and-hold. A long absence never replays missed books.
     pub fn update(&mut self, o: &Observation, assets: &mut [Belief]) {
@@ -675,6 +683,10 @@ impl Profile {
             // one-lot marginal values around a tie, so a single fill does
             // not switch the full premium from one stock to its partner.
             for &(a, b, rate) in &self.pairs {
+                let both = (1 << a) | (1 << b);
+                if self.rights & both != both {
+                    continue;
+                }
                 let diff = (o.account.shares[b] - o.account.shares[a]).clamp(-self.lot, self.lot);
                 let weight = 0.5 + 0.5 * diff as f64 / self.lot as f64;
                 let premium = rate * self.horizon / self.scale * 10_000.;

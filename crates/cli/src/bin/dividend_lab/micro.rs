@@ -232,6 +232,9 @@ struct Filter {
 }
 
 impl Bot for Filter {
+    fn on_dividend_rights(&mut self, active: u8) {
+        self.bot.on_dividend_rights(active);
+    }
     fn dividend_policy(&self) -> Option<DividendPolicy> {
         self.bot.dividend_policy()
     }

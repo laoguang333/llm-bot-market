@@ -15,6 +15,7 @@ use std::{
 pub struct Options {
     pub enabled: bool,
     pub ticks: Option<u32>,
+    pub rights: Option<market::dividend_lab::Rights>,
     pub growth: Option<String>,
     pub growth_ticks: Option<u32>,
     pub cycle: bool,
@@ -79,6 +80,7 @@ impl Options {
             ensure!(
                 !self.enabled
                     && self.ticks.is_none()
+                    && self.rights.is_none()
                     && self.growth.is_none()
                     && self.growth_ticks.is_none()
                     && !self.capital_enabled()
@@ -143,6 +145,9 @@ impl Options {
                 "--ticks requires 1..600000"
             );
             cfg.ticks = t;
+        }
+        if let Some(r) = self.rights {
+            five.rights = Some(r);
         }
         if let Some(g) = &self.growth {
             let (stock, multiple) = g

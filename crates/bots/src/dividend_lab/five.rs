@@ -522,7 +522,11 @@ impl Desk {
             stock.initial_price = b.mark;
         }
         let clock = self.agent.clock.take().unwrap();
+        let rights = self.agent.rights;
         self.agent = operator(&self.template, clock, a, self.behavior, self.log.as_ref());
+        if rights != u8::MAX {
+            self.agent.on_dividend_rights(rights);
+        }
         // Risk benchmarks use actual entry holdings. Size new targets from
         // available capital, even on an all-cash mandate.
         for asset in &mut self.agent.assets {
@@ -550,6 +554,9 @@ impl Desk {
 }
 
 impl Bot for Desk {
+    fn on_dividend_rights(&mut self, active: u8) {
+        self.agent.on_dividend_rights(active);
+    }
     fn dividend_policy(&self) -> Option<DividendPolicy> {
         let mut meta = self.agent.dividend_policy().unwrap_or(self.policy);
         meta.tenure = Some(self.tenure);

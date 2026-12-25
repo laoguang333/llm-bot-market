@@ -77,6 +77,8 @@ pub struct Samples<'a> {
     pub pairs: &'a [ComboRule],
     pub ticks: Tick,
     pub audit: bool,
+    #[cfg(feature = "dividend-profit-audit")]
+    pub profits: Option<super::profit::Study>,
     bins: Mutex<BTreeMap<(Tick, &'static str), Row>>,
     sales: Mutex<Vec<Sale>>,
     #[cfg(feature = "dividend-reject-audit")]
@@ -106,6 +108,10 @@ impl<'a> Samples<'a> {
             &self.bins.lock().unwrap().values().collect::<Vec<_>>(),
         )?;
         writer.flush()?;
+        #[cfg(feature = "dividend-profit-audit")]
+        if let Some(study) = &self.profits {
+            study.save(dir)?;
+        }
         if let Some(study) = &self.defense {
             study.save(dir, self.ticks)?;
         }
@@ -189,6 +195,10 @@ impl MatchObserver for Samples<'_> {
         if let Some(next) = self.next {
             next.step(a, t, obs, actions, gross);
         }
+        #[cfg(feature = "dividend-profit-audit")]
+        if let (Some(study), Some(o)) = (&self.profits, obs) {
+            study.step(a, o, actions);
+        }
         if let (Some(r), Some(o)) = (self.flows, obs) {
             r.observe(a, o, !actions.is_empty());
         }
@@ -264,13 +274,24 @@ impl MatchObserver for Samples<'_> {
             *sum += q;
         }
         if !policy.trading_only {
+            let mask = market::dividend_lab::private_mask(a);
             for (sets, pair) in r.sets.iter_mut().zip(self.pairs) {
+                if let Some(active) = mask {
+                    let both = (1 << pair.a) | (1 << pair.b);
+                    if active & both != both {
+                        continue;
+                    }
+                }
                 *sets += pair.sets(&a.shares);
             }
         }
     }
 
     fn finish(&self, a: &Account) {
+        #[cfg(feature = "dividend-profit-audit")]
+        if let Some(study) = &self.profits {
+            study.finish(a);
+        }
         if let Some(r) = self.flows {
             r.finish(a);
         }

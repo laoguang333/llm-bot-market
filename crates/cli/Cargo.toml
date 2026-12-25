@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [features]
 dividend-reject-audit = []
+dividend-profit-audit = []
 
 [dependencies]
 bot-api = { path = "../bot-api" }

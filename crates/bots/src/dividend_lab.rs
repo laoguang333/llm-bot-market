@@ -122,6 +122,7 @@ impl Belief {
 }
 
 struct Learner {
+    rights: u8,
     profile: Option<Profile>,
     max_actions: usize,
     max_orders: usize,
@@ -160,6 +161,7 @@ impl Learner {
             .collect();
         Self {
             clock,
+            rights: u8::MAX,
             profile: None,
             max_actions: s.rules.max_actions_per_tick,
             max_orders: s.rules.max_open_orders,
@@ -392,6 +394,28 @@ impl Learner {
 }
 
 impl Bot for Learner {
+    fn on_dividend_rights(&mut self, active: u8) {
+        let changed = self.rights ^ active;
+        self.rights = active;
+        for (s, asset) in self.assets.iter_mut().enumerate() {
+            if changed & (1 << s) != 0 {
+                // A new contract starts from the prior. An expired one earns
+                // exactly zero, even if the previous estimate was very high.
+                asset.mean = if active & (1 << s) == 0 {
+                    0.
+                } else {
+                    self.hurdle
+                };
+            }
+        }
+        if self.intent.is_some_and(|p| changed & (1 << p.stock) != 0) {
+            self.intent = None;
+        }
+        if let Some(p) = &mut self.profile {
+            p.rights_changed(active);
+        }
+    }
+
     fn dividend_policy(&self) -> Option<bot_api::DividendPolicy> {
         self.profile.as_ref().map(|p| p.stats)
     }
