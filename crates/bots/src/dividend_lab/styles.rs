@@ -1,6 +1,8 @@
 //! Independent policy state. Every public-only strategy can run with the
 //! dividend field erased. Holdings, pending orders and money stay in Learner.
 use super::{Belief, Intent};
+mod classic;
+pub use classic::{Charts, Exits as ClassicExits, Reason as ClassicReason, CLASSIC_TAG};
 mod cost;
 mod execution;
 mod feedback;
@@ -104,6 +106,7 @@ enum Style {
     Fade,
     Spread,
     Flow,
+    Classic(classic::Kind),
 }
 use Style::*;
 
@@ -224,6 +227,7 @@ struct RoundTrip {
 
 pub(super) struct Profile {
     style: Style,
+    classic: Option<Box<classic::Trader>>,
     rights: u8,
     pairs: Vec<(usize, usize, f64)>,
     lot: Qty,
@@ -277,7 +281,10 @@ impl Profile {
             _ => None,
         };
         let style = if a.trading_only {
-            [Trend, Fade, Spread, Flow][a.slot]
+            match a.slot {
+                0..=3 => [Trend, Fade, Spread, Flow][a.slot],
+                _ => Classic(classic::Kind::from_slot(a.slot)),
+            }
         } else {
             match a.family {
                 Family::Control => Control,
@@ -304,6 +311,7 @@ impl Profile {
             Fade => ("fade", 55, 2, 58, 150),
             Spread => ("spread", 28, 1, 32, 90),
             Flow => ("flow", 20, 1, 32, 115),
+            Classic(kind) => (kind.name(), 1, 1, 0, 450),
         };
         let heterogeneous = style != Control && !a.common_prices;
         let source = if heterogeneous {
@@ -375,6 +383,7 @@ impl Profile {
             .and_then(|pct| trailing::Trailing::new(start, a, pct));
         Self {
             style,
+            classic: None,
             rights: u8::MAX,
             pairs: Vec::new(),
             lot: start.param("lot", 8.) as Qty,
@@ -463,6 +472,7 @@ impl Profile {
 
     pub(super) fn five(&mut self, start: &Start, a: Assignment, behavior: super::five::Behavior) {
         let super::five::Behavior {
+            charts,
             aware,
             guard_quotes: guard,
             cash_rebid: _,
@@ -472,8 +482,20 @@ impl Profile {
             learn_quotes,
             confirm_pct,
             short_trend_pct,
+            classic_exits,
             income_ticks,
         } = behavior;
+        if let Classic(kind) = self.style {
+            let charts = charts.expect("daily strategy without public tape");
+            self.stats.source = "session_and_last";
+            self.stats.valuation_interval = charts.period;
+            let trader = classic::Trader::new(charts, kind, start, a, classic_exits);
+            self.stats.turtle_reset = trader.turtle_reset;
+            self.stats.classic_trail = trader.trail;
+            self.stats.price_memory = trader.memory();
+            self.classic = Some(trader);
+            return;
+        }
         if income_ticks > 0 && !self.stats.trading_only {
             // Investment horizons differ even within a strategy. The calendar
             // is public; a future personal loss of income rights is not.
@@ -552,6 +574,14 @@ impl Profile {
         }
     }
 
+    pub(super) fn receive(&mut self, o: &Observation) {
+        if let Some(trader) = &mut self.classic {
+            trader.receive(o);
+        } else {
+            self.fills(&o.fills);
+        }
+    }
+
     pub fn fills(&mut self, fills: &[bot_api::Fill]) {
         if let Some(trail) = &mut self.trailing {
             trail.receive(fills);
@@ -617,7 +647,15 @@ impl Profile {
         }
     }
 
-    pub(super) fn chase(&mut self, o: &Observation, left: Tick) -> Option<(usize, Proposal)> {
+    pub(super) fn focus(
+        &mut self,
+        o: &Observation,
+        left: Tick,
+        s: usize,
+    ) -> Option<(usize, Proposal)> {
+        if let Some(trader) = &mut self.classic {
+            return Some(trader.decide(o, s, self.defensive));
+        }
         self.rush.as_mut()?.decide(o, left, self.defensive)
     }
 
@@ -717,6 +755,10 @@ impl Profile {
                     .sum()
             });
         self.risk_check(o.tick, o.account.equity + self.net_withdrawn, benchmark_pnl);
+        if let Some(trader) = &mut self.classic {
+            self.stats.updates += u32::from(trader.refresh(o.tick));
+            return;
+        }
         if self.legacy_anchor() {
             self.stats.updates += 1;
             return;

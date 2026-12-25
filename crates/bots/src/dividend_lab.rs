@@ -447,7 +447,7 @@ impl Bot for Learner {
     fn on_tick(&mut self, o: &Observation) -> Vec<Action> {
         self.observe(o.books.iter().map(|b| (b.dividend, b.mark)));
         if let Some(p) = &mut self.profile {
-            p.fills(&o.fills);
+            p.receive(o);
         }
         let Some((mut s, budget, mut plan)) = self.select(o) else {
             return Vec::new();
@@ -496,7 +496,7 @@ impl Bot for Learner {
                 }
                 return actions;
             }
-            if let Some((stock, proposal)) = p.chase(o, budget.left) {
+            if let Some((stock, proposal)) = p.focus(o, budget.left, s) {
                 s = stock;
                 plan = None;
                 focused = true;

@@ -377,6 +377,11 @@ impl<'a> Shared<'a> {
             }
             let mut m = market.write();
             let old_mark = m.mark;
+            // A private-market session can publish its prior close under
+            // this existing book lock. No additional scheduler barrier.
+            if let Some(days) = self.dividends.as_ref().and_then(|w| w.daily.as_ref()) {
+                days.advance(s, &m, tick);
+            }
             m.advance_to(tick);
             if m.mark != old_mark {
                 self.marks[s].store(m.mark, Ordering::Relaxed);

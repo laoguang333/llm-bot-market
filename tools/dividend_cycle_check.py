@@ -16,13 +16,14 @@ ROLES = [
     "flow",
     "maker",
 ]
+CLASSIC_ROLES = ["turtle", "sma", "bollinger", "pairs"]
 
 
 def probabilities(prior, history, tick, public, merit):
     end = max(tick - 64, 0) // 5000
     base, weighted = {}, {}
-    for name in ROLES[4:] if public else ROLES[:4]:
-        if not prior[name]:
+    for name in ROLES[4:] + CLASSIC_ROLES if public else ROLES[:4]:
+        if not prior.get(name):
             continue
         base[name] = prior[name]
         total, count = 0, 0
@@ -63,7 +64,10 @@ def check_statements(result, log, people):
     recycling = result["settings"]["five"].get("reinvestment")
     order = result["population"]["role_order"]
     mode = result["population"]["succession"]
-    require(order == ROLES and log is not None, "capital study requires roster")
+    expected = (
+        ROLES + CLASSIC_ROLES if result["population"].get("classic_pct") else ROLES
+    )
+    require(order == expected and log is not None, "capital study requires roster")
     require(mode in {"inherit", "lottery", "merit"}, "recruitment mode")
     outside = None
     if result["settings"]["five"].get("open_capital"):
@@ -85,7 +89,7 @@ def check_statements(result, log, people):
         for i in roles
     }
     entry_out = Counter()
-    net = [[0] * 9 for _ in range(5)]
+    net = [[0] * len(order) for _ in range(5)]
 
     def transfer(group, shares, sign):
         for stock, q in enumerate(shares):

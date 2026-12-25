@@ -47,6 +47,9 @@ pub struct Options {
     pub learn: LearnQuotes,
     pub confirm_pct: Option<u32>,
     pub short_trend_pct: Option<u32>,
+    pub classic_pct: u32,
+    pub classic_trail_pct: u32,
+    pub turtle_reset_pct: u32,
 }
 
 #[derive(Serialize)]
@@ -114,6 +117,9 @@ impl Options {
 
     fn capital_enabled(&self) -> bool {
         self.cycle
+            || self.classic_pct > 0
+            || self.classic_trail_pct > 0
+            || self.turtle_reset_pct > 0
             || self.open_capital()
             || self.entry_cash.is_some()
             || self.harvest_pct.is_some()
@@ -255,6 +261,20 @@ impl Options {
             five.growth_ticks = Some(n);
         }
         let (period, closed) = self.sessions.map_or((1200, 0), |s| (s.period, s.closed));
+        ensure!(self.classic_pct <= 100, "--classic-pct requires 0..100");
+        ensure!(
+            self.classic_trail_pct <= 100 && (self.classic_trail_pct == 0 || self.classic_pct > 0),
+            "--classic-trail-pct requires 0..100 and an enabled --classic-pct"
+        );
+        ensure!(
+            self.turtle_reset_pct <= 100
+                && (self.turtle_reset_pct == 0 || self.classic_trail_pct > 0),
+            "--turtle-reset-pct requires 0..100 and an enabled --classic-trail-pct"
+        );
+        ensure!(
+            self.classic_pct == 0 || self.sessions.is_some(),
+            "--classic-pct needs --five-world or --five with --sessions"
+        );
         if self.earnings_cycles {
             five.earnings_cycles = Some(market::dividend_lab::EarningsCycles { period, closed });
             // The historical 420..1300 tick leg would typically reverse within
@@ -344,8 +364,22 @@ impl Options {
         Ok(())
     }
 
+    pub fn role_names(&self) -> &'static [&'static str] {
+        use bots::dividend_lab::five::{BASE_STYLES, STYLES};
+        if self.classic_pct > 0 {
+            &STYLES
+        } else {
+            &STYLES[..BASE_STYLES]
+        }
+    }
+
     pub fn behavior(&self) -> Behavior {
         Behavior {
+            charts: None,
+            classic_exits: bots::dividend_lab::styles::ClassicExits {
+                trail_pct: self.classic_trail_pct,
+                turtle_reset_pct: self.turtle_reset_pct,
+            },
             aware: !self.blind && !self.no_pairs,
             guard_quotes: !self.legacy,
             pace_sales: self.pace_sales,
@@ -446,7 +480,14 @@ impl Options {
         }
         if !summary["settings"]["five"]["capital"].is_null() {
             summary["population"]["succession"] = json!(self.succession.unwrap_or_default());
-            summary["population"]["role_order"] = json!(bots::dividend_lab::five::STYLES);
+            summary["population"]["role_order"] = json!(self.role_names());
+            if self.classic_pct > 0 {
+                summary["population"]["classic_pct"] = self.classic_pct.into();
+                summary["population"]["classic_trail_pct"] = self.classic_trail_pct.into();
+                if self.turtle_reset_pct > 0 {
+                    summary["population"]["turtle_reset_pct"] = self.turtle_reset_pct.into();
+                }
+            }
             summary["population"]["group_basis"] = "opening strategy".into();
         }
         if let Some(days) = self.income_days {

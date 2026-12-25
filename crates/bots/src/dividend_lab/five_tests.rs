@@ -66,6 +66,8 @@ fn agent(
         Clock::new(s, settings, false, Arc::clone(rec)),
         a,
         Behavior {
+            charts: None,
+            classic_exits: Default::default(),
             aware,
             guard_quotes: true,
             pace_sales: false,
@@ -150,6 +152,8 @@ fn drawdown_needs_confirmation_then_cancels_unwinds_and_restarts_at_actual_equit
         &rec,
         a,
         Behavior {
+            charts: None,
+            classic_exits: Default::default(),
             aware: true,
             guard_quotes: true,
             pace_sales: false,
@@ -292,6 +296,8 @@ fn active_losses_require_an_actual_loss_and_fractional_sales_preserve_the_core()
         &rec,
         a,
         Behavior {
+            charts: None,
+            classic_exits: Default::default(),
             aware: true,
             guard_quotes: true,
             pace_sales: false,
@@ -419,6 +425,8 @@ fn a_review_resets_only_the_active_benchmark_and_does_not_erase_pending_losses()
         &rec,
         a,
         Behavior {
+            charts: None,
+            classic_exits: Default::default(),
             aware: true,
             guard_quotes: true,
             pace_sales: false,
@@ -469,6 +477,8 @@ fn subscriptions_cannot_hide_losses_or_redemptions_trigger_a_stop() {
         &s,
         assignment,
         Behavior {
+            charts: None,
+            classic_exits: Default::default(),
             aware: true,
             guard_quotes: true,
             pace_sales: false,
@@ -581,12 +591,20 @@ fn funded_maker_uses_the_same_reduced_neutral_for_quoting_and_size() {
 
 fn waiting_desk() -> (Desk, Observation) {
     let (s, a, timing, r) = setup();
-    let roster = Roster::with_investors(r.rule, 5, Succession::Inherit, [0; 9], Some((2, 100)));
+    let roster = Roster::with_investors(
+        r.rule,
+        5,
+        Succession::Inherit,
+        [0; STYLES.len()],
+        Some((2, 100)),
+    );
     let trader = agent(&s, a, timing, &Recorder::new(100), true);
     let mut d = Desk::new(
         &s,
         a,
         Behavior {
+            charts: None,
+            classic_exits: Default::default(),
             aware: true,
             guard_quotes: true,
             pace_sales: false,

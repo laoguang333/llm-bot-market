@@ -802,6 +802,21 @@ pub struct DividendStatement {
     pub bad_debt: Money,
 }
 
+/// A completed session of public prints. No marks, private income or orders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DividendBar {
+    pub high: Price,
+    pub low: Price,
+    pub close: Price,
+}
+
+/// Only sessions already published by the exchange are available. Day zero
+/// is the first session. A day with no trades has no candle.
+pub trait DividendHistory: Send + Sync {
+    fn period(&self) -> Tick;
+    fn bar(&self, stock: usize, day: Tick) -> Option<DividendBar>;
+}
+
 /// Private-market policy metadata for diagnostics. Price signals are private
 /// to the policy during trading.
 #[derive(Clone, Copy, Debug, Default, Serialize)]
@@ -814,6 +829,10 @@ pub struct DividendPolicy {
     pub confirm_value: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub short_trend: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub classic_trail: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turtle_reset: Option<bool>,
     pub style: &'static str,
     pub source: &'static str,
     pub trading_only: bool,

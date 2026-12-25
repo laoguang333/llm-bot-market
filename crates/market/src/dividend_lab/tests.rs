@@ -372,6 +372,42 @@ fn trend_mix_changes_only_the_two_public_styles() {
 }
 
 #[test]
+fn daily_subtypes_only_replace_their_directional_public_family() {
+    let (cfg, _) = load(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scenarios/dividend-five.toml")
+            .as_path(),
+    )
+    .unwrap();
+    let pool = Pool {
+        seed: 20,
+        trader_pct: 50,
+        trend_share: 50,
+    };
+    let people = pool.members(&cfg).unwrap();
+    let mut previous = vec![None; people.len()];
+    for pct in [0, 25, 60, 100] {
+        let chosen = pool.classics(&cfg, &people, pct).unwrap();
+        let mut types = [0; 4];
+        for (i, &kind) in chosen.iter().enumerate() {
+            if previous[i].is_some() {
+                assert_eq!(previous[i], kind);
+            }
+            if let Some(k) = kind {
+                let m = people[i].unwrap();
+                assert!(m.trading_only && m.style_slot == k / 2);
+                types[k] += 1;
+            }
+        }
+        assert!(types
+            .iter()
+            .all(|&n| (n as i32 - (250 * pct / 100) as i32).abs() <= 3));
+        previous = chosen;
+    }
+    assert!(pool.classics(&cfg, &people, 101).is_err());
+}
+
+#[test]
 fn makers_are_a_nested_subset_of_spread_accounts() {
     let (cfg, _) = load(
         Path::new(env!("CARGO_MANIFEST_DIR"))

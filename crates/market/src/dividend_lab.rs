@@ -9,6 +9,7 @@ pub use investors::OpenCapital;
 mod cycles;
 pub use cycles::EarningsCycles;
 mod evidence;
+pub use evidence::DailyTape;
 mod five;
 pub use five::{Five, Growth, Regimes, MAX_FIVE_TICKS};
 mod learning;
@@ -283,6 +284,7 @@ impl Frame {
 pub(crate) struct DividendWorld {
     settings: Settings,
     five: Option<five::Path>,
+    pub(crate) daily: Option<std::sync::Arc<DailyTape>>,
     flow_slot: Option<Vec<Option<usize>>>,
     scale: i64,
     roles: Vec<Role>,
@@ -590,6 +592,7 @@ impl DividendWorld {
         Ok(Self {
             settings: s.clone(),
             five,
+            daily: None,
             flow_slot: members.map(|list| {
                 list.into_iter()
                     .map(|m| m.map(|x| x.style_slot + 4 * usize::from(x.trading_only)))

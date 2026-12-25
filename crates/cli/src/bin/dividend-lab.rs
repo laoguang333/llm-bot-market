@@ -18,7 +18,7 @@ mod profit;
 mod timing;
 use anyhow::{bail, ensure, Context, Result};
 use bots::dividend_lab::activity::Recorder;
-use bots::dividend_lab::five::{LearnQuotes, Succession, STYLES};
+use bots::dividend_lab::five::{strategy_slot, LearnQuotes, Succession, BASE_STYLES, STYLES};
 use bots::dividend_lab::styles::{Adaptive, Assignment, Family};
 use market::{dividend_lab, engine::Shared};
 use std::{path::PathBuf, time::Instant};
@@ -71,6 +71,9 @@ fn main() -> Result<()> {
         match key.as_str() {
             "--scenario" => scenario = Some(PathBuf::from(next()?)),
             "--five" => five.enabled = true,
+            "--classic-pct" => five.classic_pct = next()?.parse()?,
+            "--classic-trail-pct" => five.classic_trail_pct = next()?.parse()?,
+            "--turtle-reset-pct" => five.turtle_reset_pct = next()?.parse()?,
             "--five-world" => world = true,
             "--five-world-v1" => old_world = true,
             "--five-world-v2" => second_world = true,
@@ -195,6 +198,9 @@ fn main() -> Result<()> {
                 println!("Five income: --earnings-cycles enables demand, sector rotation and company reports. Default cycle without sessions is 1200 ticks.");
                 println!("Five investors: --reinvest-pct 0..100 allocates this share of collected cash to rotating trading mandates next period. --redeem-pct 0..100 requests principal back from free cash. Pass --harvest-pct 0 to disable the preset transfers.");
                 println!("Five stocks: --five --out NEW_DIR [--ticks N] [--flat-centers] [--fixed-roster | --unwind-pct 0..100] [--no-pairs | --ignore-pairs] [--legacy-quotes] [--confirm-pct 0..100]");
+                println!("Daily strategies: --five-world --classic-pct 60 replaces 60% of trend/fade desks with Turtle, SMA crossover, Bollinger re-entry and pairs rotation. Range 0..100, default 0.");
+                println!("--classic-trail-pct 0..100 gives that percentage of new Turtle and SMA operators a 0.75 N trailing exit (default 0).");
+                println!("--turtle-reset-pct 0..100 selects trailing Turtles that need a close back to the 10/20-day mean before re-entry (default 0).");
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 #[cfg(feature = "dividend-profit-audit")]
                 println!("Five diagnostics: --profit-study records actual tagged sales and fee-inclusive cost at disposal. Add --rights-window 12000 to compare the same switches under rolling and frozen rights.");
@@ -520,11 +526,28 @@ fn main() -> Result<()> {
         .filter(|g| g.bot == "learner")
         .map(|g| g.count)
         .sum::<usize>();
+    let classics = (five.classic_pct > 0)
+        .then(|| pool.classics(&cfg, members.as_ref().unwrap(), five.classic_pct))
+        .transpose()?;
+    let classic_role = |i: usize| {
+        classics
+            .as_ref()
+            .and_then(|list| list[i])
+            .map(|k| BASE_STYLES + k)
+    };
+    if let Some(list) = &classics {
+        ensure!(
+            list.iter().any(Option::is_some),
+            "no classic desks selected, raise --learners, --trader-pct or --classic-pct"
+        );
+    }
     let roster = settings.five.as_ref().and_then(|v| v.turnover).map(|rule| {
-        let mut prior = [0; 9];
+        let mut prior = [0; STYLES.len()];
         for (i, member) in members.as_ref().unwrap().iter().enumerate() {
             if let Some(m) = member {
-                let id = if makers.as_ref().unwrap()[i] {
+                let id = if let Some(id) = classic_role(i) {
+                    id
+                } else if makers.as_ref().unwrap()[i] {
                     8
                 } else {
                     4 * usize::from(m.trading_only) + m.style_slot
@@ -568,8 +591,13 @@ fn main() -> Result<()> {
         )
     });
     let flows = flows::Attribution::new(audit.then_some(&learning), study.as_ref());
-    let role_flows = cycle
-        .then(|| dividend_lab::RoleFlows::new(members.as_ref().unwrap().len(), cfg.ticks, STYLES));
+    let role_flows = cycle.then(|| {
+        dividend_lab::RoleFlows::new(
+            members.as_ref().unwrap().len(),
+            cfg.ticks,
+            five.role_names(),
+        )
+    });
     let pairs = balances.then(|| cfg.rules(&[0; 5]).combos);
     let samples = pairs.as_ref().map(|rules| {
         let next: Option<&dyn market::engine::MatchObserver> = if attribution {
@@ -581,6 +609,7 @@ fn main() -> Result<()> {
         };
         let mut samples = balances::Samples::new(cfg.ticks, rules, audit, next);
         samples.flows = role_flows.as_ref();
+        samples.classic_audit = audit && five.classic_pct > 0;
         #[cfg(feature = "dividend-profit-audit")]
         if profit_study {
             let people = cfg
@@ -611,6 +640,15 @@ fn main() -> Result<()> {
     let book = experiment
         .as_ref()
         .map(|p| micro::Study::new(p, &cfg, samples.as_ref().unwrap()));
+    let mut behavior = five.behavior();
+    let daily = if five.classic_pct > 0 {
+        let session = timing.sessions.context("--classic-pct needs sessions")?;
+        let tape = dividend_lab::DailyTape::new(&cfg, session.period, session.closed)?;
+        behavior.charts = Some(bots::dividend_lab::styles::Charts::new(tape.clone()));
+        Some(tape)
+    } else {
+        None
+    };
     let mut shared = Shared::new_dividend_lab(&cfg, seed, &|name, start| {
         if let (Some(family), Some(m)) = (
             family,
@@ -627,7 +665,7 @@ fn main() -> Result<()> {
             let assignment = Assignment {
                 family,
                 trading_only: m.trading_only,
-                slot: m.style_slot,
+                slot: classic_role(start.account_index).map_or(m.style_slot, strategy_slot),
                 seed: pool.seed,
                 common_prices,
                 risk,
@@ -639,7 +677,7 @@ fn main() -> Result<()> {
                     timing,
                     &ordinary,
                     assignment,
-                    five.behavior(),
+                    behavior.clone(),
                     roster.as_ref(),
                     log,
                 );
@@ -654,6 +692,9 @@ fn main() -> Result<()> {
         }
         bots::dividend_lab::timed_factory(name, start, timing, &ordinary, &seats)
     })?;
+    if let Some(tape) = daily {
+        tape.attach(&mut shared)?;
+    }
     if audit {
         dividend_lab::enable_audit(&mut shared)?;
         if let Some(s) = timing.sessions {
@@ -740,6 +781,9 @@ fn main() -> Result<()> {
         }
         if audit {
             summary["unwind_audit"] = true.into();
+            if observer.classic_audit {
+                summary["classic_audit"] = true.into();
+            }
         }
     }
     timing::save(&mut summary, &dir, timing, &ordinary, &seats)?;

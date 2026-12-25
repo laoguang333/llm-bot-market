@@ -13,6 +13,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
+from dividend_cycle_check import CLASSIC_ROLES, ROLES
 from dividend_market_check import verify_rights
 from dividend_market_tapes import (
     NAMES,
@@ -47,17 +48,6 @@ KEYS = (
     "net_floor_cents",
 )
 RIGHTS = ("rights_held", "rights_net", "rights_switch", "loss_hits", "grant_buys")
-ROLES = (
-    "carry",
-    "rotation",
-    "discount",
-    "shield",
-    "trend",
-    "fade",
-    "spread",
-    "flow",
-    "maker",
-)
 SIGNS = ("loss", "grant")
 HORIZONS = ("before", "t30", "t200", "t1000")
 FLOW = ("buys", "sales", "hits", "gain_hits")
@@ -217,10 +207,11 @@ def ledger(p, j):
 
 
 def flows(p, j, bars):
-    require(j["population"]["role_order"] == list(ROLES), "role indices changed")
+    order = j["population"]["role_order"]
+    require(order in (ROLES, ROLES + CLASSIC_ROLES), "role indices changed")
     raw = load(p / "bars.json")["bars"]
     n = j["ticks"] // 5
-    result = np.empty((5, n, 9), dtype=np.int32)
+    result = np.empty((5, n, len(order)), dtype=np.int32)
     for i, row in enumerate(raw):
         result[i] = [r["net_roles"] for r in row]
         seats = np.fromiter(
@@ -235,7 +226,7 @@ def flows(p, j, bars):
         ),
         "cached volume differs",
     )
-    return {k: result[:, :, i] for i, k in enumerate(ROLES)}
+    return {k: result[:, :, i] for i, k in enumerate(order)}
 
 
 def roll(a, n=6):

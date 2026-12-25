@@ -145,7 +145,7 @@ def opening_groups(people, focus):
     return out
 
 
-def operator_accounts(result, path, people, log):
+def operator_accounts(result, path, people, log, *, public_tenures=None):
     """Attribute returns and seat-time between real handovers.
 
     Holding income in a vacancy stays separate. A new hire receives actual
@@ -161,6 +161,7 @@ def operator_accounts(result, path, people, log):
         for i, a in seats.items()
     }
     stats = defaultdict(Counter)
+    generations = Counter()
     for a in seats.values():
         stats[a["group"]]["open_n"] += 1
 
@@ -170,7 +171,7 @@ def operator_accounts(result, path, people, log):
         for v in a.get("outside", {}).get("issues", [])
     }
 
-    def segment(i, t, cash, shares, equity, marks, s):
+    def segment(i, t, cash, shares, equity, marks, s, policy):
         name, begin, cash0, q0, value, before = current[i]
         row = stats[name]
         delta = {k: s[k] - before.get(k, 0) for k in s}
@@ -190,6 +191,32 @@ def operator_accounts(result, path, people, log):
             not result["settings"]["five"].get("reinvestment") or seats[i]["eligible"]
         ):
             require(delta["deposited"] == 0, "subscription during an active tenure")
+        if (
+            public_tenures is not None
+            and name != "vacancy"
+            and seats[i]["policy"]["trading_only"]
+        ):
+            require(
+                not delta["paid"] and not delta["bad_debt"],
+                "unexpected income or debt on public desk",
+            )
+            public_tenures.append(
+                {
+                    "account": i,
+                    "generation": generations[i],
+                    "classic_trail": policy.get("classic_trail"),
+                    "turtle_reset": policy.get("turtle_reset"),
+                    "group": name,
+                    "begin": begin,
+                    "end": t,
+                    "ticks": t - begin,
+                    "initial": value,
+                    "trades": delta["trades"],
+                    "fees": cost,
+                    "pnl": pnl,
+                    "excess": trading,
+                }
+            )
         row.update(
             {
                 "spells": 1,
@@ -217,8 +244,19 @@ def operator_accounts(result, path, people, log):
         require(
             current[i][0] == (name if k == "exit" else "vacancy"), "operator identity"
         )
-        segment(i, t, e["cash"], e["shares"], e["equity"], e["marks"], e["statement"])
+        segment(
+            i,
+            t,
+            e["cash"],
+            e["shares"],
+            e["equity"],
+            e["marks"],
+            e["statement"],
+            e,
+        )
         stats[name][k] += 1
+        if k == "entry" and public_tenures is not None:
+            generations[i] = e["generation"]
         current[i] = (
             name if k == "entry" else "vacancy",
             t,
@@ -243,6 +281,7 @@ def operator_accounts(result, path, people, log):
             a["marked"],
             final,
             a["statement"],
+            a["policy"],
         )
     expected = Counter()
     for a in seats.values():
@@ -315,7 +354,8 @@ def operator_accounts(result, path, people, log):
             },
         }
 
-    return [outcome(name, stats[name]) for name in (*ROLES, "vacancy")]
+    order = result.get("population", {}).get("role_order", ROLES)
+    return [outcome(name, stats[name]) for name in (*order, "vacancy")]
 
 
 def first_assessments(ticks, hires, events):
@@ -466,7 +506,7 @@ def hiring(j, people, log):
             "neutral_expected": neutral[name],
             "merit_lift": expected[name] - neutral[name],
         }
-        for name in ROLES
+        for name in j["population"].get("role_order", ROLES)
     ]
     return {
         "hiring": counts,

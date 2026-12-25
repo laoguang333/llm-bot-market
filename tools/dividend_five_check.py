@@ -329,7 +329,13 @@ def accounts(result, path, people, bars, log=None):
                 roles = b["net_roles"]
                 expected = roles[:8]
                 expected[6] += roles[8]
-                require(len(roles) == 9 and expected == b["net_slots"], "dynamic flows")
+                if result["population"].get("classic_pct"):
+                    expected[4] += sum(roles[9:11])
+                    expected[5] += sum(roles[11:13])
+                require(
+                    len(roles) == len(role_net[i]) and expected == b["net_slots"],
+                    "dynamic flows",
+                )
             for k, x in enumerate(
                 b["net_roles"] if role_net is not None else b["net_slots"]
             ):
@@ -857,6 +863,10 @@ def load_run(folder, *, verify=True):
 
             verify_sessions(folder, result, raw, people)
         accounts(result, path, people, bars, log)
+        if result.get("classic_audit"):
+            from dividend_classics import audit_orders, tenures
+
+            audit_orders(folder, tenures(result, people, log["events"]))
         roster(result, log, people, balances)
         if result.get("unwind_audit"):
             unwind_orders(result, log, read(folder / "unwind.json"))

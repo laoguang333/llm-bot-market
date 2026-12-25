@@ -204,7 +204,8 @@ def inventories(j, path, balances, bars, people, focus):
             bounds = np.arange(width, ticks, width)
             p = np.vstack((path["opening"], prices[bounds // 5], final))
             if width == 5:
-                q = initial + np.cumsum(fills[:, :, ROLES.index(role)].T, axis=0)
+                order = j["population"].get("role_order", ROLES)
+                q = initial + np.cumsum(fills[:, :, order.index(role)].T, axis=0)
                 require(
                     np.array_equal(
                         q[-1] + issued,

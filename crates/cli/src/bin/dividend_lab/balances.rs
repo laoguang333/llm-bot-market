@@ -3,6 +3,7 @@
 //! exclude queued maker receipts, so final reconciliation uses accounts.jsonl.
 use anyhow::Result;
 use bot_api::{Action, ComboRule, Money, Observation, Price, Qty, Tick};
+use bots::dividend_lab::styles::ClassicReason;
 use market::{account::Account, engine::MatchObserver};
 use serde::Serialize;
 use std::{
@@ -53,6 +54,23 @@ struct Sale {
     fees: Money,
 }
 
+/// A tagged daily-strategy order and only the taker fills it received.
+#[derive(Serialize)]
+struct ClassicOrder {
+    tick: Tick,
+    account: usize,
+    generation: u32,
+    group: &'static str,
+    reason: ClassicReason,
+    stock: usize,
+    last: Price,
+    limit: Price,
+    submitted: Qty,
+    filled: Qty,
+    notional: Money,
+    fees: Money,
+}
+
 // A diagnostic build can examine rejections without paying for a full
 // settlement audit. Normal builds have no fields or branches for this trace.
 #[cfg(feature = "dividend-reject-audit")]
@@ -84,6 +102,8 @@ pub struct Samples<'a> {
     pub profits: Option<super::profit::Study>,
     bins: Mutex<BTreeMap<(Tick, &'static str), Row>>,
     sales: Mutex<Vec<Sale>>,
+    pub classic_audit: bool,
+    classic_orders: Mutex<Vec<ClassicOrder>>,
     #[cfg(feature = "dividend-reject-audit")]
     rejected: Mutex<Vec<RejectedStep>>,
 }
@@ -126,6 +146,13 @@ impl<'a> Samples<'a> {
             serde_json::to_writer(&mut file, &*rows)?;
             file.flush()?;
         }
+        if self.classic_audit {
+            let mut orders = self.classic_orders.lock().unwrap();
+            orders.sort_unstable_by_key(|r| (r.tick, r.account));
+            let mut file = BufWriter::new(std::fs::File::create(dir.join("classic_orders.json"))?);
+            serde_json::to_writer(&mut file, &*orders)?;
+            file.flush()?;
+        }
         if self.audit {
             let mut rows = self.sales.lock().unwrap();
             rows.sort_unstable_by_key(|r| (r.tick, r.account));
@@ -134,6 +161,82 @@ impl<'a> Samples<'a> {
             file.flush()?;
         }
         Ok(())
+    }
+
+    fn audit_classic(
+        &self,
+        a: &Account,
+        o: &Observation,
+        actions: &[Action],
+        p: bot_api::DividendPolicy,
+    ) {
+        for act in actions {
+            let Action::Limit {
+                stock,
+                price,
+                side,
+                qty,
+                tif,
+                cid,
+            } = *act
+            else {
+                continue;
+            };
+            let Some(reason) = ClassicReason::from_tag(cid) else {
+                continue;
+            };
+            assert!(p.trading_only && tif == bot_api::Tif::Ioc);
+            let buy = side == bot_api::Side::Buy;
+            assert_eq!(
+                buy,
+                matches!(
+                    reason,
+                    ClassicReason::Enter
+                        | ClassicReason::Add
+                        | ClassicReason::RotateIn
+                        | ClassicReason::ReverseIn
+                )
+            );
+            let book = &o.books[stock];
+            assert_eq!(
+                Some(price),
+                if buy {
+                    book.best_ask()
+                } else {
+                    book.best_bid()
+                }
+            );
+            let mut row = ClassicOrder {
+                tick: o.tick,
+                account: a.idx,
+                generation: p.tenure.map_or(0, |t| t.generation),
+                group: p.style,
+                reason,
+                stock,
+                last: book.last,
+                limit: price,
+                submitted: qty,
+                filled: 0,
+                notional: 0,
+                fees: 0,
+            };
+            for f in &a.inbox.fills {
+                assert!(!f.maker && f.stock == stock && f.side == side && f.tick == o.tick);
+                assert!(a
+                    .inbox
+                    .acks
+                    .iter()
+                    .any(|ack| ack.order_id == f.order_id && ack.cid == cid));
+                row.filled += f.qty;
+                row.notional += f.price * f.qty;
+                row.fees += f.fee;
+            }
+            assert!(row.filled <= qty);
+            let sign = if buy { 1 } else { -1 };
+            assert_eq!(a.shares[stock] - o.account.shares[stock], sign * row.filled);
+            assert_eq!(a.cash - o.account.cash, -sign * row.notional - row.fees);
+            self.classic_orders.lock().unwrap().push(row);
+        }
     }
 
     fn audit_sale(
@@ -244,6 +347,14 @@ impl MatchObserver for Samples<'_> {
         };
         let phase = policy.tenure.map_or("trading", |r| r.state);
         if self.audit {
+            if self.classic_audit && !actions.is_empty() {
+                self.audit_classic(
+                    a,
+                    obs.expect("classic order without decision"),
+                    actions,
+                    policy,
+                );
+            }
             if let Some(study) = &self.defense {
                 study.step(a, t, obs, policy);
             }

@@ -7,7 +7,7 @@ mod selection;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use selection::Allocator;
-pub use selection::{Assessment, Draw, Succession, DELAY, STYLES};
+pub use selection::{strategy_slot, Assessment, Draw, Succession, BASE_STYLES, DELAY, STYLES};
 use serde::Serialize;
 use std::{cmp::Reverse, collections::BinaryHeap, sync::Mutex};
 
@@ -37,8 +37,9 @@ impl LearnQuotes {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Behavior {
+    pub charts: Option<Arc<styles::Charts>>,
     pub aware: bool,
     pub guard_quotes: bool,
     pub pace_sales: bool,
@@ -48,12 +49,17 @@ pub struct Behavior {
     pub learn_quotes: LearnQuotes,
     pub confirm_pct: u32,
     pub short_trend_pct: u32,
+    pub classic_exits: styles::ClassicExits,
     pub income_ticks: Tick,
 }
 
 #[derive(Serialize)]
 pub struct Event {
     pub tick: Tick,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub classic_trail: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turtle_reset: Option<bool>,
     pub account: usize,
     pub group: &'static str,
     pub generation: u32,
@@ -112,13 +118,13 @@ pub struct Roster {
 
 impl Roster {
     pub fn new(rule: DividendTurnover, size: usize) -> Arc<Self> {
-        Self::with_selection(rule, size, Succession::Inherit, [0; 9])
+        Self::with_selection(rule, size, Succession::Inherit, [0; STYLES.len()])
     }
     pub fn with_selection(
         rule: DividendTurnover,
         size: usize,
         selection: Succession,
-        prior: [usize; 9],
+        prior: [usize; STYLES.len()],
     ) -> Arc<Self> {
         Self::with_investors(rule, size, selection, prior, None)
     }
@@ -126,7 +132,7 @@ impl Roster {
         rule: DividendTurnover,
         size: usize,
         selection: Succession,
-        prior: [usize; 9],
+        prior: [usize; STYLES.len()],
         investors: Option<(Tick, u32)>,
     ) -> Arc<Self> {
         let floor = (size * rule.floor_pct as usize).div_ceil(100);
@@ -183,8 +189,9 @@ fn operator(
     let mut trader = Learner::new(start, Some(clock));
     trader.cash_rebid = behavior.cash_rebid;
     let mut p = Profile::new(start, a);
+    let maker_budget = behavior.maker_budget;
     p.five(start, a, behavior);
-    trader.maker_budget = behavior.maker_budget && p.bilateral();
+    trader.maker_budget = maker_budget && p.bilateral();
     if let Some(log) = log {
         p.log_costs(log);
     }
@@ -202,7 +209,7 @@ pub fn participant(
     log: Option<&Arc<styles::CostLog>>,
 ) -> Box<dyn Bot> {
     let clock = Clock::new(start, timing, false, Arc::clone(recorder));
-    let trader = operator(start, clock, a, behavior, log);
+    let trader = operator(start, clock, a, behavior.clone(), log);
     let Some(roster) = roster else {
         return Box::new(trader);
     };
@@ -375,6 +382,16 @@ impl Desk {
         let t = self.tenure;
         self.roster.record(Event {
             tick: o.tick,
+            turtle_reset: if kind == "exit" {
+                self.policy.turtle_reset
+            } else {
+                None
+            },
+            classic_trail: if kind == "exit" {
+                self.policy.classic_trail
+            } else {
+                None
+            },
             account: self.template.account_index,
             group: self.policy.style,
             generation: t.generation,
@@ -491,7 +508,7 @@ impl Desk {
         self.agent
             .observe(o.books.iter().map(|b| (b.dividend, b.mark)));
         if let Some(p) = &mut self.agent.profile {
-            p.fills(&o.fills);
+            p.receive(o);
         }
     }
 
@@ -664,7 +681,13 @@ impl Desk {
         }
         let clock = self.agent.clock.take().unwrap();
         let rights = self.agent.rights;
-        self.agent = operator(&self.template, clock, a, self.behavior, self.log.as_ref());
+        self.agent = operator(
+            &self.template,
+            clock,
+            a,
+            self.behavior.clone(),
+            self.log.as_ref(),
+        );
         self.agent.redemption = self.statement.and_then(|s| s.redemption);
         self.agent.owner_budget = self.roster.investors.is_some();
         self.waited = false;

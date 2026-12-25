@@ -363,6 +363,31 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
         vec!["--five-world", "--dividend-divisor", "101"],
         vec!["--five-world", "--entry-stock-pct", "101"],
         vec!["--five-world", "--hold-pct", "101"],
+        vec!["--five-world", "--classic-pct", "101"],
+        vec!["--five-world", "--classic-trail-pct", "50"],
+        vec![
+            "--five-world",
+            "--classic-pct",
+            "60",
+            "--turtle-reset-pct",
+            "100",
+        ],
+        vec![
+            "--five-world",
+            "--classic-pct",
+            "50",
+            "--classic-trail-pct",
+            "101",
+        ],
+        vec!["--five-world", "--trader-pct", "0", "--classic-pct", "50"],
+        vec!["--five", "--classic-pct", "60"],
+        vec![
+            "--five-world",
+            "--sessions",
+            "100:0:50",
+            "--classic-pct",
+            "60",
+        ],
         vec!["--five-world", "--investor-pct", "101"],
         vec!["--five-world", "--five-world-v2"],
         vec!["--five", "--entry-stock-pct", "50", "--harvest-pct", "10"],
@@ -408,6 +433,66 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
             "invalid options accepted {flags:?}"
         );
     }
+}
+
+#[test]
+fn daily_strategies_read_the_same_closes_with_full_and_compacted_tapes() {
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let tmp = std::env::temp_dir().join(format!("classic-five-{}-{nonce}", std::process::id()));
+    fs::create_dir(&tmp).unwrap();
+    let regular = tmp.join("regular");
+    let checked = tmp.join("checked");
+    let mut args = vec![
+        "--five-world",
+        "--learners",
+        "80",
+        "--ticks",
+        "6500",
+        "--sessions",
+        "100:20:70",
+        "--classic-pct",
+        "100",
+        "--classic-trail-pct",
+        "50",
+        "--turtle-reset-pct",
+        "50",
+    ];
+    let s = run(&regular, &args);
+    args.push("--audit");
+    let audited = run(&checked, &args);
+    assert!(s["archived_trades"].as_u64().unwrap() > 0);
+    assert_eq!(s["population"]["role_order"].as_array().unwrap().len(), 13);
+    assert_eq!(s["population"]["classic_trail_pct"], 50);
+    assert_eq!(s["population"]["turtle_reset_pct"], 50);
+    assert!(!regular.join("classic_orders.json").exists());
+    assert_eq!(audited["classic_audit"], true);
+    for file in [
+        "accounts.jsonl",
+        "bars.json",
+        "roster.json",
+        "sessions.json",
+        "rights.json",
+    ] {
+        assert!(
+            fs::read(regular.join(file)).unwrap() == fs::read(checked.join(file)).unwrap(),
+            "{file}"
+        );
+    }
+    let orders: Vec<Value> =
+        serde_json::from_slice(&fs::read(checked.join("classic_orders.json")).unwrap()).unwrap();
+    assert!(orders.iter().all(|r| r["tick"].as_u64().unwrap() >= 2000));
+    for name in ["turtle", "sma", "bollinger", "pairs"] {
+        assert!(
+            orders
+                .iter()
+                .any(|r| r["group"] == name && r["filled"].as_i64().unwrap() > 0),
+            "{name}"
+        );
+    }
+    fs::remove_dir_all(tmp).unwrap();
 }
 
 #[test]

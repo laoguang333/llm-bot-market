@@ -2,6 +2,8 @@
 
 ## Tier 0 · 私人分红股票世界
 
+**[经典策略研究](docs/dividend-classics.md)**　`--five-world --classic-pct 60` 让海龟、双均线、布林带和配对调仓参与五股交易与择优补位。
+
 **[第二版已封板 · dividend-lab-v2](docs/dividend-v2.md)**　保留 `--five-world` 五股市场、800 个普通账户的 500 日结果指纹与短局审计命令。
 
 **[五股市场](docs/dividend-market.md)**　[用 `--five-world` 开局](docs/dividend-market-reproduce.md) · [低分红与新人带股，500 日五股图](docs/dividend-lab/market/open-601501.png) · [历史同屏回放](docs/dividend-lab/market.html) · [五股同步急跌图](docs/dividend-lab/market/five-rolling-601501.png) · [实验口径](docs/dividend-market-plan.md)。`--five --growth S5=10 --rights 60:12000` 让五股各自轮换分红资格。`--rights 60:0` 冻结相同的开局名单。

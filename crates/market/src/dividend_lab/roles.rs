@@ -8,17 +8,19 @@ use parking_lot::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 pub struct RoleFlows {
-    names: [&'static str; 9],
+    names: &'static [&'static str],
     prior: Vec<AtomicU8>,
-    data: [Mutex<Vec<[i64; 9]>>; 5],
+    data: [Mutex<Vec<i64>>; 5],
 }
 
 impl RoleFlows {
-    pub fn new(n: usize, ticks: Tick, names: [&'static str; 9]) -> Self {
+    pub fn new(n: usize, ticks: Tick, names: &'static [&'static str]) -> Self {
         Self {
             names,
             prior: (0..n).map(|_| AtomicU8::new(u8::MAX)).collect(),
-            data: std::array::from_fn(|_| Mutex::new(vec![[0; 9]; ticks.div_ceil(BAR) as usize])),
+            data: std::array::from_fn(|_| {
+                Mutex::new(vec![0; names.len() * ticks.div_ceil(BAR) as usize])
+            }),
         }
     }
 
@@ -32,7 +34,8 @@ impl RoleFlows {
         }
         for f in fills {
             let qty = if f.side == Side::Buy { f.qty } else { -f.qty };
-            self.data[f.stock].lock()[(f.tick / BAR) as usize][i as usize] += qty;
+            let offset = (f.tick / BAR) as usize * self.names.len();
+            self.data[f.stock].lock()[offset + i as usize] += qty;
         }
     }
 
@@ -52,7 +55,27 @@ impl RoleFlows {
         self.record(a, &a.inbox.fills);
     }
 
-    pub(super) fn bars(&self, s: usize) -> parking_lot::MutexGuard<'_, Vec<[i64; 9]>> {
+    pub(super) fn width(&self) -> usize {
+        self.names.len()
+    }
+
+    /// Preserve the eight original reporting families while retaining
+    /// separate net flows for every active strategy in net_roles.
+    pub(super) fn slots(&self, net: &[i64]) -> [i64; 8] {
+        let mut slots = std::array::from_fn(|i| net[i]);
+        for (&role, &qty) in self.names[8..].iter().zip(&net[8..]) {
+            let family = match role {
+                "maker" => 6,
+                "turtle" | "sma" => 4,
+                "bollinger" | "pairs" => 5,
+                _ => unreachable!("unknown strategy family"),
+            };
+            slots[family] += qty;
+        }
+        slots
+    }
+
+    pub(super) fn bars(&self, s: usize) -> parking_lot::MutexGuard<'_, Vec<i64>> {
         self.data[s].lock()
     }
 }

@@ -274,6 +274,26 @@ class FiveBooks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mean center"):
             centers(j, path, bars)
 
+    def test_market_flows_keep_daily_styles_separate(self):
+        from dividend_cycle_check import CLASSIC_ROLES, ROLES
+        from dividend_market_study import flows
+
+        order = ROLES + CLASSIC_ROLES
+        summary = {"population": {"role_order": order}, "ticks": 5}
+        row = {
+            "net_roles": [0] * len(ROLES) + [1, 2, -3, -1],
+            "net_chart": 0,
+            "net_oracle": 1,
+            "volume": 4,
+        }
+        tape = np.zeros((5, 11, 1), dtype=np.int64)
+        tape[:, V] = 4
+        with patch("dividend_market_study.load", return_value={"bars": [[row]] * 5}):
+            result = flows(Path("."), summary, tape)
+        self.assertEqual(list(result), order)
+        self.assertEqual(result["pairs"][4, 0], -1)
+        self.assertEqual(result["trend"][0, 0], 0)
+
     def test_replay_reconciles_extra_attribution_without_losing_volume_checks(self):
         slots = list(range(8))
         slots[6] += 8

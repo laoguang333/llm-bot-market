@@ -93,6 +93,39 @@ impl Pool {
         Ok(out)
     }
 
+    /// Replace a nested subset of directional public desks in each timing
+    /// stratum. The stored pool slot remains the original trend/fade family.
+    /// Neither this draw nor its subtypes can move dividend rights or makers.
+    pub fn classics(
+        &self,
+        cfg: &Config,
+        members: &[Option<Member>],
+        pct: u32,
+    ) -> Result<Vec<Option<usize>>> {
+        ensure!(pct <= 100, "classic-pct must be 0..100");
+        ensure!(
+            members.len() == cfg.bots.iter().map(|g| g.count).sum::<usize>(),
+            "wrong roster length"
+        );
+        let mut out = vec![None; members.len()];
+        let mut base = 0;
+        for g in &cfg.bots {
+            for slot in 0..2 {
+                let mut ids: Vec<_> = (base..base + g.count)
+                    .filter(|&i| members[i].is_some_and(|m| m.trading_only && m.style_slot == slot))
+                    .collect();
+                let key = self.seed ^ 0x4a6c_b73a_e5ca_b159 ^ ((base as u64) << 1) ^ slot as u64;
+                ids.shuffle(&mut ChaCha8Rng::seed_from_u64(key));
+                let n = (ids.len() * pct as usize + 50) / 100;
+                for (rank, &i) in ids.iter().take(n).enumerate() {
+                    out[i] = Some(2 * slot + ((rank + base + slot) % 2));
+                }
+            }
+            base += g.count;
+        }
+        Ok(out)
+    }
+
     /// Promote a nested, separately shuffled subset of the public spread
     /// desks. They keep slot 6 in the historical eight-slot flow series.
     pub fn makers(&self, cfg: &Config, members: &[Option<Member>], pct: u32) -> Result<Vec<bool>> {

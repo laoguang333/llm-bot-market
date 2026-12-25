@@ -7,8 +7,11 @@ use bot_api::Side;
 use serde_json::{json, Value};
 use std::io::{BufWriter, Write};
 
+#[path = "daily_tape.rs"]
+mod daily_tape;
 #[path = "session_bars.rs"]
 mod session_bars;
+pub use daily_tape::DailyTape;
 
 pub(super) const BAR: Tick = 5;
 
@@ -31,8 +34,8 @@ struct Bar {
     net_public: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     net_slots: Option<[i64; 8]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    net_roles: Option<[i64; 9]>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    net_roles: Vec<i64>,
     mean_center: f64,
     positive_fraction: f64,
     mean_sample: f64,
@@ -278,7 +281,11 @@ pub fn report_with_sessions(
             }
         }
         if let Some(by_role) = roles {
-            for (b, &net) in h.bars.iter_mut().zip(by_role.bars(s).iter()) {
+            for (b, net) in h
+                .bars
+                .iter_mut()
+                .zip(by_role.bars(s).chunks_exact(by_role.width()))
+            {
                 if shared.cfg.schedule.check_interval > 0 {
                     ensure!(
                         net[..4].iter().sum::<i64>() == b.net_early + b.net_late + b.net_resilient
@@ -288,10 +295,13 @@ pub fn report_with_sessions(
                         b.end
                     );
                 }
-                let mut slots = std::array::from_fn(|i| net[i]);
-                slots[6] += net[8];
-                b.net_slots = Some(slots);
-                b.net_roles = Some(net);
+                b.net_slots = Some(by_role.slots(net));
+                b.net_roles = net.to_vec();
+            }
+        }
+        if cfg.schedule.check_interval > 0 {
+            if let Some(tape) = &w.daily {
+                tape.audit(s, &h.bars)?;
             }
         }
         bars.push(std::mem::take(&mut h.bars));

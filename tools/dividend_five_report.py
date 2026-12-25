@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from statistics import mean
 
 import numpy as np
+from dividend_cycle_check import CLASSIC_ROLES
 from dividend_five_cases import casebook, liquidity
 from dividend_five_check import load_run, matched, read, require
 from dividend_lab import ROOT, digest
@@ -26,6 +27,7 @@ STYLES = (
     "spread",
     "maker",
     "flow",
+    *CLASSIC_ROLES,
     "chart",
     "oracle",
 )

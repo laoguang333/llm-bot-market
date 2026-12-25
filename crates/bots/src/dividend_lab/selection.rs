@@ -11,9 +11,32 @@ const WINDOW: Tick = 2;
 const SHRINK: f64 = 40.;
 const SCALE: f64 = 40.;
 const EXPLORE: f64 = 0.20;
-pub const STYLES: [&str; 9] = [
-    "carry", "rotation", "discount", "shield", "trend", "fade", "spread", "flow", "maker",
+pub const BASE_STYLES: usize = 9;
+pub const STYLES: [&str; BASE_STYLES + 4] = [
+    "carry",
+    "rotation",
+    "discount",
+    "shield",
+    "trend",
+    "fade",
+    "spread",
+    "flow",
+    "maker",
+    "turtle",
+    "sma",
+    "bollinger",
+    "pairs",
 ];
+
+/// The original four public slots are followed by the daily strategies.
+/// Maker is still the two-sided variant of slot 2.
+pub fn strategy_slot(role: usize) -> usize {
+    match role {
+        8 => 2,
+        0..=7 => role % 4,
+        _ => 4 + role - BASE_STYLES,
+    }
+}
 
 #[derive(Default, Copy, Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -70,12 +93,12 @@ struct Results {
 }
 pub(super) struct Allocator {
     rule: Succession,
-    prior: [usize; 9],
-    history: BTreeMap<Tick, [Results; 9]>,
+    prior: [usize; STYLES.len()],
+    history: BTreeMap<Tick, [Results; STYLES.len()]>,
 }
 
 impl Allocator {
-    pub(super) fn new(rule: Succession, prior: [usize; 9]) -> Self {
+    pub(super) fn new(rule: Succession, prior: [usize; STYLES.len()]) -> Self {
         Self {
             rule,
             prior,
@@ -93,9 +116,9 @@ impl Allocator {
         result.count += 1;
     }
 
-    fn probabilities(&self, end: Tick, public: bool) -> [f64; 9] {
-        let mut priors = [0.; 9];
-        let mut weights = [0.; 9];
+    fn probabilities(&self, end: Tick, public: bool) -> [f64; STYLES.len()] {
+        let mut priors = [0.; STYLES.len()];
+        let mut weights = [0.; STYLES.len()];
         for (id, &n) in self.prior.iter().enumerate() {
             if n == 0 || (id >= 4) != public {
                 continue;
@@ -127,7 +150,7 @@ impl Allocator {
                 target < cdf
             })
             .unwrap();
-        a.slot = if choice == 8 { 2 } else { choice % 4 };
+        a.slot = strategy_slot(choice);
         if let styles::Family::Adaptive(ref mut opts) = a.family {
             opts.two_sided = choice == 8;
         }
@@ -144,7 +167,10 @@ mod tests {
     use super::*;
     #[test]
     fn selection_has_a_strict_lag_and_forgets_old_scores() {
-        let mut a = Allocator::new(Succession::Merit, [100, 100, 0, 0, 10, 15, 15, 5, 5]);
+        let mut a = Allocator::new(
+            Succession::Merit,
+            [100, 100, 0, 0, 10, 15, 15, 5, 5, 0, 0, 0, 0],
+        );
         for _ in 0..200 {
             a.record(4999, "carry", -80);
             a.record(4999, "rotation", 80);
@@ -154,13 +180,39 @@ mod tests {
         assert_eq!(prior[0..2], [0.5, 0.5]);
         let p = a.probabilities(1, false);
         assert!(p[0] >= 0.1 && p[0] < 0.2 && p[1] > 0.8);
-        assert_eq!(p[2..], [0.; 7]);
+        assert_eq!(p[2..], [0.; STYLES.len() - 2]);
         assert_eq!(a.probabilities(4, false), prior);
         let public = a.probabilities(1, true);
         assert!(public[8] > 0.09 && public[0] == 0.);
-        let mut random = Allocator::new(Succession::Lottery, [100; 9]);
+        let mut random = Allocator::new(Succession::Lottery, [100; STYLES.len()]);
         random.record(0, "carry", 500);
         assert_eq!(random.probabilities(1, false)[..4], [0.25; 4]);
+    }
+
+    #[test]
+    fn daily_roles_compete_only_for_public_vacancies() {
+        let mut prior = [0; STYLES.len()];
+        prior[1] = 3;
+        prior[9..].fill(1);
+        let mut picker = Allocator::new(Succession::Merit, prior);
+        let mut a = styles::Assignment {
+            family: styles::Family::Adaptive(Default::default()),
+            trading_only: true,
+            slot: 0,
+            seed: 42,
+            common_prices: false,
+            risk: true,
+        };
+        for i in 0..4 {
+            let draw = picker.select(10, i * (1 << 30), &mut a);
+            assert_eq!(a.slot, 4 + i as usize);
+            assert_eq!(draw.probability, 0.25);
+        }
+        picker.record(1, "turtle", 300);
+        assert!(picker.probabilities(1, true)[9] > 0.25);
+        a.trading_only = false;
+        picker.select(6000, 42, &mut a);
+        assert_eq!(a.slot, 1);
     }
 
     #[test]

@@ -317,6 +317,8 @@ fn adverse_selection_learning_is_scoped_to_the_requested_desks() {
                     &start(),
                     assignment,
                     Behavior {
+                        charts: None,
+                        classic_exits: Default::default(),
                         aware: true,
                         guard_quotes: true,
                         pace_sales: false,
