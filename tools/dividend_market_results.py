@@ -355,17 +355,22 @@ def cases(info):
         yield row
 
 
-def wealth(p, ident):
+def wealth(p, ident, marks):
     """Keep the opening mandate, including its full history of replacements."""
+    from dividend_cycle_resources import backing
     from dividend_market_tapes import people
 
     accounts = people(p)
+    margins = {}
     cohorts = {
         "all": accounts,
+        "ordinary": [q for q in accounts if "policy" in q],
         "candidate": [q for q in accounts if q["eligible"]],
         "public": [q for q in accounts if not q["eligible"] and "policy" in q],
     }
     for q in accounts:
+        if "policy" in q:
+            margins[q["id"]] = backing(q, marks, 4)["margin"]
         cohorts.setdefault(q["group"], []).append(q)
         b = q["statement"]
         require(
@@ -388,6 +393,9 @@ def wealth(p, ident):
         payout = vector("dividends")
         advantage = payout - vector("passive_dividends")
         gross = relative - advantage + fees - refund
+        ordinary = all(q["id"] in margins for q in rows)
+        notional = sum(q["notional"] for q in rows) if ordinary else None
+        margin = np.array([margins[q["id"]] for q in rows]) if ordinary else None
         k = (n + 9) // 10
         if name == "all":
             require(gross.sum() == 0, "trading profits do not cancel across five books")
@@ -409,6 +417,23 @@ def wealth(p, ident):
             "vs_passive_dividends_cents": int(advantage.sum()),
             "mean_excess_yuan": relative.mean() / 100,
             "median_excess_yuan": np.median(relative) / 100,
+            "cash_cents": int(cash.sum()),
+            "marked_cents": int(vector("marked").sum()),
+            "subscriptions_cents": sum(q["statement"]["deposited"] for q in rows),
+            "withdrawals_cents": sum(q["statement"]["withdrawn"] for q in rows),
+            "notional_cents": notional,
+            "gross_bps": gross.sum() * 10000 / notional if notional else None,
+            "net_bps": (gross - fees + refund).sum() * 10000 / notional
+            if notional
+            else None,
+            "below_basket": int((margin < 0).sum()) if ordinary else None,
+            "below_before_cost": int((margin + fees - refund < 0).sum())
+            if ordinary
+            else None,
+            "mean_margin_yuan": margin.mean() / 100 if ordinary else None,
+            "mean_shortfall_yuan": np.maximum(-margin, 0).mean() / 100
+            if ordinary
+            else None,
             "mean_adjusted_gain_yuan": (total - opening).mean() / 100,
             "mean_cash_gain_yuan": vector("cash_change").mean() / 100,
             "mean_trading_yuan": gross.mean() / 100,
@@ -442,13 +467,99 @@ def accounts_table(root, keys, out):
     for k in keys:
         m, tape = take(root / "tapes", k)
         summary = json.loads((paths[k] / "summary.json").read_bytes())
+        marks = [mark20(stock) for stock in tape]
         require(
-            [mark20(stock) for stock in tape]
-            == [row["mark"] for row in summary["stocks"]],
+            marks == [row["mark"] for row in summary["stocks"]],
             "20-tick valuation mismatch",
         )
-        rows.extend(wealth(paths[k], identity(m)))
+        rows.extend(wealth(paths[k], identity(m), marks))
     write_csv(out / "wealth.csv", rows)
+
+
+def purchasing_power(balances, ident, tape, counts, steps=20):
+    """Compare available cash with the same five closing prices every 5%.
+    These personal-clock samples can still have outstanding trade receipts.
+    """
+    from collections import defaultdict
+
+    ticks = ident["ticks"]
+    require(
+        ticks == tape.shape[-1] * 5 and ticks % (50 * steps) == 0, "sampling alignment"
+    )
+    points = {ticks * i // steps - 1: i for i in range(1, steps + 1)}
+    samples = defaultdict(dict)
+    for row in balances:
+        t = row["tick"]
+        if t not in points:
+            continue
+        group = row["group"]
+        require(group in ROLES and group not in samples[t], "unexpected balance group")
+        require(
+            row["count"] > 0
+            and row["available"] >= 0
+            and row["count"] == row["trading"] + row["unwind"] + row["vacant"]
+            and 0 <= row["fully_reserved"] <= row["count"]
+            and len(row["shares"]) == 5
+            and min(row["shares"]) >= 0,
+            "bad cash or inventory sample",
+        )
+        samples[t][group] = row
+    require(samples.keys() == points.keys(), "missing sampled time")
+    for t, frac in points.items():
+        groups = samples[t]
+        prices = tape[:, C, t // 5].astype(np.int64)
+        require(len(prices) == 5 and min(prices) > 0, "invalid purchasing power prices")
+        cohorts = {
+            "ordinary": list(groups.values()),
+            "candidate": [r for k, r in groups.items() if k in ROLES[:4]],
+            "public": [r for k, r in groups.items() if k in ROLES[4:]],
+            **{k: [r] for k, r in groups.items()},
+        }
+        total_free = sum(r["available"] for r in cohorts["ordinary"])
+        for name, group in cohorts.items():
+            n = sum(r["count"] for r in group)
+            if name in counts:
+                require(counts[name] == n, "mandate crossed dividend pools")
+            require(n > 0, "missing population")
+            free = sum(r["available"] for r in group)
+            positions = np.sum([r["shares"] for r in group], axis=0)
+            yield {
+                **ident,
+                "tick": t,
+                "elapsed_pct": frac * 100 / steps,
+                "group": name,
+                "accounts": n,
+                "trading": sum(r["trading"] for r in group),
+                "no_free": sum(r["fully_reserved"] for r in group),
+                "mean_free_yuan": free / (100 * n),
+                "share_of_free": free / total_free if total_free else None,
+                "free_baskets": free / (n * sum(prices)),
+                **{f"mean_{s}": q / n for s, q in zip(NAMES, positions, strict=True)},
+                **{
+                    f"close_{s}_yuan": p / 100
+                    for s, p in zip(NAMES, prices, strict=True)
+                },
+                **{
+                    f"free_in_{s}": free / (n * p)
+                    for s, p in zip(NAMES, prices, strict=True)
+                },
+            }
+
+
+def capacity_tables(root, keys, out):
+    paths = paths_for(root)
+    rows = []
+    for key in keys:
+        m, tape = take(root / "tapes", key)
+        slots = {
+            "candidate": m["earners"],
+            "public": m["public"],
+            "ordinary": m["earners"] + m["public"],
+        }
+        balances = json.loads((paths[key] / "balances.json").read_bytes())
+        rows.extend(purchasing_power(balances, identity(m), tape, slots))
+        del balances
+    write_csv(out / "power.csv", rows)
 
 
 def staff_one(folder):
@@ -934,6 +1045,7 @@ def main():
     finish(cache, args.out, keys)
     accounts_table(args.root, keys, args.out)
     if not args.partial or args.staff:
+        capacity_tables(args.root, keys, args.out)
         staff_tables(args.root, keys, args.out)
 
 

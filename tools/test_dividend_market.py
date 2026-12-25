@@ -21,6 +21,54 @@ from dividend_market_tapes import A, C, D, V, control_key, mark20
 
 
 class FiveBooks(unittest.TestCase):
+    def test_available_cash_is_weighted_by_headcount_for_all_five_stocks(self):
+        from dividend_market_results import purchasing_power
+
+        tape = np.zeros((5, 11, 10), dtype=np.int64)
+        tape[:, C, -1] = [100, 200, 300, 400, 500]
+        seats = {"candidate": 3, "public": 1, "ordinary": 4}
+        common = {
+            "tick": 49,
+            "count": 1,
+            "trading": 1,
+            "unwind": 0,
+            "vacant": 0,
+            "fully_reserved": 0,
+            "shares": [1, 2, 3, 4, 5],
+        }
+        balances = [
+            dict(common, group="carry", available=3000),
+            dict(
+                common,
+                group="rotation",
+                count=2,
+                vacant=1,
+                available=0,
+                fully_reserved=2,
+            ),
+            dict(common, group="maker", available=9000),
+        ]
+
+        def observations(records):
+            return {
+                r["group"]: r
+                for r in purchasing_power(records, {"ticks": 50}, tape, seats, steps=1)
+            }
+
+        obs = observations(balances)
+        self.assertEqual(obs["ordinary"]["mean_free_yuan"], 30)
+        self.assertEqual(obs["ordinary"]["free_baskets"], 2)
+        self.assertEqual(obs["candidate"]["no_free"], 2)
+        self.assertEqual(obs["candidate"]["free_in_S1"], 10)
+        self.assertEqual(obs["candidate"]["free_in_S5"], 2)
+        self.assertEqual(obs["candidate"]["mean_S3"], 2)
+        self.assertEqual(obs["public"]["share_of_free"], 0.75)
+        self.assertEqual(obs["maker"]["mean_S5"], 5)
+        with self.assertRaisesRegex(ValueError, "mandate crossed"):
+            observations(balances[1:])
+        with self.assertRaisesRegex(ValueError, "unexpected balance group"):
+            observations([*balances, balances[0]])
+
     def test_same_tick_rotation_never_creates_a_transient_zero_access_gap(self):
         from dividend_market_results import coverage
 

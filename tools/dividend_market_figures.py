@@ -68,11 +68,25 @@ def tone(ret):
     return UP if ret > 0 else DOWN if ret < 0 else INK
 
 
-def compare_sellers(cache, key, dest):
+def compare_sellers(cache, key, dest, *, during_lift=False):
     m, a = take(cache, key)
     _, r = study(cache, key)
-    info = intervals(a[4, C], r, 4)
-    v = tape(a, 4)
+    if during_lift:
+        lo, hi = m["calendar"] // 50, m["calendar"] * 9 // 50
+        events = [
+            (
+                s,
+                f"{NAMES[s]} 止盈股数最多",
+                intervals(a[s, C], r, s, lo, hi)["peak_tick"],
+            )
+            for s in (4, 3)
+        ]
+    else:
+        info = intervals(a[4, C], r, 4)
+        events = [
+            (4, "S5 跌得最快", info["min30_tick"]),
+            (4, "S5 止盈股数最多", info["peak_tick"]),
+        ]
     setup()
     fig, axes = plt.subplots(
         3, 2, figsize=(14.2, 9.55), gridspec_kw={"height_ratios": [1.5, 0.77, 1.24]}
@@ -82,21 +96,23 @@ def compare_sellers(cache, key, dest):
     )
     title(
         fig,
-        "最急下跌与最多止盈，放回同一局五股成交里看",
+        "S5 分红抬升期间，S5 和 S4 各自最集中的止盈卖盘"
+        if during_lift
+        else "最急下跌与最多止盈，放回同一局五股成交里看",
         f"开局 {m['seed']}　·　{POLICIES[m['policy']]}　·　{m['ticks']:,} 期　·　金色区间标出两次收盘之间的 30 期　·　每根 K 线 5 期",
     )
-    for col, (label, start) in enumerate(
-        [("S5 跌得最快", info["min30_tick"]), ("S5 止盈股数最多", info["peak_tick"])]
-    ):
+    for col, (subject, label, start) in enumerate(events):
+        v = tape(a, subject)
         ax, bx, cx = axes[:, col]
         xx = ax.get_position().x0
         t = start // 5
         sl = slice(t + 1, t + 7)
-        total = int(r["active"][4, sl].sum())
-        tagged = int(r["taken"][4, sl].sum())
-        people = int(r["sellers_30"][4, t + 6])
-        lo = min(max(0, start - 104), m["ticks"] - 340)
-        hi = lo + 340
+        total = int(r["active"][subject, sl].sum())
+        tagged = int(r["taken"][subject, sl].sum())
+        people = int(r["sellers_30"][subject, t + 6])
+        gap, span = (39, 120) if during_lift else (104, 340)
+        lo = min(max(0, start - gap), m["ticks"] - span)
+        hi = lo + span
         candles(ax, v, lo, hi, 5)
         p, q = v.close[t] / 100, v.close[t + 6] / 100
         fig.text(xx, 0.843, label, fontsize=13.7, color=INK, weight="bold")
@@ -126,11 +142,17 @@ def compare_sellers(cache, key, dest):
             )
         section = slice(lo // 5, hi // 5)
         x = v.end[section] - 2
-        bx.bar(x, r["active"][4, section], width=4.55, color="#c0d5dc", zorder=2)
-        bx.bar(x, r["taken"][4, section], width=4.55, color=GOLD, zorder=3)
+        bx.bar(x, r["active"][subject, section], width=4.55, color="#c0d5dc", zorder=2)
+        bx.bar(x, r["taken"][subject, section], width=4.55, color=GOLD, zorder=3)
+        if during_lift:
+            bx.bar(
+                x, r["trailing"][subject, section], width=4.55, color=VIOLET, zorder=4
+            )
         for row in [ax, bx]:
             row.set_xlim(lo - 1, hi - 1)
-            row.set_xticks(np.arange(lo + 19, hi, 75))
+            row.set_xticks(
+                np.arange(lo + 9, hi, 25) if during_lift else np.arange(lo + 19, hi, 75)
+            )
             row.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{int(x):,}"))
             row.yaxis.set_major_locator(MaxNLocator(4))
             row.tick_params(labelsize=9)
@@ -173,7 +195,7 @@ def compare_sellers(cache, key, dest):
             tp = r["taken"][s, sl].sum()
             qty = r["active"][s, sl].sum()
             volume = a[s, V, sl].sum()
-            if s == 4:
+            if s == subject:
                 cx.axhspan(y - 0.074, y + 0.077, color="#e8f5f1", zorder=0)
             vals = [
                 stock,
@@ -192,13 +214,15 @@ def compare_sellers(cache, key, dest):
                     va="center",
                     fontsize=10,
                     color=tone(ret) if k == 2 else INK,
-                    weight="bold" if k == 0 or s == 4 else "normal",
+                    weight="bold" if k == 0 or s == subject else "normal",
                 )
             cx.axhline(y - 0.078, color=LINE, lw=0.55)
     fig.text(
         0.04,
         0.056,
-        "灰蓝柱表示 S5 主动卖出的全部股数，深金柱只表示其中由明确止盈指令成交的股数。两图纵轴独立。下表对齐每只股票的同一时段。",
+        "各柱合计为主动卖出，金色为趋势增仓止盈，紫色为持仓跟踪止盈，灰蓝色为其余主动卖出。两图纵轴独立，每张表都对齐五只股票。"
+        if during_lift
+        else "灰蓝柱表示 S5 主动卖出的全部股数，深金柱只表示其中由明确止盈指令成交的股数。两图纵轴独立。下表对齐每只股票的同一时段。",
         color=FADE,
         fontsize=9.9,
     )
@@ -757,6 +781,154 @@ def personal_panel(cache, dest, seed=601501):
     finish(fig, dest)
 
 
+def power_panel(tables, dest, seed=601501):
+    """Follow the same two eligibility pools. Makers are a subset of the public."""
+    import csv
+
+    setup()
+    with (tables / "power.csv").open(encoding="utf-8-sig", newline="") as f:
+        data = [r for r in csv.DictReader(f) if r["key"] == f"rolling-10x-{seed}"]
+    series = {}
+    for group in ("candidate", "public", "maker"):
+        rows = [row for row in data if row["group"] == group]
+        require(
+            len(rows) == 20
+            and [int(x["tick"]) for x in rows] == list(range(29999, 600000, 30000)),
+            "unexpected balance dates",
+        )
+        series[group] = rows
+    fig, axes = plt.subplots(1, 2, figsize=(13, 7.8))
+    fig.subplots_adjust(left=0.075, right=0.92, bottom=0.445, top=0.79, wspace=0.30)
+    title(
+        fig,
+        "谁还有钱承接卖盘",
+        f"开局 {seed}　·　按股轮换资格　·　仅 S5 分红升至十倍　·　每 3 万期取一次普通账户的可用现金",
+    )
+    names = ["分红候选户", "纯交易户", "其中做市户"]
+    colors = [TEAL, BLUE, VIOLET]
+    x = np.arange(0, 61, 3)
+    for ax in axes:
+        ax.set_xticks(x[::2], [str(i) if i != 60 else "60万期" for i in x[::2]])
+        ax.set_xlim(0, 60)
+        ax.grid(axis="y")
+        ax.tick_params(axis="x", pad=9)
+    ax = axes[0]
+    ax.set_title("各占普通户可用现金的多少", loc="left", pad=14, fontsize=12)
+    ax.set_yticks(np.arange(0, 101, 25), [f"{i}%" for i in range(0, 101, 25)])
+    ax.set_ylim(0, 100)
+    for i, rows in enumerate(list(series.values())[:2]):
+        values = np.array([0.5] + [float(q["share_of_free"]) for q in rows]) * 100
+        ax.plot(x, values, "o-", ms=3, color=colors[i])
+        ax.fill_between(x, 0, values, color=colors[i], alpha=0.045)
+        ax.text(
+            62,
+            values[-1],
+            f"{values[-1]:.1f}%",
+            color=colors[i],
+            fontsize=11,
+            weight="bold",
+            va="center",
+        )
+        ax.text(
+            37,
+            82 if i == 0 else 14,
+            names[i],
+            color=colors[i],
+            fontsize=10.5,
+            weight="bold",
+        )
+    ax = axes[1]
+    ax.set_title(
+        "人均可用现金能买几套五股　·　对数刻度", loc="left", pad=14, fontsize=12
+    )
+    ax.set_yscale("log")
+    ax.set_ylim(1.45, 500)
+    ax.set_yticks(
+        [2, 5, 10, 20, 50, 100, 200, 400],
+        ["2", "5", "10", "20", "50", "100", "200", "400"],
+    )
+    ax.minorticks_off()
+    for i, rows in enumerate(series.values()):
+        values = [100.0] + [float(q["free_baskets"]) for q in rows]
+        ax.plot(x, values, "o-", ms=3, color=colors[i])
+        ax.text(
+            62,
+            values[-1],
+            f"{values[-1]:.2f}",
+            color=colors[i],
+            fontsize=11,
+            weight="bold",
+            va="center",
+        )
+        ax.text(
+            39,
+            [157, 28, 4.6][i],
+            names[i],
+            color=colors[i],
+            fontsize=10.5,
+            weight="bold",
+        )
+    cols = [
+        "期末采样",
+        "户数",
+        "可用现金（元）",
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "只买 S5（股）",
+    ]
+    locs = [0.047, 0.218, 0.385, 0.465, 0.54, 0.615, 0.69, 0.765, 0.94]
+    for i in range(-1, 3):
+        y = 0.32 - (i + 1) * 0.052
+        if i < 0:
+            labels = cols
+        else:
+            r = list(series.values())[i][-1]
+            labels = [
+                names[i],
+                f"{int(r['accounts']):,}",
+                f"{float(r['mean_free_yuan']):,.2f}",
+                *[f"{float(r['mean_' + s]):.2f}" for s in NAMES],
+                f"{float(r['free_in_S5']):,.2f}",
+            ]
+        for k, (xx, item) in enumerate(zip(locs, labels, strict=True)):
+            fig.text(
+                xx,
+                y,
+                item,
+                ha="left" if k == 0 else "right",
+                fontsize=10.5,
+                weight="bold" if k == 0 or i < 0 else "normal",
+                color=FADE if i < 0 else colors[i] if k == 0 else INK,
+            )
+        fig.add_artist(
+            mpl.lines.Line2D(
+                [0.047, 0.94],
+                [y - 0.015, y - 0.015],
+                transform=fig.transFigure,
+                color=LINE,
+                lw=0.7,
+            )
+        )
+    fig.text(
+        0.047,
+        0.088,
+        "表内现金和五股持股均按每户平均。做市户已计入纯交易户。候选户可以临时失去全部资格。开局每户有 6,000 元现金和每股各 100 股。",
+        fontsize=9.5,
+        color=FADE,
+    )
+    fig.text(
+        0.047,
+        0.048,
+        "一套即五只各买一股。用可用现金按当时收盘价折算，不计费用和冲击。按个人时钟采样时可能仍有在途成交回报。",
+        fontsize=9.5,
+        color=FADE,
+    )
+    finish(fig, dest)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cache", type=Path, required=True)
@@ -777,6 +949,13 @@ def main():
         wave_panel(args.cache, args.out / "waves-601501.png")
         personal_panel(args.cache, args.out / "personal-601501.png")
         retention_panel(args.cache, args.out / "retention-601501.png")
+        power_panel(args.out, args.out / "power-601501.png")
+        compare_sellers(
+            args.cache,
+            "trailing-10x-601501",
+            args.out / "lift-sales-601501.png",
+            during_lift=True,
+        )
     for key in keys:
         m, _ = take(args.cache, key)
         suffix = (m["policy"] + "-" if m["policy"] != "baseline" else "") + str(
