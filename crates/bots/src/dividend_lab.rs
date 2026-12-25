@@ -143,6 +143,7 @@ struct Learner {
     yield_hurdle: bool,
     cash_rebid: bool,
     maker_budget: bool,
+    owner_budget: bool,
     // Unfrozen trading cash earmarked by this desk for its own investor.
     redemption: Option<Money>,
 }
@@ -184,6 +185,7 @@ impl Learner {
             yield_hurdle: s.param("yield_hurdle", 0.) == 1.,
             cash_rebid: false,
             maker_budget: false,
+            owner_budget: false,
             redemption: None,
         }
     }
@@ -476,8 +478,8 @@ impl Bot for Learner {
                 }
                 return actions;
             }
-            if let Some(due) = self.redemption {
-                p.size_inventory(o, &self.assets, due);
+            if self.owner_budget || self.redemption.is_some() {
+                p.size_inventory(o, &self.assets, self.redemption.unwrap_or(0));
             }
             if self
                 .redemption

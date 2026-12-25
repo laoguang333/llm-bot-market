@@ -32,6 +32,8 @@ pub struct Five {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capital: Option<super::Capital>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_capital: Option<super::OpenCapital>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reinvestment: Option<super::Reinvestment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub earnings_cycles: Option<super::EarningsCycles>,
@@ -116,6 +118,15 @@ impl Five {
                     && c.withdraw_pct <= 100
                     && c.refund_pct <= 100,
                 "capital requires turnover, entry 0..10000 yuan and percentages in 0..100"
+            );
+        }
+        if let Some(v) = self.open_capital {
+            ensure!(
+                self.capital.is_some_and(|c| c.withdraw_pct == 0)
+                && self.reinvestment.is_none()
+                && (100..=60_000).contains(&v.period)
+                && v.stock_pct <= 100 && v.hold_pct <= 100 && v.investor_pct <= 100,
+                "open capital needs turnover, no pooled withdrawals, a valid period and percentages in 0..100"
             );
         }
         if let Some(r) = self.reinvestment {

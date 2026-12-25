@@ -187,6 +187,17 @@ def inventories(j, path, balances, bars, people, focus):
             "irregular balance sampling",
         )
         samples = np.array([s["shares"] for s in rows], dtype=np.int64)
+        # Gross trading P&L excludes shares brought from outside. Remove the
+        # same cumulative endowment from each sampled position before attribution.
+        issued = np.zeros_like(initial)
+        if j.get("outside", {}).get("stock_entries"):
+            by_date = np.zeros_like(samples)
+            for a in group:
+                for issue in a["outside"]["issues"]:
+                    date = issue["tick"] // freq
+                    by_date[date, issue["stock"]] += issue["qty"]
+            issued = by_date.sum(axis=0)
+            samples -= by_date.cumsum(axis=0)
         for width in (5, 50, 500, 2000):
             if width >= ticks or (width == 5 and not flows):
                 continue
@@ -196,7 +207,8 @@ def inventories(j, path, balances, bars, people, focus):
                 q = initial + np.cumsum(fills[:, :, ROLES.index(role)].T, axis=0)
                 require(
                     np.array_equal(
-                        q[-1], np.sum([a["closing_shares"] for a in group], axis=0)
+                        q[-1] + issued,
+                        np.sum([a["closing_shares"] for a in group], axis=0),
                     ),
                     "fine shares reconciliation",
                 )

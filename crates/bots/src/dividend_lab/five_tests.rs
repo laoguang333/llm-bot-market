@@ -75,6 +75,7 @@ fn agent(
             learn_quotes: LearnQuotes::Off,
             confirm_pct: 100,
             short_trend_pct: 100,
+            income_ticks: 0,
         },
         None,
     )
@@ -158,6 +159,7 @@ fn drawdown_needs_confirmation_then_cancels_unwinds_and_restarts_at_actual_equit
             learn_quotes: LearnQuotes::Off,
             confirm_pct: 100,
             short_trend_pct: 100,
+            income_ticks: 0,
         },
         Some(&r),
         None,
@@ -299,6 +301,7 @@ fn active_losses_require_an_actual_loss_and_fractional_sales_preserve_the_core()
             learn_quotes: LearnQuotes::Off,
             confirm_pct: 100,
             short_trend_pct: 100,
+            income_ticks: 0,
         },
         Some(&r),
         None,
@@ -425,6 +428,7 @@ fn a_review_resets_only_the_active_benchmark_and_does_not_erase_pending_losses()
             learn_quotes: LearnQuotes::Off,
             confirm_pct: 50,
             short_trend_pct: 50,
+            income_ticks: 0,
         },
         Some(&r),
         None,
@@ -474,6 +478,7 @@ fn subscriptions_cannot_hide_losses_or_redemptions_trigger_a_stop() {
             learn_quotes: LearnQuotes::Off,
             confirm_pct: 50,
             short_trend_pct: 50,
+            income_ticks: 0,
         },
         roster,
         None,
@@ -572,4 +577,100 @@ fn funded_maker_uses_the_same_reduced_neutral_for_quoting_and_size() {
     o.account.cash += 60_000;
     let (_, buy, sell) = maker.paired_quotes(&o, 0, bid, ask, band);
     assert!(buy && sell);
+}
+
+fn waiting_desk() -> (Desk, Observation) {
+    let (s, a, timing, r) = setup();
+    let roster = Roster::with_investors(r.rule, 5, Succession::Inherit, [0; 9], Some((2, 100)));
+    let trader = agent(&s, a, timing, &Recorder::new(100), true);
+    let mut d = Desk::new(
+        &s,
+        a,
+        Behavior {
+            aware: true,
+            guard_quotes: true,
+            pace_sales: false,
+            maker_reserve: false,
+            maker_budget: true,
+            cash_rebid: true,
+            learn_quotes: LearnQuotes::Off,
+            confirm_pct: 50,
+            short_trend_pct: 50,
+            income_ticks: 0,
+        },
+        roster,
+        None,
+        trader,
+    );
+    let mut o = observation(3, true);
+    o.account.equity = 2_100_000;
+    o.account.cash = 1_700_000;
+    assert!(!d.stop(&o));
+    o.tick = 5;
+    assert_eq!(d.on_tick(&o), vec![Action::CancelAll { stock: None }]);
+    assert_eq!(d.tenure.state, "holding");
+    assert!(d.agent.profile.is_some() && d.agent.intent.is_none());
+    assert!(!d.roster.reserve(o.tick));
+    (d, o)
+}
+
+#[test]
+fn a_hold_resumes_on_the_same_basket_price_without_a_new_trader() {
+    let (mut d, mut o) = waiting_desk();
+    o.tick = 6;
+    // A large personal distribution alone cannot manufacture a rebound.
+    o.account.cash += 400_000;
+    o.account.equity += 400_000;
+    assert!(d.on_tick(&o).is_empty());
+    assert_eq!(d.tenure.state, "holding");
+    d.on_dividend_rights(0);
+    o.tick = 7;
+    o.books[0].mark = 12_500;
+    o.account.gross = 450_000;
+    o.account.equity += 50_000;
+    assert!(d.on_tick(&o).is_empty());
+    assert_eq!(d.tenure.state, "trading");
+    assert_eq!(d.agent.rights, 0);
+    assert_eq!(d.tenure.generation, 0);
+    assert_eq!(d.tenure.initial_equity, 2_400_000);
+    let events = d.roster.take_events();
+    assert_eq!(
+        events.iter().map(|e| e.kind).collect::<Vec<_>>(),
+        ["hold", "resume"]
+    );
+    assert_eq!(events[0].recovery_value, Some(450_000));
+    assert!(d.roster.reserve(7));
+}
+
+#[test]
+fn expired_hold_exits_only_on_a_current_loss_and_never_reserves_twice() {
+    for loss in [true, false] {
+        let (mut d, mut o) = waiting_desk();
+        let Phase::Holding { end, .. } = d.phase else {
+            panic!()
+        };
+        o.tick = end;
+        if !loss {
+            o.account.cash += 300_000;
+            o.account.equity += 300_000;
+        }
+        assert!(d.on_tick(&o).is_empty());
+        if loss {
+            assert_eq!(d.tenure.state, "unwind");
+            assert!(!d.roster.reserve(end));
+            assert!(d.agent.profile.is_none());
+            assert_eq!(d.roster.take_events()[1].kind, "stop");
+        } else {
+            assert_eq!(d.tenure.state, "trading");
+            assert_eq!(d.roster.take_events()[1].kind, "release");
+            // A subsequent confirmed drawdown cannot start a second wait.
+            o.account.cash -= 300_000;
+            o.account.equity -= 300_000;
+            o.tick += 1;
+            assert!(!d.stop(&o));
+            o.tick += 2;
+            assert!(d.stop(&o));
+            assert_eq!(d.tenure.state, "unwind");
+        }
+    }
 }

@@ -20,6 +20,8 @@ struct Row {
     trading: usize,
     unwind: usize,
     vacant: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    holding: Option<usize>,
     cash: Money,
     available: Money,
     fully_reserved: usize,
@@ -246,6 +248,10 @@ impl MatchObserver for Samples<'_> {
                 study.step(a, t, obs, policy);
             }
             match phase {
+                "holding" => assert!(
+                    matches!(actions, [] | [Action::CancelAll { stock: None }])
+                        && a.orders.is_empty()
+                ),
                 "vacant" => assert!(actions.is_empty() && a.orders.is_empty()),
                 "unwind" => self.audit_sale(a, obs, actions, policy.tenure.unwrap().generation),
                 _ => (),
@@ -264,6 +270,7 @@ impl MatchObserver for Samples<'_> {
         r.count += 1;
         match phase {
             "trading" => r.trading += 1,
+            "holding" => *r.holding.get_or_insert(0) += 1,
             "unwind" => r.unwind += 1,
             "vacant" => r.vacant += 1,
             _ => unreachable!(),

@@ -387,6 +387,9 @@ pub fn report_with_sessions(
     let mut holders = [0_usize; 5];
     let mut eligible_holders = [0_usize; 5];
     let mut eligible_shares = [0_i64; 5];
+    let mut issued = [0_i64; 5];
+    let (mut admissions, mut stock_entries, mut issue_cost, mut additions, mut payouts) =
+        (0_i64, 0usize, 0_i64, 0_i64, 0_i64);
     let mut file = BufWriter::new(std::fs::File::create(dir.join("accounts.jsonl"))?);
     let mut idx = 0;
     for group in &cfg.bots {
@@ -433,11 +436,19 @@ pub fn report_with_sessions(
             let paid = st.dividends + st.combo_dividends;
             let passive = a.initial_cash + baseline + value(&a.initial_shares, &marks);
             let marked = a.cash + value(&a.shares, &marks);
+            let ledger = a
+                .private
+                .as_ref()
+                .and_then(|w| w.funding.as_ref())
+                .and_then(|f| f.owner.as_ref())
+                .map(|o| &o.ledger);
+            // Residual inventory is the sum of fills, excluding outside shares.
             let residual: Vec<_> = a
                 .shares
                 .iter()
                 .zip(&a.initial_shares)
-                .map(|(q, q0)| q - q0)
+                .enumerate()
+                .map(|(s, (q, q0))| q - q0 - ledger.map_or(0, |l| l.issued[s]))
                 .collect();
             let mut row = json!({"id":idx,"name":a.owner,"group":label,"initial":start,"cash":a.cash,
                 "initial_cash":a.initial_cash, "marked":marked,"passive":passive,
@@ -461,7 +472,20 @@ pub fn report_with_sessions(
                 }
             }
             if let Some(flow) = statement(&a) {
-                let adjusted = marked + flow.withdrawn - flow.deposited;
+                let adjusted =
+                    marked + flow.withdrawn - flow.deposited - ledger.map_or(0, |l| l.issue_cost);
+                if let Some(l) = ledger {
+                    row["outside"] = json!(l);
+                    row["outside"]["issue_gain"] = (value(&l.issued, &marks) - l.issue_cost).into();
+                    admissions += flow.deposited - l.additions;
+                    stock_entries += l.issues.len();
+                    issue_cost += l.issue_cost;
+                    additions += l.additions;
+                    payouts += l.payouts;
+                    for (total, n) in issued.iter_mut().zip(l.issued) {
+                        *total += n;
+                    }
+                }
                 row["statement"] = json!(flow);
                 if let Some(m) = a
                     .private
@@ -651,6 +675,18 @@ pub fn report_with_sessions(
         "tape_used_bytes":retained*std::mem::size_of::<TapeEntry>(),
         "tape_capacity_bytes":tape_capacity_bytes,
         "groups":groups,"stocks":metrics,"seats":seats});
+    if w.settings
+        .five
+        .as_ref()
+        .is_some_and(|f| f.open_capital.is_some())
+    {
+        for (s, n) in issued.iter().copied().enumerate() {
+            result["stocks"][s]["issued"] = n.into();
+            result["stocks"][s]["closing_shares"] = (shared.initial_shares[s] + n).into();
+        }
+        result["outside"] = json!({"admissions":admissions,"stock_entries":stock_entries,"issued":issued,
+            "issue_cost":issue_cost,"additions":additions,"payouts":payouts,"net_cash":admissions+additions-payouts});
+    }
     if let Some(s) = sessions {
         result["sessions"] = s;
     }

@@ -28,6 +28,7 @@ fn main() -> Result<()> {
     let mut five = five::Options::default();
     let mut world = false;
     let mut old_world = false;
+    let mut second_world = false;
     let mut out = None;
     let mut audit = false;
     let mut full_tape = false;
@@ -72,6 +73,12 @@ fn main() -> Result<()> {
             "--five" => five.enabled = true,
             "--five-world" => world = true,
             "--five-world-v1" => old_world = true,
+            "--five-world-v2" => second_world = true,
+            "--dividend-divisor" => five.divisor = Some(next()?.parse()?),
+            "--income-days" => five.income_days = Some(next()?.parse()?),
+            "--entry-stock-pct" => five.stock_pct = Some(next()?.parse()?),
+            "--hold-pct" => five.hold_pct = Some(next()?.parse()?),
+            "--investor-pct" => five.investor_pct = Some(next()?.parse()?),
             "--sessions" => five.sessions = Some(timing::parse_sessions(&next()?)?),
             "--earnings-cycles" => five.earnings_cycles = true,
             "--reinvest-pct" => five.reinvest_pct = Some(next()?.parse()?),
@@ -182,7 +189,8 @@ fn main() -> Result<()> {
             "--full-tape" => full_tape = true,
             "--help" | "-h" => {
                 println!("Five-stock world: --five-world --out NEW_DIR [--ticks N] [--learners N]. Defaults to 600000 ticks, 4000 desks, rolling 60:12000 rights, S5=10 waves, trailing sales at 40%, merit succession, 3000 yuan per entrant, cash rebids and budgeted maker bids.");
-                println!("World also enables --sessions 1200:240:70 --earnings-cycles --harvest-pct 70 --reinvest-pct 60 --redeem-pct 3. Use --five-world-v1 for the previous preset.");
+                println!("World also enables --sessions 1200:240:70 --earnings-cycles --dividend-divisor 10 --income-days 6 --entry-stock-pct 35 --hold-pct 35 --investor-pct 70. No pooled dividends. --five-world-v2 restores managed cash, --five-world-v1 restores the first preset.");
+                println!("Five: --dividend-divisor 1..100 divides per-tick stock and pair payments. --income-days 0..20 sets the longest private valuation horizon (0 keeps the original short estimates). --entry-stock-pct 0..100 selects entrants bringing up to half of --entry-cash in new shares. --hold-pct 0..100 selects loss waiters. --investor-pct 0..100 allows personal profit withdrawals or limited top-ups.");
                 println!("Five sessions: --sessions PERIOD:PAUSE:LIMITED_PCT. Last PAUSE ticks are quiet. Early, middle, late and flexible desks. Use multiples of 5. Fixed activity disables the preset calendar.");
                 println!("Five income: --earnings-cycles enables demand, sector rotation and company reports. Default cycle without sessions is 1200 ticks.");
                 println!("Five investors: --reinvest-pct 0..100 allocates this share of collected cash to rotating trading mandates next period. --redeem-pct 0..100 requests principal back from free cash. Pass --harvest-pct 0 to disable the preset transfers.");
@@ -226,11 +234,20 @@ fn main() -> Result<()> {
             _ => bail!("unknown option {key}"),
         }
     }
-    ensure!(!(world && old_world), "choose one five-world preset");
-    if world || old_world {
+    ensure!(
+        [world, old_world, second_world]
+            .into_iter()
+            .filter(|&v| v)
+            .count()
+            <= 1,
+        "choose one five-world preset"
+    );
+    if world || old_world || second_world {
         five.world(&mut trail_pct);
     }
     if world {
+        five.open_world(timing.activity.as_deref() == Some("fixed"));
+    } else if second_world {
         five.next_world(
             timing.activity.as_deref() == Some("fixed"),
             trader_pct != Some(0),
@@ -515,11 +532,16 @@ fn main() -> Result<()> {
                 prior[id] += 1;
             }
         }
-        bots::dividend_lab::five::Roster::with_selection(
+        bots::dividend_lab::five::Roster::with_investors(
             rule,
             count,
             five.succession.unwrap_or_default(),
             prior,
+            settings
+                .five
+                .as_ref()
+                .and_then(|v| v.open_capital)
+                .map(|r| (r.period, r.hold_pct)),
         )
     });
     cfg.dividend_lab = Some(settings);
@@ -754,7 +776,7 @@ fn main() -> Result<()> {
         start.elapsed().as_secs_f64(),
         dir.display()
     );
-    if world || old_world {
+    if world || old_world || second_world {
         five::print_world(&summary);
     }
     Ok(())

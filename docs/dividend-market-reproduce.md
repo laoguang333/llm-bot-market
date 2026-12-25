@@ -8,19 +8,25 @@
 cargo run --release -j 1 -p cli --bin dividend-lab -- --five-world --threads 1 --seed 601501 --out runs/dividend-lab/world-601501
 ```
 
-`--five-world` 默认 4,000 个普通户、60 万期，五股同时交易。只有 S5 的分红中心分段升到十倍。每股分红资格单独轮换。保留跟踪止盈、择优补位、新人带资 3,000 元和跨股做市预算。短试可加 `--learners 400 --ticks 6500 --audit`。复现此前的预设用 `--five-world-v1`。单独使用 `--five` 仍按场景文件开局。
+`--five-world` 默认 4,000 个普通户、60 万期，五股同时交易。只有 S5 的分红中心分段升到十倍。每股分红资格单独轮换。保留跟踪止盈、择优补位、新人带资 3,000 元和跨股做市预算。短试可加 `--learners 400 --ticks 6500 --audit`。复现分红回流版用 `--five-world-v2`，初版用 `--five-world-v1`。单独使用 `--five` 仍按场景文件开局。
 
 | 新版默认项 | 作用 |
 |---|---|
 | `--sessions 1200:240:70` | 每日 1,200 期，前 960 期可交易，其余 240 期休市。每个普通账户有 70% 的概率固定在早、中、尾三段之一，其他账户在全日内安排活跃窗口。时段可重叠。 |
 | `--earnings-cycles` | 默认分段持续 900 至 8,400 期，叠加全市场需求、行业轮动及公司业绩。S1、S2 与 S3、S4 的行业项方向相反，S5 不受行业项影响。公司业绩在休市时变动，并持续到下一次更新。 |
-| `--harvest-pct 70 --reinvest-pct 60 --redeem-pct 3` | 分红账户按累计净分红高点提取 70%，实际取款的 60% 延后回流给纯交易账户。每轮申请收回未申请本金的 3%。[资金规则](dividend-capital.md#现金从哪来到哪去) |
+| `--dividend-divisor 10` | 每期个人分红、组合奖励和扣减均为原来的十分之一。开局中心按完整交易日折合 0.03 元／股，S5 最终为 0.30 元。传 1 恢复原金额。 |
+| `--income-days 6` | 有分红信号的账户分策略估算未来约半天到六天的收入，远期部分采用较慢的个人均值。失去资格会清除该股的预计收入。传 0 恢复短期估值。 |
+| `--entry-stock-pct 35` | 35% 的新人用入场本金的一部分带股，余下为现金。传 0 全部带现金。 |
+| `--investor-pct 70` | 70% 的任期有个人出入金偏好，可追加本金或提取部分利润。传 0 关闭。分红归有资格的持有人。 |
+| `--hold-pct 35` | 达到退出条件且仍有持股时，35% 的任期可以先撤单等待价格回升。传 0 直接执行原退出流程。 |
+
+以上收入估值和分红金额分开设置。复验本次 500 日试验用上方命令加 `--learners 800`。只降低分红的中间版本加 `--income-days 0`，同一资金机制下的原金额组再加 `--dividend-divisor 1`。每次选择新输出目录。此前的委托回流实验仍可通过 `--five-world-v2` 运行，具体见[资金规则](dividend-capital.md#现金从哪来到哪去)。
 
 完整日历按原有决策总预算排班，收班前最后一次决策可用于撤单。休市不重置订单簿，已有委托不会凭空消失。个人时钟、资格轮换和逐期结算继续。复市后的头五期内，交易者可以根据自己的估值变化和公开盘口重新报价。首笔价格来自真实的连续撮合。没有集合竞价或预先指定的跳幅。要让不同时段连续衔接可改用 `--sessions 1200:0:70`。固定时钟 `--activity fixed` 会关闭预设交易时段。
 
-终端打印五股与资金摘要。`sessions.json` 记录每日首末实价、前收、最高、最低、成交量及开盘后 30 期内的最后成交价。`gap_bps` 为首笔相对前收的基点数，`open_outside` 为首笔超出昨日区间的有符号价差（分），`range_gap` 为两个完整交易日成交区间之间的有符号价差（分）。空日不沿用旧价，当日收盘前不能确认全天缺口。
+终端打印五股、等待人数及资金摘要。`summary.json` 的 `outside` 分列新人现金、带股市值、追加和提现。`roster.waits` 区分价格恢复、到期解除、到期止损和仍在等待。`accounts.jsonl` 的 `outside.issues` 和 `outside.transfers` 可逐户核对。`sessions.json` 记录每日首末实价、前收、最高、最低、成交量及开盘后 30 期内的最后成交价。`gap_bps` 为首笔相对前收的基点数，`open_outside` 为首笔超出昨日区间的有符号价差（分），`range_gap` 为两个完整交易日成交区间之间的有符号价差（分）。空日不沿用旧价，当日收盘前不能确认全天缺口。
 
-用 `python -B tools/dividend_five_check.py runs/dividend-lab/world-601501` 离线核对。用 `python -B tools/dividend_market_panels.py --source runs/dividend-lab/world-601501 --out runs/dividend-lab/world-601501/daily.png` 查看五股日线和同一开盘前后，可加 `--start 12000` 指定所在交易日的任一期。
+用 `python -B tools/dividend_five_check.py runs/dividend-lab/world-601501` 离线核对。用 `python -B tools/dividend_market_panels.py --source runs/dividend-lab/world-601501 --out runs/dividend-lab/world-601501/daily.png` 查看五股日线和同一开盘前后，图中第 331 日用 `--start 396000` 选中。
 
 ## 重跑报告中的主局
 

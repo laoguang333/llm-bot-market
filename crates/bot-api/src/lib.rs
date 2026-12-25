@@ -818,6 +818,9 @@ pub struct DividendPolicy {
     pub source: &'static str,
     pub trading_only: bool,
     pub price_memory: Tick,
+    /// Personal cash-flow valuation horizon, never a forecast of rights expiry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub income_horizon: Option<Tick>,
     pub valuation_interval: Tick,
     pub updates: Tick,
     pub entry_bps: u32,

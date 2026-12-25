@@ -199,7 +199,8 @@ def accounts(result, path, people, bars, log=None):
     for row in people:
         start = row["opening_shares"]
         end = row["closing_shares"]
-        diff = [b - a for a, b in zip(start, end, strict=True)]
+        issue = row.get("outside", {}).get("issued", [0] * 5)
+        diff = [b - a - add for a, b, add in zip(start, end, issue, strict=True)]
         require(
             len(start) == 5 and min(end) >= 0 and row["inventory_change"] == diff,
             "share position",
@@ -272,15 +273,24 @@ def accounts(result, path, people, bars, log=None):
         "treasury",
     )
     require(
-        sums("excess") == sums("cash_change") - sums("passive_dividends") - transfers,
+        sums("excess")
+        == sums("cash_change")
+        - sums("passive_dividends")
+        - transfers
+        + sum(a.get("outside", {}).get("issue_gain", 0) for a in people),
         "aggregate P&L",
     )
     for i, series in enumerate(bars):
-        for key in ("opening_shares", "closing_shares"):
-            require(
-                sum(a[key][i] for a in people) == result["stocks"][i]["initial_shares"],
-                "float",
-            )
+        stock = result["stocks"][i]
+        start = stock["initial_shares"]
+        finish = start + stock.get("issued", 0)
+        require(
+            sum(a["opening_shares"][i] for a in people) == start
+            and sum(a["closing_shares"][i] for a in people)
+            == finish
+            == stock.get("closing_shares", finish),
+            "float",
+        )
         require(len(series) == (ticks + 4) // 5, "bar count")
         net = Counter()
         for a in people:
@@ -349,7 +359,24 @@ def roster(result, log, people, balances=None):
     observed = {}
     absent = Counter()
     changes = [{"tick": 0, "trading": size, "unwinding": 0, "vacant": 0}]
+    invest = result["settings"]["five"].get("open_capital")
+    issued = {
+        (a["id"], v["generation"]): v
+        for a in people
+        for v in a.get("outside", {}).get("issues", [])
+    }
+    waits = set()
+    waiting = timed_out = 0
+    if invest:
+        changes[0]["holding"] = 0
     counts = Counter()
+
+    def no_outside_cash(before, after):
+        require(
+            all(before[k] == after[k] for k in ("deposited", "withdrawn")),
+            "investor flow while not trading",
+        )
+
     pulses = log["events"]
     require(not pulses or rule, "changes in fixed roster")
     current = (-1, -1)
@@ -390,11 +417,11 @@ def roster(result, log, people, balances=None):
                 )
                 reference[i] = (t, e["equity"])
                 review_out[i] = out
-            elif k == "stop":
-                require(
-                    phase[i] == "trading" and t + rule["unwind_ticks"] == e["deadline"],
-                    "invalid stop",
-                )
+            elif k in ("hold", "resume", "release", "stop"):
+                was_waiting = phase[i] == "holding"
+                if was_waiting:
+                    no_outside_cash(observed[i]["statement"], statement)
+                require(phase[i] in ("trading", "holding"), "invalid loss decision")
                 require(
                     e["entered"] + rule["min_tenure"]
                     <= e["breached"]
@@ -408,20 +435,84 @@ def roster(result, log, people, balances=None):
                 past, wealth = reference[i]
                 active = max(1, wealth) * (e["active_loss_bps"] or 0)
                 recent = (wealth - period_wealth) * 10000
-                require(
-                    loss >= capital * e["loss_bps"]
-                    or (
-                        soft
-                        and recent * 4 >= active
-                        and shortfall >= active
-                        and t >= past + rule["min_tenure"]
-                    ),
-                    "premature turnover",
+                losing = loss >= capital * e["loss_bps"] or (
+                    soft
+                    and recent * 4 >= active
+                    and shortfall >= active
+                    and t >= past + rule["min_tenure"]
                 )
-                recent_only += int(loss <= 0)
-                phase[i] = "unwind"
+                if was_waiting:
+                    before = observed[i]
+                    require(
+                        before["kind"] == "hold"
+                        and before["breached"] == e["breached"],
+                        "wait changed stop basis",
+                    )
+                    if (
+                        result["threads"] == 1
+                        and not result["groups"][e["group"]]["liquidations"]
+                    ):
+                        require(
+                            before["shares"] == e["shares"]
+                            and before["statement"]["trades"] == statement["trades"],
+                            "trade while holding",
+                        )
+                    marked = sum(
+                        q * p for q, p in zip(before["shares"], e["marks"], strict=True)
+                    )
+                    recovered = marked >= before["recovery_value"]
+                    require(recovered or t >= before["deadline"], "early end to hold")
+                    require(
+                        k
+                        == ("resume" if recovered else "stop" if losing else "release"),
+                        "wrong hold outcome",
+                    )
+                    waiting -= 1
+                if k == "hold":
+                    require(
+                        invest
+                        and invest["hold_pct"] > 0
+                        and losing
+                        and (i, gen[i]) not in waits
+                        and not was_waiting,
+                        "unexpected wait",
+                    )
+                    delay = e["deadline"] - t
+                    gross = e["equity"] - e["cash"]
+                    goal = gross + max(
+                        max(1, gross // 50),
+                        min(max(1, gross // 8), wealth - period_wealth),
+                    )
+                    require(
+                        gross > 0
+                        and e["recovery_value"] == goal
+                        and delay % invest["period"] == 0
+                        and 2 <= delay // invest["period"] <= 6,
+                        "hold threshold or horizon",
+                    )
+                    waits.add((i, gen[i]))
+                    waiting += 1
+                    phase[i] = "holding"
+                elif k == "stop":
+                    require(
+                        losing and e["deadline"] == t + rule["unwind_ticks"],
+                        "premature turnover",
+                    )
+                    timed_out += int(was_waiting)
+                    recent_only += int(loss <= 0)
+                    phase[i] = "unwind"
+                else:
+                    require(
+                        was_waiting
+                        and e["deadline"] is None
+                        and e["recovery_value"] == before["recovery_value"],
+                        "not holding",
+                    )
+                    phase[i] = "trading"
             elif k == "exit":
                 require(phase[i] == "unwind" and e["deadline"] > t, "invalid departure")
+                if invest:
+                    no_outside_cash(observed[i]["statement"], statement)
                 require(
                     rule["vacancy_ticks"][0]
                     <= e["deadline"] - t
@@ -472,8 +563,33 @@ def roster(result, log, people, balances=None):
                     "fictitious new basis",
                 )
                 if not result["groups"][e["group"]]["liquidations"]:
-                    require(before["shares"] == e["shares"], "vacancy changed holdings")
-                    if not seats[i]["eligible"]:
+                    expected = before["shares"].copy()
+                    issue = issued.get((i, e["generation"]))
+                    if issue:
+                        expected[issue["stock"]] += issue["qty"]
+                    require(expected == e["shares"], "vacancy changed holdings")
+                    if invest:
+                        prev = before["statement"]
+                        bundled = (
+                            statement["deposited"]
+                            - prev["deposited"]
+                            + (issue["price"] * issue["qty"] if issue else 0)
+                        )
+                        require(
+                            bundled == recycling["entry_cents"]
+                            and statement["withdrawn"] == prev["withdrawn"]
+                            and statement["trades"] == prev["trades"],
+                            "unexpected change in vacancy",
+                        )
+                        net = sum(
+                            statement[k] - prev[k]
+                            for k in ("deposited", "paid", "rebates", "bad_debt")
+                        )
+                        require(
+                            e["cash"] == before["cash"] + net,
+                            "vacancy cash and dividend settlement",
+                        )
+                    elif not seats[i]["eligible"]:
                         change = (recycling or {}).get("entry_cents", 0)
                         if result["settings"]["five"].get("reinvestment"):
                             prev = before["statement"]
@@ -505,7 +621,7 @@ def roster(result, log, people, balances=None):
             continue
         closing = counts["stop"] - counts["exit"]
         vacant = counts["exit"] - counts["entry"]
-        trading = size - vacant - closing
+        trading = size - vacant - closing - waiting
         require(
             floor <= trading <= size and closing >= 0 and vacant >= 0,
             "roster out of bounds",
@@ -513,7 +629,22 @@ def roster(result, log, people, balances=None):
         changes.append(
             {"tick": t, "trading": trading, "unwinding": closing, "vacant": vacant}
         )
+        if invest:
+            changes[-1]["holding"] = waiting
     require(changes == log["changes"], "headcount path")
+    if invest:
+        require(
+            summary["waits"]
+            == {
+                "started": counts["hold"],
+                "recovered": counts["resume"],
+                "released": counts["release"],
+                "stopped": timed_out,
+                "peak": max(c["holding"] for c in changes),
+                "pending": waiting,
+            },
+            "wait totals",
+        )
     require(
         counts["review"] == summary["reviews"]
         and recent_only == summary["recent_only"],
@@ -543,6 +674,18 @@ def roster(result, log, people, balances=None):
             (meta["reviewed"], meta["review_equity"]) == reference[i],
             "closing risk basis",
         )
+        if invest and phase[i] != "trading":
+            no_outside_cash(observed[i]["statement"], a["statement"])
+        if (
+            phase[i] == "holding"
+            and result["threads"] == 1
+            and not result["groups"][a["group"]]["liquidations"]
+        ):
+            require(
+                a["closing_shares"] == observed[i]["shares"]
+                and a["trades"] == observed[i]["statement"]["trades"],
+                "unresolved holder traded",
+            )
         if phase[i] == "vacant":
             absent[i] += result["ticks"] - observed[i]["tick"] - 1
             if not result["groups"][a["group"]]["liquidations"]:
@@ -575,9 +718,12 @@ def roster(result, log, people, balances=None):
             snap = changes[pos]
             batch = list(rows)
             require(sum(r["count"] for r in batch) == size, "balance population")
-            for key in ("trading", "unwind", "vacant"):
+            for key in ("trading", "unwind", "vacant", "holding"):
                 target = "unwinding" if key == "unwind" else key
-                require(sum(r[key] for r in batch) == snap[target], "balance timeline")
+                require(
+                    sum(r.get(key, 0) for r in batch) == snap.get(target, 0),
+                    "balance timeline",
+                )
     return changes
 
 
@@ -664,7 +810,8 @@ def samples(result, path, people, balances, log=None):
         )
         for r in batch:
             require(
-                r["count"] == r["trading"] + r["unwind"] + r["vacant"]
+                r["count"]
+                == r["trading"] + r["unwind"] + r["vacant"] + r.get("holding", 0)
                 and 0 <= r["fully_reserved"] <= r["count"]
                 and r["available"] >= 0,
                 "invalid sampled balance",

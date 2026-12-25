@@ -1,5 +1,5 @@
-//! Optional external cash flows. Internal transfers always have a treasury
-//! counterpart. No new shares, calendar changes, or synthetic trade receipts.
+//! Cash flows always have a treasury counterpart. In-kind endowments have
+//! an independent share ledger and never generate trade receipts.
 use crate::account::Account;
 use bot_api::{DividendStatement, Money};
 use serde::{Deserialize, Serialize};
@@ -14,9 +14,10 @@ pub struct Capital {
 }
 
 pub(super) struct Funding {
+    pub(super) owner: Option<Box<super::investors::Investor>>,
     pub(super) mandate: Option<Box<super::reinvestment::Mandate>>,
     rules: Capital,
-    generation: u32,
+    pub(super) generation: u32,
     deposited: Money,
     withdrawn: Money,
     peak: Money,
@@ -32,6 +33,7 @@ impl Funding {
     pub(super) fn new(rules: Capital) -> Self {
         Self {
             mandate: None,
+            owner: None,
             rules,
             generation: 0,
             deposited: 0,
@@ -41,13 +43,23 @@ impl Funding {
             by_stock: [0; 5],
         }
     }
-    fn admit(&mut self, generation: u32) -> Money {
+    pub(super) fn admit(
+        &mut self,
+        generation: u32,
+        tick: bot_api::Tick,
+        cash: Money,
+        shares: &mut [bot_api::Qty],
+        marks: &[AtomicI64],
+    ) -> Money {
         if generation != self.generation + 1 {
             return 0;
         }
         self.generation = generation;
-        self.deposited += self.rules.entry_cents;
-        self.rules.entry_cents
+        let cash_in = self.owner.as_mut().map_or(self.rules.entry_cents, |o| {
+            o.start(generation, tick, cash, shares, marks)
+        });
+        self.deposited += cash_in;
+        cash_in
     }
     fn rebate(&mut self, fees: Money) -> Money {
         if self.rules.refund_pct == 0 {
@@ -70,6 +82,19 @@ impl Funding {
     }
 }
 
+pub(crate) fn issued(a: &Account) -> Option<&[bot_api::Qty; 5]> {
+    Some(
+        &a.private
+            .as_ref()?
+            .funding
+            .as_ref()?
+            .owner
+            .as_ref()?
+            .ledger
+            .issued,
+    )
+}
+
 /// Per-account evidence only. Applies to the entire mandate, including vacancy.
 pub fn statement(a: &Account) -> Option<DividendStatement> {
     let f = a.private.as_ref()?.funding.as_ref()?;
@@ -80,8 +105,12 @@ pub fn statement(a: &Account) -> Option<DividendStatement> {
             .as_ref()
             .filter(|m| m.subscribed > 0)
             .map(|m| m.notice),
-        deposited: f.deposited + f.mandate.as_ref().map_or(0, |m| m.subscribed),
-        withdrawn: f.withdrawn + f.mandate.as_ref().map_or(0, |m| m.returned),
+        deposited: f.deposited
+            + f.owner.as_ref().map_or(0, |x| x.ledger.additions)
+            + f.mandate.as_ref().map_or(0, |m| m.subscribed),
+        withdrawn: f.withdrawn
+            + f.owner.as_ref().map_or(0, |x| x.ledger.payouts)
+            + f.mandate.as_ref().map_or(0, |m| m.returned),
         rebates: f.rebates,
         paid: s.dividends + s.combo_dividends,
         combo: s.combo_dividends,
@@ -130,11 +159,14 @@ pub(crate) fn final_refund(a: &mut Account, treasury: &AtomicI64) {
 
 /// Called only after an actual decision has passed lag, rest and vacancy checks.
 /// A subscription changes buying power *before* the entrant sees the account.
-pub(super) fn before_decision(a: &mut Account, treasury: &AtomicI64) {
-    if let Some(generation) = a.bot.as_ref().unwrap().dividend_admission() {
-        let f = a.private.as_mut().unwrap().funding.as_mut().unwrap();
-        transfer(&mut a.cash, treasury, f.admit(generation));
-    }
+pub(super) fn before_decision(
+    a: &mut Account,
+    treasury: &AtomicI64,
+    tick: bot_api::Tick,
+    marks: &[AtomicI64],
+) {
+    let amount = super::investors::before_action(a, tick, marks);
+    transfer(&mut a.cash, treasury, amount);
     let own = statement(a).unwrap();
     a.bot.as_mut().unwrap().on_dividend_statement(own);
 }
@@ -149,10 +181,10 @@ mod tests {
             withdraw_pct: 50,
             refund_pct: 50,
         });
-        assert_eq!(f.admit(0), 0);
-        assert_eq!(f.admit(1), 2500);
-        assert_eq!(f.admit(1), 0);
-        assert_eq!(f.admit(2), 2500);
+        assert_eq!(f.admit(0, 0, 0, &mut [], &[]), 0);
+        assert_eq!(f.admit(1, 0, 0, &mut [], &[]), 2500);
+        assert_eq!(f.admit(1, 0, 0, &mut [], &[]), 0);
+        assert_eq!(f.admit(2, 0, 0, &mut [], &[]), 2500);
         assert_eq!(f.deposited, 5000);
         assert_eq!(f.withdraw(-100, 50), 0);
         assert_eq!(f.withdraw(101, -5), 0);

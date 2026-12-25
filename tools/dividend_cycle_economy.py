@@ -20,6 +20,8 @@ def budget(a):
     """One continuously funded mandate, including every replacement."""
     s = a.get("statement", {})
     capital = s.get("deposited", 0)
+    issue_cost = a.get("outside", {}).get("issue_cost", 0)
+    issue_gain = a.get("outside", {}).get("issue_gain", 0)
     saved = s.get("withdrawn", 0)
     refund = s.get("rebates", 0)
     earned = a["dividends"] - a["passive_dividends"]
@@ -36,11 +38,16 @@ def budget(a):
         + a["residual_mark"]
     )
     net = gross - a["fees"] + refund
-    gain = a["marked"] + saved - capital - a["initial"]
-    require(a["excess"] == net + earned + a["bad_debt"], "mandate decomposition")
+    gain = a["marked"] + saved - capital - issue_cost - a["initial"]
+    require(
+        a["excess"] == net + earned + issue_gain + a["bad_debt"],
+        "mandate decomposition",
+    )
     require(gain == a["passive"] - a["initial"] + a["excess"], "investor P&L")
     return {
         "capital": capital,
+        "issue_cost": issue_cost,
+        "issue_gain": issue_gain,
         "saved": saved,
         "refund": refund,
         "initial": a["initial"],
@@ -157,6 +164,12 @@ def operator_accounts(result, path, people, log):
     for a in seats.values():
         stats[a["group"]]["open_n"] += 1
 
+    issues = {
+        (a["id"], v["tick"]): v
+        for a in seats.values()
+        for v in a.get("outside", {}).get("issues", [])
+    }
+
     def segment(i, t, cash, shares, equity, marks, s):
         name, begin, cash0, q0, value, before = current[i]
         row = stats[name]
@@ -164,18 +177,25 @@ def operator_accounts(result, path, people, log):
         hold = cash0 + sum(q * p for q, p in zip(q0, marks, strict=True))
         saved = delta["withdrawn"] - delta["deposited"]
         cost = delta["fees"] - delta["rebates"]
-        pnl = equity + saved - value
-        trading = equity + saved - hold - delta["paid"] - delta["bad_debt"]
+        in_kind = issue_mark = 0
+        if (issue := issues.get((i, t))) is not None:
+            require(name == "vacancy", "new shares entered an active tenure")
+            in_kind = issue["price"] * issue["qty"]
+            issue_mark = marks[issue["stock"]] * issue["qty"]
+        pnl = equity + saved - value - in_kind
+        trading = equity + saved - hold - issue_mark - delta["paid"] - delta["bad_debt"]
         if name == "vacancy":
             require(trading == 0 and not delta["trades"], "trading in vacancy")
-        elif not result["settings"]["five"].get("reinvestment") or seats[i]["eligible"]:
+        elif not result["settings"]["five"].get("open_capital") and (
+            not result["settings"]["five"].get("reinvestment") or seats[i]["eligible"]
+        ):
             require(delta["deposited"] == 0, "subscription during an active tenure")
         row.update(
             {
                 "spells": 1,
                 "ticks": t - begin,
                 "value_ticks": value * (t - begin),
-                "price_pnl": hold - value,
+                "price_pnl": hold - value + issue_mark - in_kind,
                 "pnl": pnl,
                 "trading_net": trading,
                 "gross": trading + cost,

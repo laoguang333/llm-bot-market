@@ -28,6 +28,8 @@ def backing(a, marks, focus):
         - b["saved"]
         + b["paid"]
         + b["trading_net"]
+        + b["issue_cost"]
+        + b["issue_gain"]
         + b["bad_debt"],
         "unreconciled endowment margin",
     )
@@ -123,7 +125,8 @@ def desk_balances(balances, prices, focus, windows):
         for r in sorted(rows, key=lambda x: x["group"]):
             n = r["count"]
             require(
-                n > 0 and n == r["trading"] + r["vacant"] + r["unwind"],
+                n > 0
+                and n == r["trading"] + r["vacant"] + r["unwind"] + r.get("holding", 0),
                 "desk population",
             )
             out.append(

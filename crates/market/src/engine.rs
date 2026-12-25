@@ -1428,6 +1428,13 @@ impl<'a> Shared<'a> {
                     Side::Sell => pending_sell[m.stock] += m.qty as i128,
                 }
             }
+            // Newly financed inventory enters off-exchange. The exchange's
+            // original float remains the invariant after removing those issues.
+            if let Some(issued) = crate::dividend_lab::issued(&a) {
+                for (total, &added) in shares.iter_mut().zip(issued) {
+                    *total -= i128::from(added);
+                }
+            }
             for s in 0..n_stocks {
                 shares[s] += a.shares[s] as i128;
                 let held_after_mail = a.shares[s] as i128 - pending_sell[s];

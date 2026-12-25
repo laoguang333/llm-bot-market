@@ -1,8 +1,11 @@
 //! Private, noisy per-share cash flows. Exogenous values depend on the world
 //! seed and personal tick, never on holdings, decision order, or worker count.
 mod capital;
+mod investors;
 pub(crate) use capital::final_refund;
+pub(crate) use capital::issued;
 pub use capital::{statement, Capital};
+pub use investors::OpenCapital;
 mod cycles;
 pub use cycles::EarningsCycles;
 mod evidence;
@@ -219,7 +222,7 @@ pub(crate) fn rest(
     }
     if !bot.dividend_waiting(tick) {
         if a.private.as_ref().unwrap().funding.is_some() {
-            capital::before_decision(a, treasury);
+            capital::before_decision(a, treasury, tick, marks);
         }
         return false;
     }
@@ -464,8 +467,18 @@ impl Settings {
         } else {
             peak
         };
-        let supply = i128::from(float.iter().sum::<i64>());
-        // Conservative: even one new admission per account on every tick.
+        let mut supply = i128::from(float.iter().sum::<i64>());
+        // Admissions must follow an entire tenure, confirmation and vacancy.
+        // Include all possible issues even if a single desk buys the lot.
+        if let Some(v) = self.five.as_ref().filter(|v| v.open_capital.is_some()) {
+            let rule = v.turnover.unwrap();
+            let duration = i128::from(rule.min_tenure)
+                + i128::from(rule.confirm_ticks)
+                + i128::from(rule.vacancy_ticks[0]);
+            let admissions = i128::from(cfg.ticks) / duration * ids.len() as i128;
+            supply += admissions * i128::from(investors::SHARE_LIMIT);
+        }
+        // At most one admission or investor contribution per personal tick.
         let subscriptions = self.five.as_ref().and_then(|x| x.capital).map_or(0, |c| {
             i128::from(c.entry_cents)
                 * i128::from(cfg.ticks)
@@ -687,6 +700,16 @@ impl DividendWorld {
                 .and_then(|x| x.capital)
                 .map(|rules| {
                     let mut funds = capital::Funding::new(rules);
+                    if matches!(self.roles[a.idx], Role::Earner | Role::Public) {
+                        if let Some(open) = self.settings.five.as_ref().unwrap().open_capital {
+                            funds.owner = Some(Box::new(investors::Investor::new(
+                                open,
+                                self.settings.pool.map_or(0, |p| p.seed),
+                                a.idx,
+                                rules.entry_cents,
+                            )));
+                        }
+                    }
                     if let Some(plan) = self.five.as_ref().and_then(|p| p.reinvestment.as_ref()) {
                         funds.mandate = plan.start(self.roles[a.idx]);
                     }

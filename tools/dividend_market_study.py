@@ -97,9 +97,11 @@ def ledger(p, j):
     accounts = people(p)
     opening = np.array([r["opening_shares"] for r in accounts])
     closing = np.array([r["closing_shares"] for r in accounts])
-    supply = np.array([r["initial_shares"] for r in j["stocks"]])
+    initial_supply = np.array([r["initial_shares"] for r in j["stocks"]])
+    supply = initial_supply + np.array([r.get("issued", 0) for r in j["stocks"]])
     require(
-        (opening.sum(axis=0) == supply).all() and (closing.sum(axis=0) == supply).all(),
+        (opening.sum(axis=0) == initial_supply).all()
+        and (closing.sum(axis=0) == supply).all(),
         "shares changed",
     )
     cash = sum(r["cash"] for r in accounts)

@@ -326,6 +326,7 @@ fn adverse_selection_learning_is_scoped_to_the_requested_desks() {
                         learn_quotes: mode,
                         confirm_pct: 55,
                         short_trend_pct: 70,
+                        income_ticks: 0,
                     },
                 );
                 assert_eq!(p.maker_opening.is_some(), slot == 2 && two_sided);

@@ -269,3 +269,35 @@ fn client_inventory_scales_as_one_basket_and_only_real_sales_retire_buybacks() {
     p.size_inventory(&o, &assets(), 10_000);
     assert_eq!(p.neutral_inventory(20), 20);
 }
+
+#[test]
+fn multi_day_carry_requires_persistence_and_resets_only_on_own_rights_change() {
+    let mut p = build(false, 0);
+    let mut x = assets();
+    let mut o = observation(0, true);
+    p.source = Source::Mark;
+    p.horizon = 500.;
+    p.scale = 10000.;
+    p.stats.income_horizon = Some(5000);
+    p.stats.valuation_interval = 1;
+    for state in &mut p.state {
+        state.sustained = 25.;
+    }
+    x[0].mean = 125.;
+    x[1].mean = 100.;
+    p.update(&o, &mut x);
+    let first = p.forecast(0);
+    assert!(first > 5. && first < 6.);
+    for t in 1..=1000 {
+        o.tick = t;
+        p.update(&o, &mut x);
+    }
+    assert!(p.forecast(0) > 40. && p.forecast(0) < 50.);
+    let other = p.state[1].sustained;
+    p.rights_changed(0b10);
+    assert_eq!(p.state[0].sustained, 0.);
+    assert_eq!(p.state[1].sustained, other);
+    p.rights_changed(0b11);
+    assert_eq!(p.state[0].sustained, p.hurdle);
+    assert_eq!(p.state[1].sustained, other);
+}

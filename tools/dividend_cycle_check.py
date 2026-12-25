@@ -65,6 +65,11 @@ def check_statements(result, log, people):
     mode = result["population"]["succession"]
     require(order == ROLES and log is not None, "capital study requires roster")
     require(mode in {"inherit", "lottery", "merit"}, "recruitment mode")
+    outside = None
+    if result["settings"]["five"].get("open_capital"):
+        from dividend_open_check import Outside
+
+        outside = Outside(result, people)
     prior = Counter(a["group"] for a in people if "policy" in a)
     history = defaultdict(lambda: [0, 0])
     statements = {}
@@ -89,15 +94,21 @@ def check_statements(result, log, people):
     for i, role in roles.items():
         transfer(role, people[i]["opening_shares"], -1)
 
-    def check(i, s, generation):
+    def check(i, s, generation, tick, entry=None):
         desk = people[i]
         client = desk.get("client_funds", {}) if recycling else {}
-        principal = s["deposited"] - generation * config["entry_cents"]
-        require(0 <= principal <= client.get("subscribed", 0), "subscription")
-        if not desk["eligible"]:
-            require(s["withdrawn"] <= principal, "return above client capital")
+        issue = None
+        if outside:
+            issue = outside.check(i, s, tick, generation, entry)
+        else:
+            principal = s["deposited"] - generation * config["entry_cents"]
+            require(0 <= principal <= client.get("subscribed", 0), "subscription")
+            if not desk["eligible"]:
+                require(s["withdrawn"] <= principal, "return above client capital")
         require(s["rebates"] == config["refund_pct"] * s["fees"] // 100, "fee rebate")
-        if not config["withdraw_pct"] or (not desk["eligible"] and not client):
+        if not outside and (
+            not config["withdraw_pct"] or (not desk["eligible"] and not client)
+        ):
             require(s["withdrawn"] == 0, "unearned distribution")
         prev = statements.get(i, {})
         for k in (
@@ -113,6 +124,7 @@ def check_statements(result, log, people):
         if not people[i]["eligible"]:
             require(not s["paid"] and not s["combo"], "unearned income in statement")
         statements[i] = s
+        return issue
 
     for e in log["events"]:
         i, t, k, name = (e[x] for x in ("account", "tick", "kind", "group"))
@@ -130,7 +142,7 @@ def check_statements(result, log, people):
             == e["equity"],
             "bad handover mark",
         )
-        check(i, s, e["generation"])
+        issue = check(i, s, e["generation"], t, e if k == "entry" else None)
         if k == "entry":
             entry_out[i] = s["withdrawn"]
             if mode != "inherit":
@@ -144,6 +156,8 @@ def check_statements(result, log, people):
                     mode == "merit",
                 )
             transfer(roles[i], e["shares"], 1)
+            if issue:
+                net[issue["stock"]][order.index(roles[i])] -= issue["qty"]
             transfer(name, e["shares"], -1)
             roles[i] = name
         require(
@@ -198,7 +212,7 @@ def check_statements(result, log, people):
             transfer(roles[i], a["closing_shares"], 1)
             generation = a["policy"]["tenure"]["generation"]
             require(s["notional"] == a["notional"], "notional")
-        check(i, s, generation)
+        check(i, s, generation, result["ticks"] - 1)
         require(
             s["paid"] == a["dividends"]
             and s["combo"] == a["combo_dividends"]
@@ -211,15 +225,22 @@ def check_statements(result, log, people):
             sum(a["dividends_by_stock"]) == a["stock_dividends"], "stock payment ledger"
         )
         require(
-            a["adjusted"] == a["marked"] + s["withdrawn"] - s["deposited"],
+            a["adjusted"]
+            == a["marked"]
+            + s["withdrawn"]
+            - s["deposited"]
+            - a.get("outside", {}).get("issue_cost", 0),
             "adjusted wealth",
         )
         transfers += s["deposited"] - s["withdrawn"]
         refunds += s["rebates"]
+    if outside:
+        outside.finish()
     require(
         sum(a["statement"]["deposited"] for a in people)
         == config["entry_cents"] * result["roster"]["entries"]
-        + (result["client_funds"]["subscribed"] if recycling else 0),
+        + (result["client_funds"]["subscribed"] if recycling else 0)
+        + (outside.extras - outside.cost if outside else 0),
         "total subscriptions",
     )
     return net, transfers, refunds

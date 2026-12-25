@@ -389,7 +389,11 @@ def wealth(p, ident, marks):
         b = q["statement"]
         require(
             q["excess"] == q["adjusted"] - q["passive"]
-            and q["adjusted"] == q["marked"] + b["withdrawn"] - b["deposited"],
+            and q["adjusted"]
+            == q["marked"]
+            + b["withdrawn"]
+            - b["deposited"]
+            - q.get("outside", {}).get("issue_cost", 0),
             "accounting for external capital",
         )
     for name, rows in cohorts.items():
@@ -406,7 +410,8 @@ def wealth(p, ident, marks):
         refund = np.array([r["statement"]["rebates"] for r in rows])
         payout = vector("dividends")
         advantage = payout - vector("passive_dividends")
-        gross = relative - advantage + fees - refund
+        issues = np.array([r.get("outside", {}).get("issue_gain", 0) for r in rows])
+        gross = relative - advantage - issues + fees - refund
         ordinary = all(q["id"] in margins for q in rows)
         notional = sum(q["notional"] for q in rows) if ordinary else None
         margin = np.array([margins[q["id"]] for q in rows]) if ordinary else None
@@ -511,7 +516,8 @@ def purchasing_power(balances, ident, tape, counts, steps=20):
         require(
             row["count"] > 0
             and row["available"] >= 0
-            and row["count"] == row["trading"] + row["unwind"] + row["vacant"]
+            and row["count"]
+            == row["trading"] + row["unwind"] + row["vacant"] + row.get("holding", 0)
             and 0 <= row["fully_reserved"] <= row["count"]
             and len(row["shares"]) == 5
             and min(row["shares"]) >= 0,

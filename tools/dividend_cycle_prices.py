@@ -9,7 +9,7 @@ from dividend_cycle_economy import pct
 from dividend_five_check import require
 
 # Candle fields, for offline charting. Price and turnover in cents, center
-# and sample in thousandths of a cent. Zero marks a missing price only.
+# and sample in 1/result["scale"] cents. Zero marks a missing price only.
 FIELDS = [
     "end",
     "open",
@@ -54,6 +54,18 @@ def candle(rows, background, center, public_start):
     ]
 
 
+def stock_entries(people, focus):
+    """Issue time, new float, and the part assigned to public traders."""
+    return iter(
+        sorted(
+            (v["tick"], v["qty"], 0 if a["eligible"] else v["qty"])
+            for a in people
+            for v in a.get("outside", {}).get("issues", [])
+            if v["stock"] == focus
+        )
+    )
+
+
 def series_data(result, levels, bars, people, focus, width):
     require(width > 0 and width % 5 == 0, "candle width must be a multiple of 5")
     others = [v for i, v in enumerate(bars) if i != focus]
@@ -70,11 +82,16 @@ def series_data(result, levels, bars, people, focus, width):
     )
     series = bars[focus]
     candles = []
+    issues = stock_entries(people, focus)
+    issue = next(issues, None)
     n = width // 5
     for i in range(0, len(series), n):
         part = series[i : i + n]
         back = next((v for v in reversed(reference[i : i + n]) if v is not None), None)
         end = part[-1]["end"]
+        while issue and issue[0] <= end:
+            public += issue[2]
+            issue = next(issues, None)
         x = candle(part, back, levels[focus, end], public)
         candles.append(x)
         public = x[9]
@@ -221,6 +238,8 @@ def phases(result, levels, bars, focus, people):
         if "policy" in a and not a["eligible"]
     )
     supply = result["stocks"][focus]["initial_shares"]
+    issues = stock_entries(people, focus)
+    issue = next(issues, None)
     out = []
     for k in range(20):
         l, r = k * n // 20, (k + 1) * n // 20
@@ -229,6 +248,10 @@ def phases(result, levels, bars, focus, people):
         end = rows[-1]["end"]
         centers = levels[focus, l * 5 : end + 1]
         rest = [window(s[l:r])["vwap"] for i, s in enumerate(bars) if i != focus]
+        while issue and issue[0] <= end:
+            supply += issue[1]
+            public += issue[2]
+            issue = next(issues, None)
         public += part["net_public"]
         other = mean(rest) if all(rest) else None
         out.append(

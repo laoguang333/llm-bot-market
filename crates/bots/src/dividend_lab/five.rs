@@ -48,6 +48,7 @@ pub struct Behavior {
     pub learn_quotes: LearnQuotes,
     pub confirm_pct: u32,
     pub short_trend_pct: u32,
+    pub income_ticks: Tick,
 }
 
 #[derive(Serialize)]
@@ -66,6 +67,8 @@ pub struct Event {
     pub reference: Money,
     pub breached: Option<Tick>,
     pub deadline: Option<Tick>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery_value: Option<Money>,
     pub equity: Money,
     pub cash: Money,
     pub shares: Vec<Qty>,
@@ -103,6 +106,7 @@ pub struct Roster {
     pub floor: usize,
     rule: DividendTurnover,
     selection: Succession,
+    investors: Option<(Tick, u32)>,
     ledger: Mutex<Admissions>,
 }
 
@@ -116,12 +120,22 @@ impl Roster {
         selection: Succession,
         prior: [usize; 9],
     ) -> Arc<Self> {
+        Self::with_investors(rule, size, selection, prior, None)
+    }
+    pub fn with_investors(
+        rule: DividendTurnover,
+        size: usize,
+        selection: Succession,
+        prior: [usize; 9],
+        investors: Option<(Tick, u32)>,
+    ) -> Arc<Self> {
         let floor = (size * rule.floor_pct as usize).div_ceil(100);
         Arc::new(Self {
             size,
             floor,
             rule,
             selection,
+            investors,
             ledger: Mutex::new(Admissions {
                 available: BinaryHeap::from(vec![Reverse(0); size - floor]),
                 transitions: Vec::new(),
@@ -143,7 +157,7 @@ impl Roster {
 
     fn record(&self, e: Event) {
         let mut log = self.ledger.lock().unwrap();
-        if e.kind == "entry" {
+        if matches!(e.kind, "entry" | "resume" | "release") {
             log.available.push(Reverse(e.tick));
         }
         if let (Some(a), Some(v)) = (&mut log.allocator, e.assessment) {
@@ -205,6 +219,7 @@ pub fn participant(
 #[derive(Clone, Copy)]
 enum Phase {
     Trading,
+    Holding { end: Tick, target: Money },
     Unwind(Tick),
     Vacant(Tick),
 }
@@ -226,6 +241,8 @@ struct Desk {
     review_net: Money,
     tenure: DividendTenure,
     phase: Phase,
+    waited: bool,
+    last_marks: Vec<Money>,
     breached: Option<Tick>,
     retry: Tick,
     due: Tick,
@@ -242,8 +259,9 @@ impl Desk {
         behavior: Behavior,
         roster: Arc<Roster>,
         log: Option<Arc<styles::CostLog>>,
-        agent: Learner,
+        mut agent: Learner,
     ) -> Self {
+        agent.owner_budget = roster.investors.is_some();
         let initial = s.cash
             + s.shares
                 .iter()
@@ -278,6 +296,8 @@ impl Desk {
                 vacant_decisions: 0,
             },
             phase: Phase::Trading,
+            waited: false,
+            last_marks: s.rules.stocks.iter().map(|b| b.initial_price).collect(),
             breached: None,
             retry: 0,
             due: Tick::MAX,
@@ -368,6 +388,11 @@ impl Desk {
             reference: self.reference(o),
             breached: self.breached,
             deadline,
+            recovery_value: if let Phase::Holding { target, .. } = self.phase {
+                Some(target)
+            } else {
+                None
+            },
             equity: o.account.equity,
             cash: o.account.cash,
             shares: o.account.shares.clone(),
@@ -392,7 +417,7 @@ impl Desk {
 
     // Recheck on actual decisions. Unobserved time never supplies evidence
     // of a second loss. A recovery before confirmation resets the timer.
-    fn stop(&mut self, o: &Observation) -> bool {
+    fn losing(&self, o: &Observation) -> bool {
         let t = self.tenure;
         let rule = self.roster.rule;
         let base = i128::from(t.initial_equity);
@@ -407,7 +432,11 @@ impl Desk {
                 && (period - recent) * 40_000 >= required
                 && (i128::from(self.reference(o)) - recent) * 10_000 >= required
         });
-        if o.tick - t.entered < rule.min_tenure || !(hard || active) {
+        o.tick - t.entered >= rule.min_tenure && (hard || active)
+    }
+    fn stop(&mut self, o: &Observation) -> bool {
+        let rule = self.roster.rule;
+        if !self.losing(o) {
             self.breached = None;
             // Refresh the performance benchmark only. A pending breach
             // postpones this review; no overnight forgiveness, cash, change
@@ -417,6 +446,7 @@ impl Desk {
                 self.schedule_review(o.tick, o.account.equity);
                 self.template.cash = o.account.cash;
                 self.template.shares.clone_from(&o.account.shares);
+                self.remember_prices(o);
                 self.event(o, "review", Some(self.due), assessment, None);
             }
             return false;
@@ -429,6 +459,75 @@ impl Desk {
             self.retry = o.tick.saturating_add(20);
             return false;
         }
+        if let Some((period, pct)) = self.roster.investors {
+            if !self.waited
+                && o.account.gross > 0
+                && self.draw([0, 99], 0xcba2_a1a5_37df_2d4e) < pct
+            {
+                self.waited = true;
+                self.agent.intent = None;
+                self.keep.clone_from(&o.account.shares);
+                // Only repricing the frozen basket can cause an early return.
+                // A dividend, top-up or late maker fill is not a price recovery.
+                let loss = self.tenure.review_equity
+                    - (o.account.equity + self.net_to_client() - self.review_net);
+                let target = o.account.gross
+                    + loss.clamp((o.account.gross / 50).max(1), (o.account.gross / 8).max(1));
+                let end = o.tick.saturating_add(
+                    period.saturating_mul(self.draw([2, 6], 0x7137_3944_2985_fbb5)),
+                );
+                self.phase = Phase::Holding { end, target };
+                self.tenure.state = "holding";
+                self.passive(o);
+                self.event(o, "hold", Some(end), None, None);
+                return true;
+            }
+        }
+        self.unwind(o);
+        true
+    }
+
+    fn passive(&mut self, o: &Observation) {
+        self.agent
+            .observe(o.books.iter().map(|b| (b.dividend, b.mark)));
+        if let Some(p) = &mut self.agent.profile {
+            p.fills(&o.fills);
+        }
+    }
+
+    fn watch(&mut self, o: &Observation, end: Tick, target: Money) -> Vec<Action> {
+        self.passive(o);
+        if !o.open_orders.is_empty() {
+            return vec![Action::CancelAll { stock: None }];
+        }
+        let value = self
+            .keep
+            .iter()
+            .zip(&o.books)
+            .map(|(q, b)| q * b.mark)
+            .sum::<Money>();
+        if value >= target || (o.tick >= end && !self.losing(o)) {
+            // "release" is a timeout with no remaining stop condition. Count
+            // it separately from an actual rebound. No operator or basis reset.
+            self.event(
+                o,
+                if value >= target { "resume" } else { "release" },
+                None,
+                None,
+                None,
+            );
+            self.phase = Phase::Trading;
+            self.tenure.state = "trading";
+            self.breached = None;
+            self.keep.clear();
+        } else if o.tick >= end {
+            self.unwind(o);
+        }
+        Vec::new()
+    }
+
+    fn unwind(&mut self, o: &Observation) {
+        let rule = self.roster.rule;
         let end = o.tick.saturating_add(rule.unwind_ticks);
         self.phase = Phase::Unwind(end);
         self.tenure.state = "unwind";
@@ -451,7 +550,37 @@ impl Desk {
         self.policy = old.stats;
         self.agent.intent = None;
         self.event(o, "stop", Some(end), None, None);
-        true
+    }
+
+    fn remember_prices(&mut self, o: &Observation) {
+        if self.roster.investors.is_some() {
+            for (old, b) in self.last_marks.iter_mut().zip(&o.books) {
+                *old = b.mark;
+            }
+        }
+    }
+
+    // More willing to enter after a broad rally. No intervention in quotes,
+    // and no access to hidden returns, future events or other accounts.
+    fn vacancy(&self, o: &Observation) -> Tick {
+        let range = self.roster.rule.vacancy_ticks;
+        let base = self.draw(range, 0x15ab_18bd_d3af_a60d);
+        if self.roster.investors.is_none() {
+            return base;
+        }
+        let mut up = 0;
+        let mut down = 0;
+        for (b, &prev) in o.books.iter().zip(&self.last_marks) {
+            up += u32::from(b.mark * 100 > prev * 101);
+            down += u32::from(b.mark * 100 < prev * 99);
+        }
+        if up >= 3 {
+            base.min(self.draw(range, 0x6c85_383b_1fbf_7921))
+        } else if down >= 3 {
+            base.max(self.draw(range, 0x6c85_383b_1fbf_7921))
+        } else {
+            base
+        }
     }
 
     fn exit_order(&mut self, o: &Observation, end: Tick) -> Vec<Action> {
@@ -466,7 +595,7 @@ impl Desk {
         }
         let excess = |s: usize| o.account.shares[s] - self.keep[s];
         if o.tick >= end || (0..o.books.len()).all(|s| excess(s) <= 0) {
-            let delay = self.draw(self.roster.rule.vacancy_ticks, 0x15ab_18bd_d3af_a60d);
+            let delay = self.vacancy(o);
             let until = o.tick.saturating_add(delay);
             self.phase = Phase::Vacant(until);
             self.tenure.state = "vacant";
@@ -537,6 +666,9 @@ impl Desk {
         let rights = self.agent.rights;
         self.agent = operator(&self.template, clock, a, self.behavior, self.log.as_ref());
         self.agent.redemption = self.statement.and_then(|s| s.redemption);
+        self.agent.owner_budget = self.roster.investors.is_some();
+        self.waited = false;
+        self.remember_prices(o);
         if rights != u8::MAX {
             self.agent.on_dividend_rights(rights);
         }
@@ -597,13 +729,13 @@ impl Bot for Desk {
         }
     }
     fn on_dividend_rest(&mut self, rest: DividendRest<'_>) {
-        if matches!(self.phase, Phase::Trading) {
+        if matches!(self.phase, Phase::Trading | Phase::Holding { .. }) {
             self.agent.on_dividend_rest(rest);
         }
     }
     fn dividend_waiting(&mut self, tick: Tick) -> bool {
         let waiting = self.agent.dividend_waiting(tick);
-        if matches!(self.phase, Phase::Unwind(_))
+        if matches!(self.phase, Phase::Unwind(_) | Phase::Holding { .. })
             && self.agent.clock.as_ref().unwrap().is_fixed()
             && !self.fixed_due(tick)
         {
@@ -642,6 +774,7 @@ impl Bot for Desk {
                 }
                 vec![Action::CancelAll { stock: None }]
             }
+            Phase::Holding { end, target } => self.watch(o, end, target),
             Phase::Unwind(end) => self.exit_order(o, end),
         };
         let clock = self.agent.clock.as_mut().unwrap();

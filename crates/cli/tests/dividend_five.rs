@@ -359,6 +359,13 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
             "100",
         ],
         vec!["--five", "--entry-cash", "10001"],
+        vec!["--five-world", "--dividend-divisor", "0"],
+        vec!["--five-world", "--dividend-divisor", "101"],
+        vec!["--five-world", "--entry-stock-pct", "101"],
+        vec!["--five-world", "--hold-pct", "101"],
+        vec!["--five-world", "--investor-pct", "101"],
+        vec!["--five-world", "--five-world-v2"],
+        vec!["--five", "--entry-stock-pct", "50", "--harvest-pct", "10"],
         vec![
             "--five",
             "--audit",
@@ -401,4 +408,83 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
             "invalid options accepted {flags:?}"
         );
     }
+}
+
+#[test]
+fn open_world_keeps_private_income_and_accounts_for_cash_and_stock_separately() {
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let tmp = std::env::temp_dir().join(format!("open-five-{}-{nonce}", std::process::id()));
+    fs::create_dir(&tmp).unwrap();
+    let mut flags = vec![
+        "--five-world",
+        "--ticks",
+        "6500",
+        "--entry-stock-pct",
+        "100",
+        "--hold-pct",
+        "50",
+    ];
+    let regular = tmp.join("regular");
+    let checked = tmp.join("checked");
+    let s = run(&regular, &flags);
+    flags.push("--audit");
+    let audited = run(&checked, &flags);
+    assert_eq!(s["scale"], 10000);
+    assert_eq!(s["settings"]["five"]["capital"]["withdraw_pct"], 0);
+    assert!(s.get("client_funds").is_none() && !regular.join("reinvestment.json").exists());
+    assert!(s["roster"]["waits"]["started"].as_u64().unwrap() > 0);
+    assert_eq!(s["stocks"][4]["closing_center"], 250.0);
+    assert_eq!(s["outside"], audited["outside"]);
+    for file in [
+        "accounts.jsonl",
+        "roster.json",
+        "bars.json",
+        "regimes.json",
+        "rights.json",
+    ] {
+        assert!(
+            fs::read(regular.join(file)).unwrap() == fs::read(checked.join(file)).unwrap(),
+            "{file}"
+        );
+    }
+    let ext = &s["outside"];
+    let n = s["roster"]["entries"].as_i64().unwrap();
+    assert!(n > 0);
+    assert_eq!(ext["stock_entries"], n);
+    assert_eq!(
+        ext["admissions"].as_i64().unwrap() + ext["issue_cost"].as_i64().unwrap(),
+        n * 300_000
+    );
+    let mut cash = 0;
+    let mut float = [0i64; 5];
+    for line in fs::read_to_string(regular.join("accounts.jsonl"))
+        .unwrap()
+        .lines()
+    {
+        let row: Value = serde_json::from_str(line).unwrap();
+        cash += row["cash_change"].as_i64().unwrap();
+        let f = &row["statement"];
+        assert_eq!(
+            row["adjusted"],
+            row["marked"].as_i64().unwrap() - f["deposited"].as_i64().unwrap()
+                + f["withdrawn"].as_i64().unwrap()
+                - row["outside"]["issue_cost"].as_i64().unwrap_or(0)
+        );
+        for (i, q) in float.iter_mut().enumerate() {
+            *q += row["closing_shares"][i].as_i64().unwrap();
+        }
+    }
+    for (i, q) in float.iter().enumerate() {
+        let st = &s["stocks"][i];
+        assert_eq!(*q, st["closing_shares"].as_i64().unwrap());
+        assert_eq!(
+            *q,
+            st["initial_shares"].as_i64().unwrap() + ext["issued"][i].as_i64().unwrap()
+        );
+    }
+    assert_eq!(cash, -s["treasury"].as_i64().unwrap());
+    fs::remove_dir_all(tmp).unwrap();
 }

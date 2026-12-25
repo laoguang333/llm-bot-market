@@ -25,6 +25,11 @@ pub struct Options {
     pub reinvest_pct: Option<u32>,
     pub redeem_pct: Option<u32>,
     pub entry_cash: Option<u32>,
+    pub divisor: Option<u32>,
+    pub income_days: Option<u32>,
+    pub stock_pct: Option<u32>,
+    pub hold_pct: Option<u32>,
+    pub investor_pct: Option<u32>,
     pub harvest_pct: Option<u32>,
     pub rebate_pct: Option<u32>,
     pub succession: Option<Succession>,
@@ -50,6 +55,8 @@ struct Change {
     trading: usize,
     unwinding: usize,
     vacant: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    holding: Option<usize>,
 }
 
 impl Options {
@@ -71,7 +78,7 @@ impl Options {
         trail_pct.get_or_insert(40);
     }
 
-    pub fn next_world(&mut self, fixed_clock: bool, public: bool) {
+    fn session_defaults(&mut self, fixed_clock: bool) {
         if !fixed_clock {
             self.sessions
                 .get_or_insert(bots::dividend_lab::activity::Sessions {
@@ -81,13 +88,33 @@ impl Options {
                 });
         }
         self.earnings_cycles = true;
+    }
+
+    pub fn open_world(&mut self, fixed_clock: bool) {
+        self.session_defaults(fixed_clock);
+        self.divisor.get_or_insert(10);
+        self.income_days.get_or_insert(6);
+        if self.harvest_pct.unwrap_or(0) == 0 && self.reinvest_pct.unwrap_or(0) == 0 {
+            self.stock_pct.get_or_insert(35);
+            self.hold_pct.get_or_insert(35);
+            self.investor_pct.get_or_insert(70);
+        }
+    }
+
+    pub fn next_world(&mut self, fixed_clock: bool, public: bool) {
+        self.session_defaults(fixed_clock);
         if *self.harvest_pct.get_or_insert(70) > 0 && public {
             self.reinvest_pct.get_or_insert(60);
         }
     }
 
+    fn open_capital(&self) -> bool {
+        self.stock_pct.is_some() || self.hold_pct.is_some() || self.investor_pct.is_some()
+    }
+
     fn capital_enabled(&self) -> bool {
         self.cycle
+            || self.open_capital()
             || self.entry_cash.is_some()
             || self.harvest_pct.is_some()
             || self.rebate_pct.is_some()
@@ -121,6 +148,8 @@ impl Options {
             ensure!(
                 !self.enabled
                     && self.ticks.is_none()
+                    && self.divisor.is_none()
+                    && self.income_days.is_none()
                     && self.rights.is_none()
                     && self.growth.is_none()
                     && self.growth_ticks.is_none()
@@ -188,6 +217,20 @@ impl Options {
             self.short_trend_pct.unwrap_or_default() <= 100,
             "--short-trend-pct requires 0..100"
         );
+        ensure!(
+            self.income_days.unwrap_or(0) <= 20,
+            "--income-days requires 0..20"
+        );
+        if let Some(n) = self.divisor {
+            ensure!((1..=100).contains(&n), "--dividend-divisor requires 1..100");
+            let scale = cfg
+                .world
+                .dividend_scale
+                .checked_mul(i64::from(n))
+                .ok_or_else(|| anyhow::anyhow!("dividend scale overflow"))?;
+            cfg.world.dividend_scale = scale;
+            cfg.world.combo_scale = scale;
+        }
         if let Some(t) = self.ticks {
             ensure!(
                 (1..=market::dividend_lab::MAX_FIVE_TICKS).contains(&t),
@@ -228,6 +271,14 @@ impl Options {
         }
         if self.fixed {
             five.turnover = None;
+        }
+        if self.open_capital() {
+            five.open_capital = Some(market::dividend_lab::OpenCapital {
+                period,
+                stock_pct: self.stock_pct.unwrap_or(0),
+                hold_pct: self.hold_pct.unwrap_or(0),
+                investor_pct: self.investor_pct.unwrap_or(0),
+            });
         }
         if self.capital_enabled() {
             let c = five.capital.get_or_insert_with(Default::default);
@@ -304,6 +355,10 @@ impl Options {
             learn_quotes: self.learn,
             confirm_pct: self.confirm_pct.unwrap_or(55),
             short_trend_pct: self.short_trend_pct.unwrap_or(70),
+            income_ticks: self
+                .income_days
+                .unwrap_or(0)
+                .saturating_mul(self.sessions.map_or(1200, |s| s.period)),
         }
     }
 
@@ -319,17 +374,32 @@ impl Options {
         let (mut stops, mut exits, mut entries) = (0usize, 0usize, 0usize);
         let (mut reviews, mut recent_only) = (0usize, 0usize);
         let (mut min, mut max_closing, mut max_vacant) = (size, 0, 0);
+        let open = !summary["settings"]["five"]["open_capital"].is_null();
+        let mut waiting = std::collections::BTreeSet::new();
+        let (mut holds, mut resumed, mut released, mut expired, mut peak_waiting) =
+            (0usize, 0usize, 0usize, 0usize, 0usize);
         let mut changes = vec![Change {
             tick: 0,
             trading: size,
             unwinding: 0,
             vacant: 0,
+            holding: open.then_some(0),
         }];
         for batch in events.chunk_by(|a, b| a.tick == b.tick) {
             for e in batch {
                 match e.kind {
                     "review" => reviews += 1,
+                    "hold" => {
+                        ensure!(open && waiting.insert(e.account), "duplicate hold");
+                        holds += 1;
+                    }
+                    "resume" | "release" => {
+                        ensure!(waiting.remove(&e.account), "resumption without hold");
+                        resumed += usize::from(e.kind == "resume");
+                        released += usize::from(e.kind == "release");
+                    }
                     "stop" => {
+                        expired += usize::from(waiting.remove(&e.account));
                         stops += 1;
                         let distributions = e.statement.map_or(0, |s| s.withdrawn - s.deposited)
                             - e.entry_withdrawn.unwrap_or(0)
@@ -345,12 +415,15 @@ impl Options {
                 continue;
             }
             ensure!(
-                entries <= exits && exits <= stops && stops - entries <= size - floor,
+                entries <= exits
+                    && exits <= stops
+                    && stops - entries + waiting.len() <= size - floor,
                 "invalid five-stock headcount"
             );
             let unwinding = stops - exits;
             let vacant = exits - entries;
-            let trading = size - unwinding - vacant;
+            let trading = size - unwinding - vacant - waiting.len();
+            peak_waiting = peak_waiting.max(waiting.len());
             min = min.min(trading);
             max_vacant = max_vacant.max(vacant);
             max_closing = max_closing.max(unwinding);
@@ -359,6 +432,7 @@ impl Options {
                 trading,
                 unwinding,
                 vacant,
+                holding: open.then_some(waiting.len()),
             });
         }
         let last = changes.last().unwrap();
@@ -367,10 +441,16 @@ impl Options {
             "reviews":reviews,"recent_only":recent_only,
             "end_trading":last.trading,"end_unwinding":last.unwinding,"end_vacant":last.vacant});
         summary["roster"] = stats;
+        if open {
+            summary["roster"]["waits"] = json!({"started":holds,"recovered":resumed,"released":released,"stopped":expired,"peak":peak_waiting,"pending":waiting.len()});
+        }
         if !summary["settings"]["five"]["capital"].is_null() {
             summary["population"]["succession"] = json!(self.succession.unwrap_or_default());
             summary["population"]["role_order"] = json!(bots::dividend_lab::five::STYLES);
             summary["population"]["group_basis"] = "opening strategy".into();
+        }
+        if let Some(days) = self.income_days {
+            summary["population"]["income_days"] = days.into();
         }
         summary["population"]["pair_aware"] = self.behavior().aware.into();
         summary["population"]["guard_quotes"] = self.behavior().guard_quotes.into();
@@ -410,7 +490,10 @@ impl Options {
 }
 
 pub fn print_world(summary: &Value) {
-    println!("股票    收盘(元)    最大回撤    期末分红中心(千分之一分)    有资格持股户/全部持股户");
+    println!(
+        "股票    收盘(元)    最大回撤    期末分红中心(1/{} 分)    有资格持股户/全部持股户",
+        summary["scale"]
+    );
     for s in summary["stocks"].as_array().unwrap() {
         let price = s["close"]
             .as_i64()
@@ -445,6 +528,23 @@ pub fn print_world(summary: &Value) {
         );
     }
     let roster = &summary["roster"];
+    if let Some(w) = roster["waits"].as_object() {
+        println!(
+            "持仓等待 {} 次，价格回升 {}，到期解除 {}，到期止损 {}，仍在等 {}",
+            w["started"], w["recovered"], w["released"], w["stopped"], w["pending"]
+        );
+    }
+    if let Some(f) = summary["outside"].as_object() {
+        let yuan = |k: &str| f[k].as_i64().unwrap() as f64 / 100.;
+        println!(
+            "外部资金（元）  新人现金 {:.2}，带股 {} 次、折合 {:.2}，追加 {:.2}，自愿提现 {:.2}",
+            yuan("admissions"),
+            f["stock_entries"],
+            yuan("issue_cost"),
+            yuan("additions"),
+            yuan("payouts")
+        );
+    }
     println!(
         "交易人数最低 {}，期末 {}，退出 {} 人次，补位 {} 人次",
         roster["min_trading"], roster["end_trading"], roster["exits"], roster["entries"]
@@ -454,6 +554,44 @@ pub fn print_world(summary: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_defaults_keep_private_income_and_honor_explicit_zeroes() {
+        let mut opts = Options::default();
+        opts.world(&mut None);
+        opts.open_world(false);
+        assert_eq!(
+            (
+                opts.divisor,
+                opts.stock_pct,
+                opts.hold_pct,
+                opts.investor_pct
+            ),
+            (Some(10), Some(35), Some(35), Some(70))
+        );
+        assert_eq!(opts.behavior().income_ticks, 7200);
+        assert!(opts.harvest_pct.is_none() && opts.reinvest_pct.is_none());
+        let mut opts = Options {
+            income_days: Some(0),
+            divisor: Some(1),
+            stock_pct: Some(0),
+            hold_pct: Some(0),
+            investor_pct: Some(0),
+            ..Default::default()
+        };
+        opts.world(&mut None);
+        opts.open_world(false);
+        assert_eq!(
+            (
+                opts.divisor,
+                opts.stock_pct,
+                opts.hold_pct,
+                opts.investor_pct
+            ),
+            (Some(1), Some(0), Some(0), Some(0))
+        );
+        assert_eq!(opts.behavior().income_ticks, 0);
+    }
 
     #[test]
     fn world_combines_real_strategies_and_preserves_explicit_overrides() {

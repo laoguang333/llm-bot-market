@@ -155,6 +155,7 @@ struct Signal {
     fast: f64,
     spot: f64,
     income: f64,
+    sustained: f64,
     flow: f64,
     bias: i8,
     high: f64,
@@ -471,7 +472,33 @@ impl Profile {
             learn_quotes,
             confirm_pct,
             short_trend_pct,
+            income_ticks,
         } = behavior;
+        if income_ticks > 0 && !self.stats.trading_only {
+            // Investment horizons differ even within a strategy. The calendar
+            // is public; a future personal loss of income rights is not.
+            let (lo, hi) = match self.style {
+                Carry => (6, 12),
+                Rotation => (2, 6),
+                Discount => (4, 10),
+                Shield => (1, 4),
+                _ => (0, 0),
+            };
+            if hi > 0 {
+                let mut term = ChaCha8Rng::seed_from_u64(
+                    a.seed
+                        ^ 0x3a8a_4719_141f_208b
+                        ^ (start.account_index as u64).wrapping_mul(0x7448_fc7a_e331_da97),
+                );
+                self.stats.income_horizon = Some(
+                    term.gen_range(income_ticks * lo / 12..=income_ticks * hi / 12)
+                        .max(1),
+                );
+                for x in &mut self.state {
+                    x.sustained = self.hurdle;
+                }
+            }
+        }
         if aware && !self.stats.trading_only {
             self.pairs = start
                 .rules
@@ -655,6 +682,18 @@ impl Profile {
     }
 
     pub(super) fn rights_changed(&mut self, mask: u8) {
+        if self.stats.income_horizon.is_some() {
+            let changed = self.rights ^ mask;
+            for (s, x) in self.state.iter_mut().enumerate() {
+                if changed & (1 << s) != 0 {
+                    x.sustained = if mask & (1 << s) == 0 {
+                        0.
+                    } else {
+                        self.hurdle
+                    };
+                }
+            }
+        }
         self.rights = mask;
         // Reprice at the next self-scheduled valuation, never wake a resting bot.
         self.last_update = None;
@@ -696,16 +735,29 @@ impl Profile {
             };
             let slow = weight(self.span as f64);
             let fast = weight(self.fast);
+            let horizon = self.stats.income_horizon.map_or(self.horizon, f64::from);
+            let near = self.horizon.min(horizon);
+            let distant = horizon - near;
+            // Do not extrapolate a noisy recent sample over a multi-day hold.
+            // Only evidence that lasts through a slower personal average
+            // contributes to cash flows beyond the short estimate.
+            let persistence = if distant > 0. {
+                weight((horizon / 10.).clamp(80., 600.))
+            } else {
+                0.
+            };
             for (s, x) in self.state.iter_mut().enumerate() {
                 x.spot = self.source.read(o, s);
                 x.slow += slow * (x.spot - x.slow);
                 x.fast += fast * (x.spot - x.fast);
                 if !self.stats.trading_only {
-                    x.income = (assets[s].mean - self.hurdle * x.slow / assets[s].opening as f64)
-                        * self.horizon
-                        / self.scale
-                        / x.slow
-                        * 10_000.;
+                    let hurdle = self.hurdle * x.slow / assets[s].opening as f64;
+                    let mut expected = (assets[s].mean - hurdle) * near;
+                    if distant > 0. {
+                        x.sustained += persistence * (assets[s].mean - x.sustained);
+                        expected += (x.sustained - hurdle) * distant;
+                    }
+                    x.income = expected / self.scale / x.slow * 10_000.;
                 }
                 if self.style == Flow
                     || self.guard_quotes
@@ -737,7 +789,7 @@ impl Profile {
                 }
                 let diff = (o.account.shares[b] - o.account.shares[a]).clamp(-self.lot, self.lot);
                 let weight = 0.5 + 0.5 * diff as f64 / self.lot as f64;
-                let premium = rate * self.horizon / self.scale * 10_000.;
+                let premium = rate * horizon / self.scale * 10_000.;
                 self.state[a].income += weight * premium / self.state[a].slow;
                 self.state[b].income += (1. - weight) * premium / self.state[b].slow;
             }

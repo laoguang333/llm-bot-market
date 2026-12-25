@@ -84,7 +84,10 @@ def signatures(result, path, bars, people, log, focus):
             # together. Remove this shift and compare integer residual sums.
             sizes = np.full(len(rows), 5, dtype=np.int64)
             sizes[-1] = ticks - 5 * (len(rows) - 1)
-            residual = (panel[:, 1] - panel[:, 0]) * result["earners"] * sizes
+            recipients = result["earners"]
+            if result.get("settings", {}).get("five", {}).get("rights"):
+                recipients = sum((a["rights_open"] >> focus) & 1 for a in people)
+            residual = (panel[:, 1] - panel[:, 0]) * recipients * sizes
             require(np.max(abs(residual - residual.round())) < 1e-4, "sample precision")
             background.update(residual.round().astype("<i8").tobytes())
         else:

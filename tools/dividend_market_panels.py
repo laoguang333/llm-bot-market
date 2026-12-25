@@ -127,6 +127,7 @@ def price_grid(
     dest,
     title="五股同场，只有 S5 的分红中心升至十倍",
     policy="原机制",
+    scale=1000,
 ):
     setup()
     ticks = int(tapes[0].end[-1]) + 1
@@ -153,7 +154,7 @@ def price_grid(
         [
             f"全程价格　每根 {step:,} tick",
             "同一时段放大　每根 5 tick",
-            "全程分红中心　千分之一分",
+            f"全程分红中心　1/{scale} 分",
         ],
     ):
         fig.text(
@@ -313,7 +314,11 @@ def session_grid(source, summary, start, dest):
     )
     for ax, heading in zip(
         axes[0],
-        ["全程日 K 线（元）", f"第 {day_no} 日开盘前后（元）", "每日收市时的分红中心"],
+        [
+            "全程日 K 线（元）",
+            f"第 {day_no} 日前后（元）",
+            "收市分红中心折算（元／股／日）",
+        ],
     ):
         fig.text(ax.get_position().x0, 0.85, heading, weight="bold", fontsize=12)
     for i, (rows, (a, b, c)) in enumerate(zip(series, axes, strict=True)):
@@ -347,15 +352,20 @@ def session_grid(source, summary, start, dest):
         selected = rows[focus]
         change = selected["gap_bps"]
         if change is not None:
-            b.text(
-                0.005,
-                1.04,
-                f"前收 {selected['previous_close'] / 100:.2f}　开 {selected['open'] / 100:.2f}　{change / 100:+.2f}%",
-                transform=b.transAxes,
-                weight="bold",
-                fontsize=9.4,
-                color=UP if change > 0 else DOWN if change < 0 else FADE,
-            )
+            daily_return = 100 * (selected["close"] / selected["previous_close"] - 1)
+            for xpos, label, rate in [
+                (0.005, "开盘", change / 100),
+                (0.31, "收盘", daily_return),
+            ]:
+                b.text(
+                    xpos,
+                    1.04,
+                    f"{label} {rate:+.2f}%",
+                    transform=b.transAxes,
+                    weight="bold",
+                    fontsize=9.4,
+                    color=UP if rate > 0 else DOWN if rate < 0 else FADE,
+                )
             if selected["range_gap"]:
                 b.text(
                     0.995,
@@ -377,11 +387,12 @@ def session_grid(source, summary, start, dest):
                 zorder=4,
             )
         b.axvspan(day_no - 0.5, day_no + 0.5, color=GOLD, alpha=0.17, zorder=-1)
-        level = levels[i, [r["end"] - 1 for r in rows]]
+        daily = period / (100 * summary["scale"])
+        level = levels[i, [r["end"] - 1 for r in rows]] * daily
         c.text(
             0.005,
             1.04,
-            f"开局 {summary['settings']['centers'][i]}　→　第 {days} 日收市 {level[-1]:.2f}",
+            f"开局 {summary['settings']['centers'][i] * daily:.3f}　→　第 {days} 日收市 {level[-1]:.3f}",
             transform=c.transAxes,
             fontsize=9.4,
             weight="bold",
@@ -400,13 +411,13 @@ def session_grid(source, summary, start, dest):
     fig.text(
         0.024,
         0.039,
-        f"金色标记对齐第 {day_no} 日，圆点为当天首笔成交。开盘涨跌按前一日最后成交价计算。空日不补价。",
+        f"金色标记对齐第 {day_no} 日，圆点为当天首笔成交。开盘和收盘涨跌幅均相对前一日收盘价计算。空日不补价。",
         fontsize=10,
     )
     fig.text(
         0.024,
         0.014,
-        "横轴为交易日序号。分红中心按当期有资格账户计算，单位为千分之一分／股／期。实际分红还取决于本人资格、样本和持仓。",
+        "横轴为交易日序号。右图以每日收市中心乘以全天期数，含休市期。每户实际分红取决于逐期资格、个人样本、持仓与股票组合。",
         color=FADE,
         fontsize=9.5,
     )
@@ -434,4 +445,5 @@ if __name__ == "__main__":
             j["seed"],
             188624 if a.start is None else a.start,
             a.out,
+            scale=j["scale"],
         )
