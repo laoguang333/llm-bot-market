@@ -1,6 +1,6 @@
 # 私人分红股票世界
 
-**[两小时公开种子赛与股票浮力](dividend-open-seed.md)**　固定五股开局，分开量等额买卖冲击、卖压后的恢复和资金变化。
+**[第三版封板 · dividend-lab-v3](dividend-open-seed.md)**　两小时公开种子赛与股票浮力。[五股日 K 线](dividend-lab/funds.html#open) · [封版参数与指纹](../archive/dividend-lab-v3/manifest.json)　源码仅在本地和三名参赛者之间共享。
 
 **[三家大资金对战](dividend-classics.md#大资金对战)**　潮汐、北辰、回澜进入同一五股盘口，只用公开信息。可核对实际成交和五股仓位，按扣费后的原仓超额排名。
 

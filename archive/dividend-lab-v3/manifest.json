@@ -1,0 +1,117 @@
+{
+  "tag": "dividend-lab-v3",
+  "code_commit": "72d65b7f83381bf832a97e67f4cc815c33c13a53",
+  "scope": "local-and-participants",
+  "plan": "five-world/open-seed",
+  "scenario": "dividend-five.toml",
+  "scenario_sha256": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+  "local_package": "runs/dividend-lab/open-seed/funds-v3-72d65b7.zip",
+  "local_package_sha256": "fb77d32baf79905e22a0d77227fc8d584a965c2672fca9208d2c2f0b0a7cbffa",
+  "standalone_replay_sha256": "2466b2a64619877a689389424b7a1f970ca4918467a93bff02ed12ba4ae5ab84",
+  "draw": {
+    "new_exe_sha256": "d11865f1affc710b9bde47552b84705b60e3355fe5f7f957816b3d6fb0743513",
+    "base": "bc5bcf5bfacd5c2a56a532feb15cbb463fb2e395",
+    "base_archive_sha256": "4ced3bd009f3bc1d3aeba9481e0778031fc0c59fff7804800d55dc8b36846003",
+    "base_exe_sha256": "9bd8cc2b2c984f1566cf8d5e47d82d4a3753356a831007051809e87b64431f86",
+    "development_utc": [
+      "2026-12-26T09:38:16+00:00",
+      "2026-12-26T11:38:16+00:00"
+    ],
+    "seed_public_in_development": true,
+    "candidate_mtime_utc": {
+      "tide": "2026-12-26T11:18:18.340913+00:00",
+      "north": "2026-12-26T11:18:57.066845+00:00",
+      "south": "2026-12-26T11:15:40.554711+00:00"
+    },
+    "sealed_utc": "2026-12-26T11:24:22.257065+00:00",
+    "sha256": {
+      "crates/bots/src/dividend_lab/funds/tide.rs": "e2302bf788789c5318c257aea256a2956771193266639e39f9dcc6f0cae25a30",
+      "crates/bots/src/dividend_lab/funds/north.rs": "d1f6d435e6f164085a1f438b6e5cb6f4c0dbe6dd269fe2f03662fbd34b0352a1",
+      "crates/bots/src/dividend_lab/funds/south.rs": "a1809d091b19f26f89a8799924feb601cf25b8a700df6ecc7ca4e201a1bba2ee"
+    },
+    "seed": 569999045,
+    "rotation": 0,
+    "ticks": 600000,
+    "learners": 800,
+    "threads": 1,
+    "fund_size": 30,
+    "audit": true,
+    "formal": "official",
+    "reference": "baseline",
+    "hold": "passive"
+  },
+  "run": {
+    "source": "runs/dividend-lab/open-seed/official",
+    "args": [
+      "--five-world",
+      "--learners",
+      "800",
+      "--ticks",
+      "600000",
+      "--threads",
+      "1",
+      "--seed",
+      "569999045",
+      "--audit",
+      "--fund-size",
+      "30",
+      "--fund-rotation",
+      "0"
+    ],
+    "accounts": 807,
+    "trades": 24357399,
+    "audited_account_ticks": 484200000,
+    "closing_prices_cents": {
+      "S1": 2266,
+      "S2": 2487,
+      "S3": 2285,
+      "S4": 1789,
+      "S5": 3972
+    },
+    "standings": [
+      {
+        "complete": true,
+        "excess": 173421140,
+        "fees": 5554284,
+        "group": "fund_north",
+        "rank": 1,
+        "residual_abs_shares": 0,
+        "return_vs_hold": 4.817253888888889,
+        "score": 173421140,
+        "trades": 922472
+      },
+      {
+        "complete": true,
+        "excess": 123024938,
+        "fees": 6067632,
+        "group": "fund_south",
+        "rank": 2,
+        "residual_abs_shares": 0,
+        "return_vs_hold": 3.417359388888889,
+        "score": 123024938,
+        "trades": 1002604
+      },
+      {
+        "complete": true,
+        "excess": 71925640,
+        "fees": 4226174,
+        "group": "fund_tide",
+        "rank": 3,
+        "residual_abs_shares": 0,
+        "return_vs_hold": 1.9979344444444445,
+        "score": 71925640,
+        "trades": 704928
+      }
+    ],
+    "economic_sha256": {
+      "accounts.jsonl": "6c51a7cf12159e22713524adedb3e95dc1d031cf571417f16eb477bacaf7c936",
+      "bars.json": "4f70be20fc83943c33e528d2d45e1e0b63a50a033504e8ac4b46bf35f6a4a83e",
+      "regimes.json": "2636e2b9700db8a36c002e9db0353951e77551f5fb9b997998110c7d87d73ad5",
+      "sessions.json": "0502a1c0518fc837599064c117a0613bde1529a0a163a5aeccb17635e588af68",
+      "fund_days.json": "756a76ea8f36a42c61f4ad3ec38374d211be13375929a572fb9d13c8a3c9c7c5",
+      "rights.json": "0b5ff4ef0d500cee505a842359793f3392facc871e35910563f206f079fb9110",
+      "shifts.json": "6ccdb982dd604e1c6ea408a7c8aea8f520e0421a7623ea9dadaf6cb09f6b2ef7",
+      "input.toml": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd"
+    }
+  }
+}
