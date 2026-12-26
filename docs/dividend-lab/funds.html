@@ -14,6 +14,7 @@ small,p,th{color:var(--muted);font-size:12px;font-weight:400}small{letter-spacin
 button{font:inherit;cursor:pointer;color:var(--muted);border:1px solid var(--line);background:var(--paper);padding:6px 14px;border-radius:7px}
 button:hover,button[aria-pressed=true]{background:#163a3a;color:#a4f3d9;border-color:#397969}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent)}
+#overlay{padding:2px 9px;margin-right:7px}
 section{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 20px;margin-top:12px}
 #cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:10px 0}
 article{border-left:3px solid var(--color);padding-left:12px}
@@ -42,7 +43,7 @@ td:nth-child(2),th:nth-child(2){width:14%}#plot svg{height:190px}td small{font-s
 <header><div><small>私人分红市场　/　五股同场</small><h1>大资金对战</h1></div><nav id="rounds" aria-label="选择场次"></nav></header>
 <p id="context">用 tools/dividend_funds.py 导入已审计的对战记录。</p>
 <section>
-<div class="row"><h2>相对开局原仓的超额收益</h2><p><span id="legend"></span>单位为万元 · 已扣手续费 · 名次按终局结算</p></div>
+<div class="row"><h2>相对开局原仓的超额收益</h2><p><button id="overlay" hidden aria-controls="plot">叠加上版</button><span id="legend"></span>单位为万元 · 已扣手续费 · 名次按终局结算</p></div>
 <div id="cards"></div>
 <div id="plot"></div>
 <div class="controls"><button id="play">回放</button><input type="range" id="slider" min="0" aria-label="查看交易日"><output id="date"></output></div>
@@ -55,15 +56,20 @@ td:nth-child(2),th:nth-child(2){width:14%}#plot svg{height:190px}td small{font-s
 </main>
 <script src="funds-data.js"></script>
 <script src="funds-rematch.js"></script>
+<script src="funds-open.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const colors=['#7cbaff','#75e2bd','#ffbc80'];
 const signs=x=>x>0?'+':'';
 const money=x=>signs(x)+(x/1e6).toFixed(2);
 const qty=x=>signs(x)+x.toLocaleString('zh-CN');
-const pair=typeof rematch==='undefined'?[]:rematch;
-const rounds=pair.concat(typeof games==='undefined'?[]:games);
-let game,day,timer;
+const current=typeof openSeed==='undefined'?[]:openSeed;
+const prior=typeof rematch==='undefined'?[]:rematch;
+const pairs=[current,prior].filter(g=>g.length===2);
+const singles=typeof games==='undefined'?[]:games;
+const rounds=pairs.flat().concat(singles);
+const overlays=new Map();
+let game,day,timer,pair=[];
 function comparison(i){
   if(!game.edition)return '';
   const fresh=pair[0].desks[i], prior=pair[1].desks[i];
@@ -77,7 +83,16 @@ function curve(values,w,h,lo,hi,off=0){
 function draw(){
   const width=Math.max(265,$('plot').clientWidth), left=54;
   const h=width<700?155:Math.max(110,Math.min(198,window.innerHeight<=940?window.innerHeight-622:198));
-  const reference=game===pair[0]?pair[1].desks:[];
+  const canCompare=game===pair[0];
+  if(canCompare&&!overlays.has(pair)){
+    const extent=g=>Math.max(1,...g.desks.flatMap(d=>d.pnl.map(Math.abs)));
+    overlays.set(pair,extent(pair[1])<=4*extent(game));
+  }
+  const reference=canCompare&&overlays.get(pair)?pair[1].desks:[];
+  $('overlay').hidden=!canCompare;
+  $('overlay').textContent=reference.length?'隐藏上版':'叠加上版';
+  $('overlay').setAttribute('aria-pressed',!!reference.length);
+  $('overlay').onclick=()=>{overlays.set(pair,!overlays.get(pair));draw()};
   $('legend').textContent=reference.length?'实线为新版，虚线为旧版 · ':'';
   const range=game.desks.concat(reference).flatMap(d=>d.pnl);
   const step=Math.max(1,Math.ceil((Math.max(...range)-Math.min(...range))/5/1e5))*1e5;
@@ -131,7 +146,9 @@ function seek(t){
 function stop(){clearInterval(timer);timer=null;$('play').textContent='回放'}
 function select(i){
   stop();
-  const preserve=game?.edition&&rounds[i].edition;
+  const next=pairs.find(p=>p.includes(rounds[i]))||[];
+  const preserve=pair.length&&next===pair;
+  pair=next;
   game=rounds[i];
   if(!preserve)day=game.days;
   Array.from($('rounds').children).forEach((n,j)=>n.setAttribute('aria-pressed',j===i));
@@ -143,7 +160,8 @@ function select(i){
 if(rounds.length){
   rounds.forEach((g,i)=>{
     const b=document.createElement('button');
-    b.textContent=g.edition||(pair.length?'首届第 ':'第 ')+(i-pair.length+1)+' 局';
+    if(current.length&&prior.includes(g)) b.textContent=g===prior[0]?'复赛':'复赛上版';
+    else b.textContent=g.edition||(pairs.length?'首届第 ':'第 ')+(singles.indexOf(g)+1)+' 局';
     b.onclick=()=>select(i);
     $('rounds').appendChild(b);
   });
@@ -155,7 +173,8 @@ if(rounds.length){
     timer=setInterval(()=>{seek(day+1);if(day===game.days)stop()},Math.max(36,15000/game.days));
   };
   window.addEventListener('resize',draw);
-  select(location.hash==='#first'&&rounds.length>pair.length?pair.length:0);
+  const start=location.hash==='#first'?singles[0]:location.hash==='#rematch'?prior[0]:current[0];
+  select(Math.max(0,rounds.indexOf(start)));
 }
 </script>
 </html>

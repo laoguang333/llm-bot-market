@@ -337,6 +337,108 @@ fn capital_is_role_neutral_and_only_installed_on_entry() {
 }
 
 #[test]
+fn pulse_probes_only_trade_one_stock_in_a_matched_audited_prefix() {
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("dividend-pulse-{}-{nonce}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let experiment = |mode: &str, spec: &str, duration: &str| {
+        let out = root.join(mode);
+        let result = run(
+            &out,
+            &[
+                "--five-world",
+                "--audit",
+                "--fund-size",
+                "5",
+                "--ticks",
+                duration,
+                "--calendar-ticks",
+                "12000",
+                "--fund-probe",
+                spec,
+            ],
+        );
+        assert_eq!(result["calendar_ticks"], 12000);
+        assert_eq!(result["settings"]["five"]["growth_ticks"], 12000);
+        for rank in result["funds"]["standings"].as_array().unwrap() {
+            assert!(rank["rank"].is_null() && rank["score"].is_null());
+        }
+        let bars: Value =
+            serde_json::from_slice(&fs::read(out.join("bars.json")).unwrap()).unwrap();
+        (result, bars)
+    };
+    let (base, regular) = experiment("hold", "hold", "2400");
+    let (_, extended) = experiment("extended", "hold", "3600");
+    for (stock, rows) in regular["bars"].as_array().unwrap().iter().enumerate() {
+        let prefix = rows.as_array().unwrap();
+        assert_eq!(
+            prefix.as_slice(),
+            &extended["bars"][stock].as_array().unwrap()[..prefix.len()]
+        );
+    }
+    assert_eq!(base["fund_probe"], "hold");
+    for a in base["funds"]["accounts"].as_array().unwrap() {
+        assert_eq!(a["excess"], 0);
+        assert_eq!(a["trades"], 0);
+        assert_eq!(a["residual_abs_shares"], 0);
+    }
+    for (mode, amount, sign) in [
+        ("buy", 60_000, 1_i64),
+        ("sell", 60_000, -1),
+        ("drop", 500, -1),
+    ] {
+        let (test, bars) = experiment(mode, &format!("{mode}:S3:200:359:{amount}"), "2400");
+        assert_eq!(test["fund_probe"]["pulse"]["stock"], 2);
+        assert_eq!(test["fund_probe"]["pulse"]["order"], mode);
+        for f in ["regimes.json", "rights.json", "shifts.json"] {
+            assert_eq!(
+                fs::read(root.join(mode).join(f)).unwrap(),
+                fs::read(root.join("hold").join(f)).unwrap()
+            );
+        }
+        let mut volume = 0;
+        for (stock, rows) in bars["bars"].as_array().unwrap().iter().enumerate() {
+            for (k, b) in rows.as_array().unwrap().iter().enumerate() {
+                let end = b["end"].as_u64().unwrap();
+                if end < 200 {
+                    assert_eq!(b, &regular["bars"][stock][k]);
+                }
+                if let Some(fills) = b["net_funds"].as_array() {
+                    for f in fills {
+                        let qty = f.as_i64().unwrap() * sign;
+                        if qty != 0 {
+                            assert!(stock == 2 && (200..=359).contains(&end) && qty > 0);
+                            volume += qty;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(volume > 0);
+        let ledger: Value =
+            serde_json::from_slice(&fs::read(root.join(mode).join("fund_days.json")).unwrap())
+                .unwrap();
+        let mut confirmed = 0;
+        for days in ledger.as_object().unwrap().values() {
+            let mut cash = 0;
+            for day in days.as_array().unwrap() {
+                for row in day.as_array().unwrap() {
+                    confirmed +=
+                        row["buy_qty"].as_i64().unwrap() + row["sell_qty"].as_i64().unwrap();
+                    cash += row["bought"].as_i64().unwrap() + row["sold"].as_i64().unwrap();
+                }
+            }
+            assert!(mode == "drop" || cash <= amount);
+        }
+        assert_eq!(volume, confirmed);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn reject_invalid_growth_and_conflicting_fixed_membership() {
     for (i, flags) in [
         vec![
@@ -364,6 +466,53 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
         vec!["--five-world", "--entry-stock-pct", "101"],
         vec!["--five-world", "--hold-pct", "101"],
         vec!["--five-world", "--classic-pct", "101"],
+        vec!["--five-world", "--fund-probe", "hold"],
+        vec![
+            "--five-world",
+            "--audit",
+            "--fund-size",
+            "0",
+            "--fund-probe",
+            "hold",
+        ],
+        vec![
+            "--five-world",
+            "--audit",
+            "--fund-probe",
+            "buy:S1:200:359:60000",
+        ],
+        vec![
+            "--five-world",
+            "--audit",
+            "--calendar-ticks",
+            "600000",
+            "--fund-probe",
+            "buy:S6:200:359:60000",
+        ],
+        vec![
+            "--five-world",
+            "--audit",
+            "--calendar-ticks",
+            "600000",
+            "--fund-probe",
+            "buy:S1:200:359:0",
+        ],
+        vec![
+            "--five-world",
+            "--audit",
+            "--calendar-ticks",
+            "600000",
+            "--fund-probe",
+            "sell:S1:200:960:10000",
+        ],
+        vec![
+            "--five-world",
+            "--audit",
+            "--calendar-ticks",
+            "600000",
+            "--fund-probe",
+            "drop:S1:200:359:10000",
+        ],
         vec!["--fund-size", "30"],
         vec!["--five-world", "--fund-rotation", "3"],
         vec!["--five-world", "--fund-size", "0", "--fund-rotation", "1"],

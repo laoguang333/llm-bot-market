@@ -181,6 +181,7 @@ mod tests {
         assert_eq!(count, log.planned());
         assert_eq!(log.shifts()[0].planned as u64, count);
         assert!(clock.waiting(1799));
+        assert_eq!(clock.final_close(1350), 5280);
         let seats = Recorder::new(1350);
         let mut seat = Clock::new(
             &s,

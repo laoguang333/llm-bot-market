@@ -4,7 +4,10 @@ import argparse
 import json
 from pathlib import Path
 
-from dividend_five_check import FUND_NAMES, check_funds, read, require
+if __package__:
+    from .dividend_five_check import FUND_NAMES, check_funds, read, require
+else:
+    from dividend_five_check import FUND_NAMES, check_funds, read, require
 
 LABELS = {"fund_tide": "潮汐", "fund_north": "北辰", "fund_south": "回澜"}
 
@@ -53,6 +56,7 @@ def performance(account, days, close, rebate_pct):
 
 def game(folder):
     result = read(folder / "summary.json")
+    require("fund_probe" not in result, "fund probes are research runs, not matches")
     require(
         result.get("funds") and result.get("unwind_audit"),
         "use --five-world with funds and --audit",
@@ -140,6 +144,8 @@ def verify_opening(current, reference):
 def payload(games):
     raw = json.dumps(games, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     key = "rematch" if games and games[0].get("edition") else "games"
+    if games and games[0].get("public_seed"):
+        key = "openSeed"
     return f"const {key}=" + raw.replace("<", r"\u003c") + ";\n"
 
 
@@ -148,7 +154,7 @@ def replay(games, output):
         Path(__file__).resolve().parents[1] / "docs/dividend-lab/funds.html"
     ).read_text("utf8")
     html = template.replace(
-        '<script src="funds-data.js"></script>\n<script src="funds-rematch.js"></script>',
+        '<script src="funds-data.js"></script>\n<script src="funds-rematch.js"></script>\n<script src="funds-open.js"></script>',
         "<script>" + payload(games) + "</script>",
     )
     require(html != template, "missing game data slot")
@@ -165,7 +171,14 @@ def main():
     parser.add_argument(
         "--reference", type=Path, help="prior strategies on the same opening and seats"
     )
+    parser.add_argument(
+        "--public-seed",
+        action="store_true",
+        help="label this matched pair as the public-seed competition",
+    )
     args = parser.parse_args()
+    if args.public_seed and not args.reference:
+        parser.error("--public-seed requires --reference")
     games = [game(folder) for folder in args.games]
     if args.reference:
         if len(games) != 1:
@@ -173,6 +186,10 @@ def main():
         games.append(game(args.reference))
         verify_opening(args.games[0], args.reference)
         games[0]["edition"], games[1]["edition"] = "新版对战", "旧版同开局"
+        if args.public_seed:
+            games[0]["edition"], games[1]["edition"] = "公开种子赛", "同种子上版"
+            for g in games:
+                g["public_seed"] = True
     for g in games:
         title = g["edition"] + " · " if "edition" in g else ""
         print(f"{title}种子 {g['seed']} · {g['days']} 日 · {g['trades']:,} 笔成交")

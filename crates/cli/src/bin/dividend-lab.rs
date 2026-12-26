@@ -13,6 +13,8 @@ mod funds;
 mod micro;
 #[path = "dividend_lab/pressure.rs"]
 mod pressure;
+#[path = "dividend_lab/probe.rs"]
+mod probe;
 #[cfg(feature = "dividend-profit-audit")]
 #[path = "dividend_lab/profit.rs"]
 mod profit;
@@ -31,6 +33,7 @@ fn main() -> Result<()> {
     let mut world = false;
     let mut fund_size = None;
     let mut fund_rotation = 0;
+    let mut fund_probe = None;
     let mut frozen_world = false;
     let (mut classic, mut classic_trail, mut turtle_reset) = (None, None, None);
     let mut old_world = false;
@@ -83,6 +86,7 @@ fn main() -> Result<()> {
             "--five-world-legacy" => frozen_world = true,
             "--five-world" => world = true,
             "--fund-size" => fund_size = Some(next()?.parse::<u32>()?),
+            "--fund-probe" => fund_probe = Some(next()?),
             "--fund-rotation" => fund_rotation = next()?.parse::<usize>()?,
             "--five-world-v1" => old_world = true,
             "--five-world-v2" => second_world = true,
@@ -216,6 +220,7 @@ fn main() -> Result<()> {
                 println!("Five diagnostics: --profit-study records actual tagged sales and fee-inclusive cost at disposal. Add --rights-window 12000 to compare the same switches under rolling and frozen rights.");
                 println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in --audit.");
                 println!("Book study only: --intervene no-profit:all:5340:5374 removes new tagged take-profit sell IOCs, preserving other actions.");
+                println!("Fund audit: --fund-probe hold or buy|sell|drop:S1:FIRST:LAST:CENTS_PER_FUND_OR_DROP_BPS. Requires --five-world --threads 1 --audit. Pulses require a short --calendar-ticks prefix. The dividend ramp uses this calendar unless --growth-ticks overrides it.");
                 println!("Five order-book audit: --audit --threads 1 --book-study S5:5200:5574 [--intervene keep-bid:maker:5340:5374]");
                 println!("              --calendar-ticks N preserves activity during a short book audit. Use --growth-ticks N to preserve a long dividend ramp.");
                 println!("Five capital: --cycle tracks investor cashflows, per-role fills and balances. --entry-cash 3000 (yuan), --harvest-pct 50 and --rebate-pct 50 imply --cycle.");
@@ -345,13 +350,19 @@ fn main() -> Result<()> {
         "--book-study requires --five --audit and adaptive participants"
     );
     ensure!(
-        calendar_ticks.is_none_or(|n| book_window.is_some() && n >= cfg.ticks && n <= 600_000),
-        "--calendar-ticks requires a book audit and ticks <= calendar <= 600000"
+        calendar_ticks.is_none_or(|n| {
+            (book_window.is_some() || (fund_probe.is_some() && multiple > 0 && audit && cfg.schedule.threads == 1))
+                && n >= cfg.ticks && n <= 600_000
+        }),
+        "--calendar-ticks requires a book or single-worker fund probe audit and ticks <= calendar <= 600000"
     );
     if let Some(calendar) = calendar_ticks {
-        // The calendar limit can exceed actual ticks only after the book,
-        // scenario, duration and audit prerequisites above have passed.
-        settings.five.as_mut().unwrap().allow_book_prefix(calendar);
+        // Only validated five-stock audits may request the full calendar in a prefix.
+        let market = settings.five.as_mut().unwrap();
+        market.allow_book_prefix(calendar);
+        if fund_probe.is_some() && market.growth.is_some() {
+            market.growth_ticks.get_or_insert(calendar);
+        }
     }
     let experiment = book_window
         .as_deref()
@@ -622,6 +633,20 @@ fn main() -> Result<()> {
     });
     let ordinary = Recorder::with_calendar(cfg.ticks, trace, calendar_ticks);
     let seats = Recorder::with_calendar(cfg.ticks, None, calendar_ticks);
+    let fund_probe = if let Some(spec) = fund_probe {
+        ensure!(
+            multiple > 0 && audit && cfg.schedule.threads == 1 && intervention.is_none(),
+            "--fund-probe requires --five-world with active funds, --audit --threads 1 and no other intervention"
+        );
+        Some(probe::Probe::parse(
+            &spec,
+            &cfg,
+            timing.sessions.context("fund probes need sessions")?,
+            calendar_ticks.unwrap_or(cfg.ticks),
+        )?)
+    } else {
+        None
+    };
     let study = pressure_log.then(|| {
         pressure::Study::new(
             cfg.stocks.len(),
@@ -731,6 +756,15 @@ fn main() -> Result<()> {
             });
         }
         if dividend_lab::FUND_NAMES.contains(&name) {
+            if let Some(plan) = fund_probe {
+                return bots::dividend_lab::funds::with_decision(
+                    start,
+                    timing,
+                    &seats,
+                    calendar_ticks.unwrap_or(cfg.ticks),
+                    plan.decision(),
+                );
+            }
             return bots::dividend_lab::funds::seat(
                 name,
                 start,
@@ -819,9 +853,12 @@ fn main() -> Result<()> {
     if let Some(observer) = &book {
         observer.save(&shared, &dir)?;
         summary["book_study"] = serde_json::to_value(observer.plan)?;
-        if let Some(ticks) = calendar_ticks {
-            summary["calendar_ticks"] = ticks.into();
-        }
+    }
+    if let Some(ticks) = calendar_ticks {
+        summary["calendar_ticks"] = ticks.into();
+    }
+    if let Some(plan) = fund_probe {
+        summary["fund_probe"] = serde_json::to_value(plan)?;
     }
     if multiple > 0 {
         funds::score(
@@ -886,7 +923,11 @@ fn main() -> Result<()> {
     );
     if world || frozen_world || old_world || second_world {
         five::print_world(&summary);
-        funds::print(&summary);
+        if let Some(plan) = fund_probe {
+            println!("大资金浮力实验  {plan:?}");
+        } else {
+            funds::print(&summary);
+        }
     }
     Ok(())
 }

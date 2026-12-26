@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 const MAX_CLIP: Qty = 40;
 
-type Decision = Box<dyn FnMut(&Observation) -> Vec<Action> + Send>;
+pub type Decision = Box<dyn FnMut(&Observation) -> Vec<Action> + Send>;
 
 struct Fund {
     clock: Clock,
@@ -27,7 +27,7 @@ struct Fund {
 pub fn seat(
     name: &str,
     start: &Start,
-    mut timing: Settings,
+    timing: Settings,
     seats: &Arc<Recorder>,
     calendar: Tick,
 ) -> Option<Box<dyn Bot>> {
@@ -48,6 +48,19 @@ pub fn seat(
         }
         _ => return None,
     };
+    with_decision(start, timing, seats, calendar, decide)
+}
+
+/// Reuse the same account, order limits, trading clock and exit when the
+/// audit runner substitutes a controlled sequence of orders.
+pub fn with_decision(
+    start: &Start,
+    mut timing: Settings,
+    seats: &Arc<Recorder>,
+    calendar: Tick,
+    decide: Decision,
+) -> Option<Box<dyn Bot>> {
+    let sessions = timing.sessions?;
     timing.continuous_seats = true;
     Some(Box::new(Fund {
         clock: Clock::new(start, timing, true, Arc::clone(seats)),

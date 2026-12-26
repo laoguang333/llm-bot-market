@@ -118,7 +118,14 @@ def centers(result, path, bars):
             and (
                 calendar <= ticks
                 or (
-                    "book_study" in result
+                    (
+                        "book_study" in result
+                        or (
+                            "fund_probe" in result
+                            and "funds" in result
+                            and result["threads"] == 1
+                        )
+                    )
                     and result.get("audited_account_ticks")
                     == ticks * result["accounts"]
                 )

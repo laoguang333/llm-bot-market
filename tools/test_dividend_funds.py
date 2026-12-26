@@ -97,6 +97,13 @@ class FundCup(unittest.TestCase):
             for games, variable in (
                 ([{"seed": 5}], "games"),
                 ([{"edition": "new"}, {"edition": "old"}], "rematch"),
+                (
+                    [
+                        {"edition": "new", "public_seed": True},
+                        {"edition": "old", "public_seed": True},
+                    ],
+                    "openSeed",
+                ),
             ):
                 replay(games, target)
                 page = target.read_text("utf8")

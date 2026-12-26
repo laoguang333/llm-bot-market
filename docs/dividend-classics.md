@@ -27,7 +27,9 @@
 
 ## 大资金对战
 
-[60 分钟复赛与同开局对照](dividend-lab/funds.html) · 三位参赛者先互阅首届源码，再独立改进策略。交稿后抽得种子 `125562123`，座次轮转 2。正式赛 500 日，对照仅将三家换回 `6126102`。两局均恢复五股原仓。下表为扣费后现金增量，单位为万元。
+[两小时公开种子赛](dividend-open-seed.md) · 赛前公布种子，固定座次、分红和普通户开局。另用三席静止时的市场测量买卖冲击与恢复。
+
+[60 分钟复赛与同开局对照](dividend-lab/funds.html#rematch) · 三位参赛者先互阅首届源码，再独立改进策略。交稿后抽得种子 `125562123`，座次轮转 2。该届正式版为 `bc5bcf5`，赛程 500 日，对照仅将三家换回 `6126102`。两局均恢复五股原仓。下表为扣费后现金增量，单位为万元。
 
 | 复赛名次 | 交易者 | 新版 | 同开局旧版 | 新版日末最大回撤 |
 |---|---|---:|---:|---:|
@@ -43,9 +45,9 @@
 
 | 交易者 | 主要做法 |
 |---|---|
-| [潮汐](../crates/bots/src/dividend_lab/funds/tide.rs) | 跟随五股共同趋势，涨跌过大时反向调仓。按个股偏离、报价和可成交数量选择下单顺序，挂单也计入退出预算。 |
-| [北辰](../crates/bots/src/dividend_lab/funds/north.rs) | 比较半日和一日的共同涨跌，偏向相对便宜的股票。按扣除自己挂单后的两档买盘限制单股仓位。 |
-| [回澜](../crates/bots/src/dividend_lab/funds/south.rs) | 轮换持有相对折价股。大盘转向而仓位仍偏向旧方向时加快调仓，五股分别计算偏仓再合计限额。 |
+| [潮汐](../crates/bots/src/dividend_lab/funds/tide.rs) | 用五股共同走势预测未来一个半交易日的涨跌。等实际行情走完再更新权重，按相对折价选股，给买回原仓留足现金。 |
+| [北辰](../crates/bots/src/dividend_lab/funds/north.rs) | 分别学习大盘方向和个股相对强弱，用其他人的成交量限制仓位。资金紧张或临近收尾时提前向原仓靠拢。 |
+| [回澜](../crates/bots/src/dividend_lab/funds/south.rs) | 同时看短期和长期折价。大盘走得过远时分批止盈，转向时若仓位仍偏向旧方向就加快调仓。 |
 
 最后五个交易日共用回补规则，短局最多占可交易时间的四分之一。只通过即时限价单买回或卖掉相对开局的差额。五股全部恢复原仓、无强平和坏账才能排名，未完成者只列标记盈亏和剩余股数。分数为扣费后超额，恢复原仓后等于现金变化。百分比除以开局总资产。取 `--fund-rotation 0`、`1`、`2` 循环移动三家的座次。设 `--fund-size 0` 可关闭大资金。
 
@@ -60,7 +62,7 @@ python -B tools/dividend_funds.py runs/dividend-lab/live-125562123 --html runs/d
 
 期末账本按开局策略汇总同一账户历任交易者的结果。交易毛利扣除出入金、发行收益与分红影响。要比较实际操作者，使用上面的任期统计命令。带策略明细的成交后价格变化按当时的策略分别计算。
 
-可给 `dividend_funds.py` 传入多个局目录，生成一份可离线切换场次的回放。用 `python -B tools/dividend_funds.py NEW_RUN --reference OLD_RUN --html rematch.html` 比较同一开局的两个版本。工具先核对参数、座次、初始账户、分红路径、资格和时段，再按交易日比较扣费超额。加 `--data-js docs/dividend-lab/funds-rematch.js` 更新复赛数据，保留首届回放。
+可给 `dividend_funds.py` 传入多个局目录，生成一份可离线切换场次的回放。用 `python -B tools/dividend_funds.py NEW_RUN --reference OLD_RUN --html rematch.html` 比较同一开局的两个版本。工具先核对参数、座次、初始账户、分红路径、资格和时段，再按交易日比较扣费超额。复赛数据用 `--data-js docs/dividend-lab/funds-rematch.js` 更新。公开种子赛用 `--public-seed --data-js docs/dividend-lab/funds-open.js`，保留此前各局。
 
 `summary.json` 的 `funds` 记录账户和排名，`bars.json` 的 `net_funds` 按 `flow_order` 列净买入股数，缺省为零。只有 `--audit` 写入按日、按股的实际收付 `fund_days.json`。日内成交归属以撮合 tick 为准，中间按收盘价估值，终局与账户结算核对。
 

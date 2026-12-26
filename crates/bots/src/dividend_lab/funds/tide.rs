@@ -38,7 +38,7 @@ impl Line {
         }
         self.daily += (external as f64 - self.daily * elapsed) / (2. + elapsed);
         // Public prints may be truncated. Do not carry a day's quota into a quiet book.
-        self.credit = (self.credit + 0.32 * external as f64).clamp(-80., 85.);
+        self.credit = (self.credit + 0.42 * external as f64).clamp(-80., 85.);
     }
 
     fn signal(&self, avg: References, direction: f64, capital: Money, mark: Money) -> Signal {
@@ -46,7 +46,7 @@ impl Line {
         let premium = r[0] - 0.40 * r[6] - 0.60 * r[7];
         let pulse = (r[0] - r[1]) - 0.42 * (r[1] - r[2]) - 0.25 * (r[2] - r[3]);
         let score =
-            direction - 0.50 * premium.clamp(-0.24, 0.24) + 0.9 * pulse.clamp(-0.010, 0.010);
+            direction - 0.45 * premium.clamp(-0.19, 0.19) + 0.9 * pulse.clamp(-0.010, 0.010);
         // Keep single-name size below both recent turnover and the risk budget.
         let capacity = (0.50 * capital.max(0) as f64 / mark.max(1) as f64)
             .min(0.85 * self.daily)
@@ -59,17 +59,88 @@ impl Line {
     }
 }
 
-// Short moves in the geometric index tend to persist. Reduce that bet when
-// the entire market has already run far from its multi-session reference.
-fn direction(avg: References) -> f64 {
-    let [a, b, c, d, e, f, g, h] = avg;
-    let trend = 1.25 * (a - b) + 1.65 * (b - c) + 0.70 * (c - d)
-        - 0.24 * (d - e)
-        - 0.13 * (e - f)
-        - 0.018 * (f - h);
-    let extension = a - 0.8 * f - 0.2 * g;
-    let crowd = extension - extension.clamp(-0.12, 0.12);
-    (trend * 20.).clamp(-0.29, 0.29) - 3.25 * crowd
+// Forecast a move over the time needed to turn a large position. The opening coefficients describe
+// a typical market wave; they are updated from realized index movements only.
+// No daily close, other account, or future dividend is needed.
+const WIDTH: usize = 7;
+type Features = [f64; WIDTH];
+const UNITS: Features = [0.008, 0.014, 0.028, 0.045, 0.04, 0.043, 0.052];
+
+fn sample(avg: References) -> Features {
+    std::array::from_fn(|j| ((avg[j] - avg[j + 1]) / UNITS[j]).clamp(-4., 4.))
+}
+
+fn dot(v: Features, w: Features) -> f64 {
+    v.iter().zip(w).map(|(x, y)| x * y).sum()
+}
+
+struct Wave {
+    weights: Features,
+    inverse: [Features; WIDTH],
+    pending: std::collections::VecDeque<(Tick, f64, Features)>,
+    horizon: Tick,
+    stride: Tick,
+    next: Tick,
+}
+
+impl Wave {
+    fn new(open: Tick) -> Self {
+        let forecast = [2.35, -1.85, 0.85, 0.70, -4.55, 0.78, 0.];
+        Self {
+            weights: std::array::from_fn(|j| forecast[j] * UNITS[j]),
+            inverse: std::array::from_fn(|i| {
+                std::array::from_fn(|j| if i == j { 1. / 32. } else { 0. })
+            }),
+            pending: std::collections::VecDeque::with_capacity(39),
+            horizon: open + open / 2,
+            stride: (open / 24).max(1),
+            next: 0,
+        }
+    }
+
+    fn train(&mut self, x: Features, y: f64) {
+        let estimate = dot(self.weights, x);
+        let residual = (y - estimate).clamp(-0.18, 0.18);
+        let column: Features = self.inverse.map(|row| dot(row, x));
+        let discount = 0.997;
+        let denom = discount + dot(column, x).max(0.);
+        let mut largest = 0.0_f64;
+        for i in 0..WIDTH {
+            let gain = column[i] / denom;
+            self.weights[i] += gain * residual;
+            for (v, z) in self.inverse[i].iter_mut().zip(column) {
+                *v = (*v - gain * z) / discount;
+            }
+            largest = largest.max(self.inverse[i][i]);
+        }
+        // Limit uncertainty during flat periods without clipping individual
+        // correlations in a positive definite covariance matrix.
+        if largest > 0.40 {
+            for v in self.inverse.iter_mut().flatten() {
+                *v *= 0.40 / largest;
+            }
+        }
+    }
+
+    fn update(&mut self, t: Tick, avg: References) -> f64 {
+        let x = sample(avg);
+        if t >= self.next {
+            self.next = t + self.stride;
+            while let Some(&(due, price, features)) = self.pending.front() {
+                if due > t {
+                    break;
+                }
+                self.pending.pop_front();
+                if t - due < self.stride {
+                    self.train(features, avg[0] - price);
+                }
+            }
+            self.pending.push_back((t + self.horizon, avg[0], x));
+        }
+        let impulse =
+            1.25 * (avg[0] - avg[1]) + 1.65 * (avg[1] - avg[2]) + 0.70 * (avg[2] - avg[3]);
+        (1.6 * dot(self.weights, x) + 1.65 * impulse).clamp(-0.32, 0.32)
+    }
 }
 
 struct Signal {
@@ -80,7 +151,7 @@ struct Signal {
 
 impl Signal {
     fn weight(score: f64) -> f64 {
-        (score / 0.095).clamp(0., 1.)
+        (score / 0.115).clamp(0., 1.)
     }
 
     fn gap(&self, base: Qty, risk: Qty, scale: f64, fee: f64) -> Qty {
@@ -93,7 +164,7 @@ impl Signal {
             }
         };
         // Require a move beyond fees on both legs before rebalancing again.
-        let band = 0.030 + 2. * fee;
+        let band = 0.022 + 2. * fee;
         risk.clamp(target(self.score - band), target(self.score + band)) - risk
     }
 }
@@ -121,6 +192,7 @@ impl Budget {
 }
 
 pub(super) struct Desk {
+    wave: Wave,
     period: Tick,
     open: Tick,
     last: Tick,
@@ -138,6 +210,7 @@ impl Desk {
         // per open tick on average. Executability still depends on the book.
         let limit = (3 * start.shares.iter().sum::<Qty>()).min(44 * Qty::from(open));
         Self {
+            wave: Wave::new(open),
             period,
             open,
             last: 0,
@@ -261,8 +334,9 @@ impl Desk {
         let reducing = risk != 0 && risk.signum() != gap.signum();
         let priority = 0.60 * urgency.sqrt() + 47. * pulse - 26. * cost
             + 1.8 * edge
-            + 0.29 * (qty as f64 / CLIP as f64)
-            + 0.16 * immediate
+            + 0.38 * (qty as f64 / CLIP as f64)
+            + 0.21 * immediate
+            + 0.36 * (line.refs[1] - line.refs[6]).clamp(-0.12, 0.12)
             + if reducing { 0.26 } else { 0. };
         Some((priority, Action::limit(s, side, price, qty)))
     }
@@ -272,7 +346,7 @@ impl Desk {
         if self.last < self.open / 32 {
             return Vec::new();
         }
-        let bias = direction(avg);
+        let bias = self.wave.update(self.last, avg);
         let signals: [Signal; N] =
             std::array::from_fn(|s| self.lines[s].signal(avg, bias, capital, o.books[s].mark));
         let mut desired = 0.;
@@ -438,8 +512,24 @@ mod tests {
     #[test]
     fn an_extended_rally_can_trigger_profit_taking_while_prices_are_still_rising() {
         let early = [0.034, 0.027, 0.011, 0.004, 0., 0., 0., 0.];
-        let stretched = [0.264, 0.257, 0.241, 0.224, 0.081, 0., 0., 0.];
-        assert!(direction(early) > 0.);
-        assert!(direction(stretched) < 0.);
+        let stretched = [0.264, 0.257, 0.241, 0.224, 0.152, 0.048, 0., 0.];
+        let mut wave = Wave::new(960);
+        assert!(wave.update(1, early) > 0.);
+        assert!(wave.update(31, stretched) < 0.);
+    }
+
+    #[test]
+    fn coefficients_only_change_after_the_observed_horizon() {
+        let mut wave = Wave::new(960);
+        let original = wave.weights;
+        let start = [0.034, 0.027, 0.011, 0.004, 0., 0., 0., 0.];
+        wave.update(1, start);
+        for t in 2..=1440 {
+            wave.update(t, [0.04; 8]);
+            assert_eq!(wave.weights, original);
+        }
+        wave.update(1441, [0.12; 8]);
+        assert_ne!(wave.weights, original);
+        assert!(wave.pending.len() <= 37);
     }
 }

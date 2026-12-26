@@ -384,6 +384,9 @@ impl Clock {
     }
 
     pub(super) fn final_close(&self, ticks: Tick) -> Tick {
+        // Keep research seats on the full calendar during an audited prefix.
+        // Otherwise they liquidate in its final 120 open ticks.
+        let ticks = self.recording.calendar.unwrap_or(ticks);
         self.sessions.map_or(ticks, |s| s.final_close(ticks))
     }
 
