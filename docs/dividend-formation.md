@@ -1,6 +1,6 @@
 # 谁的交易造成了背离
 
-[五股原局](dividend-intent.md) · [四种背离口径](dividend-macd.md) · [分段成交](dividend-lab/formation/case_roles.csv) · [逐次干预](dividend-lab/formation/comparison.csv)
+[五股原局](dividend-intent.md) · [原买家会不会回补](dividend-reentry.md) · [四种背离口径](dividend-macd.md) · [分段成交](dividend-lab/formation/case_roles.csv) · [逐次干预](dividend-lab/formation/comparison.csv)
 
 **S3 有一批买家在回调中继续接货，第二次冲高却成了卖家。** 其他买盘仍把价格推过前高，但 18 根 K 线里只有 2 根收在前高之上。重跑时拦截轮动组新卖单，收在前高之上的增加到 9 根，背离消失。
 
