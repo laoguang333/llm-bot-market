@@ -1,0 +1,28 @@
+{
+  "orders": {
+    "baseline": {
+      "sell": 485,
+      "rest_sell": 438,
+      "net": -286
+    },
+    "s3-rest": {
+      "sell": 1019,
+      "rest_sell": 45,
+      "net": -665
+    },
+    "s3-cross": {
+      "sell": 0,
+      "rest_sell": 321,
+      "net": 461
+    },
+    "rotation-S3-high": {
+      "sell": 0,
+      "rest_sell": 6,
+      "net": 987
+    }
+  },
+  "original_passive": 29,
+  "increased_active": 25,
+  "active_before": 395,
+  "active_after": 771
+}

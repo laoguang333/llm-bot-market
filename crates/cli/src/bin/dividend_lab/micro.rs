@@ -10,6 +10,7 @@ use bots::dividend_lab::styles::{PROFIT_TAG, TRAIL_TAG};
 use market::{
     account::Account,
     config::{Config, MAX_PRICE},
+    dividend_lab::FUND_NAMES,
     engine::{MatchObserver, Shared},
 };
 use serde::Serialize;
@@ -25,7 +26,19 @@ use std::{
 };
 
 const GROUPS: &[&str] = &[
-    "carry", "rotation", "discount", "shield", "trend", "fade", "spread", "maker", "flow",
+    "carry",
+    "rotation",
+    "discount",
+    "shield",
+    "trend",
+    "fade",
+    "spread",
+    "maker",
+    "flow",
+    "turtle",
+    "sma",
+    "bollinger",
+    "pairs",
 ];
 
 #[derive(Serialize)]
@@ -80,6 +93,10 @@ impl Plan {
                             | "no-sell"
                             | "no-profit"
                             | "no-buy"
+                            | "no-cross-sell"
+                            | "no-cross-buy"
+                            | "no-post-sell"
+                            | "no-post-buy"
                     ),
                     "unknown intervention {rule}"
                 );
@@ -95,9 +112,27 @@ impl Plan {
             );
             for g in fields[1].split(',') {
                 ensure!(
-                    GROUPS.contains(&g) || matches!(g, "all" | "exit" | "defensive"),
+                    GROUPS.contains(&g)
+                        || matches!(g, "all" | "exit" | "defensive")
+                        || ((FUND_NAMES.contains(&g) || g == "funds")
+                            && cfg.bots.iter().any(|b| FUND_NAMES.contains(&b.bot.as_str())
+                                && (g == "funds" || g == b.bot))),
                     "unknown desk {g}"
                 );
+                if g == "funds" || FUND_NAMES.contains(&g) {
+                    ensure!(
+                        plan.rules.iter().all(|r| matches!(
+                            r.as_str(),
+                            "no-sell"
+                                | "no-buy"
+                                | "no-cross-sell"
+                                | "no-cross-buy"
+                                | "no-post-sell"
+                                | "no-post-buy"
+                        )),
+                        "fund interventions only support order-side filters"
+                    );
+                }
                 plan.groups.push(g.into());
             }
             ensure!(
@@ -122,12 +157,29 @@ impl Plan {
     }
 
     pub fn wrap(self: &Arc<Self>, bot: Box<dyn Bot>) -> Box<dyn Bot> {
-        if self.rules.is_empty() {
+        if !self
+            .groups
+            .iter()
+            .any(|g| g != "funds" && !FUND_NAMES.contains(&g.as_str()))
+        {
             return bot;
         }
         Box::new(Filter {
             bot,
             plan: Arc::clone(self),
+            fund: false,
+        })
+    }
+
+    pub fn wrap_fund(self: &Arc<Self>, bot: Box<dyn Bot>, name: &str) -> Box<dyn Bot> {
+        // "all" keeps its historical meaning of all ordinary desks.
+        if !self.has_group("funds") && !self.has_group(name) {
+            return bot;
+        }
+        Box::new(Filter {
+            bot,
+            plan: Arc::clone(self),
+            fund: true,
         })
     }
 
@@ -150,6 +202,10 @@ impl Plan {
         {
             return;
         }
+        self.filter_orders(o, actions);
+    }
+
+    fn filter_orders(&self, o: &Observation, actions: &mut Vec<Action>) {
         let s = self.stock;
         let book = &o.books[s];
         let bid = book.best_bid().unwrap_or(0);
@@ -195,6 +251,7 @@ impl Plan {
             }
             if (side == Side::Buy && self.has("no-buy"))
                 || (side == Side::Sell && self.has("no-sell"))
+                || order_class(a, bid, ask).is_some_and(|rule| self.has(rule))
             {
                 changed = true;
                 return false;
@@ -226,6 +283,40 @@ impl Plan {
     }
 }
 
+// Classify the original instruction at the observed touch, before filtering.
+// Nonmarketable IOCs expire and never add depth.
+fn order_class(a: &Action, bid: Price, ask: Option<Price>) -> Option<&'static str> {
+    match *a {
+        Action::Market {
+            side: Side::Buy, ..
+        } => Some("no-cross-buy"),
+        Action::Market {
+            side: Side::Sell, ..
+        } => Some("no-cross-sell"),
+        Action::Limit {
+            side: Side::Buy,
+            price,
+            ..
+        } if ask.is_some_and(|p| price >= p) => Some("no-cross-buy"),
+        Action::Limit {
+            side: Side::Sell,
+            price,
+            ..
+        } if price <= bid => Some("no-cross-sell"),
+        Action::Limit {
+            side: Side::Buy,
+            tif: Tif::Gtc,
+            ..
+        } => Some("no-post-buy"),
+        Action::Limit {
+            side: Side::Sell,
+            tif: Tif::Gtc,
+            ..
+        } => Some("no-post-sell"),
+        _ => None,
+    }
+}
+
 fn profit_sale(a: &Action, s: usize) -> bool {
     matches!(a,Action::Limit {stock, cid, side:Side::Sell, tif:Tif::Ioc,..} if *stock==s && cid & (PROFIT_TAG | TRAIL_TAG) != 0)
 }
@@ -240,14 +331,24 @@ fn suppress_replacement(actions: &mut Vec<Action>, s: usize, id: OrderId, keep: 
     n != actions.len()
 }
 
-// Only wraps ordinary participants in the selected experimental market.
-// Research seats stay untouched, and nobody receives an extra observation.
+// Filters receive no extra observation. Capital-cycle and timing callbacks
+// must still reach the actual desk before, during and after the window.
 struct Filter {
     bot: Box<dyn Bot>,
     plan: Arc<Plan>,
+    fund: bool,
 }
 
 impl Bot for Filter {
+    fn dividend_admission(&self) -> Option<u32> {
+        self.bot.dividend_admission()
+    }
+    fn on_dividend_statement(&mut self, statement: bot_api::DividendStatement) {
+        self.bot.on_dividend_statement(statement);
+    }
+    fn on_end(&mut self, result: &bot_api::FinalResult) {
+        self.bot.on_end(result);
+    }
     fn on_dividend_rights(&mut self, active: u8) {
         self.bot.on_dividend_rights(active);
     }
@@ -266,6 +367,11 @@ impl Bot for Filter {
     fn on_tick(&mut self, o: &Observation) -> Vec<Action> {
         if !(self.plan.first..=self.plan.last).contains(&o.tick) {
             return self.bot.on_tick(o);
+        }
+        if self.fund {
+            let mut actions = self.bot.on_tick(o);
+            self.plan.filter_orders(o, &mut actions);
+            return actions;
         }
         let before = self.bot.dividend_policy().unwrap();
         let mut actions = self.bot.on_tick(o);
@@ -459,48 +565,57 @@ impl Log {
             fill_index: None,
             maker: None,
         };
-        for ack in &a.inbox.acks {
-            let id = ack.order_id;
-            if ack.status == AckStatus::Cancelled {
-                let old = o
-                    .open_orders
-                    .iter()
-                    .find(|x| x.order_id == id)
-                    .expect("cancelled unknown order");
-                if old.stock == s {
-                    let blanket = actions
-                        .iter()
-                        .any(|x| matches!(x,Action::CancelAll{stock} if stock.is_none_or(|i|i==s)));
-                    self.apply(
-                        plan,
-                        make(
-                            id,
-                            if blanket { "pull" } else { "cancel" },
-                            old.side,
-                            old.price,
-                            old.remaining,
-                            t - old.placed_tick,
-                        ),
-                    );
-                }
-                continue;
+        changes(a, o, actions, |stock, id, kind, side, price, qty, age| {
+            if stock == s {
+                self.apply(plan, make(id, kind, side, price, qty, age));
             }
-            for f in a
-                .inbox
-                .fills
+        });
+    }
+}
+
+// Both audits see the same market events. Ignore rejects, unfilled IOC
+// balances and maker notifications from earlier submissions.
+fn changes(
+    a: &Account,
+    o: &Observation,
+    actions: &[Action],
+    mut emit: impl FnMut(usize, OrderId, &'static str, Side, Price, Qty, Tick),
+) {
+    for ack in &a.inbox.acks {
+        let id = ack.order_id;
+        if ack.status == AckStatus::Cancelled {
+            let old = o
+                .open_orders
                 .iter()
-                .filter(|f| f.order_id == id && f.stock == s)
-            {
-                assert!(!f.maker && f.tick == t);
-                self.apply(plan, make(id, "hit", f.side.opposite(), f.price, f.qty, 0));
-            }
-            if let Some(r) = a.orders.get(&id).filter(|x| x.live && x.stock == s) {
-                assert_eq!(ack.remaining, r.remaining);
-                self.apply(plan, make(id, "post", r.side, r.price, r.remaining, 0));
-            }
+                .find(|x| x.order_id == id)
+                .expect("cancelled unknown order");
+            let blanket = actions
+                .iter()
+                .any(|x| matches!(x,Action::CancelAll{stock} if stock.is_none_or(|i|i==old.stock)));
+            emit(
+                old.stock,
+                id,
+                if blanket { "pull" } else { "cancel" },
+                old.side,
+                old.price,
+                old.remaining,
+                o.tick - old.placed_tick,
+            );
+            continue;
+        }
+        for f in a.inbox.fills.iter().filter(|f| f.order_id == id) {
+            assert!(!f.maker && f.tick == o.tick);
+            emit(f.stock, id, "hit", f.side.opposite(), f.price, f.qty, 0);
+        }
+        if let Some(r) = a.orders.get(&id).filter(|x| x.live) {
+            assert_eq!(ack.remaining, r.remaining);
+            emit(r.stock, id, "post", r.side, r.price, r.remaining, 0);
         }
     }
 }
+
+#[path = "liquidity.rs"]
+pub mod liquidity;
 
 pub struct Study<'a> {
     pub plan: &'a Plan,
@@ -605,6 +720,36 @@ impl MatchObserver for Study<'_> {
     fn finish(&self, a: &Account) {
         self.next.finish(a);
     }
+}
+
+#[test]
+fn distinguish_buy_and_sell_pressure_from_new_passive_liquidity() {
+    let quote = |side, price, tif| Action::Limit {
+        stock: 0,
+        side,
+        price,
+        qty: 1,
+        tif,
+        cid: 0,
+    };
+    for (side, post, cross, name, aggressive) in [
+        (Side::Buy, 100, 101, "no-post-buy", "no-cross-buy"),
+        (Side::Sell, 101, 100, "no-post-sell", "no-cross-sell"),
+    ] {
+        let class = |a: Action| order_class(&a, 100, Some(101));
+        assert_eq!(class(quote(side, post, Tif::Gtc)), Some(name));
+        assert_eq!(class(quote(side, post, Tif::Ioc)), None);
+        assert_eq!(class(quote(side, cross, Tif::Gtc)), Some(aggressive));
+        assert_eq!(class(quote(side, cross, Tif::Ioc)), Some(aggressive));
+        assert_eq!(
+            order_class(&quote(side, cross, Tif::Gtc), 0, None),
+            Some(name)
+        );
+    }
+    assert_eq!(
+        order_class(&Action::CancelAll { stock: None }, 100, None),
+        None
+    );
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # S1 怎样从背离候选走到 35.40 元
 
-[五股对手识别赛](dividend-intent.md) · [复算程序](../tools/dividend_macd.py) · [逐段成交](dividend-lab/funds.html#rivals-S1-433960)
+[五股对手识别赛](dividend-intent.md) · [谁的交易造成了背离](dividend-formation.md) · [复算程序](../tools/dividend_macd.py) · [逐段成交](dividend-lab/funds.html#rivals-S1-433960)
 
 **第 362 天的 28.76 元只是一度上攻减速。** 回踩守住了下方的震荡区，随后三家大户合计净买入，离开段的累计力度反超进入段。按这个过程看，S1 可以解释为三买后上涨延伸、原先的背驰候选被化解。单凭 28.76 元处的截面就判定见顶，结论下早了。
 

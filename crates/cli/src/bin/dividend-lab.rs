@@ -65,6 +65,7 @@ fn main() -> Result<()> {
     let mut pressure_log = false;
     let mut inspect_stock = None;
     let mut book_window = None;
+    let mut liquidity = false;
     let mut calendar_ticks = None;
     let mut intervention = None;
     let mut existing_stock = None;
@@ -175,6 +176,7 @@ fn main() -> Result<()> {
             "--pressure-log" => pressure_log = true,
             "--inspect-stock" => inspect_stock = Some(next()?),
             "--book-study" => book_window = Some(next()?),
+            "--liquidity-audit" => liquidity = true,
             "--calendar-ticks" => calendar_ticks = Some(next()?.parse::<u32>()?),
             "--intervene" => intervention = Some(next()?),
             "--holders-pct" => behavior.holders = Some(next()?.parse()?),
@@ -224,6 +226,8 @@ fn main() -> Result<()> {
                 println!("Book study only: --intervene no-profit:all:5340:5374 removes new tagged take-profit sell IOCs, preserving other actions.");
                 println!("--fund-intent saves pre-trade rival estimates for post-run scoring. Requires active --five-world funds, --audit --threads 1. Use --calendar-ticks for prefixes.");
                 println!("Fund audit: --fund-probe hold, solo:tide|north|south or buy|sell|drop:S1:FIRST:LAST:CENTS_PER_FUND_OR_DROP_BPS. Requires --five-world --threads 1 --audit. Pulses require a short --calendar-ticks prefix. The dividend ramp uses this calendar unless --growth-ticks overrides it.");
+                println!("--liquidity-audit writes per-stock book changes and passive account IDs. Requires --five-world --audit --threads 1.");
+                println!("Five-world book study: --intervene no-cross-sell:fund_tide,fund_south:510910:511224 targets only new marketable orders. Use funds for all three desks.");
                 println!("Five order-book audit: --audit --threads 1 --book-study S5:5200:5574 [--intervene keep-bid:maker:5340:5374]");
                 println!("              --calendar-ticks N preserves activity during a short book audit. Use --growth-ticks N to preserve a long dividend ramp.");
                 println!("Five capital: --cycle tracks investor cashflows, per-role fills and balances. --entry-cash 3000 (yuan), --harvest-pct 50 and --rebate-pct 50 imply --cycle.");
@@ -306,8 +310,8 @@ fn main() -> Result<()> {
     let cycle = settings.five.as_ref().is_some_and(|f| f.capital.is_some());
     balances |= cycle;
     ensure!(
-        !cycle || book_window.is_none(),
-        "use a separate run for --book-study and capital"
+        !cycle || book_window.is_none() || world,
+        "only --five-world supports --book-study with capital"
     );
     if let Some(n) = threads {
         cfg.schedule.threads = n;
@@ -346,6 +350,10 @@ fn main() -> Result<()> {
     ensure!(
         !fund_intent || (multiple > 0 && audit && cfg.schedule.threads == 1),
         "--fund-intent requires active funds, --audit --threads 1"
+    );
+    ensure!(
+        !liquidity || (world && audit && cfg.schedule.threads == 1 && book_window.is_none()),
+        "--liquidity-audit requires --five-world --audit --threads 1 without --book-study"
     );
     let predictions = fund_intent.then(funds::Predictions::default);
     let seed = seed.unwrap_or(cfg.seed);
@@ -722,6 +730,7 @@ fn main() -> Result<()> {
     } else {
         None
     };
+    let ledger;
     let mut shared = Shared::new_dividend_lab(&cfg, seed, &|name, start| {
         if let (Some(family), Some(m)) = (
             family,
@@ -780,7 +789,11 @@ fn main() -> Result<()> {
                 &seats,
                 calendar_ticks.unwrap_or(cfg.ticks),
                 predictions.as_ref().map(|p| p.reporter(name)),
-            );
+            )
+            .map(|bot| match &experiment {
+                Some(p) => p.wrap_fund(bot, name),
+                None => bot,
+            });
         }
         if five.revised && matches!(name, "chart" | "oracle") {
             return Some(bots::dividend_lab::research_seat(start, timing, &seats));
@@ -827,6 +840,17 @@ fn main() -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::create_dir(&dir).context("use a new output directory")?;
+    ledger = if liquidity {
+        Some(micro::liquidity::Audit::new(
+            &dir,
+            samples.as_ref().unwrap(),
+        )?)
+    } else {
+        None
+    };
+    if let Some(observer) = ledger.as_ref() {
+        shared.observer = Some(observer);
+    }
     std::fs::copy(&path, dir.join("input.toml"))?;
     let run = shared.run()?;
     let elapsed = start.elapsed().as_secs_f64();
@@ -863,6 +887,9 @@ fn main() -> Result<()> {
         observer.save(&shared, &dir)?;
         summary["book_study"] = serde_json::to_value(observer.plan)?;
     }
+    if let Some(observer) = ledger.as_ref() {
+        summary["liquidity_audit"] = observer.finish_files(&shared, &dir)?;
+    }
     if let Some(ticks) = calendar_ticks {
         summary["calendar_ticks"] = ticks.into();
     }
@@ -886,6 +913,7 @@ fn main() -> Result<()> {
     }
     drop(shared);
     drop(book);
+    drop(ledger);
     if let Some(observer) = samples {
         observer.save(&dir)?;
         summary["balances_every"] = 50.into();
