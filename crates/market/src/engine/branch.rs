@@ -16,6 +16,112 @@ pub struct Trial {
     pub cash: Money,
     pub length: Tick,
     pub clip: Qty,
+    /// Include original taker sell reasons through this open tick (zero disables).
+    pub seller_ticks: Tick,
+}
+
+/// An order restriction on a single stock, in inclusive open ticks. The
+/// account range is half-open. Other stocks, sells, cancels, clocks and
+/// settlement run as usual. A bot never sees another bot's restrictions.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuyPause {
+    pub accounts: std::ops::Range<usize>,
+    pub start: Tick,
+    pub end: Tick,
+    pub clear: bool,
+}
+
+pub struct Fork<P> {
+    pub shares: Qty,
+    pub desks: Vec<P>,
+    pub pause: Option<BuyPause>,
+}
+
+#[derive(Default, serde::Serialize)]
+pub struct Diagnostics {
+    pub cleared: Qty,
+    sells: Vec<Sale>,
+}
+
+#[derive(serde::Serialize)]
+struct Sale {
+    age: Tick,
+    slot: usize,
+    qty: Qty,
+    cid: u64,
+    style: String,
+    state: Option<&'static str>,
+    defensive: bool,
+    remaining: Qty,
+}
+
+pub(super) fn filter_bids(mut actions: Vec<Action>, stock: Option<usize>) -> Vec<Action> {
+    if let Some(s) = stock {
+        actions.retain(|a| {
+            !matches!(a,
+                Action::Limit { stock, side: Side::Buy, .. } |
+                Action::Market { stock, side: Side::Buy, .. } if *stock == s
+            )
+        });
+    }
+    actions
+}
+
+impl BuyPause {
+    fn clear_bids(&self, m: &Shared<'_>, stock: usize) -> Qty {
+        let mut cleared = 0;
+        for i in self.accounts.clone() {
+            let mut a = m.accounts[i].lock();
+            m.drain_mailbox(&mut a);
+            let ids: Vec<_> = a
+                .orders
+                .iter()
+                .filter(|(_, o)| o.live && o.stock == stock && o.side == Side::Buy)
+                .map(|(id, o)| (*id, o.remaining))
+                .collect();
+            for (id, qty) in ids {
+                m.cancel_order(&mut a, id, AckStatus::Cancelled);
+                cleared += qty;
+            }
+        }
+        cleared
+    }
+}
+
+fn policy(a: &Account) -> Option<DividendPolicy> {
+    a.bot.as_ref().and_then(|bot| bot.dividend_policy())
+}
+
+impl Diagnostics {
+    // Read just-filled taker orders before delivery of the next observation.
+    // No private information goes into a trading decision or the public tape.
+    fn record(&mut self, a: &Account, tick: Tick, age: Tick, stock: usize, before: Tick) {
+        for fill in a
+            .inbox
+            .fills
+            .iter()
+            .filter(|f| f.tick == tick && !f.maker && f.stock == stock && f.side == Side::Sell)
+        {
+            let p = policy(a);
+            let cid = a
+                .inbox
+                .acks
+                .iter()
+                .find(|ack| ack.order_id == fill.order_id)
+                .map_or(0, |ack| ack.cid);
+            self.sells.push(Sale {
+                age,
+                slot: a.idx,
+                qty: fill.qty,
+                cid,
+                style: p.map_or(a.strategy.as_str(), |p| p.style).to_owned(),
+                state: p.and_then(|p| p.tenure).map(|t| t.state),
+                defensive: p.is_some_and(|p| p.defensive_ticks > before),
+                remaining: a.shares[stock],
+            });
+        }
+    }
 }
 
 /// The supplementary desk cannot read the other desks' positions, private
@@ -157,20 +263,36 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
         })
     }
 
-    fn regular_tick(&mut self, t: Tick, n: usize) {
+    fn regular_tick(
+        &mut self,
+        t: Tick,
+        n: usize,
+        stock: usize,
+        age: Tick,
+        pause: Option<&BuyPause>,
+        mut trace: Option<&mut Diagnostics>,
+    ) {
         // The lower median of completed ticks advances after floor(n/2)+1.
         // A supplementary seat never changes this reference for incumbents.
         for i in 0..n {
             let reference = t + Tick::from(i > n / 2);
+            let no_bid = pause.filter(|p| p.accounts.contains(&i)).map(|_| stock);
+            let before = trace
+                .as_ref()
+                .and_then(|_| policy(&self.market.accounts[i].lock()))
+                .map_or(0, |p| p.defensive_ticks);
             self.market
-                .step_with_observation(i, t, reference, &mut self.obs);
+                .step_with_observation(i, t, reference, &mut self.obs, no_bid);
+            if let Some(log) = &mut trace {
+                log.record(&self.market.accounts[i].lock(), t, age, stock, before);
+            }
         }
     }
 
     pub fn through(&mut self, t: Tick) -> Result<()> {
         ensure!(self.next <= t + 1 && t < self.market.cfg.ticks);
         for tick in self.next..=t {
-            self.regular_tick(tick, self.market.n_accounts());
+            self.regular_tick(tick, self.market.n_accounts(), 0, 0, None, None);
             let interval = self.market.cfg.schedule.check_interval;
             if interval > 0 && (tick + 1).is_multiple_of(interval) {
                 self.market.audit()?;
@@ -187,16 +309,17 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
     pub fn trials<P>(
         &mut self,
         spec: &Trial,
-        plans: &mut [(Qty, Vec<P>)],
+        plans: &mut [Fork<P>],
         reset_participants: impl Fn(),
         mut decide: impl FnMut(&mut P, Tick, &View) -> Option<Action>,
-        mut report: impl FnMut(&[P], &Shared<'cfg>) -> Result<()>,
+        mut report: impl FnMut(&Fork<P>, &Shared<'cfg>, &Diagnostics) -> Result<()>,
     ) -> Result<()> {
         let Trial {
             stock,
             cash,
             length,
             clip,
+            seller_ticks,
         } = *spec;
         let m = &mut *self.market;
         let daily = m
@@ -213,9 +336,16 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
         let saved = State::save(m)?;
         let n = m.n_accounts();
         let mut desk_shares = vec![0; m.markets.len()];
-        for (shares, desks) in plans {
+        for fork in plans {
+            let desks = &mut fork.desks;
+            let pause = fork.pause.as_ref();
+            if let Some(p) = pause {
+                ensure!(!p.accounts.is_empty() && p.accounts.end <= n);
+                ensure!(p.start > 0 && p.start <= p.end && p.end <= length);
+            }
+            let mut log = Diagnostics::default();
             ensure!((1..=2).contains(&desks.len()));
-            let shares = *shares;
+            let shares = fork.shares;
             ensure!((0..=crate::config::MAX_SHARES).contains(&shares));
             desk_shares[stock] = shares;
             // Extra seats have their own inventory, cash, mailboxes and
@@ -237,11 +367,18 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
             let open = daily.start_trial();
             let mut age = 0;
             for tick in self.next..self.market.cfg.ticks {
-                self.regular_tick(tick, n);
-                if tick % period >= open {
+                let trading = tick % period < open;
+                age += Tick::from(trading);
+                let active = pause.filter(|p| trading && (p.start..=p.end).contains(&age));
+                if let Some(p) = active.filter(|p| p.clear && age == p.start) {
+                    // Remove old bids before even the first regular account acts.
+                    log.cleared = p.clear_bids(self.market, stock);
+                }
+                let trace = (trading && age <= seller_ticks).then_some(&mut log);
+                self.regular_tick(tick, n, stock, age, active, trace);
+                if !trading {
                     continue;
                 }
-                age += 1;
                 let m = &*self.market;
                 for (j, plan) in desks.iter_mut().enumerate() {
                     let mut a = m.accounts[n + j].lock();
@@ -291,11 +428,11 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
                     m.accounts[j].lock().live_orders() == 0 && m.mailboxes[j].lock().is_empty()
                 );
             }
-            report(desks, m)?;
+            report(fork, m, &log)?;
             m.accounts.truncate(n);
             m.mailboxes.truncate(n);
-            m.initial_cash -= cash * desks.len() as i64;
-            m.initial_shares[stock] -= shares * desks.len() as i64;
+            m.initial_cash -= cash * fork.desks.len() as i64;
+            m.initial_shares[stock] -= shares * fork.desks.len() as i64;
             daily.end_trial();
             reset_participants();
             saved.rewind(m)?;
@@ -308,6 +445,63 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pause_filters_only_new_purchases_of_the_selected_stock() {
+        let keep = vec![
+            Action::Cancel { order_id: 3 },
+            Action::ioc(0, Side::Sell, 125, 7),
+            Action::market(0, Side::Sell, 3),
+            Action::limit(1, Side::Buy, 100, 8),
+            Action::CancelAll { stock: None },
+        ];
+        let mut all = keep.clone();
+        all.insert(1, Action::limit(0, Side::Buy, 98, 10));
+        all.push(Action::market(0, Side::Buy, 2));
+        all.push(Action::ioc(0, Side::Buy, 101, 1));
+        assert_eq!(filter_bids(all.clone(), None), all);
+        assert_eq!(filter_bids(all, Some(0)), keep);
+    }
+
+    #[test]
+    fn clearing_respects_pending_fills_and_leaves_other_orders_alone() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scenarios/baseline-v6.toml"
+        );
+        let mut cfg = Config::load(std::path::Path::new(path)).unwrap();
+        cfg.bots.truncate(1);
+        cfg.bots[0].count = 2;
+        cfg.bots[0].count_max = None;
+        cfg.bots[0].cash = 1_000_000;
+        cfg.bots[0].shares_each = 100;
+        struct Idle;
+        impl Bot for Idle {
+            fn on_tick(&mut self, _: &Observation) -> Vec<Action> {
+                vec![]
+            }
+        }
+        let m = Shared::new(&cfg, 1, &|_, _| Some(Box::new(Idle))).unwrap();
+        let place = |i: usize, order| m.place(&mut m.accounts[i].lock(), 0, order, false);
+        place(0, Action::limit(0, Side::Buy, 99, 7));
+        place(0, Action::limit(0, Side::Sell, 104, 8));
+        place(0, Action::limit(1, Side::Buy, 96, 1));
+        place(1, Action::ioc(0, Side::Sell, 99, 3));
+        place(1, Action::limit(0, Side::Buy, 98, 2));
+        assert!(!m.mailboxes[0].lock().is_empty());
+        let pause = BuyPause {
+            accounts: 0..1,
+            start: 1,
+            end: 5,
+            clear: true,
+        };
+        assert_eq!(pause.clear_bids(&m, 0), 4);
+        assert_eq!(m.accounts[0].lock().shares[0], 103);
+        assert_eq!(m.accounts[0].lock().live_orders(), 2);
+        assert_eq!(m.accounts[1].lock().live_orders(), 1);
+        assert_eq!(m.markets[0].read().depth(Side::Buy, 1)[0].price, 98);
+        m.audit().unwrap();
+    }
 
     #[test]
     fn single_worker_reference_matches_regular_scheduler() {

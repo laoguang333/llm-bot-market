@@ -467,7 +467,14 @@ impl<'a> Shared<'a> {
             };
             drop(s);
             let result = catch_unwind(AssertUnwindSafe(|| {
-                self.step_with_observation(idx, tick, reference, &mut obs)
+                self.step_with_observation(
+                    idx,
+                    tick,
+                    reference,
+                    &mut obs,
+                    #[cfg(feature = "dividend-branch-audit")]
+                    None,
+                )
             }));
             s = self.sched.lock();
             if result.is_err() {
@@ -526,7 +533,14 @@ impl<'a> Shared<'a> {
 
     #[cfg(test)]
     pub(crate) fn step(&self, idx: usize, tick: Tick, reference: Tick) {
-        self.step_with_observation(idx, tick, reference, &mut self.empty_observation());
+        self.step_with_observation(
+            idx,
+            tick,
+            reference,
+            &mut self.empty_observation(),
+            #[cfg(feature = "dividend-branch-audit")]
+            None,
+        );
     }
 
     fn step_with_observation(
@@ -535,6 +549,7 @@ impl<'a> Shared<'a> {
         tick: Tick,
         reference: Tick,
         obs: &mut Observation,
+        #[cfg(feature = "dividend-branch-audit")] pause_bids: Option<usize>,
     ) {
         self.advance_marks(tick);
         if idx == 0 && tick.is_multiple_of(10) {
@@ -596,6 +611,8 @@ impl<'a> Shared<'a> {
             }
             match res {
                 Ok(actions) => {
+                    #[cfg(feature = "dividend-branch-audit")]
+                    let actions = branch::filter_bids(actions, pause_bids);
                     if self.observer.is_some() {
                         traced_actions.clone_from(&actions);
                     }
