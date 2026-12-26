@@ -8,6 +8,47 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::Path;
 
+// Each desk writes only its own scores after choosing its action. There is no
+// handle to the tape or to other desks' reports in the bot's observation.
+use bots::dividend_lab::funds::{Forecast, Reporter, FORECAST_DELAY, FORECAST_STRIDE};
+use std::sync::{Arc, Mutex};
+
+type Record = Arc<Mutex<Vec<(Tick, Forecast)>>>;
+
+#[derive(Default)]
+pub struct Predictions([Record; FUND_NAMES.len()]);
+
+impl Predictions {
+    pub fn reporter(&self, name: &str) -> Reporter {
+        let i = FUND_NAMES.iter().position(|&n| n == name).unwrap();
+        let out = Arc::clone(&self.0[i]);
+        Box::new(move |t, f| out.lock().unwrap().push((t, f)))
+    }
+
+    pub fn save(&self, dir: &Path) -> Result<()> {
+        let mut samples = serde_json::Map::new();
+        for (i, name) in FUND_NAMES.into_iter().enumerate() {
+            let rows = self.0[i].lock().unwrap();
+            ensure!(
+                rows.iter().all(|(_, f)| {
+                    f[i] == [0.; 5] && f.iter().flatten().all(|v| (-1.0..=1.0).contains(v))
+                }),
+                "invalid {name} forecasts"
+            );
+            samples.insert(name.into(), serde_json::to_value(&*rows)?);
+        }
+        let data = json!({
+            "order": FUND_NAMES,
+            "stride": FORECAST_STRIDE,
+            "delay": FORECAST_DELAY,
+            "horizon": FORECAST_STRIDE,
+            "samples": samples,
+        });
+        std::fs::write(dir.join("fund_forecasts.json"), serde_json::to_vec(&data)?)?;
+        Ok(())
+    }
+}
+
 pub fn append(cfg: &mut Config, multiple: u32, rotation: usize) -> Result<()> {
     ensure!(
         rotation < FUND_NAMES.len() && (multiple > 0 || rotation == 0),

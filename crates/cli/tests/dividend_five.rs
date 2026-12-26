@@ -337,6 +337,118 @@ fn capital_is_role_neutral_and_only_installed_on_entry() {
 }
 
 #[test]
+fn sampled_forecasts_do_not_change_matching_or_cross_session_breaks() {
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("dividend-intent-{}-{nonce}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let normal = root.join("normal");
+    let observed = root.join("observed");
+    let mut flags = vec![
+        "--five-world",
+        "--audit",
+        "--ticks",
+        "3600",
+        "--fund-rotation",
+        "2",
+    ];
+    let a = run(&normal, &flags);
+    flags.push("--fund-intent");
+    let b = run(&observed, &flags);
+    assert_eq!(a["funds"], b["funds"]);
+    assert!(!normal.join("fund_forecasts.json").exists());
+    for file in [
+        "accounts.jsonl",
+        "bars.json",
+        "fund_days.json",
+        "sessions.json",
+    ] {
+        assert!(
+            fs::read(normal.join(file)).unwrap() == fs::read(observed.join(file)).unwrap(),
+            "{file}"
+        );
+    }
+    let reports: Value =
+        serde_json::from_slice(&fs::read(observed.join("fund_forecasts.json")).unwrap()).unwrap();
+    assert_eq!(reports["order"], a["funds"]["flow_order"]);
+    assert_eq!(reports["delay"], 5);
+    assert_eq!(reports["horizon"], 40);
+    for (i, name) in reports["order"].as_array().unwrap().iter().enumerate() {
+        let data = reports["samples"][name.as_str().unwrap()]
+            .as_array()
+            .unwrap();
+        assert!(data.len() > 40);
+        assert_eq!(data[0][0], 0);
+        for row in data {
+            let t = row[0].as_u64().unwrap();
+            assert_eq!(t % 40, 0);
+            assert!(t % 1200 + 45 <= 960);
+            assert_eq!(row[1].as_array().unwrap().len(), 3);
+            assert!(row[1][i]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|v| v.as_f64() == Some(0.)));
+        }
+    }
+    let trial = root.join("trial");
+    flags.extend(["--calendar-ticks", "600000"]);
+    let c = run(&trial, &flags);
+    assert_eq!(c["calendar_ticks"], 600000);
+    assert!(c["funds"]["standings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|g| g["complete"] == false));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn solo_keeps_the_other_two_funds_at_their_opening_baskets() {
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("dividend-solo-{}-{nonce}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for (i, who) in ["tide", "north", "south"].iter().enumerate() {
+        let spec = format!("solo:{who}");
+        let name = format!("fund_{who}");
+        let out = root.join(who);
+        let report = run(
+            &out,
+            &[
+                "--five-world",
+                "--audit",
+                "--ticks",
+                "3600",
+                "--fund-size",
+                "5",
+                "--fund-rotation",
+                &i.to_string(),
+                "--fund-probe",
+                &spec,
+            ],
+        );
+        assert_eq!(report["fund_probe"]["solo"], name);
+        let seats = report["funds"]["accounts"].as_array().unwrap();
+        assert_eq!(seats.len(), 3);
+        for a in seats {
+            if a["group"] == name {
+                assert!(a["trades"].as_u64().unwrap() > 0);
+            } else {
+                assert_eq!(a["trades"], 0);
+                assert_eq!(a["residual_abs_shares"], 0);
+                assert_eq!(a["excess"], 0);
+            }
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn pulse_probes_only_trade_one_stock_in_a_matched_audited_prefix() {
     let nonce = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -466,7 +578,18 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
         vec!["--five-world", "--entry-stock-pct", "101"],
         vec!["--five-world", "--hold-pct", "101"],
         vec!["--five-world", "--classic-pct", "101"],
+        vec!["--five-world", "--fund-intent"],
+        vec!["--five-world", "--audit", "--threads", "2", "--fund-intent"],
+        vec![
+            "--five-world",
+            "--audit",
+            "--fund-size",
+            "0",
+            "--fund-intent",
+        ],
         vec!["--five-world", "--fund-probe", "hold"],
+        vec!["--five-world", "--audit", "--fund-probe", "solo:oracle"],
+        vec!["--five-world", "--audit", "--fund-probe", "solo:"],
         vec![
             "--five-world",
             "--audit",
@@ -584,8 +707,9 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
         let dst = std::env::temp_dir().join(format!("reject-five-{}-{i}", std::process::id()));
         let out = Command::new(env!("CARGO_BIN_EXE_dividend-lab"))
             .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .args(["--learners", "40", "--threads", "1"])
             .args(flags)
-            .args(["--learners", "40", "--threads", "1", "--out"])
+            .arg("--out")
             .arg(&dst)
             .output()
             .unwrap();

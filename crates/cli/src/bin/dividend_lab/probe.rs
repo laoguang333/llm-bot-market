@@ -28,6 +28,7 @@ pub struct Pulse {
 #[serde(rename_all = "snake_case")]
 pub enum Probe {
     Hold,
+    Solo(&'static str),
     Pulse(Pulse),
 }
 
@@ -36,8 +37,15 @@ impl Probe {
         if spec == "hold" {
             return Ok(Self::Hold);
         }
+        if let Some(key) = spec.strip_prefix("solo:") {
+            let name = market::dividend_lab::FUND_NAMES
+                .into_iter()
+                .find(|n| n.strip_prefix("fund_") == Some(key))
+                .ok_or_else(|| anyhow::anyhow!("use --fund-probe solo:tide|north|south"))?;
+            return Ok(Self::Solo(name));
+        }
         let syntax =
-            "use --fund-probe hold or buy|sell|drop:S1:FIRST:LAST:CENTS_PER_FUND_OR_DROP_BPS";
+            "use --fund-probe hold, solo:tide|north|south or buy|sell|drop:S1:FIRST:LAST:CENTS_PER_FUND_OR_DROP_BPS";
         let f: Vec<_> = spec.split(':').collect();
         let [kind, name, first, last, amount] = f.as_slice() else {
             anyhow::bail!(syntax)
@@ -79,12 +87,18 @@ impl Probe {
         Ok(Self::Pulse(pulse))
     }
 
-    pub fn decision(self) -> funds::Decision {
-        let Self::Pulse(plan) = self else {
-            return Box::new(|_| Vec::new());
-        };
-        let mut trader = Trader::default();
-        Box::new(move |o| trader.order(&plan, o).into_iter().collect())
+    // None leaves the selected seat on its normal, unmodified strategy.
+    pub fn substitute(self, name: &str) -> Option<funds::Decision> {
+        match self {
+            Self::Solo(active) if name == active => None,
+            Self::Pulse(plan) => {
+                let mut trader = Trader::default();
+                Some(Box::new(move |o| {
+                    trader.order(&plan, o).into_iter().collect()
+                }))
+            }
+            Self::Solo(_) | Self::Hold => Some(Box::new(|_| Vec::new())),
+        }
     }
 }
 

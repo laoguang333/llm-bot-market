@@ -204,6 +204,11 @@ pub(super) struct Desk {
 }
 
 impl Desk {
+    // The released v3 desk abstains. Replace in the private entry.
+    pub(super) fn forecast(&self) -> super::Forecast {
+        [[0.0; 5]; 3]
+    }
+
     pub(super) fn new(start: &Start, period: Tick, closed: Tick) -> Self {
         let open = period - closed;
         // In a full five-day unwind this budget needs at most 8.8 shares

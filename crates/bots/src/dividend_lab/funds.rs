@@ -13,6 +13,36 @@ const MAX_CLIP: Qty = 40;
 
 pub type Decision = Box<dyn FnMut(&Observation) -> Vec<Action> + Send>;
 
+/// Signed views of *other* desks' next net purchases. Rows match FUND_NAMES,
+/// columns are S1..S5. Only the runner owns the output. No desk can read it.
+pub type Forecast = [[f32; 5]; 3];
+pub type Reporter = Box<dyn FnMut(Tick, Forecast) + Send>;
+pub const FORECAST_STRIDE: Tick = 40;
+pub const FORECAST_DELAY: Tick = 5;
+
+fn bind<D: Send + 'static>(
+    mut desk: D,
+    decide: fn(&mut D, &Observation) -> Vec<Action>,
+    forecast: fn(&D) -> Forecast,
+    reporter: Option<Reporter>,
+    sessions: Sessions,
+) -> Decision {
+    let Some(mut emit) = reporter else {
+        return Box::new(move |o| decide(&mut desk, o));
+    };
+    Box::new(move |o| {
+        let actions = decide(&mut desk, o);
+        let t = o.tick % sessions.period;
+        // Skip the current five-tick candle. Never straddle a session break.
+        if t.is_multiple_of(FORECAST_STRIDE)
+            && t + FORECAST_DELAY + FORECAST_STRIDE <= sessions.open_ticks()
+        {
+            emit(o.tick, forecast(&desk));
+        }
+        actions
+    })
+}
+
 struct Fund {
     clock: Clock,
     sessions: Sessions,
@@ -30,22 +60,32 @@ pub fn seat(
     timing: Settings,
     seats: &Arc<Recorder>,
     calendar: Tick,
+    reporter: Option<Reporter>,
 ) -> Option<Box<dyn Bot>> {
     let sessions = timing.sessions?;
     let (period, closed) = (sessions.period, sessions.closed);
     let decide: Decision = match name {
-        "fund_tide" => {
-            let mut desk = tide::Desk::new(start, period, closed);
-            Box::new(move |o| desk.decide(o))
-        }
-        "fund_north" => {
-            let mut desk = north::Desk::new(start, period, closed);
-            Box::new(move |o| desk.decide(o))
-        }
-        "fund_south" => {
-            let mut desk = south::Desk::new(start, period, closed);
-            Box::new(move |o| desk.decide(o))
-        }
+        "fund_tide" => bind(
+            tide::Desk::new(start, period, closed),
+            tide::Desk::decide,
+            tide::Desk::forecast,
+            reporter,
+            sessions,
+        ),
+        "fund_north" => bind(
+            north::Desk::new(start, period, closed),
+            north::Desk::decide,
+            north::Desk::forecast,
+            reporter,
+            sessions,
+        ),
+        "fund_south" => bind(
+            south::Desk::new(start, period, closed),
+            south::Desk::decide,
+            south::Desk::forecast,
+            reporter,
+            sessions,
+        ),
         _ => return None,
     };
     with_decision(start, timing, seats, calendar, decide)
