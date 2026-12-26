@@ -38,10 +38,83 @@ table{margin-top:3px}th,td{padding:3px 6px}td svg{height:32px}footer{margin-top:
 @media(max-width:740px){main{padding:12px}section{padding:12px}#cards{gap:5px}article{padding-left:6px}article strong{font-size:16px}article span{display:block;margin:0}
 article p{display:none}article b{font-size:13px}th,td{font-size:12px;padding:6px 2px}td:nth-child(3),th:nth-child(3){display:none}
 td:nth-child(2),th:nth-child(2){width:14%}#plot svg{height:190px}td small{font-size:10px}.controls{gap:6px}.controls button{min-width:58px;padding:5px}}
+[hidden]{display:none!important}
+#screens{margin:4px 0 9px}
+#screens button,#barTools button{padding:4px 12px}
+#screens button{font-weight:600}
+#screenTools{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between}
+#marketPanel{padding:10px 15px}
+#barTools{gap:7px;border-bottom:1px solid var(--line);padding-bottom:9px}
+#barTools nav{gap:4px}
+#barTools button{font-size:13px}
+#rangeText,#observation{color:var(--ink);font-size:13px}
+#barArea{position:relative}
+#candles,#barLabels{position:absolute;inset:0}
+#barLabels{pointer-events:none}
+.reading{position:absolute;width:100%;padding-top:4px;display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;border-top:1px solid var(--line);font-size:13px}
+.reading:first-child{border-top:0}
+.reading b{letter-spacing:.03em;color:var(--ink);font-size:15px}
+.reading span{display:inline-flex;gap:6px;align-items:center}
+.reading em{font-style:normal;color:var(--muted);font-size:12px}
+.reading .yield{color:#efc079}
+.reading .change{font-weight:600}
+#barHelp{margin-top:6px;display:flex;gap:6px 18px;flex-wrap:wrap}
+#barSummary{padding:9px 0 2px}
+#barArea:focus-visible{outline:1px solid var(--accent)}
+#heads,#stocks,#barLabels{font-variant-numeric:tabular-nums}
+#stocks button{padding:1px 9px;color:var(--accent)}
+#stocks button:hover{color:var(--ink)}
+#focusButtons .event{color:#efc079}
+#viewFunds,#viewBars,#viewHold{letter-spacing:.03em}
+#marketPanel .positive{color:#ff8685}
+body.k-chart main{max-width:1510px;padding-top:14px}
+@media(max-width:840px){
+ #marketPanel{padding:6px 8px}
+ .reading{gap:3px 10px;font-size:12px}
+ .reading span{gap:3px}
+ .reading em{font-size:11px}
+ #barTools button,#screens button{padding:4px 9px;font-size:12px}
+ #stocks button{padding:2px}
+ #barTools{padding:5px 0}
+ #barTools nav{gap:4px}
+ body.k-chart main{padding:8px}
+ #barSummary{gap:5px}
+ #context{font-size:11px}
+ #rounds button{padding:3px 8px}
+}
+@media(max-width:550px){
+ .reading{display:grid;grid-template-columns:repeat(4,1fr);gap:2px 5px;font-size:11px}
+ .reading b{font-size:13px}
+ .reading span{gap:3px}
+ .reading .change{grid-column:span 3}
+ .reading .yield{grid-column:span 2}
+ .reading .vol{grid-column:span 2}
+ #barArea{margin:0 -3px}
+}
 </style>
 <main>
 <header><div><small>私人分红市场　/　五股同场</small><h1>大资金对战</h1></div><nav id="rounds" aria-label="选择场次"></nav></header>
+<div id="screenTools">
+<nav id="screens" aria-label="查看内容" hidden>
+<button id="viewBars">五股 K 线</button><button id="viewFunds">资金与仓位</button>
+<button id="viewHold" hidden>三家不交易</button>
+</nav>
 <p id="context">用 tools/dividend_funds.py 导入已审计的对战记录。</p>
+</div>
+<section id="marketPanel" hidden>
+<div id="barTools" class="row">
+<nav id="symbols" aria-label="选择股票"></nav>
+<nav id="focusButtons" aria-label="选择区间">
+<button data-count="0">全程</button><button data-count="120">120 日</button><button data-count="60">60 日</button>
+<button id="worst" class="event">最大跌日</button><button id="peak" class="event">冲高回落</button>
+<button id="divToggle">分红中心</button>
+</nav>
+</div>
+<div id="barSummary" class="row"><b id="observation"></b><p id="rangeText"></p></div>
+<div id="barArea" tabindex="0" aria-label="日 K 线，按左右键逐日查看"><div id="candles"></div><div id="barLabels"></div></div>
+<p id="barHelp"><span>红色收高于开盘，绿色收低于开盘。涨跌按前收计算，首日用开局价。</span><span>点击选日，左右键逐日查看。拖动底部滑块或按住 Ctrl 滚动缩放。</span><span id="centerHelp"></span></p>
+</section>
+<div id="results">
 <section>
 <div class="row"><h2>相对开局原仓的超额收益</h2><p><button id="overlay" hidden aria-controls="plot">叠加上版</button><span id="legend"></span>单位为万元 · 已扣手续费 · 名次按终局结算</p></div>
 <div id="cards"></div>
@@ -53,7 +126,10 @@ td:nth-child(2),th:nth-child(2){width:14%}#plot svg{height:190px}td small{font-s
 <table><thead id="heads"></thead><tbody id="stocks"></tbody></table>
 </section>
 <footer><div id="impact"></div><div id="note"></div></footer>
+</div>
 </main>
+<script src="../../tools/debugger/vendor/echarts-5.6.0.min.js"></script>
+<script src="funds-kline.js"></script>
 <script src="funds-data.js"></script>
 <script src="funds-rematch.js"></script>
 <script src="funds-open.js"></script>
@@ -70,6 +146,8 @@ const singles=typeof games==='undefined'?[]:games;
 const rounds=pairs.flat().concat(singles);
 const overlays=new Map();
 let game,day,timer,pair=[];
+const market=typeof createFundKline==='function'&&typeof echarts!=='undefined'
+  ?createFundKline(t=>{stop();seek(t)}):null;
 function comparison(i){
   if(!game.edition)return '';
   const fresh=pair[0].desks[i], prior=pair[1].desks[i];
@@ -119,7 +197,16 @@ function draw(){
   const series=game.names.map((_,i)=>game.prices.map(prices=>prices[i]));
   $('heads').innerHTML='<tr><th>股票</th><th>价格（元）</th><th>全局日收盘 · 独立刻度</th>'+game.desks.map((d,i)=>'<th style="color:'+colors[i]+'">'+d.name+'</th>').join('')+'</tr>';
   $('stocks').innerHTML=series.map((s,i)=>'<tr><td id="name'+i+'"></td><td id="price'+i+'"></td><td><svg viewBox="0 -2 280 38" preserveAspectRatio="none"><path fill="none" d="'+curve(s,280,34,Math.min(...s),Math.max(...s))+'" stroke="#87a8bf" stroke-width="1.2"/><line id="cursor'+i+'" y1="0" y2="34" stroke="#e3f7ff"/></svg></td>'+game.desks.map((_,k)=>'<td id="p'+i+'d'+k+'"></td>').join('')+'</tr>').join('');
-  game.names.forEach((name,i)=>$('name'+i).textContent=name);
+  game.names.forEach((name,i)=>{
+    const cell=$('name'+i);
+    cell.textContent=name;
+    if(game.tape&&market){
+      const b=document.createElement('button');
+      b.textContent=name;b.title='查看 '+name+' 日 K 线';
+      b.onclick=()=>{stop();market.openStock(i,day)};
+      cell.textContent='';cell.appendChild(b);
+    }
+  });
   function refresh(t){
     const x=left+(width-left)*t/game.days;
     $('pointer').innerHTML='<line x1="'+x+'" x2="'+x+'" y1="0" y2="'+h+'" stroke="#dae4ed" stroke-dasharray="3 4"/>'+
@@ -155,7 +242,9 @@ function select(i){
   $('context').textContent=game.people+' 个普通账户　·　每家 '+game.mult+' 倍资金，开局 '+(game.desks[0].start/1e6).toFixed(2)+' 万元　·　'+game.days+' 个交易日　·　'+game.trades.toLocaleString('zh-CN')+' 笔成交　·　种子 '+game.seed;
   $('impact').textContent='三家合计持有的市场现金占比从 '+(100*game.cash_open).toFixed(2)+'% 变为 '+(100*game.cash_close).toFixed(2)+'%。普通户合计超额 '+money(game.ordinary_excess)+' 万元。';
   $('note').textContent='三家均无分红资格。回到开局股数才计名次。百分比为超额除以开局总资产。中途按每日收盘价估值，终局按结算账本。座次为 '+game.order.join('、')+'。'+(game.rebate?'个股贡献未计全账户返费。':'')+(game.edition?' 新旧版的开局、座次和分红安排相同。三家同时换策略，后续行情会改变。':'');
-  $('slider').max=game.days;draw();
+  $('slider').max=game.days;
+  if(market)market.attach(game,day,preserve,pair[0],()=>{stop();draw()},()=>day);
+  draw();
 }
 if(rounds.length){
   rounds.forEach((g,i)=>{
@@ -172,7 +261,7 @@ if(rounds.length){
     $('play').textContent='暂停';
     timer=setInterval(()=>{seek(day+1);if(day===game.days)stop()},Math.max(36,15000/game.days));
   };
-  window.addEventListener('resize',draw);
+  window.addEventListener('resize',()=>{if(!$('results').hidden)draw()});
   const start=location.hash==='#first'?singles[0]:location.hash==='#rematch'?prior[0]:current[0];
   select(Math.max(0,rounds.indexOf(start)));
 }

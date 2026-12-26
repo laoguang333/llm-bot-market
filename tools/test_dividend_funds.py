@@ -7,10 +7,83 @@ import unittest
 from pathlib import Path
 
 from dividend_five_check import FUND_NAMES, check_funds
-from dividend_funds import performance, replay, verify_opening
+from dividend_funds import performance, replay, session_tape, verify_opening
 
 
 class FundCup(unittest.TestCase):
+    def test_tape_closes_on_open_ticks_and_does_not_fill_empty_sessions(self):
+        symbols = [f"S{i + 1}" for i in range(5)]
+        result = {
+            "stocks": [{"stock": s} for s in symbols],
+            "ticks": 9,
+            "scale": 10000,
+            "trades": 5,
+            "earners": 10,
+            "settings": {
+                "centers": [25] * 5,
+                "five": {
+                    "regimes": {
+                        "duration": [10, 10],
+                        "amplitude": 25,
+                        "min_move": 1,
+                        "min_moving": 1,
+                    }
+                },
+            },
+        }
+        path = {
+            "opening": [1200] * 5,
+            "segments": [
+                {"start": 0, "end": 10, "from": 25, "to": 45, "stock": i}
+                for i in range(5)
+            ],
+        }
+        bars = [
+            {
+                "start": 0,
+                "end": 4,
+                "open": 1190,
+                "high": 1220,
+                "low": 1180,
+                "close": 1210,
+                "volume": 40,
+            },
+            {
+                "start": 6,
+                "end": 9,
+                "open": None,
+                "high": None,
+                "low": None,
+                "close": None,
+                "volume": 0,
+            },
+        ]
+        sessions = {
+            "stocks": symbols,
+            "period": 6,
+            "closed": 2,
+            "bars": [copy.deepcopy(bars) for _ in symbols],
+        }
+        data = session_tape(result, sessions, path)
+        self.assertEqual(data["rows"][0][0], [1190, 1210, 1180, 1220, 40, 31.0])
+        self.assertEqual(data["rows"][4][1], [None, None, None, None, 0, 41.0])
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "chart.html"
+            replay([{"tape": data}], target)
+            page = target.read_text("utf8")
+            self.assertIn("Apache ECharts", page)
+            self.assertIn("function createFundKline", page)
+            self.assertNotIn("<script src=", page)
+        for idx, key, value, message in [
+            (0, "high", 1200, "invalid daily candle"),
+            (1, "open", 1210, "empty candle"),
+            (1, "end", 10, "session clock"),
+        ]:
+            invalid = copy.deepcopy(sessions)
+            invalid["bars"][0][idx][key] = value
+            with self.assertRaisesRegex(ValueError, message):
+                session_tape(result, invalid, path)
+
     def test_reference_checks_inputs_without_matching_the_result(self):
         with tempfile.TemporaryDirectory() as tmp:
             new, old = Path(tmp) / "new", Path(tmp) / "old"

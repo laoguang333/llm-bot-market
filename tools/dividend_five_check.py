@@ -103,7 +103,10 @@ def centers(result, path, bars):
     cycles = settings.get("earnings_cycles")
     require(bool(cycles) == ("factors" in path), "unmatched earnings cycles")
     if cycles:
-        from dividend_session_check import apply_factors
+        if __package__:
+            from .dividend_session_check import apply_factors
+        else:
+            from dividend_session_check import apply_factors
 
         apply_factors(total, n, cycles, path["factors"])
     growth = settings.get("growth")

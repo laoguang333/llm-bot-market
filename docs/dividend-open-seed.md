@@ -9,7 +9,11 @@
 
 ## 正式赛
 
-[同开局五股回放](dividend-lab/funds.html#open)　全场 24,357,399 笔成交，三家均通过盘口恢复五股原仓。下表单位为万元，超额已扣手续费。日末最大回撤按超额曲线计算。
+[五股日 K 线](dividend-lab/funds.html#open) · [资金与仓位](dividend-lab/funds.html#scores) · [500 日总图](dividend-lab/funds-daily.png) · [第 400–455 日放大图](dividend-lab/funds-429.png)
+
+第 429 日 S3、S4、S5 同时创出各自全场最高价。次日五股全部下跌，等权平均跌幅 14.31%。点「第 429 日冲高回落」定位，切换上版或三家不交易可保留区间。金线显示每天最后一个可交易 tick 的分红中心。
+
+全场 24,357,399 笔成交，三家均通过盘口恢复五股原仓。下表单位为万元，超额已扣手续费。日末最大回撤按超额曲线计算。
 
 | 名次 | 交易者 | 本局超额 | 同种子上版超额 | 本局手续费 | 本局日末最大回撤 |
 |---|---|---:|---:|---:|---:|
@@ -30,7 +34,7 @@ python -B tools/dividend_five_check.py runs/open-game
 python -B tools/dividend_buoyancy.py runs/open-game
 ```
 
-在旧版独立目录（`bc5bcf5`）执行同样的构建和比赛命令。将旧版结果路径替换到下行的 `OLD_RUN`，即可校验双方的开局账户、策略分配和外生输入，生成单文件回放。
+在旧版独立目录（`bc5bcf5`）执行同样的构建和比赛命令。将旧版结果路径替换到下行的 `OLD_RUN`，即可校验双方的开局账户、策略分配和外生输入，生成单文件回放。若已跑过下文的静止基线，加 `--hold-reference 静止局目录` 即可切换三家不交易的行情。
 
 ```powershell
 python -B tools/dividend_funds.py runs/open-game --reference OLD_RUN --public-seed --html open-seed.html

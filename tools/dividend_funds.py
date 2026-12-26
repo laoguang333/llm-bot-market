@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 
 if __package__:
-    from .dividend_five_check import FUND_NAMES, check_funds, read, require
+    from .dividend_five_check import FUND_NAMES, centers, check_funds, read, require
 else:
-    from dividend_five_check import FUND_NAMES, check_funds, read, require
+    from dividend_five_check import FUND_NAMES, centers, check_funds, read, require
 
 LABELS = {"fund_tide": "潮汐", "fund_north": "北辰", "fund_south": "回澜"}
 
@@ -54,6 +54,64 @@ def performance(account, days, close, rebate_pct):
     }
 
 
+def session_tape(result, sessions, path):
+    """OHLC in cents, volume in shares, center at the last open tick.
+
+    Keep a gap for sessions without trades. Never use a carried settlement
+    price for a candle. The dividend path is reconstructed offline only.
+    """
+    symbols = [s["stock"] for s in result["stocks"]]
+    require(sessions["stocks"] == symbols and len(symbols) == 5, "stock order")
+    require(len(sessions["bars"]) == len(symbols), "stock count")
+    period = sessions["period"]
+    days = (result["ticks"] + period - 1) // period
+    center, _ = centers(result, path, [])
+    rows = []
+    for i, bars in enumerate(sessions["bars"]):
+        require(len(bars) == days, "daily candle count")
+        stock = []
+        for j, bar in enumerate(bars):
+            begin = period * j
+            end = min(result["ticks"], begin + period - sessions["closed"])
+            require(bar["start"] == begin and bar["end"] == end, "session clock")
+            o, c, low, high, qty = (
+                bar[k] for k in ("open", "close", "low", "high", "volume")
+            )
+            if qty == 0:
+                require(all(x is None for x in (o, c, low, high)), "empty candle")
+            else:
+                require(
+                    qty > 0
+                    and all(isinstance(x, int) for x in (o, c, low, high))
+                    and 0 < low <= min(o, c) <= max(o, c) <= high,
+                    "invalid daily candle",
+                )
+            stock.append([o, c, low, high, qty, round(float(center[i, end - 1]), 6)])
+        rows.append(stock)
+    return {
+        "rows": rows,
+        "initial": path["opening"],
+        "scale": result["scale"],
+        "trades": result["trades"],
+    }
+
+
+def hold_tape(folder, reference):
+    verify_opening(folder, reference)
+    result = read(folder / "summary.json")
+    desks = result["funds"]["accounts"]
+    require(
+        result.get("fund_probe") == "hold"
+        and result["audits"] > 0
+        and len(desks) == 3
+        and all(a["trades"] == 0 and a["excess"] == 0 for a in desks),
+        "expected audited passive fund seats",
+    )
+    return session_tape(
+        result, read(folder / "sessions.json"), read(folder / "regimes.json")
+    )
+
+
 def game(folder):
     result = read(folder / "summary.json")
     require("fund_probe" not in result, "fund probes are research runs, not matches")
@@ -69,7 +127,8 @@ def game(folder):
     f = result["funds"]
     receipts = read(folder / "fund_days.json")
     sessions = read(folder / "sessions.json")
-    opening = read(folder / "regimes.json")["opening"]
+    path = read(folder / "regimes.json")
+    opening = path["opening"]
     prices = [opening]
     for day in zip(*sessions["bars"], strict=True):
         prices.append(
@@ -102,6 +161,7 @@ def game(folder):
         "order": [LABELS[a["group"]] for a in f["accounts"]],
         "names": [s["stock"] for s in result["stocks"]],
         "prices": prices,
+        "tape": session_tape(result, sessions, path),
         "desks": desks,
         "rebate": fee_pct,
         "days": len(prices) - 1,
@@ -158,6 +218,31 @@ def replay(games, output):
         "<script>" + payload(games) + "</script>",
     )
     require(html != template, "missing game data slot")
+    if any(g.get("tape") for g in games):
+        root = Path(__file__).resolve().parents[1]
+        vendor = root / "tools/debugger/vendor"
+        notices = "\n".join(
+            (vendor / name).read_text("utf8")
+            for name in ("ECHARTS-NOTICE", "ECHARTS-LICENSE")
+        )
+        for src, path, header in (
+            (
+                "../../tools/debugger/vendor/echarts-5.6.0.min.js",
+                vendor / "echarts-5.6.0.min.js",
+                "/*\n" + notices + "\n*/\n",
+            ),
+            ("funds-kline.js", root / "docs/dividend-lab/funds-kline.js", ""),
+        ):
+            ref = f'<script src="{src}"></script>'
+            code = header + path.read_text("utf8")
+            require(ref in html and "</script" not in code.lower(), "chart script")
+            html = html.replace(ref, "<script>\n" + code + "\n</script>")
+    else:
+        for src in (
+            "../../tools/debugger/vendor/echarts-5.6.0.min.js",
+            "funds-kline.js",
+        ):
+            html = html.replace(f'<script src="{src}"></script>', "")
     output.write_text(html, encoding="utf8")
 
 
@@ -176,7 +261,14 @@ def main():
         action="store_true",
         help="label this matched pair as the public-seed competition",
     )
+    parser.add_argument(
+        "--hold-reference",
+        type=Path,
+        help="matching no-trade fund control for the K-line chart",
+    )
     args = parser.parse_args()
+    if args.hold_reference and not args.public_seed:
+        parser.error("--hold-reference requires --public-seed")
     if args.public_seed and not args.reference:
         parser.error("--public-seed requires --reference")
     games = [game(folder) for folder in args.games]
@@ -190,6 +282,8 @@ def main():
             games[0]["edition"], games[1]["edition"] = "公开种子赛", "同种子上版"
             for g in games:
                 g["public_seed"] = True
+    if args.hold_reference:
+        games[0]["hold"] = hold_tape(args.hold_reference, args.games[0])
     for g in games:
         title = g["edition"] + " · " if "edition" in g else ""
         print(f"{title}种子 {g['seed']} · {g['days']} 日 · {g['trades']:,} 笔成交")

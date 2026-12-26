@@ -4,7 +4,11 @@ from collections import Counter
 from math import isclose
 
 import numpy as np
-from dividend_five_check import FUND_NAMES, read, require
+
+if __package__:
+    from .dividend_five_check import FUND_NAMES, read, require
+else:
+    from dividend_five_check import FUND_NAMES, read, require
 
 
 def apply_factors(total, n, rule, factors):
