@@ -34,6 +34,9 @@ const groups = {
   pairs: "配对调仓",
   chart: "看盘席",
   oracle: "全知席",
+  fund_tide: "潮汐",
+  fund_north: "北辰",
+  fund_south: "回澜",
 };
 const caseNames = {
   first_sale: "首次减仓达 10 股",

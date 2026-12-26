@@ -12,6 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
+FUND_NAMES = ("fund_tide", "fund_north", "fund_south")
+
 
 def require(ok, message):
     if not ok:
@@ -186,6 +188,7 @@ def accounts(result, path, people, bars, log=None):
     require([a["id"] for a in people] == list(range(len(people))), "non-unique account")
     require(sum(a["eligible"] for a in people) == result["earners"], "earner count")
     require(scale == path["scale"], "scale")
+    fund_names = result.get("funds", {}).get("flow_order", [])
     role_net = None
     transfers, refunds = 0, 0
     if result.get("settings", {}).get("five", {}).get("capital") is not None:
@@ -316,7 +319,11 @@ def accounts(result, path, people, bars, log=None):
             else:
                 require(b["close"] is None and not b["volume"], "fabricated candle")
             require(
-                sum(b["net_slots"]) + b["net_oracle"] + b["net_chart"] == 0,
+                sum(b["net_slots"])
+                + b["net_oracle"]
+                + b["net_chart"]
+                + sum(b.get("net_funds", ()))
+                == 0,
                 "net buyer/seller flow",
             )
             require(
@@ -340,6 +347,9 @@ def accounts(result, path, people, bars, log=None):
                 b["net_roles"] if role_net is not None else b["net_slots"]
             ):
                 net[k] -= x
+            if "net_funds" in b:
+                for key, amount in zip(fund_names, b["net_funds"], strict=True):
+                    net[key] -= amount
             for key in ("chart", "oracle"):
                 net[key] -= b["net_" + key]
         require(not any(net.values()), "ending share changes differ from actual fills")
@@ -836,6 +846,104 @@ def samples(result, path, people, balances, log=None):
     require(seen == expected, "incomplete balance timeline")
 
 
+def check_funds(folder, result, people):
+    f = result["funds"]
+    names = f["flow_order"]
+    multiple, k = f["multiple"], f["rotation"]
+    seats = [a for a in people if a["group"] in FUND_NAMES]
+    require(tuple(names) == FUND_NAMES and 0 <= k < 3 and multiple > 0, "fund setup")
+    require(
+        seats == f["accounts"] and [a["group"] for a in seats] == names[k:] + names[:k],
+        "fund seats",
+    )
+    first = next(a for a in people if "policy" in a)
+    board = {}
+    for a in seats:
+        name = a["group"]
+        require(
+            a["initial_cash"] == first["initial_cash"] * multiple
+            and a["opening_shares"] == [q * multiple for q in first["opening_shares"]],
+            "fund endowment",
+        )
+        require(
+            not (
+                a["eligible"]
+                or a["dividends"]
+                or a["passive_dividends"]
+                or a.get("rights_open")
+                or a.get("rights_close")
+                or any(a.get("eligible_ticks", ()))
+                or "policy" in a
+                or "outside" in a
+                or "client_funds" in a
+                or a["statement"]["withdrawn"]
+                or a["statement"]["deposited"]
+            ),
+            "fund income or special access",
+        )
+        complete = (
+            a["residual_abs_shares"] == 0
+            and a["bad_debt"] == 0
+            and result["groups"][name]["liquidations"] == 0
+            and result.get("calendar_ticks", result["ticks"]) == result["ticks"]
+        )
+        board[name] = a["cash_change"] if complete else None
+        require(
+            a["residual_abs_shares"] == sum(map(abs, a["inventory_change"])),
+            "fund residual",
+        )
+    require(
+        Counter(v["group"] for v in f["standings"]) == Counter(names),
+        "fund leaderboard",
+    )
+    valid = sorted([v for v in board.values() if v is not None], reverse=True)
+    for row in f["standings"]:
+        score = board[row["group"]]
+        rank = valid.index(score) + 1 if score is not None else None
+        require(
+            row["score"] == score
+            and row["complete"] == (score is not None)
+            and row.get("rank") == rank,
+            "fund rank or unsettled score",
+        )
+    if not result.get("unwind_audit"):
+        return
+    ledger = read(folder / "fund_days.json")
+    require(set(ledger) == set(names), "fund receipts missing")
+    period = result["activity"]["settings"]["sessions"]["period"]
+    for a in seats:
+        days = ledger[a["group"]]
+        require(
+            len(days) == (result["ticks"] + period - 1) // period
+            and all(len(day) == 5 for day in days),
+            "fund calendar",
+        )
+        total = Counter()
+        changes = [0] * 5
+        for day in days:
+            for s, row in enumerate(day):
+                total.update(row)
+                changes[s] += row["buy_qty"] - row["sell_qty"]
+                require(
+                    min(row.values()) >= 0
+                    and max(row["maker_qty"], row["vs_funds_qty"], row["trades"])
+                    <= row["buy_qty"] + row["sell_qty"],
+                    "fund volume",
+                )
+        require(
+            changes == a["inventory_change"]
+            and total["trades"] == a["trades"]
+            and total["fees"] == a["fees"]
+            and total["sold"] + total["bought"] == a["notional"]
+            and total["sold"]
+            - total["bought"]
+            - total["fees"]
+            + a["statement"]["rebates"]
+            == a["cash_change"],
+            "fund tape differs from settlement",
+        )
+
+
 def load_run(folder, *, verify=True):
     folder = Path(folder)
     result = read(folder / "summary.json")
@@ -863,6 +971,8 @@ def load_run(folder, *, verify=True):
 
             verify_sessions(folder, result, raw, people)
         accounts(result, path, people, bars, log)
+        if "funds" in result:
+            check_funds(folder, result, people)
         if result.get("classic_audit"):
             from dividend_classics import audit_orders, tenures
 

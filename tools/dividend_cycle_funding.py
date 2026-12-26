@@ -39,7 +39,11 @@ def quantity_path(bars, people, stock):
     outside = [a for a in people if "policy" not in a]
     changes = np.array(
         [
-            [b["net_public"], b["net_oracle"] + b["net_chart"], sum(b["net_slots"][:4])]
+            [
+                b["net_public"],
+                b["net_oracle"] + b["net_chart"] + sum(b.get("net_funds", ())),
+                sum(b["net_slots"][:4]),
+            ]
             for b in bars
         ],
         dtype=np.int64,

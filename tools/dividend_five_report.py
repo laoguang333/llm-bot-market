@@ -13,7 +13,7 @@ from statistics import mean
 import numpy as np
 from dividend_cycle_check import CLASSIC_ROLES, ROLES
 from dividend_five_cases import casebook, liquidity
-from dividend_five_check import load_run, matched, read, require
+from dividend_five_check import FUND_NAMES, load_run, matched, read, require
 from dividend_lab import ROOT, digest
 
 VIEW = ROOT / "docs/dividend-lab"
@@ -30,6 +30,7 @@ STYLES = (
     *CLASSIC_ROLES,
     "chart",
     "oracle",
+    *FUND_NAMES,
 )
 
 

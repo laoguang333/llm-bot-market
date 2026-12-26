@@ -364,6 +364,10 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
         vec!["--five-world", "--entry-stock-pct", "101"],
         vec!["--five-world", "--hold-pct", "101"],
         vec!["--five-world", "--classic-pct", "101"],
+        vec!["--fund-size", "30"],
+        vec!["--five-world", "--fund-rotation", "3"],
+        vec!["--five-world", "--fund-size", "0", "--fund-rotation", "1"],
+        vec!["--five-world", "--fund-size", "4294967295"],
         vec![
             "--five-world",
             "--classic-pct",
@@ -483,10 +487,25 @@ fn live_preset_recruits_daily_strategies_without_reviving_retired_desks() {
     assert!(old["groups"]["shield"]["count"].as_u64().unwrap() > 0);
     assert!(old["groups"].get("turtle").is_none());
     assert_eq!(live["earners"], old["earners"]);
-    assert_eq!(
-        fs::read(current.join("rights.json")).unwrap(),
-        fs::read(tmp.join("frozen/rights.json")).unwrap()
-    );
+    assert!(old.get("funds").is_none());
+    let read_rights = |path: &Path| -> Value {
+        serde_json::from_slice(&fs::read(path.join("rights.json")).unwrap()).unwrap()
+    };
+    let mut rights = read_rights(&current);
+    // The original accounts keep their original entitlements and swaps.
+    for _ in 0..3 {
+        assert_eq!(
+            rights["initial"].as_array_mut().unwrap().pop(),
+            Some(0.into())
+        );
+    }
+    assert_eq!(rights, read_rights(&tmp.join("frozen")));
+    let mut without = opts.to_vec();
+    without.extend(["--fund-size", "0"]);
+    let plain = run(&tmp.join("no-funds"), &without);
+    assert!(plain.get("funds").is_none());
+    assert_eq!(plain["accounts"], old["accounts"]);
+    assert_eq!(rights, read_rights(&tmp.join("no-funds")));
     fs::remove_dir_all(tmp).unwrap();
 }
 
@@ -522,6 +541,30 @@ fn daily_strategies_read_the_same_closes_with_full_and_compacted_tapes() {
     assert_eq!(s["population"]["role_order"].as_array().unwrap().len(), 13);
     assert_eq!(s["population"]["classic_trail_pct"], 50);
     assert_eq!(s["population"]["turtle_reset_pct"], 50);
+    assert_eq!(s["accounts"], 87);
+    assert_eq!(s["funds"]["multiple"], 30);
+    assert_eq!(s["funds"], audited["funds"]);
+    assert!(!regular.join("fund_days.json").exists());
+    let receipts: Value =
+        serde_json::from_slice(&fs::read(checked.join("fund_days.json")).unwrap()).unwrap();
+    for a in s["funds"]["accounts"].as_array().unwrap() {
+        let name = a["group"].as_str().unwrap();
+        assert_eq!(a["initial_cash"], 18_000_000);
+        assert_eq!(
+            a["opening_shares"],
+            serde_json::json!([3000, 3000, 3000, 3000, 3000])
+        );
+        assert_eq!(a["dividends"], 0);
+        assert_eq!(a["rights_open"], 0);
+        assert_eq!(a["rights_close"], 0);
+        assert_eq!(a["eligible_ticks"], serde_json::json!([0, 0, 0, 0, 0]));
+        assert_eq!(a["statement"]["deposited"], 0);
+        assert_eq!(a["statement"]["withdrawn"], 0);
+        assert!(a.get("policy").is_none() && a.get("outside").is_none());
+        assert_eq!(s["groups"][name]["rejects"], 0);
+        assert!(a["trades"].as_i64().unwrap() > 0);
+        assert_eq!(receipts[name].as_array().unwrap().len(), 65);
+    }
     assert!(!regular.join("classic_orders.json").exists());
     assert_eq!(audited["classic_audit"], true);
     for file in [
@@ -567,6 +610,10 @@ fn open_world_keeps_private_income_and_accounts_for_cash_and_stock_separately() 
         "100",
         "--hold-pct",
         "50",
+        "--fund-size",
+        "5",
+        "--fund-rotation",
+        "1",
     ];
     let regular = tmp.join("regular");
     let checked = tmp.join("checked");
@@ -575,6 +622,26 @@ fn open_world_keeps_private_income_and_accounts_for_cash_and_stock_separately() 
     let audited = run(&checked, &flags);
     for style in ["turtle", "sma", "bollinger", "pairs"] {
         assert!(s["groups"][style]["count"].as_u64().unwrap() > 0, "{style}");
+    }
+    let f = &s["funds"];
+    assert_eq!(f["accounts"][0]["group"], "fund_north");
+    assert_eq!(f["accounts"][1]["group"], "fund_south");
+    assert_eq!(f["accounts"][2]["group"], "fund_tide");
+    assert_eq!(f["accounts"][0]["initial_cash"], 3_000_000);
+    assert_eq!(f["exit_open_ticks"], 2880);
+    for r in f["standings"].as_array().unwrap() {
+        let a = f["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["group"] == r["group"])
+            .unwrap();
+        assert_eq!(r["complete"], a["residual_abs_shares"] == 0);
+        if r["complete"] == true {
+            assert_eq!(r["score"], a["cash_change"]);
+        } else {
+            assert!(r.get("rank").is_none() && r["score"].is_null());
+        }
     }
     assert_eq!(s["scale"], 10000);
     assert_eq!(s["settings"]["five"]["capital"]["withdraw_pct"], 0);

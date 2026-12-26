@@ -7,6 +7,8 @@ mod defense;
 mod five;
 #[path = "dividend_lab/flows.rs"]
 mod flows;
+#[path = "dividend_lab/funds.rs"]
+mod funds;
 #[path = "dividend_lab/micro.rs"]
 mod micro;
 #[path = "dividend_lab/pressure.rs"]
@@ -27,6 +29,8 @@ fn main() -> Result<()> {
     let mut scenario = None;
     let mut five = five::Options::default();
     let mut world = false;
+    let mut fund_size = None;
+    let mut fund_rotation = 0;
     let mut frozen_world = false;
     let (mut classic, mut classic_trail, mut turtle_reset) = (None, None, None);
     let mut old_world = false;
@@ -78,6 +82,8 @@ fn main() -> Result<()> {
             "--turtle-reset-pct" => turtle_reset = Some(next()?.parse()?),
             "--five-world-legacy" => frozen_world = true,
             "--five-world" => world = true,
+            "--fund-size" => fund_size = Some(next()?.parse::<u32>()?),
+            "--fund-rotation" => fund_rotation = next()?.parse::<usize>()?,
             "--five-world-v1" => old_world = true,
             "--five-world-v2" => second_world = true,
             "--dividend-divisor" => five.divisor = Some(next()?.parse()?),
@@ -204,6 +210,7 @@ fn main() -> Result<()> {
                 println!("--five-world includes Turtle, SMA crossover, Bollinger and pairs by default. --classic-pct 0..100 sets the share of trend/fade desks (default 60 with sessions). --five-world-legacy replays the frozen dividend-lab-v2 roster.");
                 println!("--classic-trail-pct 0..100 gives that percentage of new Turtle and SMA operators a 0.75 N trailing exit (live default 100).");
                 println!("--turtle-reset-pct 0..100 selects trailing Turtles that need a close back to the 10/20-day mean before re-entry (live default 100).");
+                println!("--five-world includes three public funds in session markets. --fund-size N sets each opening stake in ordinary accounts (default 30, 0 disables); --fund-rotation 0|1|2 rotates their order. --audit saves fund_days.json.");
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 #[cfg(feature = "dividend-profit-audit")]
                 println!("Five diagnostics: --profit-study records actual tagged sales and fee-inclusive cost at disposal. Add --rights-window 12000 to compare the same switches under rolling and frozen rights.");
@@ -316,6 +323,18 @@ fn main() -> Result<()> {
             g.count = g.count * n / old;
         }
     }
+    let multiple = fund_size.unwrap_or(
+        if world && timing.sessions.is_some() && trader_pct != Some(0) {
+            30
+        } else {
+            0
+        },
+    );
+    ensure!(
+        multiple == 0 || (world && timing.sessions.is_some()),
+        "positive --fund-size needs --five-world with sessions"
+    );
+    funds::append(&mut cfg, multiple, fund_rotation)?;
     let seed = seed.unwrap_or(cfg.seed);
     ensure!(
         intervention.is_none() || book_window.is_some(),
@@ -711,6 +730,15 @@ fn main() -> Result<()> {
                 bots::dividend_lab::participant_with_log(start, timing, &ordinary, assignment, log)
             });
         }
+        if dividend_lab::FUND_NAMES.contains(&name) {
+            return bots::dividend_lab::funds::seat(
+                name,
+                start,
+                timing,
+                &seats,
+                calendar_ticks.unwrap_or(cfg.ticks),
+            );
+        }
         if five.revised && matches!(name, "chart" | "oracle") {
             return Some(bots::dividend_lab::research_seat(start, timing, &seats));
         }
@@ -795,6 +823,18 @@ fn main() -> Result<()> {
             summary["calendar_ticks"] = ticks.into();
         }
     }
+    if multiple > 0 {
+        funds::score(
+            &mut summary,
+            multiple,
+            fund_rotation,
+            timing.sessions.unwrap(),
+            calendar_ticks.unwrap_or(cfg.ticks),
+        )?;
+        if audit {
+            funds::audit(&shared, &summary, &dir, timing.sessions.unwrap().period)?;
+        }
+    }
     drop(shared);
     drop(book);
     if let Some(observer) = samples {
@@ -846,6 +886,7 @@ fn main() -> Result<()> {
     );
     if world || frozen_world || old_world || second_world {
         five::print_world(&summary);
+        funds::print(&summary);
     }
     Ok(())
 }

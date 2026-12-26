@@ -11,7 +11,7 @@ from dividend_five_report import csv_file, proof
 from dividend_lab import digest
 
 # The single-stock tape separates the two quoting groups and combines
-# the two research seats. bars.json does the opposite.
+# the research and fund seats. bars.json does the opposite.
 GROUPS = [
     "carry",
     "rotation",
@@ -33,7 +33,9 @@ def inspect_bar(bar, tape, orders):
     require(len(net) == len(GROUPS), "wrong inspection groups")
     combined = net[:6] + [net[6] + net[9], net[7]]
     require(
-        combined == bar["net_slots"] and net[8] == bar["net_chart"] + bar["net_oracle"],
+        combined == bar["net_slots"]
+        and net[8]
+        == bar["net_chart"] + bar["net_oracle"] + sum(bar.get("net_funds", ())),
         "inventory flow differs from tape",
     )
     prints = [r for r in tape if r["volume"]]

@@ -4,7 +4,7 @@ from collections import Counter
 from math import isclose
 
 import numpy as np
-from dividend_five_check import read, require
+from dividend_five_check import FUND_NAMES, read, require
 
 
 def apply_factors(total, n, rule, factors):
@@ -185,7 +185,7 @@ def verify_sessions(folder, result, raw, people):
     planned = Counter()
     for a, s in zip(people, shifts, strict=True):
         lo, hi, group = (s[k] for k in ("start", "end", "group"))
-        seat = a["group"] in {"chart", "oracle"}
+        seat = a["group"] in {"chart", "oracle", *FUND_NAMES}
         require(
             a["id"] == s["account"]
             and 0 <= lo < hi <= length

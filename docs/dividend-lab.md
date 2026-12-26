@@ -1,5 +1,7 @@
 # 私人分红股票世界
 
+**[三家大资金对战](dividend-classics.md#大资金对战)**　潮汐、北辰、回澜进入同一五股盘口，只用公开信息。可核对实际成交和五股仓位，按扣费后的原仓超额排名。
+
 **[当前五股阵容](dividend-classics.md)**　`--five-world` 默认加入海龟、双均线、布林带和配对调仓，按实际任期比较交易成本与原仓收益。
 
 **[第二版封板 · dividend-lab-v2](dividend-v2.md)**　当前程序使用 `--five-world-legacy` 复验低分红、个人出入金、新人带股和亏损等待机制。[封版参数与指纹](../archive/dividend-lab-v2/manifest.json)

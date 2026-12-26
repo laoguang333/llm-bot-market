@@ -30,7 +30,7 @@ impl RoleFlows {
         }
         let i = self.prior[a.idx].load(Ordering::Relaxed);
         if i == u8::MAX {
-            return; // oracle and chart seats
+            return; // research and fund seats have separate flows on the tape
         }
         for f in fills {
             let qty = if f.side == Side::Buy { f.qty } else { -f.qty };

@@ -98,7 +98,9 @@ pub fn save(
             groups
                 .iter()
                 .filter(|(name, _)| {
-                    matches!(name.as_str(), "chart" | "oracle") == (label == "seats")
+                    (matches!(name.as_str(), "chart" | "oracle")
+                        || market::dividend_lab::FUND_NAMES.contains(&name.as_str()))
+                        == (label == "seats")
                 })
                 .map(|(_, g)| g[key].as_u64().unwrap())
                 .sum::<u64>()

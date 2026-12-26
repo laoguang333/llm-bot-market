@@ -2,6 +2,8 @@
 
 ## Tier 0 · 私人分红股票世界
 
+**[五股大资金对战](docs/dividend-classics.md#大资金对战)** · [三局回放](docs/dividend-lab/funds.html)　默认增加三家各持普通户 30 倍资产的交易者。可轮换座次，按恢复原仓后的现金增量排名，支持五股逐日回放。
+
 **[当前五股阵容](docs/dividend-classics.md)**　`--five-world` 默认启用海龟、双均线、布林带和配对调仓。四类都能参与择优补位。旧防守户已退出当前阵容。
 
 **[第二版已封板 · dividend-lab-v2](docs/dividend-v2.md)**　当前程序用 `--five-world-legacy` 重放封版。保留 800 个普通账户的 500 日结果指纹与短局审计命令。

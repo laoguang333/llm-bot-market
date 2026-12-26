@@ -215,7 +215,12 @@ def flows(p, j, bars):
     for i, row in enumerate(raw):
         result[i] = [r["net_roles"] for r in row]
         seats = np.fromiter(
-            (r["net_chart"] + r["net_oracle"] for r in row), dtype=np.int64, count=n
+            (
+                r["net_chart"] + r["net_oracle"] + sum(r.get("net_funds", ()))
+                for r in row
+            ),
+            dtype=np.int64,
+            count=n,
         )
         require(
             (result[i].sum(axis=1) + seats == 0).all(), "signed flows by active style"

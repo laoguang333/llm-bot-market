@@ -117,12 +117,16 @@ pub struct Shock {
     pub common: bool,
 }
 
+/// Stable index of each fund's flow in bars, independent of seat rotation.
+pub const FUND_NAMES: [&str; 3] = ["fund_tide", "fund_north", "fund_south"];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role {
     Earner,
     Public,
     Oracle,
     Chart,
+    Fund(usize),
 }
 
 const EARLY: usize = 0;
@@ -359,6 +363,12 @@ impl Settings {
                 "learner" => Role::Earner,
                 "oracle" => Role::Oracle,
                 "chart" => Role::Chart,
+                name if s.five.is_some() => Role::Fund(
+                    FUND_NAMES
+                        .iter()
+                        .position(|&v| v == name)
+                        .with_context(|| format!("unknown dividend-lab role {name}"))?,
+                ),
                 _ => anyhow::bail!("unknown dividend-lab role {}", group.bot),
             };
             for (name, &value) in &group.params {

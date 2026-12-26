@@ -3,6 +3,7 @@
 pub mod activity;
 mod client_cash;
 pub mod five;
+pub mod funds;
 mod paired_quotes;
 mod research;
 pub use research::research_seat;

@@ -107,7 +107,8 @@ def check_timeline(bars, log, timeline):
         group_net[6] += group_net[9]
         require(
             group_net[:8] == b["net_slots"]
-            and group_net[8] == b["net_chart"] + b["net_oracle"]
+            and group_net[8]
+            == b["net_chart"] + b["net_oracle"] + sum(b.get("net_funds", ()))
             and all(sum(t["net"]) == 0 for t in group),
             "tick inventory",
         )

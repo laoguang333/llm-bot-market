@@ -31,6 +31,8 @@ struct Bar {
     net_oracle: i64,
     net_chart: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    net_funds: Option<Box<[i64; FUND_NAMES.len()]>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     net_public: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     net_slots: Option<[i64; 8]>,
@@ -91,6 +93,7 @@ impl TradeArchive {
                 let net = match w.roles[a] {
                     Role::Oracle => &mut b.net_oracle,
                     Role::Chart => &mut b.net_chart,
+                    Role::Fund(i) => &mut b.net_funds.get_or_insert_with(Default::default)[i],
                     Role::Public => b.net_public.get_or_insert(0),
                     Role::Earner => match w.contracts[a * w.width + s].cohort {
                         EARLY => &mut b.net_early,
@@ -391,6 +394,7 @@ pub fn report_with_sessions(
     drop(samples);
     let mut groups = std::collections::BTreeMap::<String, Cohort>::new();
     let mut seats = Vec::new();
+    let mut funds = Vec::new();
     let mut audit_rows = 0;
     let mut overdue = 0;
     let mut late_accounts = 0;
@@ -556,6 +560,8 @@ pub fn report_with_sessions(
                 );
                 row["policy"] = serde_json::to_value(p)?;
                 row["slot"] = w.flow_slot.as_ref().and_then(|slots| slots[idx]).into();
+            }
+            if policy.is_some() || matches!(w.roles[idx], Role::Fund(_)) {
                 row["notional"] = st.volume_notional.into();
             }
             if w.roles[idx] != Role::Earner {
@@ -567,6 +573,8 @@ pub fn report_with_sessions(
             writeln!(file, "{row}")?;
             if matches!(w.roles[idx], Role::Oracle | Role::Chart) {
                 seats.push(row);
+            } else if matches!(w.roles[idx], Role::Fund(_)) {
+                funds.push(row);
             }
             g.count += 1;
             g.start += start;
@@ -685,6 +693,9 @@ pub fn report_with_sessions(
         "tape_used_bytes":retained*std::mem::size_of::<TapeEntry>(),
         "tape_capacity_bytes":tape_capacity_bytes,
         "groups":groups,"stocks":metrics,"seats":seats});
+    if !funds.is_empty() {
+        result["funds"] = json!({"flow_order": FUND_NAMES, "accounts": funds});
+    }
     if w.settings
         .five
         .as_ref()
