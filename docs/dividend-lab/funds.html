@@ -91,13 +91,39 @@ body.k-chart main{max-width:1510px;padding-top:14px}
  .reading .vol{grid-column:span 2}
  #barArea{margin:0 -3px}
 }
+#soloModes{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}
+#soloModes small{margin-left:6px}
+#rivalsPanel .caption{margin-top:12px;max-width:82ch}
+#rivalsPanel .controls{margin:14px 0}
+#rivalTime,#rivalPrice{font-variant-numeric:tabular-nums}
+#rivalStats{display:flex;gap:12px 32px;flex-wrap:wrap;margin:15px 0;color:#b5c5d0}
+#rivalStats b{color:var(--ink)}
+#rivalScores b{font-size:18px}
+.rivalTable :is(td,th):nth-child(n){display:table-cell;width:auto;padding:9px 5px;white-space:normal}
+.rivalTable :is(td,th):first-child{width:12%}
+#rivalsPanel button{padding:4px 10px;font-size:13px}
+#rivalsPanel .hit{color:#8ce4bf}
+#intervalLink{color:#abcfee;font-size:13px}
+#rivalsPanel .miss{color:#ffaaa0}
+@media(max-width:650px){
+ #rivalsPanel section{padding:10px}
+ #rivalScores b{font-size:13px}
+ .rivalTable :is(td,th):nth-child(n){padding:6px 1px;font-size:11px}
+ .rivalTable :is(td,th):first-child{width:11%}
+ .rivalTable small{font-size:10px}
+ #rivalStats{font-size:12px;gap:5px;margin:10px 0}
+ #rivalsPanel button{padding:4px 6px;font-size:12px}
+ #soloModes small{margin-left:0}
+}
 </style>
 <main>
 <header><div><small>私人分红市场　/　五股同场</small><h1>大资金对战</h1></div><nav id="rounds" aria-label="选择场次"></nav></header>
 <div id="screenTools">
 <nav id="screens" aria-label="查看内容" hidden>
 <button id="viewBars">五股 K 线</button><button id="viewFunds">资金与仓位</button>
+<button id="viewRivals" hidden>对手判断</button>
 <button id="viewHold" hidden>三家不交易</button>
+<span id="soloModes" hidden></span>
 </nav>
 <p id="context">用 tools/dividend_funds.py 导入已审计的对战记录。</p>
 </div>
@@ -114,6 +140,26 @@ body.k-chart main{max-width:1510px;padding-top:14px}
 <div id="barArea" tabindex="0" aria-label="日 K 线，按左右键逐日查看"><div id="candles"></div><div id="barLabels"></div></div>
 <p id="barHelp"><span>红色收高于开盘，绿色收低于开盘。涨跌按前收计算，首日用开局价。</span><span>点击选日，左右键逐日查看。拖动底部滑块或按住 Ctrl 滚动缩放。</span><span id="centerHelp"></span></p>
 </section>
+<div id="rivalsPanel" hidden>
+<section>
+<div class="row"><h2>谁能认出另外两家</h2><p id="auditCount"></p></div>
+<p class="caption" id="pathComparison"></p>
+<table class="rivalTable"><thead id="rivalHead"></thead><tbody id="rivalScores"></tbody></table>
+<p class="caption">净买、净卖等权，净额为零时跳过，未表态计半分。合计下方是假设两家都跟随此前 40 tick 的股价涨跌。两家反向时，先看能否分清谁更偏买，再看是否同时猜对买卖方向。</p>
+</section>
+<section>
+<div class="row"><h2>预测与真实成交</h2><nav id="rivalStocks" aria-label="查看分股判断"></nav></div>
+<div id="rivalStats"></div>
+<div class="row">
+<nav id="rivalExamples"><button id="netBuy">集中买入</button><button id="netSell">集中卖出</button><button id="clash">买卖分歧</button><button id="allBuy">互判买入</button><button id="allSell">互判卖出</button><button id="supply">逆向卖出</button><button id="absorb">逆向买入</button></nav>
+<div class="row"><a id="intervalLink" title="可复制本段地址并在同一份回放中打开">此段链接</a><button id="jumpChart">查看当日 K 线</button></div>
+</div>
+<div class="controls"><button id="earlier" aria-label="上一段">上一段</button><input type="range" id="forecastTime" min="0" aria-label="预测时刻"><button id="later" aria-label="下一段">下一段</button></div>
+<div class="row"><b id="rivalTime"></b><span id="rivalPrice"></span></div>
+<table class="rivalTable"><thead id="callsHead"></thead><tbody id="calls"></tbody></table>
+<p class="caption">每行是当时的判断，最后一列是该行交易者随后实际净买的股数。跳过预测所在的 5 tick，再统计接下来的 40 tick。只计连续开市且尚未统一退场的时段。互判要求三家同向且六项判断都猜对。逆向指一家猜对另两家会同向，自己却反向交易。每家至少净买或净卖 40 股。共同买卖不能证明事先合作。</p>
+</section>
+</div>
 <div id="results">
 <section>
 <div class="row"><h2>相对开局原仓的超额收益</h2><p><button id="overlay" hidden aria-controls="plot">叠加上版</button><span id="legend"></span>单位为万元 · 已扣手续费 · 名次按终局结算</p></div>
@@ -129,10 +175,12 @@ body.k-chart main{max-width:1510px;padding-top:14px}
 </div>
 </main>
 <script src="../../tools/debugger/vendor/echarts-5.6.0.min.js"></script>
+<script src="funds-rivals.js"></script>
 <script src="funds-kline.js"></script>
 <script src="funds-data.js"></script>
 <script src="funds-rematch.js"></script>
 <script src="funds-open.js"></script>
+<script src="funds-intent.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const colors=['#7cbaff','#75e2bd','#ffbc80'];
@@ -141,7 +189,8 @@ const money=x=>signs(x)+(x/1e6).toFixed(2);
 const qty=x=>signs(x)+x.toLocaleString('zh-CN');
 const current=typeof openSeed==='undefined'?[]:openSeed;
 const prior=typeof rematch==='undefined'?[]:rematch;
-const pairs=[current,prior].filter(g=>g.length===2);
+const newest=typeof intentCup==='undefined'?[]:intentCup;
+const pairs=[newest,current,prior].filter(g=>g.length===2);
 const singles=typeof games==='undefined'?[]:games;
 const rounds=pairs.flat().concat(singles);
 const overlays=new Map();
@@ -249,8 +298,9 @@ function select(i){
 if(rounds.length){
   rounds.forEach((g,i)=>{
     const b=document.createElement('button');
-    if(current.length&&prior.includes(g)) b.textContent=g===prior[0]?'复赛':'复赛上版';
-    else b.textContent=g.edition||(pairs.length?'首届第 ':'第 ')+(singles.indexOf(g)+1)+' 局';
+    if(newest.length&&current.includes(g)) b.textContent=g===current[0]?'公开种子赛':'公开赛上版';
+    else if(current.length&&prior.includes(g)) b.textContent=g===prior[0]?'复赛':'复赛上版';
+    else b.textContent=g.edition||g.title||(pairs.length?'首届第 ':'第 ')+(singles.indexOf(g)+1)+' 局';
     b.onclick=()=>select(i);
     $('rounds').appendChild(b);
   });
@@ -262,8 +312,15 @@ if(rounds.length){
     timer=setInterval(()=>{seek(day+1);if(day===game.days)stop()},Math.max(36,15000/game.days));
   };
   window.addEventListener('resize',()=>{if(!$('results').hidden)draw()});
-  const start=location.hash==='#first'?singles[0]:location.hash==='#rematch'?prior[0]:current[0];
+  const start=location.hash==='#first'?singles[0]:location.hash==='#rematch'?prior[0]:
+    location.hash==='#open'||location.hash==='#scores'?current[0]:(newest[0]||current[0]);
   select(Math.max(0,rounds.indexOf(start)));
+  window.addEventListener('hashchange',()=>{
+    const route=/^#rivals-S([1-5])-(\d+)$/.exec(location.hash);
+    if (!route || !newest[0] || !market) return;
+    if (game!==newest[0]) select(rounds.indexOf(newest[0]));
+    market.showForecast(+route[1]-1,+route[2]);
+  });
 }
 </script>
 </html>

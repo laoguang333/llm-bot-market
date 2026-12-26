@@ -10,8 +10,24 @@ function createFundKline(onDay) {
   const number = n => n.toLocaleString('zh-CN');
   const signed = (n, digits) => (n > 0 ? '+' : '') + n.toFixed(digits);
   let game, hold, tape, chart, active = -1, pinned = 0, left, right, showYield = false;
-  let chartMode = location.hash !== '#scores', passive = false;
+  let chartMode = !['#scores','#pnl'].includes(location.hash), passive = false;
+  let rivals, watching = false, solo = null, controls = [], requested;
   let returnToFunds, replayDay, context, previous, axes, labels, days, reading = null;
+  let overtake = null;
+
+  // Use the last time the eventual winner came from behind at a daily
+  // close. Preserve that day when switching to a different tape.
+  function lastOvertake(match) {
+    if (!match?.intent) return null;
+    const winner = match.desks.find(d => d.rank === 1);
+    if (!winner) return null;
+    for (let day = match.days - 1; day > 0; day--) {
+      if (match.desks.some(d => d.pnl[day] > winner.pnl[day])) {
+        return {day:day + 1, name:winner.name};
+      }
+    }
+    return null;
+  }
   const stocks = () => active < 0 ? game.names.map((_, i) => i) : [active];
 
   function bounds(a, b) {
@@ -31,7 +47,7 @@ function createFundKline(onDay) {
     if (!tape || !labels || reading === t || t < 1 || t > days) return;
     reading = t;
     el('observation').textContent = '第 ' + t + ' 日' + (t === pinned ? '  ·  已选' : '') +
-      (passive ? '  /  三家持原仓不下单' : '');
+      (passive ? '  /  三家持原仓不下单' : solo ? '  /  仅' + solo.name + '交易' : '');
     labels.forEach(([s, label]) => {
       const [o, c, low, high, v, center] = tape.rows[s][t - 1];
       const price = (name, value) => '<span><em>' + name + '</em>' + fmt(value) + '</span>';
@@ -223,23 +239,42 @@ function createFundKline(onDay) {
     const visible = enabled && chartMode;
     el('screens').hidden = !enabled;
     el('marketPanel').hidden = !visible;
-    el('results').hidden = visible;
+    el('results').hidden = visible || watching;
+    el('rivalsPanel').hidden = !watching;
+    el('viewRivals').hidden = !game.intent;
+    pressed(el('viewRivals'), watching);
     document.body.classList.toggle('k-chart',visible);
-    pressed(el('viewBars'),visible && !passive);
-    pressed(el('viewFunds'),!visible);
+    pressed(el('viewBars'),visible && !passive && !solo);
+    pressed(el('viewFunds'),!visible && !watching);
+    controls.forEach(([b, data]) => pressed(b, data === solo));
     pressed(el('viewHold'),passive);
     el('viewHold').hidden = !hold;
     el('context').textContent = passive ?
       '三家均持有原仓，全程无委托　·　' + days + ' 个交易日　·　' +
-      number(hold.trades) + ' 笔成交　·　种子 ' + game.seed : context;
+      number(hold.trades) + ' 笔成交　·　种子 ' + game.seed : solo ?
+      (game.intent ? '本版' : '上版') + '仅' + solo.name + '交易，另两家持原仓　·　扣费超额 ' +
+      (solo.excess / 1e6).toFixed(2) + ' 万元　·　' + number(solo.trades) + ' 笔成交' : context;
+    if (watching) {
+      if (!rivals) rivals = createRivalPanel(game, (s, day) => {
+        pickStock(s);
+        onDay(day);
+        change('chart');
+        focus(60, day, true);
+      });
+      rivals(active, pinned, requested);
+      requested = null;
+    }
     if (!visible) return;
-    tape = passive ? hold : game.tape;
+    tape = passive ? hold : (solo || game.tape);
     previous = tape.rows.map((rows,s)=>{
       let c = tape.initial[s];
       return rows.map(r=>{const old = c; if (r[1]!=null) c=r[1]; return old});
     });
-    el('peak').hidden = !(game.public_seed && game.seed === 569999045 && days === 500);
-    el('peak').textContent = passive || !game.hold ? '第 429 日对照' : '第 429 日冲高回落';
+    el('peak').hidden = !overtake && !(game.public_seed && game.seed === 569999045 && days === 500);
+    const comparison = passive || !!solo || !game.hold;
+    el('peak').textContent = overtake ?
+      '第 ' + overtake.day + ' 日' + (comparison ? '对照' : overtake.name + '反超') :
+      comparison ? '第 429 日对照' : '第 429 日冲高回落';
     bounds(left, right);
     render();
   }
@@ -248,8 +283,10 @@ function createFundKline(onDay) {
     const returning = !chartMode;
     if (returning && mode !== 'scores') returnToFunds();
     passive = mode === 'hold';
-    chartMode = mode !== 'scores';
-    if (returning && chartMode) {
+    solo = typeof mode === 'object' ? mode : null;
+    watching = mode === 'rivals' && !!game.intent;
+    chartMode = mode !== 'scores' && !watching;
+    if (returning && (chartMode || watching)) {
       pinned = Math.max(1, replayDay());
       if (pinned < left || pinned > right) {
         const span = right - left + 1;
@@ -264,9 +301,13 @@ function createFundKline(onDay) {
   el('viewBars').onclick=()=>change('chart');
   el('viewHold').onclick=()=>change('hold');
   el('viewFunds').onclick=()=>change('scores');
+  el('viewRivals').onclick=()=>change('rivals');
   el('divToggle').onclick=()=>{showYield=!showYield;render()};
   el('worst').onclick=worst;
-  el('peak').onclick=()=>{pin(429);bounds(400,455);render()};
+  el('peak').onclick=()=>{
+    if (overtake) focus(41, overtake.day, true);
+    else { pin(429); bounds(400,455); render(); }
+  };
   el('focusButtons').querySelectorAll('[data-count]').forEach(b=>{
     b.onclick=()=>focus(+b.dataset.count,pinned);
   });
@@ -283,10 +324,29 @@ function createFundKline(onDay) {
   });
   return {
     attach(next, day, samePair, match, showScores, getDay) {
-      game=next;hold=match?.hold;passive=false;
+      game=next;hold=match?.hold || game.hold;passive=false;
+      if (watching) chartMode = true;
+      watching=false;rivals=null;solo=null;
+      const choices = el('soloModes');
+      choices.replaceChildren();
+      choices.hidden = !game.solo;
+      controls = [];
+      if (game.solo) {
+        const tag = document.createElement('small');
+        tag.textContent = game.intent ? '本版单独交易' : '上版单独交易';
+        choices.appendChild(tag);
+        controls = game.solo.map(data => {
+          const b = document.createElement('button');
+          b.textContent = data.name;
+          b.onclick = () => change(data);
+          choices.appendChild(b);
+          return [b, data];
+        });
+      }
       context=el('context').textContent;
       returnToFunds=showScores;replayDay=getDay;
       days=game.days;
+      overtake=lastOvertake(match || game);
       if (!game.tape) {tape=null;display();return}
       if (!samePair) {
         active=-1;left=1;right=days;
@@ -300,7 +360,18 @@ function createFundKline(onDay) {
         all.appendChild(b);
       });
       pickStock(active);
+      const route = /^#rivals(?:-S([1-5])-(\d+))?$/.exec(location.hash);
+      if (game.intent && !samePair && route) {
+        requested = route[1] ? {stock: +route[1] - 1, tick: +route[2]} : null;
+        chartMode = false;
+        watching = true;
+      }
       display();
+    },
+    showForecast(stock, tick) {
+      if (!game.intent) return;
+      requested = {stock, tick};
+      change('rivals');
     },
     openStock(s, day) {
       pickStock(s);

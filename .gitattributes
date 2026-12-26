@@ -4,6 +4,7 @@ archive/dividend-lab-v2/dividend-five.toml text eol=lf
 # Generated, compressed tapes share a single long line. Review their CSVs instead.
 docs/dividend-lab/funds-data.js -diff
 docs/dividend-lab/funds-open.js -diff
+docs/dividend-lab/funds-intent.js -diff
 docs/dividend-lab/funds-rematch.js -diff
 docs/dividend-lab/five/data.js -diff
 docs/dividend-lab/five/cases.js -diff

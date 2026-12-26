@@ -112,6 +112,25 @@ def hold_tape(folder, reference):
     )
 
 
+def solo_tape(folder, reference, name):
+    """Keep idle accounts in place, including their cash, shares and clock."""
+    verify_opening(folder, reference)
+    s = read(folder / "summary.json")
+    desks = {a["group"]: a for a in s["funds"]["accounts"]}
+    require(
+        s.get("fund_probe") == {"solo": name}
+        and s["audited_account_ticks"] == s["ticks"] * s["accounts"]
+        and set(desks) == set(FUND_NAMES)
+        and desks[name]["trades"] > 0
+        and all(a["residual_abs_shares"] == 0 for a in desks.values())
+        and all(a["trades"] == a["excess"] == 0 for k, a in desks.items() if k != name),
+        "expected an audited solo run for " + name,
+    )
+    data = session_tape(s, read(folder / "sessions.json"), read(folder / "regimes.json"))
+    data.update(name=LABELS[name], excess=desks[name]["excess"])
+    return data
+
+
 def game(folder):
     result = read(folder / "summary.json")
     require("fund_probe" not in result, "fund probes are research runs, not matches")
@@ -206,6 +225,8 @@ def payload(games):
     key = "rematch" if games and games[0].get("edition") else "games"
     if games and games[0].get("public_seed"):
         key = "openSeed"
+    if games and games[0].get("intent"):
+        key = "intentCup"
     return f"const {key}=" + raw.replace("<", r"\u003c") + ";\n"
 
 
@@ -214,7 +235,7 @@ def replay(games, output):
         Path(__file__).resolve().parents[1] / "docs/dividend-lab/funds.html"
     ).read_text("utf8")
     html = template.replace(
-        '<script src="funds-data.js"></script>\n<script src="funds-rematch.js"></script>\n<script src="funds-open.js"></script>',
+        '<script src="funds-data.js"></script>\n<script src="funds-rematch.js"></script>\n<script src="funds-open.js"></script>\n<script src="funds-intent.js"></script>',
         "<script>" + payload(games) + "</script>",
     )
     require(html != template, "missing game data slot")
@@ -232,6 +253,7 @@ def replay(games, output):
                 "/*\n" + notices + "\n*/\n",
             ),
             ("funds-kline.js", root / "docs/dividend-lab/funds-kline.js", ""),
+            ("funds-rivals.js", root / "docs/dividend-lab/funds-rivals.js", ""),
         ):
             ref = f'<script src="{src}"></script>'
             code = header + path.read_text("utf8")
@@ -241,6 +263,7 @@ def replay(games, output):
         for src in (
             "../../tools/debugger/vendor/echarts-5.6.0.min.js",
             "funds-kline.js",
+            "funds-rivals.js",
         ):
             html = html.replace(f'<script src="{src}"></script>', "")
     output.write_text(html, encoding="utf8")
@@ -266,9 +289,21 @@ def main():
         type=Path,
         help="matching no-trade fund control for the K-line chart",
     )
+    parser.add_argument(
+        "--intent-round", type=Path, metavar="SOLO_ROOT",
+        help="audit the new opponent forecasts and compare all three solo-* controls",
+    )
+    parser.add_argument(
+        "--current-solo", type=Path, metavar="CURRENT_ROOT",
+        help="additional solo-* controls from the submitted strategies",
+    )
     args = parser.parse_args()
-    if args.hold_reference and not args.public_seed:
-        parser.error("--hold-reference requires --public-seed")
+    if args.current_solo and not args.intent_round:
+        parser.error("--current-solo needs --intent-round")
+    if args.intent_round and (not args.reference or not args.hold_reference or args.public_seed):
+        parser.error("--intent-round needs --reference and --hold-reference without --public-seed")
+    if args.hold_reference and not (args.public_seed or args.intent_round):
+        parser.error("--hold-reference requires --public-seed or --intent-round")
     if args.public_seed and not args.reference:
         parser.error("--public-seed requires --reference")
     games = [game(folder) for folder in args.games]
@@ -284,6 +319,24 @@ def main():
                 g["public_seed"] = True
     if args.hold_reference:
         games[0]["hold"] = hold_tape(args.hold_reference, args.games[0])
+    if args.intent_round:
+        if __package__:
+            from .dividend_intent import score
+        else:
+            from dividend_intent import score
+        games[0]["edition"], games[1]["edition"] = "对手识别赛", "上版三家同场"
+        games[0]["intent"] = score(
+            args.games[0], replay=True, reference=args.reference, solo_reference=args.intent_round,
+        )
+        for g, root, match in (
+            (games[1], args.intent_round, args.reference),
+            (games[0], args.current_solo, args.games[0]),
+        ):
+            if root:
+                g["solo"] = [
+                    solo_tape(root / name.replace("fund_", "solo-"), match, name)
+                    for name in FUND_NAMES
+                ]
     for g in games:
         title = g["edition"] + " · " if "edition" in g else ""
         print(f"{title}种子 {g['seed']} · {g['days']} 日 · {g['trades']:,} 笔成交")
