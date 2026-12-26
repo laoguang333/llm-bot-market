@@ -27,30 +27,42 @@
 
 ## 大资金对战
 
-[三局五股回放](dividend-lab/funds.html) · 各 500 个交易日、800 名普通交易者，种子依次为 602702、603101、603102，座次依次轮转 0、1、2。三家均回到原仓，北辰三局第一。平均每局扣费后比原仓多赚 138.48 万元，潮汐 69.55 万元，回澜 33.93 万元。首局沿用了策略设计时看过的市场种子，后两局使用新种子。两项条件同时改变，无法单独估计座次影响。
+[60 分钟复赛与同开局对照](dividend-lab/funds.html) · 三位参赛者先互阅首届源码，再独立改进策略。交稿后抽得种子 `125562123`，座次轮转 2。正式赛 500 日，对照仅将三家换回 `6126102`。两局均恢复五股原仓。下表为扣费后现金增量，单位为万元。
+
+| 复赛名次 | 交易者 | 新版 | 同开局旧版 | 新版日末最大回撤 |
+|---|---|---:|---:|---:|
+| 1 | 回澜 | +1,156.51 | +32.54 | 11.96 |
+| 2 | 潮汐 | +893.03 | +75.01 | 22.52 |
+| 3 | 北辰 | +145.32 | +116.79 | 39.15 |
+
+第 344 日起回澜保持日末领先。对潮汐的最终优势中，S5 贡献 194.20 万元，占 73.7%。三家改变交易后，普通户退出从 757 增至 12,985 人次，外部净现金流入从 205.56 万增至 3,235.83 万元。单局差额包含市场反馈，无法单独量出每家改进的效果。
+
+[首届三局回放](dividend-lab/funds.html#first) · 旧版 `6126102`，各 500 个交易日、800 名普通交易者，种子依次为 602702、603101、603102，座次依次轮转 0、1、2。三家均回到原仓，北辰三局第一。平均每局扣费后比原仓多赚 138.48 万元，潮汐 69.55 万元，回澜 33.93 万元。首局沿用了策略设计时看过的市场种子，后两局使用新种子。两项条件同时改变，无法单独估计座次影响。
 
 `--five-world` 在有交易日历、允许纯交易户时默认追加三家大资金。每家持有普通户 30 倍的开局组合，现金 18 万元，五股各 3,000 股，合计 36 万元。三家只能看公开行情和自己账户，不领分红、不补位、不接受追加资金。全天开市时各自决策，不冻结全场。每次至多一次撤单和一笔 40 股以内的限价委托，按实际成交扣费。普通户的分红资格和补位名额不变。
 
 | 交易者 | 主要做法 |
 |---|---|
-| [潮汐](../crates/bots/src/dividend_lab/funds/tide.rs) | 跟随五股共同趋势，按相对偏离和近期转向调整权重，小单直接成交。 |
-| [北辰](../crates/bots/src/dividend_lab/funds/north.rs) | 结合 9 日、36 日相对趋势与盘中回撤，用可见成交量限制挂单速度。 |
-| [回澜](../crates/bots/src/dividend_lab/funds/south.rs) | 等待多日折溢价开始收敛再分批交易，急变时暂停逆向加仓。 |
+| [潮汐](../crates/bots/src/dividend_lab/funds/tide.rs) | 跟随五股共同趋势，涨跌过大时反向调仓。按个股偏离、报价和可成交数量选择下单顺序，挂单也计入退出预算。 |
+| [北辰](../crates/bots/src/dividend_lab/funds/north.rs) | 比较半日和一日的共同涨跌，偏向相对便宜的股票。按扣除自己挂单后的两档买盘限制单股仓位。 |
+| [回澜](../crates/bots/src/dividend_lab/funds/south.rs) | 轮换持有相对折价股。大盘转向而仓位仍偏向旧方向时加快调仓，五股分别计算偏仓再合计限额。 |
 
 最后五个交易日共用回补规则，短局最多占可交易时间的四分之一。只通过即时限价单买回或卖掉相对开局的差额。五股全部恢复原仓、无强平和坏账才能排名，未完成者只列标记盈亏和剩余股数。分数为扣费后超额，恢复原仓后等于现金变化。百分比除以开局总资产。取 `--fund-rotation 0`、`1`、`2` 循环移动三家的座次。设 `--fund-size 0` 可关闭大资金。
 
 ## 运行当前版本
 
 ```powershell
-cargo run --release --locked -j 4 -p cli --bin dividend-lab -- --five-world --learners 800 --ticks 600000 --threads 1 --seed 602702 --audit --out runs/dividend-lab/live-602702
-python -B tools/dividend_five_check.py runs/dividend-lab/live-602702
-python -B tools/dividend_classics.py runs/dividend-lab/live-602702 --split
-python -B tools/dividend_funds.py runs/dividend-lab/live-602702 --html runs/dividend-lab/live-602702/cup.html
+cargo run --release --locked -j 4 -p cli --bin dividend-lab -- --five-world --learners 800 --ticks 600000 --threads 1 --seed 125562123 --audit --fund-size 30 --fund-rotation 2 --out runs/dividend-lab/live-125562123
+python -B tools/dividend_five_check.py runs/dividend-lab/live-125562123
+python -B tools/dividend_classics.py runs/dividend-lab/live-125562123 --split
+python -B tools/dividend_funds.py runs/dividend-lab/live-125562123 --html runs/dividend-lab/live-125562123/cup.html
 ```
 
 期末账本按开局策略汇总同一账户历任交易者的结果。交易毛利扣除出入金、发行收益与分红影响。要比较实际操作者，使用上面的任期统计命令。带策略明细的成交后价格变化按当时的策略分别计算。
 
-可给 `dividend_funds.py` 传入多个局目录，生成一份可离线切换场次的回放。`summary.json` 的 `funds` 记录账户和排名，`bars.json` 的 `net_funds` 按 `flow_order` 列净买入股数，缺省为零。只有 `--audit` 写入按日、按股的实际收付 `fund_days.json`。日内成交归属以撮合 tick 为准，中间按收盘价估值，终局与账户结算核对。
+可给 `dividend_funds.py` 传入多个局目录，生成一份可离线切换场次的回放。用 `python -B tools/dividend_funds.py NEW_RUN --reference OLD_RUN --html rematch.html` 比较同一开局的两个版本。工具先核对参数、座次、初始账户、分红路径、资格和时段，再按交易日比较扣费超额。加 `--data-js docs/dividend-lab/funds-rematch.js` 更新复赛数据，保留首届回放。
+
+`summary.json` 的 `funds` 记录账户和排名，`bars.json` 的 `net_funds` 按 `flow_order` 列净买入股数，缺省为零。只有 `--audit` 写入按日、按股的实际收付 `fund_days.json`。日内成交归属以撮合 tick 为准，中间按收盘价估值，终局与账户结算核对。
 
 ### 加入大资金前的验证（复现时加 `--fund-size 0`）
 

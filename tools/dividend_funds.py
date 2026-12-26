@@ -15,6 +15,7 @@ def performance(account, days, close, rebate_pct):
     net = [0] * width
     cash = [0] * width
     fees = volume = maker = rivals = 0
+    peak = drawdown = 0
     path = [0]
     positions = [net.copy()]
     by_stock = [cash.copy()]
@@ -29,6 +30,8 @@ def performance(account, days, close, rebate_pct):
         positions.append(net.copy())
         by_stock.append([cash[i] + qty * prices[i] for i, qty in enumerate(net)])
         path.append(sum(by_stock[-1]) + fees * rebate_pct // 100)
+        peak = max(peak, path[-1])
+        drawdown = max(drawdown, peak - path[-1])
     require(
         path[-1] == account["excess"] and net == account["inventory_change"],
         "unreconciled final score",
@@ -36,6 +39,7 @@ def performance(account, days, close, rebate_pct):
     return {
         "name": LABELS[account["group"]],
         "pnl": path,
+        "drawdown": drawdown,
         "position": positions,
         "stocks": by_stock,
         "fees": fees,
@@ -102,9 +106,41 @@ def game(folder):
     }
 
 
+def verify_opening(current, reference):
+    """Pair exogenous inputs only. Each market builds its own subsequent tape."""
+    require(current.resolve() != reference.resolve(), "need two distinct runs")
+
+    def setup(folder):
+        result = read(folder / "summary.json")
+        settings = ("seed", "ticks", "threads", "variant", "population", "settings")
+        funds = ("multiple", "rotation", "exit_open_ticks")
+        return (
+            [result[k] for k in settings],
+            [result["funds"][k] for k in funds],
+            result["activity"]["settings"],
+        )
+
+    def roster(folder):
+        with (folder / "accounts.jsonl").open(encoding="utf8") as src:
+            fields = ("id", "group", "initial_cash", "opening_shares", "rights_open")
+            return [
+                ([a[k] for k in fields], a.get("policy", {}).get("opening_style"))
+                for a in map(json.loads, src)
+            ]
+
+    require(setup(current) == setup(reference), "different game settings or seats")
+    require(roster(current) == roster(reference), "different opening accounts")
+    for name in ("input.toml", "regimes.json", "rights.json", "shifts.json"):
+        require(
+            (current / name).read_bytes() == (reference / name).read_bytes(),
+            f"different external inputs in {name}",
+        )
+
+
 def payload(games):
     raw = json.dumps(games, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    return "const games=" + raw.replace("<", r"\u003c") + ";\n"
+    key = "rematch" if games and games[0].get("edition") else "games"
+    return f"const {key}=" + raw.replace("<", r"\u003c") + ";\n"
 
 
 def replay(games, output):
@@ -112,7 +148,7 @@ def replay(games, output):
         Path(__file__).resolve().parents[1] / "docs/dividend-lab/funds.html"
     ).read_text("utf8")
     html = template.replace(
-        '<script src="funds-data.js"></script>',
+        '<script src="funds-data.js"></script>\n<script src="funds-rematch.js"></script>',
         "<script>" + payload(games) + "</script>",
     )
     require(html != template, "missing game data slot")
@@ -126,10 +162,20 @@ def main():
     parser.add_argument(
         "--data-js", type=Path, help="update data for the repository viewer"
     )
+    parser.add_argument(
+        "--reference", type=Path, help="prior strategies on the same opening and seats"
+    )
     args = parser.parse_args()
     games = [game(folder) for folder in args.games]
+    if args.reference:
+        if len(games) != 1:
+            parser.error("--reference compares exactly one new game to one old game")
+        games.append(game(args.reference))
+        verify_opening(args.games[0], args.reference)
+        games[0]["edition"], games[1]["edition"] = "新版对战", "旧版同开局"
     for g in games:
-        print(f"种子 {g['seed']} · {g['days']} 日 · {g['trades']:,} 笔成交")
+        title = g["edition"] + " · " if "edition" in g else ""
+        print(f"{title}种子 {g['seed']} · {g['days']} 日 · {g['trades']:,} 笔成交")
         for a in sorted(g["desks"], key=lambda a: a["rank"] or 4):
             rank = f"第{a['rank']}名" if a["rank"] else "未完成"
             share = a["maker"] / max(1, a["volume"])

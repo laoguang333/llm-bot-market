@@ -1,13 +1,65 @@
 """Receipt and ranking edge cases for the five-stock fund desks."""
 
 import copy
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from dividend_five_check import FUND_NAMES, check_funds
-from dividend_funds import performance
+from dividend_funds import performance, replay, verify_opening
 
 
 class FundCup(unittest.TestCase):
+    def test_reference_checks_inputs_without_matching_the_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            new, old = Path(tmp) / "new", Path(tmp) / "old"
+            for folder in (new, old):
+                folder.mkdir()
+                summary = {
+                    "seed": 100,
+                    "ticks": 1000,
+                    "threads": 1,
+                    "variant": "base",
+                    "population": "mixed",
+                    "settings": {},
+                    "activity": {"settings": {"sessions": {"closed": 20}}},
+                    "funds": {"multiple": 30, "rotation": 2, "exit_open_ticks": 200},
+                    "trades": 456 if folder == new else 123,
+                }
+                person = {
+                    "id": 0,
+                    "group": "public",
+                    "initial_cash": 500,
+                    "opening_shares": [2] * 5,
+                    "rights_open": 3,
+                    "policy": {"opening_style": "value"},
+                    "cash": 120 if folder == new else 350,
+                }
+                for name in (
+                    "input.toml",
+                    "regimes.json",
+                    "rights.json",
+                    "shifts.json",
+                ):
+                    (folder / name).write_bytes(b"same")
+                (folder / "summary.json").write_text(json.dumps(summary))
+                (folder / "accounts.jsonl").write_text(json.dumps(person))
+            verify_opening(new, old)
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                verify_opening(old, old)
+            (new / "rights.json").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "rights"):
+                verify_opening(new, old)
+            person["opening_shares"][0] += 1
+            (new / "accounts.jsonl").write_text(json.dumps(person))
+            with self.assertRaisesRegex(ValueError, "accounts"):
+                verify_opening(new, old)
+            summary["funds"]["rotation"] = 1
+            (new / "summary.json").write_text(json.dumps(summary))
+            with self.assertRaisesRegex(ValueError, "seats"):
+                verify_opening(new, old)
+
     def test_closed_basket_counts_fees_and_open_inventory_only_once(self):
         def trade(qty, amount):
             return {
@@ -31,12 +83,25 @@ class FundCup(unittest.TestCase):
         receipts = [[trade(2, 200), trade(-2, -200)], [trade(-2, -220), trade(2, 190)]]
         result = performance(a, receipts, [[100, 100], [95, 110], [400, 5]], 50)
         self.assertEqual(result["pnl"], [0, -32, 26])
+        self.assertEqual(result["drawdown"], 32)
         self.assertEqual(result["stocks"][-1], [16, 6])
         self.assertEqual(result["position"], [[0, 0], [2, -2], [0, 0]])
         self.assertEqual(result["fees"], 8)
         receipts[1][1]["bought"] += 1
         with self.assertRaisesRegex(ValueError, "unreconciled"):
             performance(a, receipts, [[100, 100], [95, 110], [400, 5]], 50)
+
+    def test_replays_are_standalone_with_optional_comparison(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "game.html"
+            for games, variable in (
+                ([{"seed": 5}], "games"),
+                ([{"edition": "new"}, {"edition": "old"}], "rematch"),
+            ):
+                replay(games, target)
+                page = target.read_text("utf8")
+                self.assertNotIn("<script src=", page)
+                self.assertIn(f"<script>const {variable}=[", page)
 
     def test_unfinished_position_cannot_win_and_ties_share_first(self):
         names = list(FUND_NAMES)
