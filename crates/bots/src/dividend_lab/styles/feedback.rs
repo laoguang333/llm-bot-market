@@ -49,6 +49,7 @@ impl SideHistory {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Feedback {
     horizon: bool,
     pending: Vec<Fill>,

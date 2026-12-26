@@ -858,6 +858,13 @@ pub struct DividendPolicy {
 
 /// A trading strategy. Created by a factory from `Start`.
 pub trait Bot: Send {
+    /// Only for isolated, single-worker dividend experiments. Unsupported
+    /// strategies must stop the fork rather than restart with empty memory.
+    #[cfg(feature = "dividend-branch-audit")]
+    fn dividend_fork(&self) -> Option<Box<dyn Bot>> {
+        None
+    }
+
     fn on_tick(&mut self, obs: &Observation) -> Vec<Action>;
     /// Own current five-stock entitlements, on first observation or a change.
     /// Bit zero is stock 0. No dates or other accounts' rights are disclosed.

@@ -125,6 +125,7 @@ impl Belief {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Learner {
     rights: u8,
     profile: Option<Profile>,
@@ -405,6 +406,11 @@ impl Learner {
 }
 
 impl Bot for Learner {
+    #[cfg(feature = "dividend-branch-audit")]
+    fn dividend_fork(&self) -> Option<Box<dyn Bot>> {
+        Some(Box::new(self.clone()))
+    }
+
     fn on_dividend_rights(&mut self, active: u8) {
         let changed = self.rights ^ active;
         self.rights = active;
@@ -595,6 +601,7 @@ impl Bot for Learner {
 /// The control and informed seats use the same budget, clock and execution.
 /// The extra input is a cross-sectional mean of current centers or realized
 /// samples. No access to who has cash, shares or outstanding orders.
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Trader {
     overlay: Vec<research::Position>,
     clock: Option<Clock>,
@@ -785,6 +792,11 @@ impl Trader {
     }
 }
 impl Bot for Trader {
+    #[cfg(feature = "dividend-branch-audit")]
+    fn dividend_fork(&self) -> Option<Box<dyn Bot>> {
+        Some(Box::new(self.clone()))
+    }
+
     fn dividend_waiting(&mut self, tick: Tick) -> bool {
         self.clock.as_mut().is_some_and(|clock| clock.waiting(tick))
     }

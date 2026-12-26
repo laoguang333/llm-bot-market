@@ -59,6 +59,7 @@ impl Averages {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Line {
     base: Qty,
     avg: Averages,
@@ -93,6 +94,7 @@ impl Line {
 
 // Holdings, cash and cancellations are only updated by the exchange.
 // Limit the sum of absolute trades needed to restore the opening basket.
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Balance {
     free: Money,
     expansion: Money,
@@ -173,6 +175,7 @@ fn dot(a: &Features, b: &Features) -> f64 {
 }
 
 // Recursive least squares with exponential forgetting.
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Regression {
     coefficients: Features,
     inverse: [Features; LEVELS - 1],
@@ -223,6 +226,7 @@ struct PriceSample {
     x: Features,
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct PeerStyles {
     history: std::collections::VecDeque<PriceSample>,
     trend: [Regression; 2],
@@ -313,6 +317,7 @@ impl PeerStyles {
 
 // Keep the two named predictions separate from the return earned by
 // following them. Fit that second question to public prices in this game.
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct ReturnSample {
     at: Tick,
     relative: [f64; NAMES],
@@ -321,6 +326,7 @@ struct ReturnSample {
     inputs: [Features; NAMES],
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct ReturnModel {
     fit: Regression,
     market: Regression,
@@ -373,6 +379,7 @@ impl ReturnModel {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Peers {
     calibration: ReturnModel,
     styles: PeerStyles,
@@ -537,6 +544,7 @@ impl Peers {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Desk {
     peers: Peers,
     lines: Vec<Line>,

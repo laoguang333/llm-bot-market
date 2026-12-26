@@ -292,6 +292,7 @@ impl Recorder {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Clock {
     spans: Vec<Span>,
     current: usize,

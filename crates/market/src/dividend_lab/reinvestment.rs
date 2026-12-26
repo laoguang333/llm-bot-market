@@ -47,6 +47,7 @@ pub(super) struct Settlement {
 }
 
 #[derive(Default, Debug, Serialize)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Mandate {
     // The dividend account's cumulative withdrawals up to the last cutoff.
     pub collected: Money,
@@ -110,6 +111,30 @@ impl Plan {
             batches: (0..ticks.div_ceil(rule.period))
                 .map(|_| Batch::default())
                 .collect(),
+        }
+    }
+
+    #[cfg(feature = "dividend-branch-audit")]
+    pub(super) fn balances(&self) -> Vec<[Money; 3]> {
+        self.batches
+            .iter()
+            .map(|b| {
+                [
+                    b.collected.load(Ordering::Relaxed),
+                    b.subscribed.load(Ordering::Relaxed),
+                    b.returned.load(Ordering::Relaxed),
+                ]
+            })
+            .collect()
+    }
+
+    #[cfg(feature = "dividend-branch-audit")]
+    pub(super) fn restore(&mut self, balances: &[[Money; 3]]) {
+        assert_eq!(self.batches.len(), balances.len());
+        for (b, &[c, s, r]) in self.batches.iter_mut().zip(balances) {
+            *b.collected.get_mut() = c;
+            *b.subscribed.get_mut() = s;
+            *b.returned.get_mut() = r;
         }
     }
 

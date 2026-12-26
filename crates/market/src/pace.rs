@@ -2,6 +2,7 @@
 //! The eight-call window tolerates startup work and isolated OS scheduling pauses.
 
 #[derive(Default)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(crate) struct DecisionPace {
     samples: u8,
     over_budget: u8,

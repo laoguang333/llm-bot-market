@@ -13,6 +13,7 @@ pub struct Capital {
     pub refund_pct: u32,
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Funding {
     pub(super) owner: Option<Box<super::investors::Investor>>,
     pub(super) mandate: Option<Box<super::reinvestment::Mandate>>,

@@ -19,6 +19,7 @@ pub struct OpenCapital {
 pub(super) const SHARE_LIMIT: Qty = 60;
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Issue {
     pub tick: Tick,
     pub generation: u32,
@@ -28,6 +29,7 @@ pub(super) struct Issue {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct CashFlow {
     tick: Tick,
     generation: u32,
@@ -39,6 +41,7 @@ pub(super) struct CashFlow {
 }
 
 #[derive(Default, Serialize)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Ledger {
     pub issued: [Qty; 5],
     pub issue_cost: Money,
@@ -56,6 +59,7 @@ enum Choice {
     Spend,
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Investor {
     rules: OpenCapital,
     seed: u64,

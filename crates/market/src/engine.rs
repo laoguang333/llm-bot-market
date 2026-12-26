@@ -1,6 +1,9 @@
 //! The run loop: personal-tick scheduler, per-account settlement, order
 //! handling with per-stock locks and mailbox delivery to makers.
 
+#[cfg(feature = "dividend-branch-audit")]
+pub mod branch;
+
 use crate::account::{Account, Mail, OwnOrder};
 use crate::book::{Resting, StockMarket};
 use crate::config::Config;

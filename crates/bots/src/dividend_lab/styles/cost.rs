@@ -169,6 +169,7 @@ impl Lock {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Holder {
     account: usize,
     settings: Pressure,

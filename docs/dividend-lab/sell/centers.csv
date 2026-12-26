@@ -1,0 +1,8 @@
+cap,original_untouched,touched_or_crossed,late_at_or_below,held_under_high,all_starts,resolved_but_held,kind4_but_not_held,missing_recheck
+200,21,1,0,1,165,25,10,0
+400,21,2,0,3,165,31,13,0
+800,21,12,3,10,165,47,25,0
+1200,21,13,2,13,165,64,26,0
+1600,21,16,3,16,165,65,22,0
+2200,21,17,6,18,165,56,10,0
+3000,21,18,7,19,165,49,7,0

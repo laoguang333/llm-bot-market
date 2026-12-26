@@ -33,6 +33,7 @@ struct Lot {
     trim: Option<Trim>,
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Trailing {
     rule: Rule,
     lots: Vec<Lot>,

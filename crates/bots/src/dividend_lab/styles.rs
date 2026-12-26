@@ -228,6 +228,7 @@ struct RoundTrip {
     cash: i128,
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Profile {
     style: Style,
     classic: Option<Box<classic::Trader>>,

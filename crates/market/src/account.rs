@@ -22,6 +22,7 @@ pub struct OwnOrder {
 /// Normal order IDs increase, so insertion appends; general insertion still
 /// preserves sorted iteration. Removing an entry moves the small bounded tail.
 #[derive(Default)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub struct OrderStore {
     ids: Vec<OrderId>,
     orders: Vec<OwnOrder>,
@@ -112,6 +113,7 @@ impl Mail {
 }
 
 #[derive(Default)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub struct Inbox {
     pub fills: Vec<Fill>,
     pub acks: Vec<Ack>,

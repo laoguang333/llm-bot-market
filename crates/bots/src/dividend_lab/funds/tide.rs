@@ -10,6 +10,7 @@ const CLIP: Qty = 40;
 const SPANS: [f64; 10] = [5., 13., 60., 92., 170., 265., 360., 705., 1540., 14500.];
 type Curve = [f64; 10];
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Line {
     refs: Curve,
     base: Qty,
@@ -172,6 +173,7 @@ fn dot(x: Features, y: Features) -> f64 {
     x.iter().zip(y).map(|(u, v)| u * v).sum()
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Fit {
     prior: Features,
     delta: Features,
@@ -228,12 +230,14 @@ impl Fit {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Sample {
     when: Tick,
     prices: [f64; N + 1],
     x: [Features; N + 1],
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Response {
     common: Fit,
     rotation: Fit,
@@ -298,6 +302,7 @@ impl Response {
 // A common buyer can retreat after a loss. Mark the two hypothetical
 // portfolios against public prices and reduce confidence when one would be
 // short of cash. These are estimates, never actual rival account balances.
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Paper {
     balance: Peers,
     last: [Money; N],
@@ -423,6 +428,7 @@ impl Budget {
 // aggregate quantity. A level merely coming into view behind the old
 // quotes, or a change in our own remaining order, is not a new rival.
 #[derive(Default)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Queue {
     prev: [bot_api::Level; 2],
 }
@@ -468,6 +474,7 @@ impl Queue {
 }
 
 #[derive(Default)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Pressure {
     bid: Queue,
     ask: Queue,
@@ -494,6 +501,7 @@ impl Pressure {
 // not identify an owner. Exclude trades against our own resting orders,
 // which could otherwise create a spurious ally for the rest of the day.
 #[derive(Default)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Evidence {
     imbalance: [f64; N],
     quotes: [Pressure; N],
@@ -545,6 +553,7 @@ impl Evidence {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Desk {
     evidence: Evidence,
     prior: [Peers; N],

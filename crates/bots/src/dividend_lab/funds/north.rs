@@ -33,6 +33,7 @@ impl Signal {
 }
 
 #[derive(Default)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Fit {
     cross: [Legs; 5],
     residual: Legs,
@@ -94,6 +95,7 @@ impl Fit {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Record {
     tick: Tick,
     market: Signal,
@@ -104,6 +106,7 @@ struct Record {
 // coefficient. Pool only *relative* returns across names, keeping the
 // response to the common market separate.
 #[derive(Default)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Calibration {
     common: Fit,
     relative: Fit,
@@ -168,6 +171,7 @@ impl Calibration {
 type Trend = [f64; 12];
 type Strip = [f64; 7];
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct MarketResponse {
     inverse: [Strip; 7],
     beta: Strip,
@@ -258,6 +262,7 @@ impl Intent {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Pressure {
     avg: Trend,
     jump: f64,
@@ -362,6 +367,7 @@ impl Pressure {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Line {
     pressure: Pressure,
     gap_now: f64,
@@ -486,6 +492,7 @@ impl Budget {
     }
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Desk {
     response: MarketResponse,
     intent_rates: Trend,

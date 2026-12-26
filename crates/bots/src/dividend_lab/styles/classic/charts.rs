@@ -50,6 +50,12 @@ impl Charts {
         })
     }
 
+    #[cfg(feature = "dividend-branch-audit")]
+    pub fn checkpoint(&self) -> impl Fn() + '_ {
+        let len = self.sheets.lock().unwrap().len();
+        move || self.sheets.lock().unwrap().truncate(len)
+    }
+
     /// This lock is taken only on a desk's first active decision in a new
     /// session, never on a trade or during a resting tick. Old snapshots
     /// remain immutable for other workers still using an earlier day.

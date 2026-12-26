@@ -11,6 +11,7 @@ mod tests;
 pub const CHASE_TAG: u64 = 1 << 61;
 pub const EXIT_TAG: u64 = 1 << 60;
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Watch {
     anchor: f64,
     quick: f64,
@@ -28,6 +29,7 @@ struct Focus {
     selling: bool,
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Rush {
     pub(super) rolling: bool,
     pub(super) revised: bool,

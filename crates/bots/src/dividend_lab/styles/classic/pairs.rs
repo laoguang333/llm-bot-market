@@ -5,11 +5,13 @@ use super::{
 };
 
 #[derive(Default)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Rotation {
     active: Option<Switch>,
     blocked: Option<Tick>,
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Switch {
     rich: usize,
     cheap: usize,

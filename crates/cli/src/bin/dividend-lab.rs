@@ -18,6 +18,9 @@ mod probe;
 #[cfg(feature = "dividend-profit-audit")]
 #[path = "dividend_lab/profit.rs"]
 mod profit;
+#[cfg(feature = "dividend-branch-audit")]
+#[path = "dividend_lab/sell.rs"]
+mod sell;
 #[path = "dividend_lab/timing.rs"]
 mod timing;
 use anyhow::{bail, ensure, Context, Result};
@@ -33,6 +36,8 @@ fn main() -> Result<()> {
     let mut world = false;
     let mut fund_size = None;
     let mut fund_rotation = 0;
+    #[cfg(feature = "dividend-branch-audit")]
+    let mut sell_study: Option<PathBuf> = None;
     let mut fund_probe = None;
     let mut fund_intent = false;
     let mut frozen_world = false;
@@ -92,6 +97,8 @@ fn main() -> Result<()> {
             "--fund-size" => fund_size = Some(next()?.parse::<u32>()?),
             "--fund-probe" => fund_probe = Some(next()?),
             "--fund-intent" => fund_intent = true,
+            #[cfg(feature = "dividend-branch-audit")]
+            "--sell-study" => sell_study = Some(next()?.into()),
             "--fund-rotation" => fund_rotation = next()?.parse::<usize>()?,
             "--five-world-v1" => old_world = true,
             "--five-world-v2" => second_world = true,
@@ -230,6 +237,8 @@ fn main() -> Result<()> {
                 println!("Book study only: --intervene no-profit:all:5340:5374 removes new tagged take-profit sell IOCs, preserving other actions.");
                 println!("--fund-intent saves pre-trade rival estimates for post-run scoring. Requires active --five-world funds, --audit --threads 1. Use --calendar-ticks for prefixes.");
                 println!("Fund audit: --fund-probe hold, solo:tide|north|south or buy|sell|drop:S1:FIRST:LAST:CENTS_PER_FUND_OR_DROP_BPS. Requires --five-world --threads 1 --audit. Pulses require a short --calendar-ticks prefix. The dividend ramp uses this calendar unless --growth-ticks overrides it.");
+                #[cfg(feature = "dividend-branch-audit")]
+                println!("--sell-study PLAN.json runs independent intraday inventory trials only with --five-world --audit --threads 1.");
                 println!("--liquidity-audit writes per-stock book changes and passive account IDs. Requires --five-world --audit --threads 1.");
                 println!("--windows-only writes learner availability in windows.jsonl instead of running a game. Requires --five-world --audit with a full calendar.");
                 println!("--only-traders 68.0,35.2 limits a five-world ordinary --intervene to those ACCOUNT.GENERATION pairs (zero-based).");
@@ -361,6 +370,16 @@ fn main() -> Result<()> {
         !liquidity || (world && audit && cfg.schedule.threads == 1 && book_window.is_none()),
         "--liquidity-audit requires --five-world --audit --threads 1 without --book-study"
     );
+    #[cfg(feature = "dividend-branch-audit")]
+    if sell_study.is_some() {
+        ensure!(
+            world && audit && cfg.schedule.threads == 1 && multiple > 0
+            && !fund_intent && fund_probe.is_none() && calendar_ticks.is_none()
+            && book_window.is_none() && !liquidity && !windows_only
+            && !attribution && !pressure_log && !watch_defense,
+            "--sell-study requires an independent single-worker --five-world --audit with active funds"
+        );
+    }
     let predictions = fund_intent.then(funds::Predictions::default);
     let seed = seed.unwrap_or(cfg.seed);
     ensure!(
@@ -797,6 +816,12 @@ fn main() -> Result<()> {
             });
         }
         if dividend_lab::FUND_NAMES.contains(&name) {
+            #[cfg(feature = "dividend-branch-audit")]
+            if sell_study.is_some() {
+                return bots::dividend_lab::funds::branch_seat(
+                    name, start, timing, &seats, cfg.ticks,
+                );
+            }
             if let Some(decide) = fund_probe.and_then(|plan| plan.substitute(name)) {
                 return bots::dividend_lab::funds::with_decision(
                     start,
@@ -876,6 +901,21 @@ fn main() -> Result<()> {
         shared.observer = Some(observer);
     }
     std::fs::copy(&path, dir.join("input.toml"))?;
+    #[cfg(feature = "dividend-branch-audit")]
+    if let Some(plan) = sell_study {
+        let session = timing.sessions.context("sell study needs daily sessions")?;
+        ensure!((session.period, session.open_ticks()) == (1200, 960));
+        // No aggregate observer is allowed to mix different branches.
+        shared.observer = None;
+        return sell::run(
+            &mut shared,
+            roster.as_ref().context("missing roster")?,
+            behavior.charts.as_deref().context("missing charts")?,
+            &plan,
+            &dir,
+            seed,
+        );
+    }
     let run = shared.run()?;
     let elapsed = start.elapsed().as_secs_f64();
     let mut summary = dividend_lab::report_with_sessions(

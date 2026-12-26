@@ -173,6 +173,24 @@ impl Roster {
         log.transitions.push(e);
     }
 
+    /// The allocator and vacancy heap affect decisions. Events are append-only.
+    #[cfg(feature = "dividend-branch-audit")]
+    pub fn checkpoint(&self) -> impl Fn() + '_ {
+        let log = self.ledger.lock().unwrap();
+        let state = (
+            log.available.clone(),
+            log.allocator.clone(),
+            log.transitions.len(),
+        );
+        drop(log);
+        move || {
+            let mut log = self.ledger.lock().unwrap();
+            log.available.clone_from(&state.0);
+            log.allocator.clone_from(&state.1);
+            log.transitions.truncate(state.2);
+        }
+    }
+
     pub fn take_events(&self) -> Vec<Event> {
         let mut rows = std::mem::take(&mut self.ledger.lock().unwrap().transitions);
         rows.sort_unstable_by_key(|e| (e.tick, e.account));
@@ -232,6 +250,7 @@ enum Phase {
     Vacant(Tick),
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Desk {
     roster: Arc<Roster>,
     template: Start,
@@ -723,6 +742,11 @@ impl Desk {
 }
 
 impl Bot for Desk {
+    #[cfg(feature = "dividend-branch-audit")]
+    fn dividend_fork(&self) -> Option<Box<dyn Bot>> {
+        Some(Box::new(self.clone()))
+    }
+
     fn on_dividend_rights(&mut self, active: u8) {
         self.agent.on_dividend_rights(active);
     }

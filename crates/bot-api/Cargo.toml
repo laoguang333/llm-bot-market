@@ -3,6 +3,9 @@ name = "bot-api"
 edition.workspace = true
 version.workspace = true
 
+[features]
+dividend-branch-audit = []
+
 [dependencies]
 serde.workspace = true
 

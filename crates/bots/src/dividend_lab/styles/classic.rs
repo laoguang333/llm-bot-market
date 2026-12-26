@@ -97,6 +97,7 @@ pub struct Exits {
     pub turtle_reset_pct: u32,
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Trader {
     charts: Arc<Charts>,
     session: Option<Tick>,

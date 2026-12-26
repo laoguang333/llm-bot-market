@@ -1,6 +1,6 @@
 # 背离时减仓的买家，什么时候会再买
 
-[前一项研究](dividend-formation.md) · [逐次数据](dividend-lab/reentry/tops.csv) · [汇总](dividend-lab/reentry/summary.json) · [干预复演](dividend-lab/reentry/paired.csv)
+[前一项研究](dividend-formation.md) · [逐次数据](dividend-lab/reentry/tops.csv) · [汇总](dividend-lab/reentry/summary.json) · [干预复演](dividend-lab/reentry/paired.csv) · [后续卖盘实验](dividend-sell.md)
 
 **原买家补得慢。单看回补比例，很难解释股价会不会跌回中枢。** 真正清仓的账户有些不同。S5 还看到了大户持续卖出、其他策略随后集中止盈的过程。
 

@@ -3,6 +3,9 @@ name = "market"
 edition.workspace = true
 version.workspace = true
 
+[features]
+dividend-branch-audit = ["bot-api/dividend-branch-audit"]
+
 [dependencies]
 bot-api = { path = "../bot-api" }
 serde.workspace = true

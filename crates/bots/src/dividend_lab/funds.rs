@@ -43,7 +43,30 @@ fn bind<D: Send + 'static>(
     })
 }
 
-struct Fund {
+trait Strategy: Send + 'static {
+    fn plan(&mut self, o: &Observation) -> Vec<Action>;
+    #[cfg(feature = "dividend-branch-audit")]
+    fn fork(&self) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        None
+    }
+}
+
+impl Strategy for Decision {
+    fn plan(&mut self, o: &Observation) -> Vec<Action> {
+        self(o)
+    }
+}
+
+#[cfg(feature = "dividend-branch-audit")]
+mod branch;
+
+#[cfg(feature = "dividend-branch-audit")]
+pub use branch::branch_seat;
+
+struct Fund<D> {
     clock: Clock,
     sessions: Sessions,
     end: Tick,
@@ -51,7 +74,7 @@ struct Fund {
     base: Vec<Qty>,
     rules: Rules,
     cursor: usize,
-    decide: Decision,
+    decide: D,
 }
 
 pub fn seat(
@@ -95,10 +118,20 @@ pub fn seat(
 /// audit runner substitutes a controlled sequence of orders.
 pub fn with_decision(
     start: &Start,
-    mut timing: Settings,
+    timing: Settings,
     seats: &Arc<Recorder>,
     calendar: Tick,
     decide: Decision,
+) -> Option<Box<dyn Bot>> {
+    wrap(start, timing, seats, calendar, decide)
+}
+
+fn wrap<D: Strategy>(
+    start: &Start,
+    mut timing: Settings,
+    seats: &Arc<Recorder>,
+    calendar: Tick,
+    decide: D,
 ) -> Option<Box<dyn Bot>> {
     let sessions = timing.sessions?;
     timing.continuous_seats = true;
@@ -172,7 +205,7 @@ fn constrain(r: &Rules, o: &Observation, actions: &mut Vec<Action>) {
     });
 }
 
-impl Fund {
+impl<D> Fund<D> {
     // Rebuild the opening basket through the public book. A deficit is
     // never forgiven, and blocked names cannot starve the rest of the exit.
     fn unwind(&mut self, o: &Observation, left: Tick) -> Vec<Action> {
@@ -220,7 +253,21 @@ impl Fund {
     }
 }
 
-impl Bot for Fund {
+impl<D: Strategy> Bot for Fund<D> {
+    #[cfg(feature = "dividend-branch-audit")]
+    fn dividend_fork(&self) -> Option<Box<dyn Bot>> {
+        Some(Box::new(Self {
+            clock: self.clock.clone(),
+            sessions: self.sessions,
+            end: self.end,
+            exit: self.exit,
+            base: self.base.clone(),
+            rules: self.rules.clone(),
+            cursor: self.cursor,
+            decide: self.decide.fork()?,
+        }))
+    }
+
     fn dividend_waiting(&mut self, tick: Tick) -> bool {
         self.clock.waiting(tick)
     }
@@ -235,7 +282,7 @@ impl Bot for Fund {
         } else if self.clock.last_of_session(o.tick, budget) {
             vec![Action::CancelAll { stock: None }]
         } else {
-            (self.decide)(o)
+            self.decide.plan(o)
         };
         constrain(&self.rules, o, &mut actions);
         self.clock

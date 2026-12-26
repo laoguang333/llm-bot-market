@@ -46,6 +46,7 @@ struct MarkBucket {
 }
 
 #[derive(Default)]
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct PriceLevel {
     orders: VecDeque<Resting>,
     qty: Qty,
@@ -72,6 +73,30 @@ pub struct StockMarket {
 }
 
 impl StockMarket {
+    // Only for a non-compacted dividend replay. Its append-only trade prefix
+    // stays in place. Copying millions of old trades for every dose is wasteful.
+    #[cfg(feature = "dividend-branch-audit")]
+    pub(crate) fn fork_book(&self) -> Self {
+        assert!(self.dividend_archive.is_none() && self.range_depth.is_none());
+        Self {
+            bids: self.bids.clone(),
+            asks: self.asks.clone(),
+            index: self.index.clone(),
+            range_depth: None,
+            depth_limit: self.depth_limit,
+            bid_depth: self.bid_depth.clone(),
+            ask_depth: self.ask_depth.clone(),
+            tape: Vec::new(),
+            dividend_archive: None,
+            last: self.last,
+            buckets: self.buckets.clone(),
+            latest_tick: self.latest_tick,
+            mark_notional: self.mark_notional,
+            mark_qty: self.mark_qty,
+            mark: self.mark,
+        }
+    }
+
     pub fn new(initial_price: Price, mark_window: Tick) -> Self {
         Self::with_depth_cache(initial_price, mark_window, 0)
     }

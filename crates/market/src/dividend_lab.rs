@@ -140,6 +140,7 @@ struct Contract {
     cohort: usize,
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(crate) struct Wallet {
     rights: u8,
     notified_rights: u8,
@@ -153,6 +154,7 @@ pub(crate) struct Wallet {
     funding: Option<Box<capital::Funding>>,
 }
 
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 struct Audit {
     truth: Vec<(DividendSample, usize, bool)>,
     units: Vec<i128>,
@@ -617,6 +619,21 @@ impl DividendWorld {
             rotation,
             frames,
         })
+    }
+
+    #[cfg(feature = "dividend-branch-audit")]
+    pub(crate) fn batch_balances(&self) -> Vec<[Money; 3]> {
+        self.five
+            .as_ref()
+            .and_then(|f| f.reinvestment.as_ref())
+            .map_or_else(Vec::new, |plan| plan.balances())
+    }
+
+    #[cfg(feature = "dividend-branch-audit")]
+    pub(crate) fn restore_batches(&mut self, saved: &[[Money; 3]]) {
+        if let Some(p) = self.five.as_mut().and_then(|f| f.reinvestment.as_mut()) {
+            p.restore(saved);
+        }
     }
 
     pub(crate) fn is_oracle(&self, idx: usize) -> bool {

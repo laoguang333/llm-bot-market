@@ -91,6 +91,7 @@ struct Results {
     total: i64,
     count: usize,
 }
+#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Allocator {
     rule: Succession,
     prior: [usize; STYLES.len()],
