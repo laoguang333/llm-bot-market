@@ -1,7 +1,6 @@
-//! 北辰 — trade the turn of a broad move and recycle inventory across
-//! stocks as relative price gaps close. Positioning takes time at one
-//! ticket per tick, so recent momentum and the older swing have opposite
-//! signs for both the index and the individual name.
+//! 北辰 — estimate two sources of demand from anonymous quotes. Follow
+//! an emerging common move, rotate as price gaps change, and make the
+//! price of immediacy depend on who is likely to need the same side.
 
 use bot_api::{
     Action, BookView, Money, Observation, OpenOrder, Price, Qty, Rules, Side, Start, Tick,
@@ -91,7 +90,7 @@ impl Fit {
             .zip(self.adjustment)
             .map(|(x, k)| x * k)
             .sum();
-        signal.prior + 0.73 * delta.clamp(-0.65, 0.65)
+        signal.prior + 0.52 * delta.clamp(-0.65, 0.65)
     }
 }
 
@@ -163,7 +162,209 @@ impl Calibration {
     }
 }
 
+// Estimate demand from two distinct public trading styles in the released
+// games. Tide reacts to a rolling index model. South rotates faster into
+// laggards and can stay there. These are pressure estimates, not positions.
+type Trend = [f64; 12];
+type Strip = [f64; 7];
+
+struct MarketResponse {
+    inverse: [Strip; 7],
+    beta: Strip,
+    next: Tick,
+    history: std::collections::VecDeque<(Tick, f64, Strip)>,
+}
+
+impl MarketResponse {
+    // Use the published v3 trend prior. Fit its response to new *public*
+    // returns with a 1.5 session delay. No rival observations are available.
+    const WIDTH: Strip = [0.008, 0.014, 0.028, 0.045, 0.040, 0.043, 0.052];
+
+    fn new() -> Self {
+        let slope = [2.35, -1.85, 0.85, 0.70, -4.55, 0.78, 0.0];
+        Self {
+            inverse: std::array::from_fn(|i| {
+                let mut row = [0.; 7];
+                row[i] = 1. / 32.;
+                row
+            }),
+            beta: std::array::from_fn(|j| Self::WIDTH[j] * slope[j]),
+            next: 0,
+            history: std::collections::VecDeque::new(),
+        }
+    }
+
+    fn score(&mut self, t: Tick, open: Tick, avg: Trend) -> f64 {
+        let dot = |a: Strip, b: Strip| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+        let spread: Strip = std::array::from_fn(|j| avg[j] - avg[j + 1]);
+        let curve = std::array::from_fn(|j| (spread[j] / Self::WIDTH[j]).clamp(-4., 4.));
+        if t >= self.next && t >= open / 32 {
+            let stride = (open / 24).max(1);
+            self.next = t.saturating_add(stride);
+            while self.history.front().is_some_and(|x| x.0 <= t) {
+                let (due, past, old) = self.history.pop_front().unwrap();
+                if t - due >= stride {
+                    continue;
+                }
+                let delta = (avg[0] - past - dot(old, self.beta)).clamp(-0.18, 0.18);
+                let z = self.inverse.map(|row| dot(row, old));
+                let memory = 0.997;
+                let denominator = memory + dot(z, old).max(0.);
+                let mut peak = 0.40_f64;
+                for (j, row) in self.inverse.iter_mut().enumerate() {
+                    let weight = z[j] / denominator;
+                    self.beta[j] += delta * weight;
+                    for (value, v) in row.iter_mut().zip(z) {
+                        *value = (*value - weight * v) / memory;
+                    }
+                    peak = peak.max(row[j]);
+                }
+                if peak > 0.40 {
+                    for x in self.inverse.iter_mut().flatten() {
+                        *x *= 0.40 / peak;
+                    }
+                }
+            }
+            self.history
+                .push_back((t.saturating_add(open + open / 2), avg[0], curve));
+        }
+        let impulse = 1.25 * spread[0] + 1.65 * spread[1] + 0.70 * spread[2];
+        (1.6 * dot(curve, self.beta) + 1.65 * impulse).clamp(-0.32, 0.32)
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Intent {
+    tide: f64,
+    south: f64,
+}
+
+impl Intent {
+    fn update(&mut self, new: Self, rate: f64) {
+        self.tide += (new.tide - self.tide) * rate;
+        self.south += (new.south - self.south) * rate;
+    }
+
+    fn competition(self, sign: f64) -> f64 {
+        // Small apparent changes in Tide demand often go unfilled.
+        let tide = self.tide * (0.25 + 1.35 * self.tide * self.tide);
+        sign * (0.58 * tide + 0.42 * self.south)
+    }
+
+    // Large, synchronized waves lasted much longer in the released
+    // paths. Treat their turning points as a separate source of risk.
+    fn momentum(self) -> f64 {
+        (0.039 + 0.17 * self.tide * self.tide) * self.tide - 0.019 * self.south
+    }
+}
+
+struct Pressure {
+    avg: Trend,
+    jump: f64,
+    absorbed: Intent,
+    partial: Intent,
+    settled: Intent,
+    intent: Intent,
+    slow: Intent,
+    fast: f64,
+}
+
+impl Pressure {
+    fn new(price: Price) -> Self {
+        Self {
+            avg: [(price.max(1) as f64).ln(); 12],
+            jump: 0.,
+            absorbed: Intent::default(),
+            partial: Intent::default(),
+            settled: Intent::default(),
+            slow: Intent::default(),
+            fast: 0.,
+            intent: Intent::default(),
+        }
+    }
+
+    fn rates(open: Tick) -> Trend {
+        let day = open as f64;
+        let horizons = [12., 48., 120., 300., 760., 1800., 6400., 20000.];
+        let periods = [0.018, 0.27, 1.25, 17.];
+        std::array::from_fn(|j| {
+            if j < 8 {
+                1. / (1. + horizons[j] * day / 960.)
+            } else {
+                (1. / (periods[j - 8] * day)).min(1.)
+            }
+        })
+    }
+
+    fn observe(&mut self, book: &BookView, rates: Trend) -> f64 {
+        let mark = book.mark.max(1) as f64;
+        let mid = match (book.best_bid(), book.best_ask()) {
+            (Some(b), Some(a)) if b < a => (a + b) as f64 * 0.5,
+            _ => mark,
+        };
+        let quote = (0.75 * mark + 0.25 * mid.clamp(mark * 0.99, mark * 1.01)).ln();
+        let spot = mark.ln();
+        for (j, (x, rate)) in self.avg.iter_mut().zip(rates).enumerate() {
+            let p = if j < 8 { quote } else { spot };
+            *x += rate * (p - *x);
+        }
+        self.jump = spot - self.avg[8];
+        spot
+    }
+
+    fn infer(&mut self, references: Trend, wave: f64, broad: f64, shock: f64, dt: f64) {
+        let rel = |j: usize| self.avg[j] - references[j];
+        let premium = rel(0) - 0.4 * rel(6) - 0.6 * rel(7);
+        let pulse = rel(0) - rel(1) - 0.42 * (rel(1) - rel(2)) - 0.25 * (rel(2) - rel(3));
+        let tide = wave - 0.45 * premium.clamp(-0.19, 0.19) + 0.9 * pulse.clamp(-0.010, 0.010);
+        let south = broad
+            + 1.14 * (rel(11) - rel(8)).clamp(-0.20, 0.20)
+            + 1.26 * (rel(9) - rel(8)).clamp(-0.075, 0.075);
+
+        // A large desired holding does not imply a new bid. Inventory
+        // changes slowly under ticket limits. Discount the pressure already
+        // absorbed over roughly 3/4 and 1 session and allow for saturation.
+        let t = 0.30 * tide + 0.70 * tide.clamp(-0.070, 0.115);
+        let s = 0.30 * south + 0.70 * south.clamp(-0.041, 0.129);
+        // Pace is not observed. Average three estimates of the demand
+        // left after fast, ordinary and slow execution.
+        let a = 0.50 * (t - self.absorbed.tide)
+            + 0.25 * (t - self.partial.tide)
+            + 0.25 * (t - self.settled.tide);
+        let b = 0.45 * (s - self.absorbed.south)
+            + 0.25 * (s - self.partial.south)
+            + 0.30 * (s - self.settled.south);
+        self.absorbed.tide += dt / (0.75 + dt) * (t - self.absorbed.tide);
+        self.absorbed.south += dt / (1.10 + dt) * (s - self.absorbed.south);
+        let target = Intent { tide: t, south: s };
+        self.partial.update(target, dt / (0.25 + dt));
+        self.settled.update(target, dt / (2.30 + dt));
+        // The measured flow starts after this tick. Extrapolate common
+        // drift. South tends to rotate against sudden local moves.
+        let local = (self.jump - shock).clamp(-0.009, 0.009);
+        let squash = |x: f64| x / (0.036 + x.abs());
+        self.intent = Intent {
+            tide: squash(a + 1.5 * shock - 0.50 * local - 0.04 * tide),
+            south: squash(b + 4.5 * shock - 2.0 * local + 0.08 * south),
+        };
+        self.slow.update(self.intent, dt / (0.52 + dt));
+        self.fast += (self.intent.tide - self.fast) * dt / (0.10 + dt);
+    }
+
+    // A new counterparty can help a move. If an isolated buying program
+    // has been visible for a while, prefer to sell into it. Keep this
+    // stock selection effect separate from market-wide momentum.
+    fn local(&self) -> f64 {
+        -0.02 * self.intent.tide + 0.04 * self.intent.south
+            - 0.07 * self.fast
+            - 0.09 * self.slow.tide
+            - 0.06 * self.slow.south
+    }
+}
+
 struct Line {
+    pressure: Pressure,
+    gap_now: f64,
     signal: Signal,
     base: Qty,
     ma: Curve,
@@ -177,6 +378,8 @@ impl Line {
         Self {
             base,
             signal: Signal::new([0.; 6], 0.),
+            pressure: Pressure::new(price),
+            gap_now: 0.,
             ma: [(price.max(1) as f64).ln(); 6],
             filled: 0,
             external: 10. * base as f64,
@@ -193,30 +396,30 @@ impl Line {
         }
         // A crowded tape can omit prints, including ours. Never use our
         // own executions as evidence of liquidity in the next order.
+        self.gap_now = p - self.ma[0];
         let others = (traded - self.filled).max(0) as f64;
         self.external += (others - dt * self.external) / (1.5 + dt);
-        self.credit = (self.credit + 0.39 * others - self.filled as f64).clamp(-80., 46.);
+        self.credit = (self.credit + 0.58 * others - self.filled as f64).clamp(-80., 78.);
         self.filled = 0;
     }
 
     fn observe_relative(&mut self, index: Curve) {
         let rel = |j: usize| self.ma[j] - index[j];
         let premium = (rel(0) - 0.2 * rel(4) - 0.8 * rel(5)).clamp(-0.25, 0.25);
-        // Favor a reversal of the last relative swing. A more established
-        // trend reduces the discount contributed by this single swing.
+        // A short reversal can be part of a longer rotation. Fade the
+        // recent extension and allow for the direction of the prior move.
         let swing = rel(1) - rel(2);
         let prior = rel(2) - rel(3);
         let old = rel(3) - rel(4);
         let pulse = (rel(0) - rel(1)).clamp(-0.03, 0.03);
-        let edge = -0.82 * premium + 0.60 * pulse - 2.2 * swing + 0.9 * prior
-            - 0.25 * old
-            - 0.10 * (rel(4) - rel(5));
+        let edge =
+            -1.06 * premium - 0.60 * pulse - swing + 2.0 * prior - old - 0.25 * (rel(4) - rel(5));
         self.signal = Signal::new(std::array::from_fn(rel), edge);
     }
 
     fn capacity(&self, equity: Money, mark: Price) -> f64 {
         (0.50 * equity as f64 / mark.max(1) as f64)
-            .min(5.5 * self.base as f64)
+            .min(8.0 * self.base as f64)
             .min(1.15 * self.external)
             .max(self.base as f64)
     }
@@ -226,7 +429,7 @@ impl Line {
 // from setting the direction for every other name.
 fn market(index: Curve) -> f64 {
     let [a, b, c, d, e, f] = index;
-    (6.3 * (a - b) - 0.85 * (b - c) - 1.3 * (c - d) - 0.68 * (d - e) - 0.08 * (e - f))
+    (0.95 * (a - b) + 0.10 * (b - c) - 0.18 * (c - d) - 0.15 * (d - e) - 0.12 * (e - f))
         .clamp(-0.36, 0.36)
 }
 
@@ -239,9 +442,9 @@ struct Plan {
 
 impl Plan {
     fn new(base: Qty, held: Qty, edge: f64, unit: f64, fee: f64, scale: f64) -> Self {
-        let width = 0.019 + 2. * fee;
+        let width = 0.022 + 2. * fee;
         let target = |x: f64| {
-            let desired = unit * (0.32 + x / 0.175).clamp(0., 1.);
+            let desired = unit * (0.24 + x / 0.130).clamp(0., 1.);
             (base as f64 + scale * (desired - base as f64)).round() as Qty
         };
         let gap = held.clamp(target(edge - width), target(edge + width)) - held;
@@ -260,7 +463,7 @@ impl Plan {
     fn stale(&self, old: &OpenOrder, t: Tick) -> bool {
         self.gap == 0
             || ((self.gap > 0) != (old.side == Side::Buy))
-            || t.saturating_sub(old.placed_tick) >= 8
+            || t.saturating_sub(old.placed_tick) >= 4
     }
 }
 
@@ -284,6 +487,9 @@ impl Budget {
 }
 
 pub(super) struct Desk {
+    response: MarketResponse,
+    intent_rates: Trend,
+    impulse: f64,
     calibration: Calibration,
     rules: Rules,
     lines: Vec<Line>,
@@ -296,14 +502,23 @@ pub(super) struct Desk {
 }
 
 impl Desk {
-    // The released v3 desk abstains. Replace in the private entry.
     pub(super) fn forecast(&self) -> super::Forecast {
-        [[0.0; 5]; 3]
+        let mut prediction = [[0.; 5]; 3];
+        if self.last >= self.open / 64 {
+            for (s, line) in self.lines.iter().take(5).enumerate() {
+                prediction[0][s] = line.pressure.intent.tide as f32;
+                prediction[2][s] = line.pressure.intent.south as f32;
+            }
+        }
+        prediction
     }
 
     pub(super) fn new(start: &Start, period: Tick, closed: Tick) -> Self {
         let open = period.saturating_sub(closed).max(1);
         Self {
+            response: MarketResponse::new(),
+            impulse: 0.,
+            intent_rates: Pressure::rates(open),
             calibration: Calibration::default(),
             rules: start.rules.clone(),
             lines: start
@@ -336,10 +551,43 @@ impl Desk {
         (until as f64 / horizon as f64).clamp(0., 1.)
     }
 
+    fn infer(&mut self, o: &Observation, elapsed: Tick) {
+        let rates = if elapsed == 1 {
+            self.intent_rates
+        } else {
+            self.intent_rates
+                .map(|x| 1. - (1. - x).powf(elapsed as f64))
+        };
+        let n = self.lines.len().max(1) as f64;
+        let mut references = [0.; 12];
+        let mut spot = 0.;
+        for (line, book) in self.lines.iter_mut().zip(&o.books) {
+            spot += line.pressure.observe(book, rates) / n;
+            for (avg, x) in references.iter_mut().zip(line.pressure.avg) {
+                *avg += x / n;
+            }
+        }
+        let wave = self.response.score(self.last, self.open, references);
+        let [a, b, c, d] = [references[8], references[9], references[10], references[11]];
+        let broad = 2.65 * (2.65 * (a - b) - 0.54 * (b - c) - 0.07 * (c - d)).clamp(-0.045, 0.045);
+        let shock = (spot - a).clamp(-0.0035, 0.0035);
+        let dt = elapsed as f64 / self.open as f64;
+        let mut crowd = Intent::default();
+        for line in &mut self.lines {
+            line.pressure.infer(references, wave, broad, shock, dt);
+            crowd.tide += line.pressure.intent.tide / n;
+            crowd.south += line.pressure.intent.south / n;
+        }
+        // Follow fresh broad demand, trimming the contribution of an
+        // already extended wave. Slower rotation can supply our exit.
+        self.impulse = crowd.momentum() - 0.080 * wave;
+    }
+
     fn observe(&mut self, o: &Observation) -> (Curve, Budget) {
         let t = self.tradable(o.tick);
         let elapsed = t.saturating_sub(self.last).max(1);
         self.last = t;
+        self.infer(o, elapsed);
         let rates = if elapsed == 1 {
             self.rates
         } else {
@@ -423,8 +671,11 @@ impl Desk {
         let cost = sign * (touch.price - mark) as f64 / price;
         // Work patient quotes unless the visible opportunity pays
         // for crossing now. Reserve urgency for a large rotation.
-        let limit = (0.00045 + 0.0024 * urgency).min(0.004);
-        let cross = cost <= limit && (urgency >= 0.21 || cost < 0.);
+        // Front-run competition for a scarce quote. If their likely
+        // direction supplies the stock we want, leave a bid or offer.
+        let competition = self.lines[s].pressure.intent.competition(sign);
+        let limit = (0.00045 + 0.0024 * urgency + 0.00165 * competition).clamp(-0.0005, 0.004);
+        let cross = cost <= limit && (urgency + 0.22 * competition >= 0.21 || cost < 0.);
         let mut at = join;
         let mut visible = 0;
         if cross {
@@ -432,7 +683,7 @@ impl Desk {
             visible = touch.qty;
             if let Some(level) = back {
                 if visible < qty
-                    && urgency > 0.93
+                    && urgency + 0.20 * competition > 0.65
                     && sign * (level.price - mark) as f64 / price <= limit
                 {
                     at = level.price;
@@ -459,10 +710,11 @@ impl Desk {
         }
         // A ticket is limited by share count. Give a
         // modest preference to a comparable opportunity in a pricier stock.
-        let weight = (0.45 * (self.lines[s].ma[0] - budget.log_index))
+        let weight = (0.72 * (self.lines[s].ma[0] - budget.log_index))
             .exp()
-            .clamp(0.80, 1.35);
+            .clamp(0.72, 1.6);
         let priority = 0.25
+            + 0.24 * competition
             + 1.55 * urgency
             + 1.3 * (sign * plan.edge).clamp(-0.2, 0.4)
             + 0.38 * qty as f64 / CLIP as f64
@@ -480,7 +732,17 @@ impl Desk {
         for line in &mut self.lines {
             line.observe_relative(index);
         }
-        let signal = Signal::new(index, market(index));
+        let mut pulse = 0.;
+        let mut selection = 0.;
+        let n = self.lines.len().max(1) as f64;
+        for line in &self.lines {
+            pulse += line.gap_now / n;
+            selection += line.pressure.local() / n;
+        }
+        for line in &mut self.lines {
+            line.signal.prior += 3. * (line.gap_now - pulse) + line.pressure.local() - selection;
+        }
+        let signal = Signal::new(index, market(index) + 4. * pulse + self.impulse);
         self.calibration
             .update(self.last, self.open, signal, &self.lines);
         let bias = self.calibration.common.score(signal).clamp(-0.36, 0.36);
@@ -569,11 +831,75 @@ mod tests {
     }
 
     #[test]
-    fn broad_move_and_late_extension_have_opposite_signs() {
+    fn public_move_produces_independent_bounded_views() {
+        let (mut desk, mut o) = setup();
+        assert_eq!(desk.forecast(), [[0.; 5]; 3]);
+        for t in 0..100 {
+            o.tick = t;
+            for (s, book) in o.books.iter_mut().enumerate() {
+                let p = if s == 0 {
+                    1200 - t as Price / 2
+                } else {
+                    1200 + t as Price / 4
+                };
+                book.last = p;
+                book.mark = p;
+                book.bids[0].price = p - 1;
+                book.asks[0].price = p + 1;
+            }
+            desk.decide(&o);
+        }
+        let f = desk.forecast();
+        assert_eq!(f[1], [0.; 5]);
+        assert!(f.iter().flatten().all(|v| v.abs() <= 1.));
+        assert!(f[0][0] > 0. && f[2][0] > f[2][1]);
+        assert_ne!(f[0], f[2]);
+    }
+
+    #[test]
+    fn a_constant_target_loses_its_power_to_predict_flow() {
+        let mut p = Pressure::new(1200);
+        let avg = p.avg;
+        p.infer(avg, 0.09, -0.06, 0., 0.01);
+        let first = p.intent;
+        assert!(first.tide > 0. && first.south < 0.);
+        for _ in 0..700 {
+            p.infer(avg, 0.09, -0.06, 0., 0.01);
+        }
+        assert!(p.intent.tide.abs() < first.tide / 4.);
+        assert!(p.intent.south.abs() < first.south.abs() / 4.);
+    }
+
+    #[test]
+    fn expected_competition_changes_a_real_limit_order() {
+        let (mut desk, o) = setup();
+        let (_, budget) = desk.observe(&o);
+        let plan = Plan::new(3000, 3000, 0.05, 10000., 0.001, 1.);
+        let mut quote = |tide: f64, south: f64| {
+            desk.lines[0].pressure.intent = Intent { tide, south };
+            let (_, action) = desk.quote(&o, 0, &plan, &budget).unwrap();
+            match action {
+                Action::Limit {
+                    price,
+                    side: Side::Buy,
+                    ..
+                } => price,
+                _ => panic!("expected a bid"),
+            }
+        };
+        assert_eq!(quote(-0.8, -0.8), 1200);
+        assert_eq!(quote(0.8, 0.8), 1201);
+        assert!(quote(0.8, 0.) > quote(-0.8, 0.));
+        assert!(quote(0., 0.8) > quote(0., -0.8));
+    }
+
+    #[test]
+    fn fresh_momentum_cedes_to_a_later_reversal() {
         let mut x = [0.; 6];
         x[0] = 0.025;
         assert!(market(x) > 0.);
         x[1] = 0.025;
+        x[2] = 0.025;
         assert!(market(x) < 0.);
     }
 
@@ -675,7 +1001,7 @@ mod tests {
     #[test]
     fn thin_outside_turnover_keeps_the_first_ticket_small() {
         let (mut desk, mut o) = setup();
-        o.trades[0][0].qty = 80;
+        o.trades[0][0].qty = 60;
         let (_, budget) = desk.observe(&o);
         let buy = Plan::new(3000, 3000, 1., 10000., 0.001, 1.);
         let (_, action) = desk.quote(&o, 0, &buy, &budget).unwrap();
@@ -683,7 +1009,7 @@ mod tests {
             action,
             Action::Limit {
                 stock: 0,
-                qty: 31,
+                qty: 34,
                 side: Side::Buy,
                 ..
             }
