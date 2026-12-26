@@ -1,5 +1,7 @@
 # 五股对手识别赛
 
+[第 362 天 S1 从 28.76 元到 35.40 元，回试守住后怎样化解背驰](dividend-macd.md)
+
 [五股日 K 线](dividend-lab/funds.html#intent) · [逐段核对](dividend-lab/funds.html#rivals) · [现金与持仓](dividend-lab/funds.html#pnl) · [上届封版](dividend-open-seed.md)
 
 **回澜夺冠。** 五股共同交易 500 日，成交 24,176,436 笔。三家都经盘口恢复原仓，没有坏账。表中金额为扣费后相对开局持有的现金增量，单位万元。单人局仅该大户下单，另外两家静止，普通户继续交易。
