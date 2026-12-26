@@ -47,6 +47,9 @@ struct Spec {
     two_desks: bool,
     #[serde(default)]
     continuous_cover: bool,
+    /// Optional single-desk detail for tick-level price/volume charts.
+    #[serde(default)]
+    trace: bool,
     /// Repeat only partially covered paths. Same entry and buy schedule
     /// through +240, then continue to use the live asks until +560.
     #[serde(default)]
@@ -285,6 +288,52 @@ impl Reference {
     }
 }
 
+// Record only what was visible when the order was chosen. The independent
+// tape, with counterparties, is read after the last tick of each trial.
+fn bid_trace(age: Tick, v: &View, order: Option<&Action>) -> [i64; 9] {
+    let (limit, qty) = match order {
+        Some(Action::Limit {
+            price,
+            qty,
+            side: Side::Sell,
+            ..
+        }) => (*price, *qty),
+        _ => (0, 0),
+    };
+    [
+        i64::from(age),
+        v.shares,
+        v.bids.first().map_or(0, |b| b.price),
+        v.bids.first().map_or(0, |b| b.qty),
+        v.bids.get(1).map_or(0, |b| b.price),
+        v.bids.get(1).map_or(0, |b| b.qty),
+        limit,
+        qty,
+        i64::from(v.session_end),
+    ]
+}
+
+fn trial_prints(m: &Shared<'_>, c: Case) -> Vec<[i64; 5]> {
+    let book = m.markets[c.stock].read();
+    let start = book.tape.partition_point(|f| f.tick <= c.at);
+    book.tape[start..]
+        .iter()
+        .map(|f| {
+            [
+                i64::from(open_clock(f.tick) - open_clock(c.at)),
+                f.price,
+                if f.aggressor == Side::Buy {
+                    f.qty
+                } else {
+                    -f.qty
+                },
+                i64::from(f.taker),
+                i64::from(f.maker),
+            ]
+        })
+        .collect()
+}
+
 fn summarize(
     m: &Shared<'_>,
     c: Case,
@@ -426,6 +475,10 @@ pub fn run(
     ensure!(matches!(spec.window, 40 | 80));
     let desks = if spec.two_desks { 2 } else { 1 };
     let continuous = spec.two_desks || spec.continuous_cover;
+    ensure!(
+        !spec.trace || desks == 1,
+        "bid trace needs one trial seller"
+    );
     ensure!(!continuous || (spec.horizon >= 560 && spec.complete.is_empty()));
     ensure!(!spec.cases.is_empty() && spec.cases.windows(2).all(|p| p[0].at < p[1].at));
     ensure!(spec.delays.iter().all(|&d| d <= 20));
@@ -505,18 +558,30 @@ pub fn run(
             })
             .collect();
         let mut prior = None;
+        let bids = std::cell::RefCell::new(Vec::new());
         run.trials(
             &spec_trial,
             &mut plans,
             restore,
-            |p, age, view| p.action(c, spec.window, age, view),
+            |p, age, view| {
+                let action = p.action(c, spec.window, age, view);
+                if spec.trace && p.cap > 0 && age > p.lag && age <= p.lag + spec.window {
+                    bids.borrow_mut()
+                        .push(bid_trace(age, view, action.as_ref()));
+                }
+                action
+            },
             |desks, market| {
                 let p = desks[0];
                 if p.style == Style::Control {
                     reference.check(market, later(c.at, spec.horizon), false)?;
                     controls += 1;
                 }
-                let row = summarize(market, c, desks, spec.window, spec.horizon)?;
+                let mut row = summarize(market, c, desks, spec.window, spec.horizon)?;
+                if spec.trace {
+                    row["bids"] = serde_json::to_value(bids.take())?;
+                    row["prints"] = serde_json::to_value(trial_prints(market, c))?;
+                }
                 if p.cover && spec.pair_hold && p.lag == 0 {
                     prior = Some(row["bars"].as_array().unwrap()[..32].to_vec());
                 } else if p.cap > 0 && !p.cover {
@@ -657,6 +722,39 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn bid_trace_identifies_an_unplaced_order_without_inventing_a_trade() {
+        let mut v = desk(151);
+        v.bids[0] = Level {
+            price: 970,
+            qty: 17,
+        };
+        v.bids[1] = Level {
+            price: 968,
+            qty: 16,
+        };
+        let mut p = Plan {
+            lag: 0,
+            cap: 1600,
+            ..plan(Style::Guarded)
+        };
+        let c = Case {
+            price: 1001,
+            ..CASE
+        };
+        let abstain = p.action(c, 80, 74, &v);
+        assert_eq!(
+            bid_trace(74, &v, abstain.as_ref()),
+            [74, 151, 970, 17, 968, 16, 0, 0, 0]
+        );
+        v.bids[0].price = 972;
+        let resume = p.action(c, 80, 75, &v);
+        assert_eq!(
+            bid_trace(75, &v, resume.as_ref()),
+            [75, 151, 972, 17, 968, 16, 971, 40, 0]
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # 多少卖盘能打断背离后的上涨
 
-[五股原局](dividend-intent.md) · [逐段门槛](dividend-lab/sell/thresholds.csv) · [同一市值上限](dividend-lab/sell/budgets.csv) · [各档成交和回补](dividend-lab/sell/grid.csv) · [S1 对照图](dividend-lab/sell/s1.png)
+[五股原局](dividend-intent.md) · [逐段门槛](dividend-lab/sell/thresholds.csv) · [同一市值上限](dividend-lab/sell/budgets.csv) · [各档成交和回补](dividend-lab/sell/grid.csv) · [S1 对照图](dividend-lab/sell/s1.png) · [S1 逐笔价量](dividend-lab/sell/s1-detail.html)
 
 **在这局五股模拟里，每段备 3 万元市值的股票，匀速卖 80 个开市 tick，能暂时压住 22/33 段上涨。备 6 万元能压住 29/33 段。** 价格已明显下跌时暂停卖出，有机会少消耗约两成筹码，但股价更容易回升。
 
@@ -57,6 +57,29 @@
 
 ![S1 卖完不回补时的 K 线、三家大户净买入和后续走势](dividend-lab/sell/s1.png)
 
+### 跌到 27.06 元的最后一根，谁在放量
+
+[逐根与逐笔查看](dividend-lab/sell/s1-detail.html) · [价量图](dividend-lab/sell/s1-volume.png) · [两种卖法逐 tick 对照](dividend-lab/sell/s1-ticks.png) · [后半程的三处回落](dividend-lab/sell/s1-late.png)
+
+**最后一根成交 345 股，是此前 8 根均量的 1.50 倍。** 原图用匀速卖出，立即开始，之后不买回。按 5 个开市 tick 一根，首根收阳，随后连续 15 根收阴。最后两根收盘价从 27.97 元依次降至 27.57、27.10 元。对照前面 33 段，同样立即匀速卖、额度 1,600 股，每段卖出期内最长连阴的中位数只有 5 根。
+
+| 每根成交股数 | 前 8 根均值 | 最后一根（+76～+80） |
+|---|---:|---:|
+| 新增卖方 | 100 | 100 |
+| 原有账户之间，买方主动 | 88 | 130 |
+| 原有账户之间，卖方主动 | 42.75 | 115 |
+| 合计 | 230.75 | 345 |
+
+**增加的成交量都来自原有账户之间。** 第 80 个 tick 的第 5 笔成交了 6 股，打到 27.06 元，买卖双方都是原有账户。新增卖方在该 tick 最后两笔卖出 18 股和 2 股，成交价 27.11 元和 27.10 元。逐笔归属无法排除前期卖盘对他们的影响。
+
+低点这根三家大户净买 115 股。停卖后 4 根均量仍有 323 股，三家又净买 414 股。第 125 个开市 tick 收回中枢上沿，第 215 个 tick 收到 28.77 元。对照图右端，原局跌到 32.61 元的 3 根均量是此前 8 根的 1.88 倍，匀速卖出局冲到 36.03 元后的 7 根均量只有此前 8 根的 0.83 倍。
+
+### 动态卖方为什么少卖了 35 股
+
+两种卖法都用 80 个开市 tick 卖 1,600 股。每 tick 的累计目标增加 20 股，按累计目标减去已成交量下单，一次最多 40 股。匀速卖方接受买一、买二的报价，未成交部分立即撤销。动态卖方另设确认价 97% 的底价，28.57 元乘 97% 后向上取到分，为 **27.72 元**。买一低于它时跳过，报价恢复后按原进度继续。底价只约束新增卖方。
+
+前 73 个 tick 两局逐笔一致。第 74 个 tick 买一为 27.70 元，匀速卖方卖出 31 股，动态卖方暂停。第 75 个 tick 动态卖方恢复下单，报 40 股、成交 18 股。第 79 个 tick 再停一次。两局都有 15 连阴。匀速卖方成交 1,600 股，收于 27.10 元，动态卖方成交 1,565 股，收于 27.72 元，最低触及 27.51 元。这里的收盘指卖出期最后一根。两局都在第 160 个 tick 没有站回前高。
+
 <details>
 <summary>筛选口径、复验与限制</summary>
 
@@ -77,5 +100,6 @@ python -B -m tools.dividend_sell_study score --folder $dir
 python -B -m tools.dividend_sell_study pair --folder $dir --workers 2
 python -B -m tools.dividend_sell_study guard --folder $dir --workers 4
 python -B -m tools.dividend_sell_plot --folder $dir
+python -B -m tools.dividend_sell_detail --folder $dir --replay --out $dir
 ```
 </details>
