@@ -65,6 +65,34 @@ impl Options {
     }
 }
 
+/// Write personal calendars without running a game or instrumenting normal decisions.
+pub fn export_windows(cfg: &market::config::Config, settings: Settings, dir: &Path) -> Result<()> {
+    use std::io::{BufWriter, Write};
+    let Some(sessions) = settings.sessions else {
+        bail!("offline export requires trading sessions");
+    };
+    ensure!(settings.mode != Mode::Fixed, "no windows for fixed timing");
+    std::fs::create_dir(dir)?;
+    let mut w = BufWriter::new(std::fs::File::create_new(dir.join("windows.jsonl"))?);
+    serde_json::to_writer(&mut w, &json!({"settings": settings, "ticks": cfg.ticks}))?;
+    writeln!(w)?;
+    let mut account = 0;
+    for group in &cfg.bots {
+        if group.bot == "learner" {
+            let every = group.params.get("every").copied().unwrap_or(3.) as u32;
+            ensure!(every > 0, "invalid trading interval");
+            for slot in account..account + group.count {
+                let spans = sessions.audit_windows(settings, slot, cfg.ticks, every);
+                serde_json::to_writer(&mut w, &(slot, spans))?;
+                writeln!(w)?;
+            }
+        }
+        account += group.count;
+    }
+    w.flush()?;
+    Ok(())
+}
+
 fn totals(rows: &[Counts], recorder: &Recorder) -> Value {
     let sum = |f: fn(&Counts) -> u32| rows.iter().map(|v| u64::from(f(v))).sum::<u64>();
     json!({

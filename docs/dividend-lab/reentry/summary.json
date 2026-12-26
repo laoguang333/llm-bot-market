@@ -1,0 +1,927 @@
+{
+  "seed": 569999045,
+  "tops": 477,
+  "centers": 388,
+  "at_or_before": 83,
+  "initial_groups": {
+    "S1": 52,
+    "S2": 65,
+    "S3": 77,
+    "S4": 61,
+    "S5": 47
+  },
+  "rotation": {
+    "at": [
+      179,
+      302
+    ],
+    "accounts": {
+      "n": 5141,
+      "sold": 119875,
+      "flat": 96,
+      "still": 400921,
+      "gross40": 36931,
+      "out40": 14149,
+      "give40": 26156,
+      "give160": 37046,
+      "ordered": 2172,
+      "any40": 2158,
+      "any160": 2977,
+      "half40": 1424,
+      "half160": 1677,
+      "net40": 22782,
+      "net160": 23842,
+      "gross160": 86849,
+      "out160": 63007,
+      "pre": 9331,
+      "from_tip": 31545,
+      "give10": 9854,
+      "give20": 16302
+    },
+    "opportunities": {
+      "absent": 1527,
+      "absent_no_buy": 1516,
+      "present_no_buy": 1467,
+      "off_clock_no_buy": 1500,
+      "frozen_no_buy": 16,
+      "bought_then_nonpositive_net": 568,
+      "returned_still_half": 1302,
+      "eligible_active": 2246,
+      "eligible_bought": 1227,
+      "ineligible_active": 1368,
+      "ineligible_bought": 920,
+      "had_time_no_fills": 39,
+      "five_chances": 3478,
+      "five_chances_no_buy": 1351,
+      "active_sold": 82197,
+      "active_give": 26073
+    },
+    "before_touch": {
+      "any_buy": 155,
+      "half_once": 28,
+      "held_half": 21,
+      "first_half_at_touch": 0,
+      "first_half_later": 24,
+      "no_half": 127
+    },
+    "remaining": [
+      91,
+      214
+    ],
+    "remaining_accounts": {
+      "n": 3929,
+      "sold": 94608,
+      "flat": 70,
+      "still": 312075,
+      "gross40": 29489,
+      "out40": 10007,
+      "give40": 21180,
+      "give160": 30030,
+      "ordered": 1724,
+      "any40": 1712,
+      "any160": 2317,
+      "half40": 1136,
+      "half160": 1328,
+      "net40": 19482,
+      "net160": 22770,
+      "gross160": 68796,
+      "out160": 46026,
+      "pre": 7154,
+      "from_tip": 25211,
+      "give10": 7861,
+      "give20": 12997
+    },
+    "remaining_opportunities": {
+      "absent": 1190,
+      "absent_no_buy": 1179,
+      "present_no_buy": 1038,
+      "off_clock_no_buy": 1164,
+      "frozen_no_buy": 15,
+      "bought_then_nonpositive_net": 432,
+      "returned_still_half": 1050,
+      "eligible_active": 1735,
+      "eligible_bought": 998,
+      "ineligible_active": 1004,
+      "ineligible_bought": 703,
+      "had_time_no_fills": 33,
+      "five_chances": 2637,
+      "five_chances_no_buy": 952,
+      "active_sold": 64487,
+      "active_give": 21097
+    },
+    "early": {
+      "10": {
+        "below": [
+          133,
+          255
+        ],
+        "reached": [
+          4,
+          5
+        ]
+      },
+      "20": {
+        "below": [
+          116,
+          234
+        ],
+        "reached": [
+          3,
+          8
+        ]
+      }
+    },
+    "primary": {
+      "below": [
+        82,
+        193
+      ],
+      "reached": [
+        9,
+        21
+      ]
+    },
+    "from_tip": {
+      "below": [
+        79,
+        184
+      ],
+      "reached": [
+        12,
+        30
+      ]
+    },
+    "active_only": {
+      "below": [
+        72,
+        170
+      ],
+      "reached": [
+        19,
+        44
+      ]
+    },
+    "no_opportunity": [
+      0,
+      0
+    ],
+    "secondary": {
+      "inside": {
+        "below": [
+          81,
+          193
+        ],
+        "reached": [
+          9,
+          21
+        ]
+      },
+      "close_time": {
+        "below": [
+          70,
+          193
+        ],
+        "reached": [
+          8,
+          21
+        ]
+      }
+    }
+  },
+  "separate_no_divergence": {
+    "at": [
+      139,
+      226
+    ],
+    "accounts": {
+      "n": 2473,
+      "sold": 58532,
+      "flat": 41,
+      "still": 209853,
+      "gross40": 16551,
+      "out40": 7947,
+      "give40": 11787,
+      "give160": 17814,
+      "ordered": 919,
+      "any40": 903,
+      "any160": 1341,
+      "half40": 605,
+      "half160": 779,
+      "net40": 8604,
+      "net160": 13205,
+      "gross160": 43054,
+      "out160": 29849,
+      "pre": 4642,
+      "from_tip": 14186,
+      "give10": 4026,
+      "give20": 7187
+    },
+    "opportunities": {
+      "absent": 935,
+      "absent_no_buy": 930,
+      "present_no_buy": 640,
+      "off_clock_no_buy": 929,
+      "frozen_no_buy": 1,
+      "bought_then_nonpositive_net": 221,
+      "returned_still_half": 571,
+      "eligible_active": 1003,
+      "eligible_bought": 550,
+      "ineligible_active": 535,
+      "ineligible_bought": 348,
+      "had_time_no_fills": 26,
+      "five_chances": 1489,
+      "five_chances_no_buy": 601,
+      "active_sold": 35518,
+      "active_give": 11749
+    },
+    "before_touch": {
+      "any_buy": 101,
+      "half_once": 15,
+      "held_half": 12,
+      "first_half_at_touch": 1,
+      "first_half_later": 24,
+      "no_half": 99
+    },
+    "remaining": [
+      69,
+      156
+    ],
+    "remaining_accounts": {
+      "n": 1834,
+      "sold": 43562,
+      "flat": 31,
+      "still": 154890,
+      "gross40": 12034,
+      "out40": 5642,
+      "give40": 8198,
+      "give160": 13061,
+      "ordered": 691,
+      "any40": 671,
+      "any160": 1006,
+      "half40": 445,
+      "half160": 590,
+      "net40": 6392,
+      "net160": 10576,
+      "gross160": 32476,
+      "out160": 21900,
+      "pre": 3367,
+      "from_tip": 9919,
+      "give10": 2835,
+      "give20": 5007
+    },
+    "remaining_opportunities": {
+      "absent": 719,
+      "absent_no_buy": 716,
+      "present_no_buy": 447,
+      "off_clock_no_buy": 715,
+      "frozen_no_buy": 1,
+      "bought_then_nonpositive_net": 159,
+      "returned_still_half": 426,
+      "eligible_active": 726,
+      "eligible_bought": 420,
+      "ineligible_active": 389,
+      "ineligible_bought": 248,
+      "had_time_no_fills": 26,
+      "five_chances": 1079,
+      "five_chances_no_buy": 418,
+      "active_sold": 25106,
+      "active_give": 8174
+    },
+    "early": {
+      "10": {
+        "below": [
+          101,
+          186
+        ],
+        "reached": [
+          2,
+          4
+        ]
+      },
+      "20": {
+        "below": [
+          88,
+          171
+        ],
+        "reached": [
+          4,
+          8
+        ]
+      }
+    },
+    "primary": {
+      "below": [
+        63,
+        139
+      ],
+      "reached": [
+        6,
+        17
+      ]
+    },
+    "from_tip": {
+      "below": [
+        62,
+        128
+      ],
+      "reached": [
+        7,
+        28
+      ]
+    },
+    "active_only": {
+      "below": [
+        55,
+        119
+      ],
+      "reached": [
+        12,
+        33
+      ]
+    },
+    "no_opportunity": [
+      2,
+      4
+    ],
+    "secondary": {
+      "inside": {
+        "below": [
+          63,
+          139
+        ],
+        "reached": [
+          6,
+          17
+        ]
+      },
+      "close_time": {
+        "below": [
+          59,
+          139
+        ],
+        "reached": [
+          5,
+          17
+        ]
+      }
+    }
+  },
+  "full_exit": {
+    "at": [
+      32,
+      65
+    ],
+    "accounts": {
+      "n": 96,
+      "sold": 1934,
+      "flat": 96,
+      "still": 0,
+      "gross40": 567,
+      "out40": 84,
+      "give40": 406,
+      "give160": 434,
+      "ordered": 43,
+      "any40": 43,
+      "any160": 58,
+      "half40": 31,
+      "half160": 32,
+      "net40": 483,
+      "net160": 665,
+      "gross160": 1325,
+      "out160": 660,
+      "pre": 180,
+      "from_tip": 535,
+      "give10": 175,
+      "give20": 236
+    },
+    "opportunities": {
+      "absent": 39,
+      "absent_no_buy": 39,
+      "present_no_buy": 14,
+      "off_clock_no_buy": 38,
+      "frozen_no_buy": 1,
+      "bought_then_nonpositive_net": 9,
+      "returned_still_half": 23,
+      "eligible_active": 35,
+      "eligible_bought": 24,
+      "ineligible_active": 22,
+      "ineligible_bought": 19,
+      "had_time_no_fills": 0,
+      "five_chances": 57,
+      "five_chances_no_buy": 14,
+      "active_sold": 1093,
+      "active_give": 406
+    },
+    "before_touch": {
+      "any_buy": 11,
+      "half_once": 7,
+      "held_half": 5,
+      "first_half_at_touch": 0,
+      "first_half_later": 7,
+      "no_half": 18
+    },
+    "remaining": [
+      18,
+      51
+    ],
+    "remaining_accounts": {
+      "n": 70,
+      "sold": 1367,
+      "flat": 70,
+      "still": 0,
+      "gross40": 452,
+      "out40": 63,
+      "give40": 322,
+      "give160": 304,
+      "ordered": 34,
+      "any40": 34,
+      "any160": 42,
+      "half40": 23,
+      "half160": 22,
+      "net40": 389,
+      "net160": 479,
+      "gross160": 954,
+      "out160": 475,
+      "pre": 162,
+      "from_tip": 444,
+      "give10": 149,
+      "give20": 204
+    },
+    "remaining_opportunities": {
+      "absent": 28,
+      "absent_no_buy": 28,
+      "present_no_buy": 8,
+      "off_clock_no_buy": 27,
+      "frozen_no_buy": 1,
+      "bought_then_nonpositive_net": 8,
+      "returned_still_half": 18,
+      "eligible_active": 26,
+      "eligible_bought": 20,
+      "ineligible_active": 16,
+      "ineligible_bought": 14,
+      "had_time_no_fills": 0,
+      "five_chances": 42,
+      "five_chances_no_buy": 8,
+      "active_sold": 825,
+      "active_give": 322
+    },
+    "early": {
+      "10": {
+        "below": [
+          21,
+          51
+        ],
+        "reached": [
+          3,
+          6
+        ]
+      },
+      "20": {
+        "below": [
+          18,
+          43
+        ],
+        "reached": [
+          3,
+          11
+        ]
+      }
+    },
+    "primary": {
+      "below": [
+        15,
+        32
+      ],
+      "reached": [
+        3,
+        19
+      ]
+    },
+    "from_tip": {
+      "below": [
+        14,
+        27
+      ],
+      "reached": [
+        4,
+        24
+      ]
+    },
+    "active_only": {
+      "below": [
+        7,
+        17
+      ],
+      "reached": [
+        3,
+        21
+      ]
+    },
+    "no_opportunity": [
+      8,
+      13
+    ],
+    "secondary": {
+      "inside": {
+        "below": [
+          15,
+          32
+        ],
+        "reached": [
+          3,
+          19
+        ]
+      },
+      "close_time": {
+        "below": [
+          13,
+          32
+        ],
+        "reached": [
+          3,
+          19
+        ]
+      }
+    }
+  },
+  "also_empty_at_confirmation": {
+    "at": [
+      28,
+      47
+    ],
+    "accounts": {
+      "n": 72,
+      "sold": 1479,
+      "flat": 72,
+      "still": 0,
+      "gross40": 305,
+      "out40": 21,
+      "give40": 242,
+      "give160": 311,
+      "ordered": 23,
+      "any40": 23,
+      "any160": 37,
+      "half40": 18,
+      "half160": 23,
+      "net40": 284,
+      "net160": 535,
+      "gross160": 857,
+      "out160": 322,
+      "pre": 0,
+      "from_tip": 242,
+      "give10": 67,
+      "give20": 106
+    },
+    "opportunities": {
+      "absent": 39,
+      "absent_no_buy": 39,
+      "present_no_buy": 10,
+      "off_clock_no_buy": 38,
+      "frozen_no_buy": 1,
+      "bought_then_nonpositive_net": 3,
+      "returned_still_half": 14,
+      "eligible_active": 21,
+      "eligible_bought": 12,
+      "ineligible_active": 12,
+      "ineligible_bought": 11,
+      "had_time_no_fills": 0,
+      "five_chances": 33,
+      "five_chances_no_buy": 10,
+      "active_sold": 638,
+      "active_give": 242
+    },
+    "before_touch": {
+      "any_buy": 8,
+      "half_once": 4,
+      "held_half": 3,
+      "first_half_at_touch": 0,
+      "first_half_later": 6,
+      "no_half": 18
+    },
+    "remaining": [
+      15,
+      34
+    ],
+    "remaining_accounts": {
+      "n": 50,
+      "sold": 934,
+      "flat": 50,
+      "still": 0,
+      "gross40": 207,
+      "out40": 9,
+      "give40": 164,
+      "give160": 184,
+      "ordered": 16,
+      "any40": 16,
+      "any160": 23,
+      "half40": 12,
+      "half160": 14,
+      "net40": 198,
+      "net160": 356,
+      "gross160": 546,
+      "out160": 190,
+      "pre": 0,
+      "from_tip": 164,
+      "give10": 41,
+      "give20": 74
+    },
+    "remaining_opportunities": {
+      "absent": 28,
+      "absent_no_buy": 28,
+      "present_no_buy": 6,
+      "off_clock_no_buy": 27,
+      "frozen_no_buy": 1,
+      "bought_then_nonpositive_net": 2,
+      "returned_still_half": 10,
+      "eligible_active": 15,
+      "eligible_bought": 10,
+      "ineligible_active": 7,
+      "ineligible_bought": 6,
+      "had_time_no_fills": 0,
+      "five_chances": 22,
+      "five_chances_no_buy": 6,
+      "active_sold": 392,
+      "active_give": 164
+    },
+    "early": {
+      "10": {
+        "below": [
+          20,
+          38
+        ],
+        "reached": [
+          1,
+          2
+        ]
+      },
+      "20": {
+        "below": [
+          18,
+          35
+        ],
+        "reached": [
+          0,
+          2
+        ]
+      }
+    },
+    "primary": {
+      "below": [
+        14,
+        25
+      ],
+      "reached": [
+        1,
+        9
+      ]
+    },
+    "from_tip": {
+      "below": [
+        14,
+        25
+      ],
+      "reached": [
+        1,
+        9
+      ]
+    },
+    "active_only": {
+      "below": [
+        6,
+        10
+      ],
+      "reached": [
+        1,
+        10
+      ]
+    },
+    "no_opportunity": [
+      8,
+      14
+    ],
+    "secondary": {
+      "inside": {
+        "below": [
+          14,
+          25
+        ],
+        "reached": [
+          1,
+          9
+        ]
+      },
+      "close_time": {
+        "below": [
+          12,
+          25
+        ],
+        "reached": [
+          1,
+          9
+        ]
+      }
+    }
+  },
+  "full_exit_overlap": {
+    "weight": 12,
+    "rates": [
+      0.3958333333333333,
+      0.125
+    ],
+    "cells": 9
+  },
+  "full_exit_other_tops": {
+    "below": [
+      38,
+      94
+    ],
+    "reached": [
+      9,
+      25
+    ]
+  },
+  "other_stocks": {
+    "no_buy": 2983,
+    "no_buy_shares": 69749,
+    "other_buy": 1069,
+    "other_net_buy": 679,
+    "other_net_shares": 14618
+  },
+  "other_stocks_from_tip": {
+    "no_buy": 2667,
+    "no_buy_shares": 64389,
+    "other_buy": 997,
+    "other_net_buy": 625,
+    "other_net_shares": 14555
+  },
+  "by_distance": {
+    "0-2": [
+      23,
+      31
+    ],
+    "2-5": [
+      39,
+      61
+    ],
+    "5-10": [
+      23,
+      72
+    ],
+    "10-inf": [
+      6,
+      50
+    ]
+  },
+  "prior_pull_touched": [
+    78,
+    148
+  ],
+  "prior_pull_held": [
+    13,
+    66
+  ],
+  "quarter": {
+    "below": [
+      56,
+      133
+    ],
+    "reached": [
+      35,
+      81
+    ]
+  },
+  "same_day": {
+    "below": [
+      65,
+      165
+    ],
+    "reached": [
+      6,
+      15
+    ]
+  },
+  "by_stock": {
+    "S1": {
+      "below": [
+        12,
+        43
+      ],
+      "reached": [
+        1,
+        1
+      ]
+    },
+    "S2": {
+      "below": [
+        22,
+        43
+      ],
+      "reached": [
+        3,
+        7
+      ]
+    },
+    "S3": {
+      "below": [
+        22,
+        50
+      ],
+      "reached": [
+        2,
+        6
+      ]
+    },
+    "S4": {
+      "below": [
+        14,
+        37
+      ],
+      "reached": [
+        2,
+        5
+      ]
+    },
+    "S5": {
+      "below": [
+        12,
+        20
+      ],
+      "reached": [
+        1,
+        2
+      ]
+    }
+  },
+  "other_groups": {
+    "reduced": {
+      "below": [
+        82,
+        193
+      ],
+      "reached": [
+        9,
+        21
+      ]
+    },
+    "peer": {
+      "below": [
+        87,
+        206
+      ],
+      "reached": [
+        5,
+        10
+      ]
+    },
+    "other": {
+      "below": [
+        86,
+        209
+      ],
+      "reached": [
+        6,
+        7
+      ]
+    },
+    "all": {
+      "below": [
+        89,
+        210
+      ],
+      "reached": [
+        3,
+        6
+      ]
+    },
+    "flat": {
+      "below": [
+        21,
+        48
+      ],
+      "reached": [
+        3,
+        18
+      ]
+    },
+    "closed_add": {
+      "below": [
+        76,
+        181
+      ],
+      "reached": [
+        10,
+        23
+      ]
+    },
+    "funds": {
+      "below": [
+        21,
+        56
+      ],
+      "reached": [
+        0,
+        0
+      ]
+    }
+  }
+}

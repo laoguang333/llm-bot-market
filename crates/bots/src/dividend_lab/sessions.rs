@@ -100,6 +100,19 @@ impl Sessions {
         (shift, spans)
     }
 
+    /// Offline replica of a learner's [start, end) availability. Does not
+    /// predict vacancies, risk exits, lag skips, or which stock it will trade.
+    pub fn audit_windows(
+        self,
+        settings: Settings,
+        account: usize,
+        ticks: Tick,
+        every: Tick,
+    ) -> Vec<[Tick; 2]> {
+        let (_, spans) = self.windows(settings, account, ticks, every, false);
+        spans.into_iter().map(|s| [s.start, s.end]).collect()
+    }
+
     pub(super) fn final_close(self, ticks: Tick) -> Tick {
         let remaining = ticks % self.period;
         if remaining == 0 {

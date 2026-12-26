@@ -68,6 +68,8 @@ fn main() -> Result<()> {
     let mut liquidity = false;
     let mut calendar_ticks = None;
     let mut intervention = None;
+    let mut only_traders = None;
+    let mut windows_only = false;
     let mut existing_stock = None;
     let mut profile_seed = None;
     let mut common_prices = false;
@@ -179,6 +181,8 @@ fn main() -> Result<()> {
             "--liquidity-audit" => liquidity = true,
             "--calendar-ticks" => calendar_ticks = Some(next()?.parse::<u32>()?),
             "--intervene" => intervention = Some(next()?),
+            "--only-traders" => only_traders = Some(next()?),
+            "--windows-only" => windows_only = true,
             "--holders-pct" => behavior.holders = Some(next()?.parse()?),
             "--freeze-locked" => behavior.freeze = true,
             "--release" => behavior.release = Some(next()?),
@@ -227,6 +231,8 @@ fn main() -> Result<()> {
                 println!("--fund-intent saves pre-trade rival estimates for post-run scoring. Requires active --five-world funds, --audit --threads 1. Use --calendar-ticks for prefixes.");
                 println!("Fund audit: --fund-probe hold, solo:tide|north|south or buy|sell|drop:S1:FIRST:LAST:CENTS_PER_FUND_OR_DROP_BPS. Requires --five-world --threads 1 --audit. Pulses require a short --calendar-ticks prefix. The dividend ramp uses this calendar unless --growth-ticks overrides it.");
                 println!("--liquidity-audit writes per-stock book changes and passive account IDs. Requires --five-world --audit --threads 1.");
+                println!("--windows-only writes learner availability in windows.jsonl instead of running a game. Requires --five-world --audit with a full calendar.");
+                println!("--only-traders 68.0,35.2 limits a five-world ordinary --intervene to those ACCOUNT.GENERATION pairs (zero-based).");
                 println!("Five-world book study: --intervene no-cross-sell:fund_tide,fund_south:510910:511224 targets only new marketable orders. Use funds for all three desks.");
                 println!("Five order-book audit: --audit --threads 1 --book-study S5:5200:5574 [--intervene keep-bid:maker:5340:5374]");
                 println!("              --calendar-ticks N preserves activity during a short book audit. Use --growth-ticks N to preserve a long dividend ramp.");
@@ -362,6 +368,10 @@ fn main() -> Result<()> {
         "--intervene requires --book-study"
     );
     ensure!(
+        only_traders.is_none() || (world && intervention.is_some()),
+        "--only-traders requires --five-world and --intervene"
+    );
+    ensure!(
         book_window.is_none() || (is_five && audit && population == "adaptive"),
         "--book-study requires --five --audit and adaptive participants"
     );
@@ -382,7 +392,9 @@ fn main() -> Result<()> {
     }
     let experiment = book_window
         .as_deref()
-        .map(|spec| micro::Plan::parse(&cfg, spec, intervention.as_deref()))
+        .map(|spec| {
+            micro::Plan::parse(&cfg, spec, intervention.as_deref(), only_traders.as_deref())
+        })
         .transpose()?;
     if audit {
         cfg.schedule.check_interval = 200;
@@ -640,6 +652,18 @@ fn main() -> Result<()> {
         calendar_ticks.unwrap_or(cfg.ticks),
         cfg.bots.iter().map(|g| g.count).sum(),
     )?;
+    if windows_only {
+        ensure!(
+            world
+                && audit
+                && calendar_ticks.is_none()
+                && book_window.is_none()
+                && fund_probe.is_none()
+                && !liquidity,
+            "--windows-only requires --five-world --audit without a prefix, probe or book study"
+        );
+        return timing::export_windows(&cfg, timing, &dir);
+    }
     let trace = audit.then(|| {
         cfg.bots
             .iter()
@@ -764,7 +788,7 @@ fn main() -> Result<()> {
                     log,
                 );
                 if let Some(p) = &experiment {
-                    p.wrap(bot)
+                    p.wrap(bot, start.account_index)
                 } else {
                     bot
                 }

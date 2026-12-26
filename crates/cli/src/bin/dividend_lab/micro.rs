@@ -48,6 +48,8 @@ pub struct Plan {
     end: Tick,
     rules: Vec<String>,
     groups: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    only_traders: BTreeMap<usize, u32>,
     first: Tick,
     last: Tick,
     changed: AtomicU64,
@@ -60,8 +62,32 @@ fn fields(s: &str, n: usize) -> Result<Vec<&str>> {
     Ok(v)
 }
 
+fn cohort(spec: &str, ordinary: &[bool]) -> Result<BTreeMap<usize, u32>> {
+    let mut entries = BTreeMap::new();
+    for value in spec.split(',') {
+        let (id, generation) = value
+            .split_once('.')
+            .context("expected ACCOUNT.GENERATION")?;
+        let id = id.parse::<usize>()?;
+        ensure!(
+            ordinary.get(id) == Some(&true),
+            "not an ordinary account: {id}"
+        );
+        ensure!(
+            entries.insert(id, generation.parse()?).is_none(),
+            "duplicate slot {id}"
+        );
+    }
+    Ok(entries)
+}
+
 impl Plan {
-    pub fn parse(cfg: &Config, spec: &str, gate: Option<&str>) -> Result<Arc<Self>> {
+    pub fn parse(
+        cfg: &Config,
+        spec: &str,
+        gate: Option<&str>,
+        only: Option<&str>,
+    ) -> Result<Arc<Self>> {
         let v = fields(spec, 3)?;
         let stock = cfg.stock_index(v[0])?;
         let (start, end): (Tick, Tick) = (v[1].parse()?, v[2].parse()?);
@@ -75,6 +101,7 @@ impl Plan {
             end,
             rules: vec![],
             groups: vec![],
+            only_traders: BTreeMap::new(),
             first: start,
             last: end,
             changed: AtomicU64::new(0),
@@ -146,6 +173,20 @@ impl Plan {
                 "intervention must be inside the order-book audit"
             );
         }
+        if let Some(names) = only {
+            ensure!(
+                !plan.groups.is_empty()
+                    && !plan.has_group("funds")
+                    && !FUND_NAMES.iter().any(|name| plan.has_group(name)),
+                "--only-traders is for ordinary interventions"
+            );
+            let ordinary: Vec<bool> = cfg
+                .bots
+                .iter()
+                .flat_map(|b| (0..b.count).map(|_| b.bot == "learner"))
+                .collect();
+            plan.only_traders = cohort(names, &ordinary)?;
+        }
         Ok(Arc::new(plan))
     }
 
@@ -156,7 +197,11 @@ impl Plan {
         self.rules.iter().any(|x| x == rule)
     }
 
-    pub fn wrap(self: &Arc<Self>, bot: Box<dyn Bot>) -> Box<dyn Bot> {
+    pub fn wrap(self: &Arc<Self>, bot: Box<dyn Bot>, slot: usize) -> Box<dyn Bot> {
+        let generation = self.only_traders.get(&slot).copied();
+        if generation.is_none() && !self.only_traders.is_empty() {
+            return bot;
+        }
         if !self
             .groups
             .iter()
@@ -168,6 +213,7 @@ impl Plan {
             bot,
             plan: Arc::clone(self),
             fund: false,
+            generation,
         })
     }
 
@@ -180,6 +226,7 @@ impl Plan {
             bot,
             plan: Arc::clone(self),
             fund: true,
+            generation: None,
         })
     }
 
@@ -337,6 +384,7 @@ struct Filter {
     bot: Box<dyn Bot>,
     plan: Arc<Plan>,
     fund: bool,
+    generation: Option<u32>,
 }
 
 impl Bot for Filter {
@@ -376,6 +424,14 @@ impl Bot for Filter {
         let before = self.bot.dividend_policy().unwrap();
         let mut actions = self.bot.on_tick(o);
         let p = self.bot.dividend_policy().unwrap();
+        // A fixed roster keeps its initial generation. Replacements must not
+        // inherit a filter selected for the previous investor in their slot.
+        if self
+            .generation
+            .is_some_and(|want| p.tenure.map_or(0, |x| x.generation) != want)
+        {
+            return actions;
+        }
         let defensive = p.defensive_ticks > before.defensive_ticks;
         self.plan.apply(o, p, defensive, &mut actions);
         actions
@@ -719,6 +775,17 @@ impl MatchObserver for Study<'_> {
     }
     fn finish(&self, a: &Account) {
         self.next.finish(a);
+    }
+}
+
+#[test]
+fn filter_selects_incumbents_not_funds_or_reused_slots() {
+    let ordinary = [false, true, true, false];
+    let plan = cohort("2.0,1.3", &ordinary).unwrap();
+    assert_eq!(plan.get(&1), Some(&3));
+    assert_eq!(plan.get(&2), Some(&0));
+    for bad in ["", "1", "0.0", "3.0", "4.1", "1.0,1.1", "2.-1"] {
+        assert!(cohort(bad, &ordinary).is_err(), "{bad}");
     }
 }
 
