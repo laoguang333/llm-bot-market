@@ -552,7 +552,17 @@ pub fn run(
                             && p.start <= p.end
                             && p.end <= spec.horizon
                     );
-                    trace_ticks = trace_ticks.max(p.end);
+                    if let Some(follow) = &p.follow {
+                        ensure!(
+                            p.end < follow.start
+                                && follow.start <= follow.end
+                                && follow.end <= spec.horizon
+                        );
+                        // Include recovery after the second pause for inventory reconciliation.
+                        trace_ticks = spec.horizon;
+                    } else {
+                        trace_ticks = trace_ticks.max(p.end);
+                    }
                 }
             }
         } else {
@@ -568,7 +578,11 @@ pub fn run(
                 ensure!((1..160).contains(&x.sell_ticks) && rate * i64::from(x.sell_ticks) <= 3000);
                 if let Some(p) = &x.mute {
                     ensure!(
-                        !p.styles.is_empty() && p.start > 0 && p.start <= p.end && p.end <= 160
+                        p.follow.is_none()
+                            && !p.styles.is_empty()
+                            && p.start > 0
+                            && p.start <= p.end
+                            && p.end <= 160
                     );
                 }
             }
@@ -826,6 +840,7 @@ mod tests {
                 side: Side::Buy,
                 start: 4,
                 end: 12,
+                follow: None,
             }),
         };
         let paths = idle_probes(&[probe]);

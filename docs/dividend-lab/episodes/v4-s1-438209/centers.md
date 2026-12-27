@@ -1,6 +1,6 @@
 # S1 中枢里的换手与离开时的量
 
-[原局](README.md) · [停买实验](evolution.md) · [原局量价图](center-original.png) · [次日分支量价图](center-volume.png)
+[原局](README.md) · [停买实验](evolution.md) · [原局量价图](center-original.png) · [次日分支量价图](center-volume.png) · [接货以后，谁推动突破？](bottoms.md)
 
 **轮动组独自恢复买入时，供给和承接一起增加。两组都恢复时，另一段上涨靠更少的成交就离开了重叠区。** 两条路径从前收 21.92 的同一盘口出发。只限制 S1 新买单，卖出、撤单和原有挂单照常。
 

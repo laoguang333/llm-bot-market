@@ -1,6 +1,6 @@
 # S1 从 26.07 跌到 23.58，再度收复前高
 
-[单段行情研究](../README.md) · [原图与 MACD](../../swing/s1.png) · [前一次复盘与停买实验](../../../dividend-swing.md) · [五股原局](../../../dividend-intent.md) · [停买与恢复实验](evolution.md) · [中枢与成交量](centers.md)
+[单段行情研究](../README.md) · [原图与 MACD](../../swing/s1.png) · [前一次复盘与停买实验](../../../dividend-swing.md) · [五股原局](../../../dividend-intent.md) · [停买与恢复实验](evolution.md) · [中枢与成交量](centers.md) · [筹码留存与失败底部](bottoms.md)
 
 **反弹时有两次回踩，守住的价位不同。** 24.26 元守住了反弹小中枢的上沿，仍在下跌时的中枢内。等到回踩 24.68 元，两个中枢都已在股价下方。
 

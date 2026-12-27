@@ -42,23 +42,128 @@ pub struct OrderPause {
     pub side: Side,
     pub start: Tick,
     pub end: Tick,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow: Option<FollowPause>,
+}
+
+/// Reapply a strategy restriction later, either to named incumbents or
+/// their complement. A replacement in the same slot is a different person.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FollowPause {
+    pub start: Tick,
+    pub end: Tick,
+    pub members: Vec<(usize, u32)>,
+    pub except: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<FollowMode>,
+}
+
+impl FollowPause {
+    fn validate(&self, previous: Tick, limit: Tick, accounts: usize) -> Result<()> {
+        ensure!(previous < self.start && self.start <= self.end && self.end <= limit);
+        ensure!(self.except || !self.members.is_empty());
+        ensure!(self.members.iter().all(|&(slot, _)| slot < accounts));
+        ensure!(self.members.windows(2).all(|p| p[0] < p[1]));
+        Ok(())
+    }
+
+    fn blocks(&self, slot: usize, generation: u32) -> bool {
+        self.members.binary_search(&(slot, generation)).is_ok() != self.except
+    }
+}
+
+/// Secondary intervention, relative to the quote immediately before
+/// this actor's turn. Without an override, omit orders on the original side.
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+pub enum FollowMode {
+    JoinBid,
+    PassiveBuy,
+    NoSell,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum LimitRule {
+    Omit(Side),
+    CapBid(Price),
+}
+
+impl FollowMode {
+    fn rule(self, bid: Option<Price>, ask: Option<Price>) -> LimitRule {
+        match self {
+            // With no bid there is no queue to join. With no ask any
+            // limit buy can rest. Never increase a proposed price.
+            Self::JoinBid => LimitRule::CapBid(bid.unwrap_or(0)),
+            Self::PassiveBuy => LimitRule::CapBid(ask.map_or(Price::MAX, |p| p - 1)),
+            Self::NoSell => LimitRule::Omit(Side::Sell),
+        }
+    }
+}
+
+impl OrderPause {
+    fn for_turn(&self, slot: usize, age: Tick, stock: usize, m: &Shared<'_>) -> OrderBlock<'_> {
+        let follow = self.follow.as_ref().filter(|_| age > self.end);
+        let rule = match follow.and_then(|p| p.mode) {
+            None => LimitRule::Omit(self.side),
+            Some(mode) => {
+                let book = m.markets[stock].read();
+                mode.rule(book.best(Side::Buy), book.best(Side::Sell))
+            }
+        };
+        OrderBlock::Cohort {
+            stock,
+            styles: &self.styles,
+            slot,
+            follow,
+            rule,
+        }
+    }
+
+    fn active(&self, age: Tick) -> bool {
+        (self.start..=self.end).contains(&age)
+            || self
+                .follow
+                .as_ref()
+                .is_some_and(|p| (p.start..=p.end).contains(&age))
+    }
 }
 
 /// Vacant slots may admit a different strategy during on_tick. Resolve
 /// cohort membership only after the submitting bot has finished its decision.
 pub(super) enum OrderBlock<'a> {
     DeskBuy(usize),
-    Cohort(usize, &'a OrderPause),
+    Cohort {
+        stock: usize,
+        styles: &'a [String],
+        slot: usize,
+        follow: Option<&'a FollowPause>,
+        rule: LimitRule,
+    },
 }
 
 impl OrderBlock<'_> {
-    pub(super) fn resolve(self, bot: &dyn Bot) -> Option<(usize, Side)> {
+    pub(super) fn resolve(self, bot: &dyn Bot) -> Option<(usize, LimitRule)> {
         match self {
-            Self::DeskBuy(s) => Some((s, Side::Buy)),
-            Self::Cohort(s, p) => bot
-                .dividend_policy()
-                .filter(|who| p.styles.iter().any(|style| style == who.style))
-                .map(|_| (s, p.side)),
+            Self::DeskBuy(s) => Some((s, LimitRule::Omit(Side::Buy))),
+            Self::Cohort {
+                stock,
+                styles,
+                slot,
+                follow,
+                rule,
+            } => {
+                let who = bot.dividend_policy()?;
+                if !styles.iter().any(|style| style == who.style) {
+                    return None;
+                }
+                if let Some(follow) = follow {
+                    let generation = who.tenure.map_or(0, |x| x.generation);
+                    if !follow.blocks(slot, generation) {
+                        return None;
+                    }
+                }
+                Some((stock, rule))
+            }
         }
     }
 }
@@ -155,13 +260,37 @@ struct Sale {
     remaining: Qty,
 }
 
-pub(super) fn filter_orders(mut actions: Vec<Action>, pause: Option<(usize, Side)>) -> Vec<Action> {
-    if let Some((s, blocked)) = pause {
-        actions.retain(|a| {
-            !matches!(a,
-                Action::Limit { stock, side, .. } |
-                Action::Market { stock, side, .. } if *stock == s && *side == blocked
-            )
+pub(super) fn filter_orders(
+    mut actions: Vec<Action>,
+    pause: Option<(usize, LimitRule)>,
+) -> Vec<Action> {
+    if let Some((s, rule)) = pause {
+        actions.retain_mut(|a| match (a, rule) {
+            (
+                Action::Limit { stock, side, .. } | Action::Market { stock, side, .. },
+                LimitRule::Omit(blocked),
+            ) => *stock != s || *side != blocked,
+            (
+                Action::Limit {
+                    stock,
+                    side: Side::Buy,
+                    price,
+                    ..
+                },
+                LimitRule::CapBid(cap),
+            ) if *stock == s => {
+                *price = (*price).min(cap);
+                *price > 0
+            }
+            (
+                Action::Market {
+                    stock,
+                    side: Side::Buy,
+                    ..
+                },
+                LimitRule::CapBid(_),
+            ) if *stock == s => false,
+            _ => true,
         });
     }
     actions
@@ -388,7 +517,7 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
             let blocked = if pause.is_some_and(|p| p.accounts.contains(&i)) {
                 Some(OrderBlock::DeskBuy(stock))
             } else {
-                mute.map(|p| OrderBlock::Cohort(stock, p))
+                mute.map(|p| p.for_turn(i, age, stock, self.market))
             };
             self.market
                 .step_with_observation(i, t, reference, &mut self.obs, blocked);
@@ -484,6 +613,9 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
                         && p.start <= p.end
                         && p.end <= seller_ticks
                 );
+                if let Some(follow) = &p.follow {
+                    follow.validate(p.end, seller_ticks, n)?;
+                }
             }
             let mut log = Diagnostics::default();
             ensure!((1..=2).contains(&desks.len()));
@@ -529,10 +661,7 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
                     }
                 }
                 let trace = (trading && age <= seller_ticks).then_some(&mut log);
-                let mute = fork
-                    .mute
-                    .as_ref()
-                    .filter(|p| trading && (p.start..=p.end).contains(&age));
+                let mute = fork.mute.as_ref().filter(|p| trading && p.active(age));
                 self.regular_tick(tick, n, stock, age, (active, mute), trace);
                 if !trading {
                     continue;
@@ -629,16 +758,60 @@ mod tests {
             side: Side::Buy,
             start: 1,
             end: 9,
+            follow: None,
         };
         let mut seat = Seat("carry");
-        assert!(OrderBlock::Cohort(0, &rule).resolve(&seat).is_none());
-        let block = OrderBlock::Cohort(0, &rule);
+        let turn = || OrderBlock::Cohort {
+            stock: 0,
+            styles: &rule.styles,
+            slot: 1,
+            follow: None,
+            rule: LimitRule::Omit(rule.side),
+        };
+        assert!(turn().resolve(&seat).is_none());
+        let block = turn();
         seat.0 = "rotation";
-        assert_eq!(block.resolve(&seat), Some((0, Side::Buy)));
-        let block = OrderBlock::Cohort(0, &rule);
+        assert_eq!(block.resolve(&seat), Some((0, LimitRule::Omit(Side::Buy))));
+        let block = turn();
         seat.0 = "discount";
         assert!(block.resolve(&seat).is_none());
-        assert_eq!(OrderBlock::DeskBuy(1).resolve(&seat), Some((1, Side::Buy)));
+        assert_eq!(
+            OrderBlock::DeskBuy(1).resolve(&seat),
+            Some((1, LimitRule::Omit(Side::Buy)))
+        );
+    }
+
+    #[test]
+    fn follow_filters_exact_incumbents_and_preserves_the_gap() {
+        let mut later = FollowPause {
+            start: 12,
+            end: 15,
+            members: vec![(1, 2), (9, 0)],
+            except: false,
+            mode: None,
+        };
+        later.validate(9, 15, 10).unwrap();
+        assert!(later.validate(12, 15, 10).is_err());
+        assert!(later.validate(9, 14, 10).is_err());
+        assert!(later.validate(9, 15, 9).is_err());
+        assert!(later.blocks(1, 2));
+        assert!(!later.blocks(1, 3));
+        later.except = true;
+        assert!(!later.blocks(1, 2));
+        assert!(later.blocks(1, 3));
+        let rule = OrderPause {
+            styles: vec!["rotation".to_owned()],
+            side: Side::Buy,
+            start: 4,
+            end: 9,
+            follow: Some(later),
+        };
+        for t in 0..=16 {
+            assert_eq!(
+                rule.active(t),
+                (4..=9).contains(&t) || (12..=15).contains(&t)
+            );
+        }
     }
 
     #[test]
@@ -655,10 +828,40 @@ mod tests {
         all.push(Action::market(0, Side::Buy, 2));
         all.push(Action::ioc(0, Side::Buy, 101, 1));
         assert_eq!(filter_orders(all.clone(), None), all);
-        assert_eq!(filter_orders(all, Some((0, Side::Buy))), keep);
         assert_eq!(
-            filter_orders(keep.clone(), Some((0, Side::Sell))),
+            filter_orders(all, Some((0, LimitRule::Omit(Side::Buy)))),
+            keep
+        );
+        assert_eq!(
+            filter_orders(keep.clone(), Some((0, LimitRule::Omit(Side::Sell)))),
             vec![keep[0].clone(), keep[3].clone(), keep[4].clone()]
+        );
+    }
+
+    #[test]
+    fn a_passive_bid_can_improve_the_price_without_lifting_the_ask() {
+        let orders = vec![
+            Action::limit(0, Side::Buy, 105, 7),
+            Action::limit(0, Side::Buy, 95, 8),
+            Action::limit(0, Side::Sell, 109, 4),
+            Action::limit(1, Side::Buy, 120, 9),
+            Action::Cancel { order_id: 3 },
+            Action::market(0, Side::Buy, 4),
+        ];
+        for (mode, expected) in [(FollowMode::JoinBid, 100), (FollowMode::PassiveBuy, 102)] {
+            let rule = mode.rule(Some(100), Some(103));
+            let got = filter_orders(orders.clone(), Some((0, rule)));
+            assert_eq!(got[0], Action::limit(0, Side::Buy, expected, 7));
+            assert_eq!(got[1..], orders[1..5]);
+        }
+        assert_eq!(FollowMode::JoinBid.rule(None, None), LimitRule::CapBid(0));
+        assert_eq!(
+            FollowMode::PassiveBuy.rule(None, None),
+            LimitRule::CapBid(Price::MAX)
+        );
+        assert_eq!(
+            FollowMode::NoSell.rule(None, None),
+            LimitRule::Omit(Side::Sell)
         );
     }
 
