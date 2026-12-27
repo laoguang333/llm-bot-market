@@ -18,6 +18,7 @@ pub struct Trial {
     pub clip: Qty,
     /// Include original taker sell reasons through this open tick (zero disables).
     pub seller_ticks: Tick,
+    pub trace_book: bool,
 }
 
 /// An order restriction on a single stock, in inclusive open ticks. The
@@ -32,16 +33,92 @@ pub struct BuyPause {
     pub clear: bool,
 }
 
+/// Omit fresh orders from a cohort for a finite window. Existing orders can
+/// still fill or be cancelled, and the desks keep observing the live book.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderPause {
+    pub styles: Vec<String>,
+    pub side: Side,
+    pub start: Tick,
+    pub end: Tick,
+}
+
+#[derive(Default, serde::Serialize)]
+struct BookTrace {
+    // Each row is (open tick, actor, signed price, change in displayed
+    // shares). Positive price is a bid, negative an ask. All changes within
+    // one actor's turn are netted. The tape identifies actual executions.
+    // -1 marks the opening snapshot or a forced intervention.
+    changes: Vec<[i64; 4]>,
+    opening: Vec<Qty>,
+    closing: Vec<Qty>,
+    #[serde(skip)]
+    levels: [Vec<(Price, Qty)>; 2],
+}
+
+impl BookTrace {
+    fn positions(m: &Shared<'_>, stock: usize) -> Vec<Qty> {
+        m.accounts
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let settled = a.lock().shares[stock];
+                let pending: Qty = m.mailboxes[i]
+                    .lock()
+                    .iter()
+                    .filter(|f| f.stock == stock)
+                    .map(|f| if f.side == Side::Buy { f.qty } else { -f.qty })
+                    .sum();
+                settled + pending
+            })
+            .collect()
+    }
+
+    fn record(&mut self, m: &Shared<'_>, stock: usize, age: Tick, actor: i64) {
+        let b = m.markets[stock].read();
+        for (index, side) in [Side::Buy, Side::Sell].into_iter().enumerate() {
+            let levels = || b.price_levels(side).map(|(p, q, _)| (p, q));
+            let old = &mut self.levels[index];
+            if levels().eq(old.iter().copied()) {
+                continue;
+            }
+            let sign = if side == Side::Buy { 1 } else { -1 };
+            let mut changes = |p: Price, dq: Qty| {
+                if dq != 0 {
+                    self.changes.push([i64::from(age), actor, sign * p, dq]);
+                }
+            };
+            let mut prev = old.iter().copied().peekable();
+            for (p, q) in levels() {
+                while let Some((px, size)) = prev.next_if(|&(px, _)| px < p) {
+                    changes(px, -size);
+                }
+                let last = prev.next_if(|&(px, _)| px == p).map_or(0, |(_, size)| size);
+                changes(p, q - last);
+            }
+            for (p, q) in prev {
+                changes(p, -q);
+            }
+            old.clear();
+            old.extend(levels());
+        }
+    }
+}
+
 pub struct Fork<P> {
     pub shares: Qty,
     pub desks: Vec<P>,
     pub pause: Option<BuyPause>,
+    pub mute: Option<OrderPause>,
 }
 
 #[derive(Default, serde::Serialize)]
 pub struct Diagnostics {
     pub cleared: Qty,
     sells: Vec<Sale>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    book: Option<BookTrace>,
 }
 
 #[derive(serde::Serialize)]
@@ -56,12 +133,12 @@ struct Sale {
     remaining: Qty,
 }
 
-pub(super) fn filter_bids(mut actions: Vec<Action>, stock: Option<usize>) -> Vec<Action> {
-    if let Some(s) = stock {
+pub(super) fn filter_orders(mut actions: Vec<Action>, pause: Option<(usize, Side)>) -> Vec<Action> {
+    if let Some((s, blocked)) = pause {
         actions.retain(|a| {
             !matches!(a,
-                Action::Limit { stock, side: Side::Buy, .. } |
-                Action::Market { stock, side: Side::Buy, .. } if *stock == s
+                Action::Limit { stock, side, .. } |
+                Action::Market { stock, side, .. } if *stock == s && *side == blocked
             )
         });
     }
@@ -269,22 +346,38 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
         n: usize,
         stock: usize,
         age: Tick,
-        pause: Option<&BuyPause>,
+        restrictions: (Option<&BuyPause>, Option<&OrderPause>),
         mut trace: Option<&mut Diagnostics>,
     ) {
         // The lower median of completed ticks advances after floor(n/2)+1.
         // A supplementary seat never changes this reference for incumbents.
         for i in 0..n {
             let reference = t + Tick::from(i > n / 2);
-            let no_bid = pause.filter(|p| p.accounts.contains(&i)).map(|_| stock);
-            let before = trace
-                .as_ref()
-                .and_then(|_| policy(&self.market.accounts[i].lock()))
-                .map_or(0, |p| p.defensive_ticks);
+            let (pause, mute) = restrictions;
+            let info = if trace.is_some() || mute.is_some() {
+                policy(&self.market.accounts[i].lock())
+            } else {
+                None
+            };
+            let blocked = if pause.is_some_and(|p| p.accounts.contains(&i)) {
+                Some((stock, Side::Buy))
+            } else {
+                mute.filter(|p| info.is_some_and(|who| p.styles.iter().any(|s| s == who.style)))
+                    .map(|p| (stock, p.side))
+            };
             self.market
-                .step_with_observation(i, t, reference, &mut self.obs, no_bid);
+                .step_with_observation(i, t, reference, &mut self.obs, blocked);
             if let Some(log) = &mut trace {
-                log.record(&self.market.accounts[i].lock(), t, age, stock, before);
+                log.record(
+                    &self.market.accounts[i].lock(),
+                    t,
+                    age,
+                    stock,
+                    info.map_or(0, |p| p.defensive_ticks),
+                );
+                if let Some(book) = &mut log.book {
+                    book.record(self.market, stock, age, i as i64);
+                }
             }
         }
     }
@@ -292,7 +385,7 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
     pub fn through(&mut self, t: Tick) -> Result<()> {
         ensure!(self.next <= t + 1 && t < self.market.cfg.ticks);
         for tick in self.next..=t {
-            self.regular_tick(tick, self.market.n_accounts(), 0, 0, None, None);
+            self.regular_tick(tick, self.market.n_accounts(), 0, 0, (None, None), None);
             let interval = self.market.cfg.schedule.check_interval;
             if interval > 0 && (tick + 1).is_multiple_of(interval) {
                 self.market.audit()?;
@@ -320,6 +413,7 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
             length,
             clip,
             seller_ticks,
+            trace_book,
         } = *spec;
         let m = &mut *self.market;
         let daily = m
@@ -343,6 +437,14 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
                 ensure!(!p.accounts.is_empty() && p.accounts.end <= n);
                 ensure!(p.start > 0 && p.start <= p.end && p.end <= length);
             }
+            if let Some(p) = &fork.mute {
+                ensure!(
+                    !p.styles.is_empty()
+                        && p.start > 0
+                        && p.start <= p.end
+                        && p.end <= seller_ticks
+                );
+            }
             let mut log = Diagnostics::default();
             ensure!((1..=2).contains(&desks.len()));
             let shares = fork.shares;
@@ -364,6 +466,15 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
                 )));
                 m.mailboxes.push(Mutex::new(Vec::new()));
             }
+            if trace_book {
+                ensure!(seller_ticks > 0 && seller_ticks <= length && desks.len() == 1);
+                let mut book = BookTrace {
+                    opening: BookTrace::positions(m, stock),
+                    ..Default::default()
+                };
+                book.record(m, stock, 0, -1);
+                log.book = Some(book);
+            }
             let open = daily.start_trial();
             let mut age = 0;
             for tick in self.next..self.market.cfg.ticks {
@@ -373,9 +484,16 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
                 if let Some(p) = active.filter(|p| p.clear && age == p.start) {
                     // Remove old bids before even the first regular account acts.
                     log.cleared = p.clear_bids(self.market, stock);
+                    if let Some(book) = log.book.as_mut().filter(|_| age <= seller_ticks) {
+                        book.record(self.market, stock, age, -1);
+                    }
                 }
                 let trace = (trading && age <= seller_ticks).then_some(&mut log);
-                self.regular_tick(tick, n, stock, age, active, trace);
+                let mute = fork
+                    .mute
+                    .as_ref()
+                    .filter(|p| trading && (p.start..=p.end).contains(&age));
+                self.regular_tick(tick, n, stock, age, (active, mute), trace);
                 if !trading {
                     continue;
                 }
@@ -413,6 +531,12 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
                         );
                     }
                 }
+                if let Some(book) = log.book.as_mut().filter(|_| age <= seller_ticks) {
+                    book.record(m, stock, age, n as i64);
+                    if age == seller_ticks {
+                        book.closing = BookTrace::positions(m, stock);
+                    }
+                }
                 if age.is_multiple_of(40) || age == length {
                     m.audit()?;
                 }
@@ -447,7 +571,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pause_filters_only_new_purchases_of_the_selected_stock() {
+    fn pause_filters_only_new_orders_on_the_selected_side_and_stock() {
         let keep = vec![
             Action::Cancel { order_id: 3 },
             Action::ioc(0, Side::Sell, 125, 7),
@@ -459,8 +583,12 @@ mod tests {
         all.insert(1, Action::limit(0, Side::Buy, 98, 10));
         all.push(Action::market(0, Side::Buy, 2));
         all.push(Action::ioc(0, Side::Buy, 101, 1));
-        assert_eq!(filter_bids(all.clone(), None), all);
-        assert_eq!(filter_bids(all, Some(0)), keep);
+        assert_eq!(filter_orders(all.clone(), None), all);
+        assert_eq!(filter_orders(all, Some((0, Side::Buy))), keep);
+        assert_eq!(
+            filter_orders(keep.clone(), Some((0, Side::Sell))),
+            vec![keep[0].clone(), keep[3].clone(), keep[4].clone()]
+        );
     }
 
     #[test]
@@ -486,8 +614,14 @@ mod tests {
         place(0, Action::limit(0, Side::Buy, 99, 7));
         place(0, Action::limit(0, Side::Sell, 104, 8));
         place(0, Action::limit(1, Side::Buy, 96, 1));
+        let mut book = BookTrace::default();
+        book.record(&m, 0, 0, -1);
+        assert_eq!(book.changes, [[0, -1, 99, 7], [0, -1, -104, 8]]);
         place(1, Action::ioc(0, Side::Sell, 99, 3));
         place(1, Action::limit(0, Side::Buy, 98, 2));
+        book.record(&m, 0, 1, 1);
+        assert_eq!(&book.changes[2..], [[1, 1, 98, 2], [1, 1, 99, -3]]);
+        assert_eq!(BookTrace::positions(&m, 0), [103, 97]);
         assert!(!m.mailboxes[0].lock().is_empty());
         let pause = BuyPause {
             accounts: 0..1,
@@ -496,6 +630,9 @@ mod tests {
             clear: true,
         };
         assert_eq!(pause.clear_bids(&m, 0), 4);
+        book.record(&m, 0, 2, -1);
+        assert_eq!(&book.changes[4..], [[2, -1, 99, -4]]);
+        assert_eq!(BookTrace::positions(&m, 0), [103, 97]);
         assert_eq!(m.accounts[0].lock().shares[0], 103);
         assert_eq!(m.accounts[0].lock().live_orders(), 2);
         assert_eq!(m.accounts[1].lock().live_orders(), 1);

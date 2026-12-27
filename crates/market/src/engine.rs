@@ -549,7 +549,7 @@ impl<'a> Shared<'a> {
         tick: Tick,
         reference: Tick,
         obs: &mut Observation,
-        #[cfg(feature = "dividend-branch-audit")] pause_bids: Option<usize>,
+        #[cfg(feature = "dividend-branch-audit")] paused_order: Option<(usize, Side)>,
     ) {
         self.advance_marks(tick);
         if idx == 0 && tick.is_multiple_of(10) {
@@ -612,7 +612,7 @@ impl<'a> Shared<'a> {
             match res {
                 Ok(actions) => {
                     #[cfg(feature = "dividend-branch-audit")]
-                    let actions = branch::filter_bids(actions, pause_bids);
+                    let actions = branch::filter_orders(actions, paused_order);
                     if self.observer.is_some() {
                         traced_actions.clone_from(&actions);
                     }

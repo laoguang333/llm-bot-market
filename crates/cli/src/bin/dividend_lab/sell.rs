@@ -7,7 +7,7 @@ use bots::dividend_lab::five::Roster;
 use market::{
     book::TapeEntry,
     engine::{
-        branch::{BuyPause, Fork, Replay, Trial, View},
+        branch::{BuyPause, Fork, OrderPause, Replay, Trial, View},
         Shared,
     },
 };
@@ -53,10 +53,21 @@ struct Spec {
     /// Single unhedged seller, with and without fund demand for this stock.
     #[serde(default)]
     pauses: Vec<BuyPause>,
+    /// Finite, same-pace supply and cohort interventions with book attribution.
+    #[serde(default)]
+    probes: Vec<Probe>,
     /// Repeat only partially covered paths. Same entry and buy schedule
     /// through +240, then continue to use the live asks until +560.
     #[serde(default)]
     complete: Vec<(Tick, Style, Qty, Tick)>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Probe {
+    sell_ticks: Tick,
+    pause: Option<BuyPause>,
+    mute: Option<OrderPause>,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -492,7 +503,8 @@ pub fn run(
         .all(|&q| q % desks == 0
             && (1..=3000.min(CLIP * i64::from(spec.window))).contains(&(q / desks))));
     ensure!(!spec.styles.contains(&Style::Control) && !spec.styles.contains(&Style::BuyOne));
-    let support = !spec.pauses.is_empty();
+    let inspect = !spec.probes.is_empty();
+    let support = !spec.pauses.is_empty() || inspect;
     if support {
         ensure!(
             spec.trace
@@ -504,7 +516,23 @@ pub fn run(
                 && spec.styles == [Style::Even],
             "fund demand study requires one immediate unhedged seller"
         );
-        for p in &spec.pauses {
+        if inspect {
+            ensure!(spec.pauses.is_empty() && spec.grid[0] % i64::from(spec.window) == 0);
+            let rate = spec.grid[0] / i64::from(spec.window);
+            for x in &spec.probes {
+                ensure!((1..160).contains(&x.sell_ticks) && rate * i64::from(x.sell_ticks) <= 3000);
+                if let Some(p) = &x.mute {
+                    ensure!(
+                        !p.styles.is_empty() && p.start > 0 && p.start <= p.end && p.end <= 160
+                    );
+                }
+            }
+        }
+        for p in spec
+            .pauses
+            .iter()
+            .chain(spec.probes.iter().filter_map(|x| x.pause.as_ref()))
+        {
             ensure!(
                 p.accounts.start >= 804 && !p.accounts.is_empty() && p.accounts.end <= ORIGINAL
             );
@@ -542,6 +570,13 @@ pub fn run(
             c.at
         );
     }
+    let duration = |p: &Plan| {
+        if inspect && p.cap > 0 {
+            (p.cap * i64::from(spec.window) / spec.grid[0]) as Tick
+        } else {
+            spec.window
+        }
+    };
     let mut reference = Reference::open(&spec.reference)?;
     std::fs::copy(path, dir.join("plan.json"))?;
     let t = Instant::now();
@@ -568,13 +603,21 @@ pub fn run(
             cash: CASH,
             length: spec.horizon,
             clip: CLIP,
-            seller_ticks: if support { spec.window + 40 } else { 0 },
+            seller_ticks: if inspect {
+                160
+            } else if support {
+                spec.window + 40
+            } else {
+                0
+            },
+            trace_book: inspect,
         };
         let mut plans: Vec<_> = if support {
             let fork = |plan: Plan, pause| Fork {
                 shares: plan.cap,
                 desks: vec![plan],
                 pause,
+                mute: None,
             };
             let seller = Plan {
                 style: Style::Even,
@@ -587,6 +630,12 @@ pub fn run(
                     paths.push(fork(Plan::control(), Some(p.clone())));
                 }
                 paths.push(fork(seller, Some(p.clone())));
+            }
+            for x in &spec.probes {
+                let cap = spec.grid[0] / i64::from(spec.window) * i64::from(x.sell_ticks);
+                let mut arm = fork(Plan { cap, ..seller }, x.pause.clone());
+                arm.mute = x.mute.clone();
+                paths.push(arm);
             }
             paths.push(fork(Plan::control(), None));
             paths
@@ -601,6 +650,7 @@ pub fn run(
                         shares: p.cap,
                         desks: vec![p; count as usize],
                         pause: None,
+                        mute: None,
                     }
                 })
                 .collect()
@@ -612,8 +662,9 @@ pub fn run(
             &mut plans,
             restore,
             |p, age, view| {
-                let action = p.action(c, spec.window, age, view);
-                if spec.trace && p.cap > 0 && age > p.lag && age <= p.lag + spec.window {
+                let window = duration(p);
+                let action = p.action(c, window, age, view);
+                if spec.trace && p.cap > 0 && age > p.lag && age <= p.lag + window {
                     bids.borrow_mut()
                         .push(bid_trace(age, view, action.as_ref()));
                 }
@@ -626,12 +677,15 @@ pub fn run(
                     reference.check(market, later(c.at, spec.horizon), false)?;
                     controls += 1;
                 }
-                let mut row = summarize(market, c, desks, spec.window, spec.horizon)?;
+                let mut row = summarize(market, c, desks, duration(&p), spec.horizon)?;
                 if spec.trace {
                     row["bids"] = serde_json::to_value(bids.take())?;
                     row["prints"] = serde_json::to_value(trial_prints(market, c))?;
                 }
                 if support {
+                    if inspect {
+                        row["mute"] = serde_json::to_value(&fork.mute)?;
+                    }
                     row["pause"] = serde_json::to_value(&fork.pause)?;
                     row["support"] = serde_json::to_value(log)?;
                 } else if p.cover && spec.pair_hold && p.lag == 0 {
