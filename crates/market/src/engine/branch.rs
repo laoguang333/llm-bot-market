@@ -22,11 +22,13 @@ pub struct Trial {
 }
 
 /// An order restriction on a single stock, in inclusive open ticks. The
-/// account range is half-open. Other stocks, sells, cancels, clocks and
-/// settlement run as usual. A bot never sees another bot's restrictions.
+/// account range is half-open. Legacy plans pause buys. An explicit sell
+/// pause leaves all live orders alone, including bids.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuyPause {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
     pub accounts: std::ops::Range<usize>,
     pub start: Tick,
     pub end: Tick,
@@ -131,7 +133,7 @@ impl OrderPause {
 /// Vacant slots may admit a different strategy during on_tick. Resolve
 /// cohort membership only after the submitting bot has finished its decision.
 pub(super) enum OrderBlock<'a> {
-    DeskBuy(usize),
+    Desk(usize, Side),
     Cohort {
         stock: usize,
         styles: &'a [String],
@@ -144,7 +146,7 @@ pub(super) enum OrderBlock<'a> {
 impl OrderBlock<'_> {
     pub(super) fn resolve(self, bot: &dyn Bot) -> Option<(usize, LimitRule)> {
         match self {
-            Self::DeskBuy(s) => Some((s, LimitRule::Omit(Side::Buy))),
+            Self::Desk(s, side) => Some((s, LimitRule::Omit(side))),
             Self::Cohort {
                 stock,
                 styles,
@@ -514,8 +516,8 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
             } else {
                 (None, 0)
             };
-            let blocked = if pause.is_some_and(|p| p.accounts.contains(&i)) {
-                Some(OrderBlock::DeskBuy(stock))
+            let blocked = if let Some(p) = pause.filter(|p| p.accounts.contains(&i)) {
+                Some(OrderBlock::Desk(stock, p.side.unwrap_or(Side::Buy)))
             } else {
                 mute.map(|p| p.for_turn(i, age, stock, self.market))
             };
@@ -603,6 +605,10 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
             let desks = &mut fork.desks;
             let pause = fork.pause.as_ref();
             if let Some(p) = pause {
+                ensure!(
+                    !p.clear || p.side != Some(Side::Sell),
+                    "cannot clear bids in a sell pause"
+                );
                 ensure!(!p.accounts.is_empty() && p.accounts.end <= n);
                 ensure!(p.start > 0 && p.start <= p.end && p.end <= length);
             }
@@ -776,8 +782,12 @@ mod tests {
         seat.0 = "discount";
         assert!(block.resolve(&seat).is_none());
         assert_eq!(
-            OrderBlock::DeskBuy(1).resolve(&seat),
+            OrderBlock::Desk(1, Side::Buy).resolve(&seat),
             Some((1, LimitRule::Omit(Side::Buy)))
+        );
+        assert_eq!(
+            OrderBlock::Desk(1, Side::Sell).resolve(&seat),
+            Some((1, LimitRule::Omit(Side::Sell)))
         );
     }
 
@@ -898,6 +908,7 @@ mod tests {
         assert_eq!(BookTrace::positions(&m, 0), [103, 97]);
         assert!(!m.mailboxes[0].lock().is_empty());
         let pause = BuyPause {
+            side: None,
             accounts: 0..1,
             start: 1,
             end: 5,

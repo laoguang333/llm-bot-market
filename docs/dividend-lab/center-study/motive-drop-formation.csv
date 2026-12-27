@@ -1,0 +1,5 @@
+task,omitted,n,full,without,difference,low,high
+formation,rotation,9464,0.80995,0.80914,0.00081,-0.00085,0.00268
+formation,flow,9464,0.80995,0.80986,9e-05,-0.00092,0.00109
+formation,trend,9464,0.80995,0.81158,-0.00163,-0.00309,-7e-05
+formation,discount,9464,0.80995,0.80811,0.00184,0.00107,0.00259

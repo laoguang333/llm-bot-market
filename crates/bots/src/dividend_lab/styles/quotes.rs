@@ -201,6 +201,8 @@ impl Profile {
             target
         };
         let mut target = (base * target).round() as Qty;
+        #[cfg(feature = "dividend-motive-audit")]
+        let before_cap = target;
         if self.revised && !self.stats.trading_only && target > q && target as f64 > base {
             // Reserve capacity for independent moves in other stocks. This
             // only limits new risk. Appreciation never forces a core sale.
@@ -215,6 +217,8 @@ impl Profile {
             let ceiling = (single / price).min(q + room / price);
             target = target.min(ceiling.max(q).max(base.round() as Qty));
         }
+        #[cfg(feature = "dividend-motive-audit")]
+        self.record_motive(o, s, x, base, score, entry, before_cap, target);
         if !self.longs.is_empty() {
             if let Some(exit) = self.take_profit(o, s, target) {
                 return exit;

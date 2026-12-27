@@ -44,6 +44,8 @@ fn main() -> Result<()> {
     let mut sell_study: Option<PathBuf> = None;
     let mut fund_probe = None;
     let mut fund_intent = false;
+    #[cfg(feature = "dividend-motive-audit")]
+    let mut motive_audit = false;
     let mut frozen_world = false;
     let (mut classic, mut classic_trail, mut turtle_reset) = (None, None, None);
     let mut old_world = false;
@@ -102,6 +104,8 @@ fn main() -> Result<()> {
             "--fund-size" => fund_size = Some(next()?.parse::<u32>()?),
             "--fund-probe" => fund_probe = Some(next()?),
             "--fund-intent" => fund_intent = true,
+            #[cfg(feature = "dividend-motive-audit")]
+            "--motive-audit" => motive_audit = true,
             #[cfg(feature = "dividend-branch-audit")]
             "--sell-study" => sell_study = Some(next()?.into()),
             "--fund-rotation" => fund_rotation = next()?.parse::<usize>()?,
@@ -261,6 +265,8 @@ fn main() -> Result<()> {
                 println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in research, full and legacy audits.");
                 println!("Book study only: --intervene no-profit:all:5340:5374 removes new tagged take-profit sell IOCs, preserving other actions.");
                 println!("--fund-intent saves pre-trade rival estimates for post-run scoring. Requires active --five-world funds, --threads 1 and research/full output or a legacy audit. Use --calendar-ticks for prefixes.");
+                #[cfg(feature = "dividend-motive-audit")]
+                println!("--motive-audit records private directional targets before execution. Requires --audit --fund-intent --output legacy.");
                 println!("Fund audit: --fund-probe hold, solo:tide|north|south or buy|sell|drop:S1:FIRST:LAST:CENTS_PER_FUND_OR_DROP_BPS. Requires --five-world --threads 1 --audit. Pulses require a short --calendar-ticks prefix. The dividend ramp uses this calendar unless --growth-ticks overrides it.");
                 #[cfg(feature = "dividend-branch-audit")]
                 println!("--sell-study PLAN.json runs independent intraday inventory trials only with --five-world --audit --threads 1.");
@@ -436,6 +442,11 @@ fn main() -> Result<()> {
         );
     }
     let predictions = fund_intent.then(funds::Predictions::default);
+    #[cfg(feature = "dividend-motive-audit")]
+    ensure!(
+        !motive_audit || (audit && fund_intent && output.legacy()),
+        "--motive-audit requires --audit --fund-intent --output legacy"
+    );
     let seed = seed.unwrap_or(cfg.seed);
     ensure!(
         intervention.is_none() || book_window.is_some(),
@@ -982,7 +993,15 @@ fn main() -> Result<()> {
             seed,
         );
     }
+    #[cfg(feature = "dividend-motive-audit")]
+    if motive_audit {
+        bots::dividend_lab::styles::motives::start(&dir.join("motives.bin"))?;
+    }
     let run = shared.run()?;
+    #[cfg(feature = "dividend-motive-audit")]
+    if motive_audit {
+        bots::dividend_lab::styles::motives::finish()?;
+    }
     let elapsed = start.elapsed().as_secs_f64();
     let sessions = timing.sessions.map(|s| (s.period, s.closed));
     let mut summary = if output.legacy() {

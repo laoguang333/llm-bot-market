@@ -1,0 +1,17 @@
+role,field,contrary_fills,contrary_signal,n,made
+rotation,gap,0,0,1850,1271
+rotation,gap,0,1,85,63
+rotation,gap,1,0,472,365
+rotation,gap,1,1,319,248
+rotation,bias,0,0,1859,1303
+rotation,bias,0,1,76,31
+rotation,bias,1,0,727,565
+rotation,bias,1,1,64,48
+flow,gap,0,0,2504,1815
+flow,gap,0,1,6,4
+flow,gap,1,0,198,116
+flow,gap,1,1,18,12
+flow,bias,0,0,2479,1801
+flow,bias,0,1,31,18
+flow,bias,1,0,197,115
+flow,bias,1,1,19,13

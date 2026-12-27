@@ -1,0 +1,6 @@
+task,model,train,test,positive,features,reference,auc,brier,step_low,step_high,top_n,top_yes
+attempt,price,2845,1399,380,16,,0.73579,0.168782,0.0,0.0,280,159
+attempt,book,2845,1399,380,21,price,0.74934,0.165935,0.00448,0.0224,280,163
+attempt,roles,2845,1399,380,45,book,0.78195,0.156178,0.01493,0.04985,280,178
+attempt,private,2845,1399,380,79,roles,0.81989,0.145037,0.01952,0.05604,280,188
+attempt,targets,2845,1399,380,55,book,0.8084,0.149554,0.03854,0.07868,280,183

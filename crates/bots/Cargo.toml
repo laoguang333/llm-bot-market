@@ -4,6 +4,7 @@ edition.workspace = true
 version.workspace = true
 
 [features]
+dividend-motive-audit = []
 dividend-branch-audit = ["bot-api/dividend-branch-audit"]
 
 [dependencies]

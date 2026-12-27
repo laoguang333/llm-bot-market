@@ -9,6 +9,7 @@ name = "llm-market"
 path = "src/main.rs"
 
 [features]
+dividend-motive-audit = ["bots/dividend-motive-audit"]
 dividend-branch-audit = ["market/dividend-branch-audit", "bots/dividend-branch-audit"]
 dividend-reject-audit = []
 dividend-profit-audit = []

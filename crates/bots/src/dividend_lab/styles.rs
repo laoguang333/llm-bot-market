@@ -7,6 +7,8 @@ mod cost;
 mod execution;
 mod feedback;
 mod live;
+#[cfg(feature = "dividend-motive-audit")]
+pub mod motives;
 mod profit;
 mod quotes;
 mod rush;
@@ -230,6 +232,8 @@ struct RoundTrip {
 
 #[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
 pub(super) struct Profile {
+    #[cfg(feature = "dividend-motive-audit")]
+    audit_account: usize,
     style: Style,
     classic: Option<Box<classic::Trader>>,
     rights: u8,
@@ -388,6 +392,8 @@ impl Profile {
             .and_then(|pct| trailing::Trailing::new(start, a, pct));
         Self {
             style,
+            #[cfg(feature = "dividend-motive-audit")]
+            audit_account: start.account_index,
             classic: None,
             rights: u8::MAX,
             pairs: Vec::new(),

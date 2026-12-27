@@ -1,0 +1,5 @@
+task,omitted,n,full,without,difference,low,high
+attempt,rotation,1399,0.81989,0.80831,0.01158,0.00281,0.02152
+attempt,flow,1399,0.81989,0.80816,0.01174,0.00349,0.01873
+attempt,trend,1399,0.81989,0.81924,0.00066,-0.00987,0.00963
+attempt,discount,1399,0.81989,0.81356,0.00634,0.0021,0.01139

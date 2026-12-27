@@ -262,9 +262,11 @@ def trace_book(row, roles, through=END):
         if pause and pause["start"] <= t <= pause["end"] and a in FUNDS:
             accounts = pause["accounts"]
             if accounts["start"] <= a < accounts["end"]:
+                buy = pause.get("side", "Buy") == "Buy"
                 require(
-                    not any(p > 0 for p in adds) and not any(p < 0 for p in filled),
-                    "new fund bid during pause",
+                    not any((p > 0) == buy for p in adds)
+                    and not any((p < 0) == buy for p in filled),
+                    "new fund order on the paused side",
                 )
         bids = top(book)
         newasks = top(book, False)
