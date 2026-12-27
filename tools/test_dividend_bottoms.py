@@ -247,5 +247,58 @@ class Evidence(unittest.TestCase):
         )
 
 
+class BuyerFollowup(unittest.TestCase):
+    def test_replacement_is_not_an_old_buyer(self):
+        from .dividend_bottom_flow import label, split
+
+        old, replacement = ("rotation", 9, 1), ("rotation", 9, 2)
+        other = ("flow", 1, 0)
+        before, after = split([(1, 4, old, other), (2, 3, other, replacement)], 1)
+        self.assertEqual(label(old, before), "buyers")
+        self.assertEqual(label(replacement, before), "new")
+        self.assertEqual(after[replacement], {"sell": 3})
+
+    def test_two_independent_ledgers(self):
+        buyers = {
+            (r["slot"], r["generation"]): r for r in read("bottom-traders.csv")
+            if r["stock"] == "S2" and r["cohort"] == "buyers"
+        }
+        self.assertEqual(len(buyers), 59)
+        early = switches = 0
+        legs = read("bottom-switch.csv")
+        for key, buyer in buyers.items():
+            part = [r for r in legs if (r["slot"], r["generation"]) == key]
+            self.assertEqual([int(r["end"]) for r in part], [0, 15, 20, 40, 200])
+            self.assertEqual(part[0]["shares_s2"], buyer["initial_net"])
+            self.assertEqual(part[1]["shares_s2"], buyer["first15"])
+            self.assertEqual(sum(int(r["shares_s2"]) for r in part[1:]), int(buyer["net"]))
+            if int(buyer["first15"]) < 0:
+                early += int(part[1]["shares_s3"]) > 0
+            if int(buyer["net"]) < 0:
+                switches += sum(int(r["shares_s3"]) for r in part[1:]) > 0
+        self.assertEqual((early, switches), (11, 34))
+
+    def test_two_clocks_and_dense_subset(self):
+        ledger = read("bottom-flow.csv")
+        for stock, expected in (("S1", (120, 203)), ("S2", (-5, -289))):
+            rows = [r for r in ledger if r["stock"] == stock]
+            self.assertEqual([int(r["offset"]) for r in rows], list(range(5, 201, 5)))
+            for r in rows:
+                self.assertEqual(int(r["buyers"]), int(r["buy"]) - int(r["sell"]))
+                self.assertEqual(int(r["rotation"]), sum(int(r[k]) for k in ("buyers", "sellers", "flat", "new")))
+            self.assertEqual(tuple(sum(int(r["buyers"]) for r in w) for w in (rows[:3], rows[4:8])), expected)
+        old = {(r["stock"], r["at"]): r for r in load_events()}
+        test = [r for r in read("bottom-first15.csv") if r["split"] == "test"]
+        self.assertEqual(len(test), 1406)
+        dense = Counter()
+        for r in test:
+            prior = old[r["stock"], int(r["at"])]
+            self.assertEqual(r["result"], prior["result"])
+            if prior["inside"] >= .5 and prior["rot_net"] > 0:
+                dense[int(r["close_change"]) > 0, r["result"]] += 1
+        self.assertEqual(sum(dense.values()), 302)
+        self.assertEqual([dense[v, k] for v in (True, False) for k in ("up", "down")], [8, 4, 10, 9])
+
+
 if __name__ == "__main__":
     unittest.main()

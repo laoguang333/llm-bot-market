@@ -1,6 +1,6 @@
 # 中枢里有人接货，为什么还会破底？
 
-[回到 S1 专题](README.md) · [前篇量价](centers.md) · [干预账本](rotation-pause.csv) · [五股留出样本](bottom-events.csv)
+[回到 S1 专题](README.md) · [前篇量价](centers.md) · [干预账本](rotation-pause.csv) · [五股留出样本](bottom-events.csv) · [原买家何时转卖、换到哪只股](bottom-flow.md)
 
 **轮动户完全不抢卖单，甚至不许它们抬高买一，S1 也能突破。** 订单流户在关键的 12 个 tick 内推高报价，轮动户随后接住卖盘。撤掉轮动户新买单，反弹就推迟了。
 
