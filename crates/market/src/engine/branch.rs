@@ -44,6 +44,25 @@ pub struct OrderPause {
     pub end: Tick,
 }
 
+/// Vacant slots may admit a different strategy during on_tick. Resolve
+/// cohort membership only after the submitting bot has finished its decision.
+pub(super) enum OrderBlock<'a> {
+    DeskBuy(usize),
+    Cohort(usize, &'a OrderPause),
+}
+
+impl OrderBlock<'_> {
+    pub(super) fn resolve(self, bot: &dyn Bot) -> Option<(usize, Side)> {
+        match self {
+            Self::DeskBuy(s) => Some((s, Side::Buy)),
+            Self::Cohort(s, p) => bot
+                .dividend_policy()
+                .filter(|who| p.styles.iter().any(|style| style == who.style))
+                .map(|_| (s, p.side)),
+        }
+    }
+}
+
 #[derive(Default, serde::Serialize)]
 struct BookTrace {
     // Each row is (open tick, actor, signed price, change in displayed
@@ -53,6 +72,9 @@ struct BookTrace {
     changes: Vec<[i64; 4]>,
     opening: Vec<Qty>,
     closing: Vec<Qty>,
+    // Open tick, slot, new style, generation, shares issued on admission.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    entries: Vec<(Tick, usize, &'static str, u32, Qty)>,
     #[serde(skip)]
     levels: [Vec<(Price, Qty)>; 2],
 }
@@ -354,28 +376,46 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
         for i in 0..n {
             let reference = t + Tick::from(i > n / 2);
             let (pause, mute) = restrictions;
-            let info = if trace.is_some() || mute.is_some() {
-                policy(&self.market.accounts[i].lock())
+            let (info, issued) = if trace.is_some() {
+                let a = self.market.accounts[i].lock();
+                (
+                    policy(&a),
+                    crate::dividend_lab::issued(&a).map_or(0, |q| q[stock]),
+                )
             } else {
-                None
+                (None, 0)
             };
             let blocked = if pause.is_some_and(|p| p.accounts.contains(&i)) {
-                Some((stock, Side::Buy))
+                Some(OrderBlock::DeskBuy(stock))
             } else {
-                mute.filter(|p| info.is_some_and(|who| p.styles.iter().any(|s| s == who.style)))
-                    .map(|p| (stock, p.side))
+                mute.map(|p| OrderBlock::Cohort(stock, p))
             };
             self.market
                 .step_with_observation(i, t, reference, &mut self.obs, blocked);
             if let Some(log) = &mut trace {
-                log.record(
-                    &self.market.accounts[i].lock(),
-                    t,
-                    age,
-                    stock,
-                    info.map_or(0, |p| p.defensive_ticks),
-                );
+                let a = self.market.accounts[i].lock();
+                log.record(&a, t, age, stock, info.map_or(0, |p| p.defensive_ticks));
                 if let Some(book) = &mut log.book {
+                    if let Some(prev) = info
+                        .and_then(|p| p.tenure)
+                        .filter(|tenure| tenure.state == "vacant")
+                    {
+                        if let Some(next) = policy(&a) {
+                            if let Some(tenure) =
+                                next.tenure.filter(|x| x.generation != prev.generation)
+                            {
+                                let total = crate::dividend_lab::issued(&a).map_or(0, |q| q[stock]);
+                                book.entries.push((
+                                    age,
+                                    i,
+                                    next.style,
+                                    tenure.generation,
+                                    total - issued,
+                                ));
+                            }
+                        }
+                    }
+                    drop(a);
                     book.record(self.market, stock, age, i as i64);
                 }
             }
@@ -569,6 +609,37 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restrictions_use_the_strategy_that_produced_the_orders() {
+        struct Seat(&'static str);
+        impl Bot for Seat {
+            fn on_tick(&mut self, _: &Observation) -> Vec<Action> {
+                vec![]
+            }
+            fn dividend_policy(&self) -> Option<DividendPolicy> {
+                Some(DividendPolicy {
+                    style: self.0,
+                    ..Default::default()
+                })
+            }
+        }
+        let rule = OrderPause {
+            styles: vec!["rotation".to_owned()],
+            side: Side::Buy,
+            start: 1,
+            end: 9,
+        };
+        let mut seat = Seat("carry");
+        assert!(OrderBlock::Cohort(0, &rule).resolve(&seat).is_none());
+        let block = OrderBlock::Cohort(0, &rule);
+        seat.0 = "rotation";
+        assert_eq!(block.resolve(&seat), Some((0, Side::Buy)));
+        let block = OrderBlock::Cohort(0, &rule);
+        seat.0 = "discount";
+        assert!(block.resolve(&seat).is_none());
+        assert_eq!(OrderBlock::DeskBuy(1).resolve(&seat), Some((1, Side::Buy)));
+    }
 
     #[test]
     fn pause_filters_only_new_orders_on_the_selected_side_and_stock() {

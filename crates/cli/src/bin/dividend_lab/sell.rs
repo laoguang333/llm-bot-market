@@ -65,6 +65,7 @@ struct Spec {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Probe {
+    // Zero only in a pure intervention study. The extra seat stays idle.
     sell_ticks: Tick,
     pause: Option<BuyPause>,
     mute: Option<OrderPause>,
@@ -473,6 +474,25 @@ fn summarize(
     }))
 }
 
+/// Run each order restriction between two independent unmodified paths.
+/// No trial inventory or orders, even when the intervention starts mid-bar.
+fn idle_probes(probes: &[Probe]) -> Vec<Fork<Plan>> {
+    let control = || Fork {
+        shares: 0,
+        desks: vec![Plan::control()],
+        pause: None,
+        mute: None,
+    };
+    let mut paths = vec![control()];
+    paths.extend(probes.iter().map(|x| Fork {
+        pause: x.pause.clone(),
+        mute: x.mute.clone(),
+        ..control()
+    }));
+    paths.push(control());
+    paths
+}
+
 pub fn run(
     shared: &mut Shared<'_>,
     roster: &Roster,
@@ -505,18 +525,43 @@ pub fn run(
     ensure!(!spec.styles.contains(&Style::Control) && !spec.styles.contains(&Style::BuyOne));
     let inspect = !spec.probes.is_empty();
     let support = !spec.pauses.is_empty() || inspect;
+    let idle = inspect && spec.probes.iter().all(|x| x.sell_ticks == 0);
+    let mut trace_ticks = 160;
     if support {
         ensure!(
-            spec.trace
-                && !continuous
-                && !spec.pair_hold
-                && spec.complete.is_empty()
-                && spec.grid.len() == 1
-                && spec.delays == [0]
-                && spec.styles == [Style::Even],
-            "fund demand study requires one immediate unhedged seller"
+            spec.trace && !continuous && !spec.pair_hold && spec.complete.is_empty(),
+            "order restrictions require a traced, unhedged trial"
         );
-        if inspect {
+        if idle {
+            ensure!(
+                spec.pauses.is_empty()
+                    && spec.grid.is_empty()
+                    && spec.delays.is_empty()
+                    && spec.styles.is_empty(),
+                "idle probes cannot add supply"
+            );
+            for x in &spec.probes {
+                ensure!(
+                    x.pause.is_some() || x.mute.is_some(),
+                    "unrestricted idle probe"
+                );
+                if let Some(p) = &x.mute {
+                    ensure!(
+                        !p.styles.is_empty()
+                            && p.start > 0
+                            && p.start <= p.end
+                            && p.end <= spec.horizon
+                    );
+                    trace_ticks = trace_ticks.max(p.end);
+                }
+            }
+        } else {
+            ensure!(
+                spec.grid.len() == 1 && spec.delays == [0] && spec.styles == [Style::Even],
+                "fund demand study requires one immediate unhedged seller"
+            );
+        }
+        if inspect && !idle {
             ensure!(spec.pauses.is_empty() && spec.grid[0] % i64::from(spec.window) == 0);
             let rate = spec.grid[0] / i64::from(spec.window);
             for x in &spec.probes {
@@ -571,7 +616,7 @@ pub fn run(
         );
     }
     let duration = |p: &Plan| {
-        if inspect && p.cap > 0 {
+        if inspect && !idle && p.cap > 0 {
             (p.cap * i64::from(spec.window) / spec.grid[0]) as Tick
         } else {
             spec.window
@@ -604,7 +649,7 @@ pub fn run(
             length: spec.horizon,
             clip: CLIP,
             seller_ticks: if inspect {
-                160
+                trace_ticks
             } else if support {
                 spec.window + 40
             } else {
@@ -612,7 +657,9 @@ pub fn run(
             },
             trace_book: inspect,
         };
-        let mut plans: Vec<_> = if support {
+        let mut plans: Vec<_> = if idle {
+            idle_probes(&spec.probes)
+        } else if support {
             let fork = |plan: Plan, pause| Fork {
                 shares: plan.cap,
                 desks: vec![plan],
@@ -673,7 +720,7 @@ pub fn run(
             |fork, market, log| {
                 let desks = &fork.desks;
                 let p = desks[0];
-                if p.style == Style::Control && fork.pause.is_none() {
+                if p.style == Style::Control && fork.pause.is_none() && fork.mute.is_none() {
                     reference.check(market, later(c.at, spec.horizon), false)?;
                     controls += 1;
                 }
@@ -766,6 +813,32 @@ mod tests {
             extend: false,
             lag: 2,
             deficit: 0,
+        }
+    }
+
+    #[test]
+    fn idle_interventions_keep_the_tape_controls_and_submit_nothing() {
+        let probe = Probe {
+            sell_ticks: 0,
+            pause: None,
+            mute: Some(OrderPause {
+                styles: vec!["rotation".to_string()],
+                side: Side::Buy,
+                start: 4,
+                end: 12,
+            }),
+        };
+        let paths = idle_probes(&[probe]);
+        assert_eq!(paths.len(), 3);
+        assert!(paths[0].mute.is_none() && paths[2].mute.is_none());
+        assert_eq!(paths[1].mute.as_ref().unwrap().start, 4);
+        for path in paths {
+            assert_eq!(path.shares, 0);
+            let mut p = path.desks[0];
+            assert_eq!(p.cap, 0);
+            for t in 1..=320 {
+                assert!(p.action(CASE, 80, t, &desk(0)).is_none());
+            }
         }
     }
 

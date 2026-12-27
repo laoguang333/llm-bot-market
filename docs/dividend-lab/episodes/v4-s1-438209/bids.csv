@@ -1,0 +1,9 @@
+name,from,to,lift_ticks_any,funds_lift_ticks,funds_active_buy,funds_passive_buy,funds_sell,rotation_lift_ticks,rotation_active_buy,rotation_passive_buy,rotation_sell,funds_net,rotation_net
+both_482,483,1442,501,181,5450,6941,0,378,5820,12758,9804,12391,8774
+both_482,1203,1442,100,53,1182,1809,0,65,457,929,2954,2991,-1568
+funds_back_482,483,1442,218,218,8732,5650,0,0,0,0,3964,14382,-3964
+funds_back_482,1203,1442,48,48,1031,1376,0,0,0,0,217,2407,-217
+rotation_back_482,483,1442,311,0,0,0,0,311,8399,12731,10320,0,10810
+rotation_back_482,1203,1442,15,0,0,0,0,15,386,683,4825,0,-3756
+both_1442,483,1442,0,0,0,0,0,0,0,0,4295,0,-4295
+both_1442,1203,1442,0,0,0,0,0,0,0,0,51,0,-51

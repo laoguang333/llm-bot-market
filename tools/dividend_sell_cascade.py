@@ -178,18 +178,21 @@ def inventory(row, through):
             break
         positions[a] += q
         positions[b] -= q
+    for t, a, _, _, issued in row["support"]["book"].get("entries", []):
+        if t <= through:
+            positions[a] += issued
     return positions
 
 
-def audit_positions(row):
+def audit_positions(row, through=END):
     book = row["support"]["book"]
-    closing = inventory(row, END)
+    closing = inventory(row, through)
     require(
         len(closing) == SELLER + 1 and min(closing) >= 0 and np.array_equal(closing, book["closing"]),
         "share ledger including pending maker trades",
     )
     sales = [(s["age"], s["slot"], s["qty"]) for s in row["support"]["sells"]]
-    tape = [(t, a, -q) for t, _, q, a, _ in row["prints"] if t <= END and q < 0 and a < SELLER]
+    tape = [(t, a, -q) for t, _, q, a, _ in row["prints"] if t <= through and q < 0 and a < SELLER]
     require(sales == tape, "unreconciled initiators")
 
 
@@ -197,7 +200,7 @@ def top(levels, bid=True):
     return sorted(((abs(p), q) for p, q in levels.items() if (p > 0) == bid), reverse=bid)
 
 
-def trace_book(row, roles):
+def trace_book(row, roles, through=END):
     """Replay signed level changes in actor order. Net posts exclude the API's trade tape.
     The same price cancelled and reposted in a turn is counted only for its net change.
     """
@@ -207,16 +210,24 @@ def trace_book(row, roles):
         steps[t, a][px] = delta
     hits = defaultdict(Counter)
     for t, p, q, a, _ in row["prints"]:
-        if t <= END:
+        if t <= through:
             hits[t, a][p if q < 0 else -p] += abs(q)
             steps[t, a]
-    for t in range(1, END + 1):
+    for t in range(1, through + 1):
         steps[t, SELLER]
+    roles = roles.copy()
+    entrants = {}
+    for t, a, role, _, _ in row["support"]["book"].get("entries", []):
+        require(1 <= t <= through and (t, a) not in entrants, "invalid admission")
+        entrants[t, a] = role
+        steps[t, a]
     book = {}
     events = []
     ends = []
     at_funds = {}
     for (t, a), changes in sorted(steps.items()):
+        if (t, a) in entrants:
+            roles[a] = entrants[t, a]
         before = top(book)
         if a >= FUNDS.start and t not in at_funds:
             at_funds[t] = bool(before)
@@ -247,6 +258,14 @@ def trace_book(row, roles):
                 not any((p > 0) == side for p in adds) and not any((p < 0) == side for p in filled),
                 "new order survived cohort restriction",
             )
+        pause = row.get("pause")
+        if pause and pause["start"] <= t <= pause["end"] and a in FUNDS:
+            accounts = pause["accounts"]
+            if accounts["start"] <= a < accounts["end"]:
+                require(
+                    not any(p > 0 for p in adds) and not any(p < 0 for p in filled),
+                    "new fund bid during pause",
+                )
         bids = top(book)
         newasks = top(book, False)
         if bids and newasks:
@@ -257,7 +276,7 @@ def trace_book(row, roles):
             events.append((t, a, actor, best, after, filled, adds, removed))
         if not t or a == SELLER:
             ends.append((bids, newasks))
-    require(len(ends) == END + 1, "end of tick book")
+    require(len(ends) == through + 1, "end of tick book")
     return events, ends, at_funds
 
 
