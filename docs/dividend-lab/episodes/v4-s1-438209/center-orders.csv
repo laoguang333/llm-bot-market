@@ -1,0 +1,3 @@
+tick,session_tick,side,maker,style,removed,posted,qty,taker,taker_style,aggressor
+439281,82,ask,358,flow,2205,2202,8,364,discount,buy
+439305,106,bid,299,rotation,2241,2247,7,365,discount,sell
