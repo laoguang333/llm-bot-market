@@ -1,6 +1,6 @@
 # 中枢破底前，原买家已经在换股吗？
 
-[两段完整走势和干预](bottoms.md) · [逐根成交](bottom-flow.csv) · [逐户账本](bottom-traders.csv) · [同户五股成交](bottom-switch.csv)
+[两段完整走势和干预](bottoms.md) · [逐根成交](bottom-flow.csv) · [逐户账本](bottom-traders.csv) · [同户五股成交](bottom-switch.csv) · [大周期和破底背离](bottom-context.md)
 
 **S2 破底前已经有人换股，但原买家集中卖出发生在破底后的反弹里。** 第二低点首次确认后，前三根 K 线里，原买家有 12 户净卖 106 股，另有 11 户净买 101 股。只看合计，像是没动。12 户卖家里有 11 户同期净买 S3，这 11 户合计净卖 S2 94 股、净买 S3 105 股。S2 在确认后第 17 tick（T578611）首次跌破 29.74，成交价 29.71。
 
