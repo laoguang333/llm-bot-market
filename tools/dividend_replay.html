@@ -464,6 +464,87 @@
           margin-left: 0;
         }
       }
+
+      .purple {
+        color: #844199;
+      }
+      .hasFlow .chart,
+      .dual .hasFlow .chart {
+        height: clamp(540px, calc(100dvh - 352px), 1320px);
+      }
+      #story {
+        position: relative;
+        max-width: 1540px;
+        margin: auto;
+      }
+      #sourceImage {
+        width: 100%;
+        display: block;
+        cursor: crosshair;
+      }
+      #sceneBar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 9px 15px;
+        background: #f6f9fd;
+        border-bottom: 1px solid var(--line);
+      }
+      #sceneBar small {
+        margin-left: auto;
+      }
+      #tracking {
+        position: absolute;
+        pointer-events: none;
+        width: 1px;
+        background: #164d91;
+        box-shadow: 0 0 0 1px #fff8;
+      }
+      #hoverInfo {
+        position: absolute;
+        pointer-events: none;
+        z-index: 2;
+        background: #102c47f5;
+        color: #fff;
+        border-radius: 7px;
+        padding: 9px 13px;
+        line-height: 1.8;
+        box-shadow: 0 4px 16px #152e4325;
+        font-size: 13px;
+        max-width: 82%;
+      }
+      #hoverInfo strong {
+        color: #ffd48c;
+      }
+      #home {
+        color: #1959a4;
+        font-weight: bold;
+      }
+      #home.on {
+        background: #1959a4;
+        color: white;
+      }
+      body.storyOpen #charts,
+      body.storyOpen #deck,
+      body.storyOpen .foot,
+      body.storyOpen #options,
+      body.storyOpen #measurements {
+        display: none;
+      }
+      body.storyOpen .periods button.on {
+        color: inherit;
+        background: white;
+      }
+      body.storyOpen .periods button:hover {
+        background: #e1ecff;
+      }
+      body:not(.storyOpen) #originalScene {
+        display: none;
+      }
+      body.storyOpen nav {
+        justify-content: flex-start;
+      }
     </style>
   </head>
   <body>
@@ -483,9 +564,10 @@
     <main>
       <section class="card">
         <nav>
+          <button id="home">S1 原图</button>
           <div class="periods" id="periods"><small>周期 · tick</small></div>
-          <div class="group">
-            <button id="dual">双图对照</button><span class="sep"></span
+          <div class="group" id="options">
+            <button id="dual">双图对照</button><span class="sep"></span><button id="funding">资金</button
             ><button id="measure">量两段</button><button id="levels">关键价</button
             ><button id="avg">均线</button><button id="vol">成交量</button
             ><button id="macd">MACD</button>
@@ -496,6 +578,24 @@
           style="padding: 8px 16px; background: #f4f8fc; font-size: 13px"
           hidden
         ></div>
+        <div id="originalScene">
+          <div id="sceneBar">
+            <button class="primary" id="whole">5 tick 全景回放</button>
+            <button id="detail">1 tick 局部回放</button>
+            <button id="pair">5 / 1 tick 对照</button>
+            <button id="touch1">第一次 23.97</button><button id="touch2">第二次 23.97</button>
+            <small>悬停读数 · 单击图中任一根，从该时刻继续回放</small>
+          </div>
+          <div id="story">
+            <img
+              id="sourceImage"
+              alt="S1 两次回到 23.97 元，成交方向相反。上图为 5 tick 全景，中图为 1 tick 局部，下图为三家大户与轮动组累计净买入。"
+              draggable="false"
+            />
+            <div id="tracking" hidden></div>
+            <div id="hoverInfo" hidden></div>
+          </div>
+        </div>
         <div id="charts"></div>
       </section>
       <section id="deck" class="card">
@@ -548,6 +648,12 @@
       <button id="close" style="float: right">关闭</button>
       <h2>复盘方法</h2>
       <p>
+        默认显示原对话的 S1 全景。原图可直接悬停，点击上图进入 5 tick 回放，点击下图或资金曲线进入 1 tick
+        回放。「5 / 1 tick 对照」把两图同步到局部末端 T438549，左右键按 1 tick 推进。 上方「S1
+        原图」随时返回。原图保留无成交的时隙，自由回放只画有成交的 K 线。三家大户与轮动组以 T438390
+        结束为零。自由回放中选 1～30 tick 可显示原图的累计资金曲线，曲线仅覆盖 T438390～438549。
+      </p>
+      <p>
         先选行情，点「回到观察点」隐藏后续。单击图中的 K 线可把时间截到该根收盘。按 <kbd>←</kbd>
         <kbd>→</kbd> 按主图周期逐根回退或推进，<kbd>空格</kbd> 播放或暂停。点「后看
         200」直接看到观察点之后 200 个交易 tick。滚轮和拖动只改变视野。
@@ -587,17 +693,26 @@
       "use strict";
       const $ = (id) => document.getElementById(id),
         data = JSON.parse($("ledger").textContent);
-      const widths = Object.keys(data.books["429344"]).map(Number),
+      const widths = Object.keys(data.books[data.cases[0].key]).map(Number),
         up = "#cf5048",
         down = "#088875",
         blue = "#2863b2",
         gold = "#b87110";
       const wall = (t) => Math.floor(t / 960) * 1200 + (t % 960),
+        clock = (t) => Math.floor(t / 1200) * 960 + (t % 1200),
         stamp = (t) => "T" + wall(t),
         fmt = (p) => (p / 100).toFixed(2);
       const diff = (t) => (t > 0 ? "+" : "") + t,
         clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-      const state = { measure: false, dual: false, levels: true, avg: false, vol: true, macd: true };
+      const state = {
+        funding: true,
+        measure: false,
+        dual: false,
+        levels: true,
+        avg: false,
+        vol: true,
+        macd: true,
+      };
       let current,
         book,
         cut,
@@ -682,6 +797,12 @@
           cell("收", fmt(c), c >= o ? "up" : "down") +
           cell("涨跌", ch, change >= 0 ? "up" : "down") +
           cell("量", v.toLocaleString() + " 股");
+        const net = flows.get(r[0]);
+        if (withFlow(p) && net)
+          p.read.innerHTML +=
+            cell("大户累计", diff(net[0]), "blue") + cell("轮动累计", diff(net[1]), "purple");
+        const touch = original() && touchNote(r[0], p.w);
+        if (touch) p.read.innerHTML += cell("23.97 元", touch, touch.includes("买入") ? "up" : "down");
         p.legend.innerHTML =
           (state.macd
             ? cell("DIF", d.toFixed(2), "blue") +
@@ -811,6 +932,7 @@
       }
       function render(p) {
         if (p.el.hidden) return;
+        p.el.classList.toggle("hasFlow", withFlow(p));
         if (!p.ec) init(p);
         if (p.ec.getWidth() !== p.box.clientWidth || p.ec.getHeight() !== p.box.clientHeight)
           p.ec.resize();
@@ -831,9 +953,11 @@
         const small = p.box.clientWidth < 640,
           height = p.ec.getHeight(),
           bottom = height - 29;
-        const vh = state.vol ? Math.round(height * 0.153) : 0,
-          mh = state.macd ? Math.round(height * 0.21) : 0;
-        const priceH = bottom - vh - mh - 30 * (Number(state.vol) + Number(state.macd)) - 27;
+        const fh = withFlow(p) ? Math.round(height * 0.14) : 0;
+        const vh = state.vol ? Math.round(height * (fh ? 0.125 : 0.153)) : 0,
+          mh = state.macd ? Math.round(height * (fh ? 0.17 : 0.21)) : 0;
+        const priceH =
+          bottom - vh - mh - fh - 30 * (Number(state.vol) + Number(state.macd) + Number(!!fh)) - 27;
         const labels = [];
         function pane(name, y, h, price = false) {
           const i = grid.length;
@@ -893,7 +1017,7 @@
             },
           });
         if (state.levels && cut >= current.since) {
-          const start = Math.max(0, index(rows, current.marks[0][1]));
+          const start = Math.max(0, index(rows, current.scene ? clock(437739) : current.marks[0][1]));
           for (let v of [current.floor, current.high]) {
             lines.push([
               { coord: [start, v / 100], lineStyle: { color: "#6084ba", type: "dashed", width: 1.1 } },
@@ -946,6 +1070,34 @@
             silent: true,
           });
         }
+        if (original() && state.levels && p.w <= 5) {
+          const areas = [];
+          function band(start, stop, lo, hi, color) {
+            if (cut < stop) return;
+            const left = index(rows, start),
+              right = index(rows, stop);
+            if (left < 0 || right < 0) return;
+            areas.push([{ coord: [left, lo], itemStyle: { color } }, { coord: [right, hi] }]);
+          }
+          band(clock(437739), clock(438129), 24.1, 24.48, "rgba(39,106,190,.18)");
+          if (cut >= clock(438129)) {
+            band(
+              clock(438129),
+              Math.min(cut, scene.detail.at(-1)[0]),
+              24.1,
+              24.48,
+              "rgba(39,106,190,.08)",
+            );
+          }
+          band(clock(438390), clock(438442), 24.07, 24.23, "rgba(237,151,30,.35)");
+          series.push({
+            type: "line",
+            symbol: "none",
+            data: [],
+            silent: true,
+            markArea: { silent: true, label: { show: false }, data: areas },
+          });
+        }
         if (state.avg) {
           line("MA5", p.ma5, blue, 0);
           line("MA20", p.ma20, gold, 0);
@@ -990,6 +1142,22 @@
             "DEA",
             rows.map((r) => r[7]),
             gold,
+            i,
+          );
+        }
+        if (fh) {
+          if (state.macd) top += mh + 30;
+          const i = pane("净买（股） · 蓝 大户 / 紫 轮动 · T438390～438549", top, fh);
+          line(
+            "三家大户",
+            rows.map((r) => flows.get(r[0])?.[0] ?? null),
+            blue,
+            i,
+          );
+          line(
+            "轮动组",
+            rows.map((r) => flows.get(r[0])?.[1] ?? null),
+            "#844199",
             i,
           );
         }
@@ -1069,7 +1237,160 @@
         $("play").textContent = "Ⅱ 暂停";
         timer = setInterval(() => step(1, true), 1000 / Number($("speed").value));
       }
-      function period(w) {
+      function showScene(open) {
+        document.body.classList.toggle("storyOpen", open);
+        $("home").classList.toggle("on", open);
+        $("path").textContent = open
+          ? "五股原局  /  第 365～366 天"
+          : (current.key === "rotation" ? "干预分支" : "五股原局") +
+            "  /  观察点 " +
+            stamp(current.anchor);
+      }
+      function openReplay(w, t, count, pair = false) {
+        stop();
+        showScene(false);
+        setDual(pair);
+        if (pair) {
+          panels[1].w = 5;
+          panels[1].count = index(scene.overview, t) + 1;
+        }
+        cut = t;
+        period(w, count);
+        window.scrollTo(0, 0);
+      }
+      const scene = data.scene;
+      const detailCount = scene.detail.filter((r) => r[5]).length;
+      const flows = new Map(scene.detail.filter((r) => r[6] != null).map((r) => [r[0], r.slice(6)]));
+      function touchNote(t, width = 1) {
+        if (width > 5) return "";
+        const hit = scene.touches.find(([at]) => t - width < at && at <= t);
+        return hit ? hit[1] + "主动" + hit[2] + " " + hit[3] + " 股" : "";
+      }
+      function original() {
+        return current.key === data.cases[0].key;
+      }
+      function withFlow(p) {
+        return (
+          state.funding &&
+          original() &&
+          p.w <= 30 &&
+          cut >= clock(438390) &&
+          cut <= scene.overview.at(-1)[0]
+        );
+      }
+
+      $("sourceImage").src = "data:image/png;base64," + scene.image;
+      function point(ev) {
+        const bounds = $("sourceImage").getBoundingClientRect();
+        const x = (ev.clientX - bounds.left) / bounds.width,
+          y = (ev.clientY - bounds.top) / bounds.height;
+        const top = y >= 0.13 && y <= 0.33,
+          detail = (y >= 0.421 && y <= 0.705) || (y >= 0.77 && y <= 0.904);
+        if ((!top && !detail) || x < 0.057 || x > 0.957) return null;
+        const source = top ? scene.overview : scene.detail;
+        const i = clamp(Math.round(((x - 0.057) / 0.9) * (source.length + 1) - 1), 0, source.length - 1);
+        return {
+          top,
+          row: source[i],
+          px: (0.057 + (0.9 * (i + 1)) / (source.length + 1)) * bounds.width,
+          py: y * bounds.height,
+          bounds,
+        };
+      }
+      function leave() {
+        $("tracking").hidden = true;
+        $("hoverInfo").hidden = true;
+      }
+      $("sourceImage").onpointerleave = leave;
+      $("sourceImage").onpointermove = (ev) => {
+        const pos = point(ev);
+        if (!pos) {
+          leave();
+          return;
+        }
+        const { row, top, px, py, bounds } = pos;
+        const [t, o, h, l, c, v, f, r, d, b] = row;
+        const line = $("tracking"),
+          tip = $("hoverInfo");
+        line.hidden = false;
+        tip.hidden = false;
+        Object.assign(line.style, {
+          left: px + "px",
+          top: top ? "13%" : "42.1%",
+          height: top ? "20%" : "48.3%",
+        });
+        let html = "<strong>" + stamp(t) + " · " + (top ? 5 : 1) + " tick</strong><br>";
+        html += v
+          ? "开 " +
+            fmt(o) +
+            "　高 " +
+            fmt(h) +
+            "　低 " +
+            fmt(l) +
+            "　收 " +
+            fmt(c) +
+            "<br>成交 " +
+            v +
+            " 股"
+          : "此 tick 无成交";
+        if (!top && f != null)
+          html +=
+            "<br>累计净买　大户 " +
+            diff(f) +
+            "　轮动 " +
+            diff(r) +
+            " 股<br>轮动卖给大户 " +
+            d +
+            " 股　反向 " +
+            b +
+            " 股";
+        const touch = touchNote(t, top ? 5 : 1);
+        if (touch) html += "<br><strong>23.97　" + touch + "</strong>";
+        tip.innerHTML = html;
+        tip.style.left =
+          clamp(
+            px + tip.offsetWidth + 25 > bounds.width ? px - tip.offsetWidth - 14 : px + 14,
+            0,
+            bounds.width - tip.offsetWidth,
+          ) + "px";
+        tip.style.top = clamp(py - tip.offsetHeight / 2, 0, bounds.height - tip.offsetHeight) + "px";
+      };
+      $("sourceImage").onclick = (ev) => {
+        const pos = point(ev);
+        if (pos) openReplay(pos.top ? 5 : 1, pos.row[0]);
+      };
+      $("home").onclick = () => {
+        $("case").value = "0";
+        change();
+        window.scrollTo(0, 0);
+      };
+      $("whole").onclick = () => openReplay(5, scene.overview.at(-1)[0]);
+      $("detail").onclick = () => openReplay(1, scene.detail.at(-1)[0]);
+      $("pair").onclick = () => openReplay(1, scene.detail.at(-1)[0], detailCount, true);
+      $("touch1").onclick = () => openReplay(1, scene.touches[0][0], 120);
+      $("touch2").onclick = () => openReplay(1, scene.touches[1][0], 120);
+      function setDual(enabled) {
+        state.dual = enabled;
+        $("dual").setAttribute("aria-pressed", enabled);
+        panels[1].el.hidden = !enabled;
+        $("charts").classList.toggle("dual", enabled);
+        if (enabled && panels[0].w === panels[1].w) panels[1].w = panels[0].w === 120 ? 5 : 120;
+      }
+      function selectPeriod(w) {
+        if (document.body.classList.contains("storyOpen")) {
+          openReplay(w, (w === 1 ? scene.detail : scene.overview).at(-1)[0]);
+          return;
+        }
+        // Switching to the comparison period exchanges the two views without moving time.
+        let count;
+        if (state.dual && panels[1].w === w && panels[0].w !== w) {
+          count = panels[1].count;
+          panels[1].w = panels[0].w;
+          panels[1].count = panels[0].count;
+        }
+        period(w, count);
+      }
+      function period(w, count) {
         stop();
         panels[0].w = w;
         for (const b of $("periods").querySelectorAll("button"))
@@ -1077,18 +1398,18 @@
         $("stepLabel").textContent = "每根 " + w + " tick";
         if (state.dual && panels[1].w === w) panels[1].w = w === 120 ? 5 : 120;
         panels[0].count = w === 1 && cut - current.anchor === 200 ? 260 : w === 1 ? 144 : 112;
+        if (current.scene && w === 5) panels[0].count = scene.overview.length;
+        if (current.scene && w === 1) panels[0].count = detailCount;
+        if (count) panels[0].count = count;
         seek(cut);
       }
       function change() {
         current = data.cases[+$("case").value];
         book = data.books[current.key];
+        $("funding").hidden = !original();
         $("case").blur();
         first = book[1][0][0];
         last = book[5].at(-1)[0];
-        $("path").textContent =
-          (current.key === "rotation" ? "干预分支" : "五股原局") +
-          "   /   观察点 " +
-          stamp(current.anchor);
         $("scrub").min = first;
         $("scrub").max = last;
         $("startTime").textContent = stamp(first);
@@ -1102,7 +1423,13 @@
           $("marks").append(b);
         }
         cut = current.anchor + (current.width === 1 ? 70 : 200);
-        period(current.width);
+        stop();
+        leave();
+        showScene(Boolean(current.scene));
+        if (current.scene) {
+          cut = scene.overview.at(-1)[0];
+          for (const b of $("periods").querySelectorAll("button")) b.classList.remove("on");
+        } else period(current.width);
         document.title = current.stock + " " + current.title + " · 中枢复盘";
       }
       panels = [makePanel(0), makePanel(1)];
@@ -1111,7 +1438,7 @@
         const b = document.createElement("button");
         b.textContent = w === 960 ? "960 · 日" : w;
         b.dataset.w = w;
-        b.onclick = () => period(w);
+        b.onclick = () => selectPeriod(w);
         $("periods").append(b);
       }
       for (const k of Object.keys(state)) {
@@ -1122,11 +1449,7 @@
           state[k] = !state[k];
           clearMeasure();
           btn.setAttribute("aria-pressed", state[k]);
-          if (k === "dual") {
-            panels[1].el.hidden = !state.dual;
-            $("charts").classList.toggle("dual", state.dual);
-            if (state.dual && panels[0].w === panels[1].w) panels[1].w = panels[0].w === 120 ? 5 : 120;
-          }
+          if (k === "dual") setDual(state.dual);
           panels.forEach(render);
         };
       }
@@ -1152,7 +1475,7 @@
           $("error").textContent = "请输入时间轴范围内的交易时刻";
           return;
         }
-        seek(Math.floor(v / 1200) * 960 + (v % 1200));
+        seek(clock(v));
         $("target").blur();
       };
       $("guide").onclick = () => {
@@ -1162,6 +1485,7 @@
       $("close").onclick = () => $("help").close();
       document.addEventListener("keydown", (e) => {
         if (
+          document.body.classList.contains("storyOpen") ||
           $("help").open ||
           e.altKey ||
           e.ctrlKey ||
@@ -1185,6 +1509,7 @@
       window.addEventListener("resize", () => {
         clearTimeout(resize);
         resize = setTimeout(() => {
+          if (document.body.classList.contains("storyOpen")) return;
           clearMeasure();
           panels.forEach(render);
         }, 100);

@@ -1,5 +1,7 @@
 """Build the standalone V4 replay from existing fills, without running a market."""
 
+import base64
+import csv
 import json
 from pathlib import Path
 
@@ -11,7 +13,8 @@ from .dividend_macd import macd
 from .dividend_macd_tape import NAMES, OPEN, candles, read_tape
 from .dividend_reentry import clock
 from .dividend_s1_centers import CASE, ROT, reload_tapes
-from .dividend_s1_episode import DEST
+from .dividend_s1_episode import DEST, TOUCHES, five
+from .dividend_s1_episode import load as episode_ticks
 
 HERE = Path(__file__).parent
 VENDOR = HERE / "debugger/vendor"
@@ -107,6 +110,63 @@ def book(tape, stock, anchor, branch=False):
     return out
 
 
+def original_scene(book):
+    """Match the two clocks and the zero of the original rebound.png exactly."""
+    tape = episode_ticks(DEST)
+    overview = [r for r in book[5] if clock(437579) <= r[0] <= clock(438704)]
+    require(len(overview) == 178, "original overview")
+    expected = five(tape)[: len(overview), :5]
+    require(np.array_equal(expected, np.array(overview)[:, 1:6]), "overview OHLCV")
+    by_tick = {r[0]: r[1:6] for r in book[1]}
+    detail = []
+    funds = rotation = direct = reverse = 0
+    for r in tape[(tape["tick"] >= 438315) & (tape["tick"] <= 438549)]:
+        t = int(r["tick"])
+        prices = [int(r[k]) for k in ("open", "high", "low", "close", "volume")]
+        require(by_tick.get(clock(t), [0] * 5) == prices, f"tick {t}")
+        if t > 438390:
+            funds += sum(int(r[k]) for k in ("fund_tide", "fund_north", "fund_south"))
+            rotation += int(r["rotation"])
+            direct += int(r["rotation_to_funds"])
+            reverse += int(r["funds_to_rotation"])
+        detail.append(
+            [
+                clock(t),
+                *prices,
+                *([funds, rotation, direct, reverse] if t >= 438390 else [None] * 4),
+            ]
+        )
+    require(
+        len(detail) == 235 and detail[438442 - 438315][6:] == [1230, -1253, 655, 0],
+        "S1 flow",
+    )
+    with (DEST / "touches.csv").open(encoding="utf8") as src:
+        hits = [
+            (int(r["tick"]), r["rest_side"], r["role"], int(r["qty"]))
+            for r in csv.DictReader(src)
+            if r["event"] == "hit" and r["price"] == "2397"
+        ]
+    require(
+        hits
+        == [(TOUCHES[0], "bid", "rotation", 6), (TOUCHES[1], "ask", "fund_north", 10)],
+        "opposite aggressors at 23.97",
+    )
+    return {
+        "overview": overview,
+        "detail": detail,
+        "touches": [
+            [
+                clock(t),
+                "轮动户" if role == "rotation" else "北辰",
+                "卖出" if side == "bid" else "买入",
+                qty,
+            ]
+            for t, side, role, qty in hits
+        ],
+        "image": base64.b64encode((DEST / "rebound.png").read_bytes()).decode("ascii"),
+    }
+
+
 def build():
     tape = read_tape(ROOT / "official")
     rows = load("breach")
@@ -194,7 +254,34 @@ def build():
             np.allclose(a[6:], [r[f] for f in ("dif", "dea", "hist")], atol=0.00001),
             "indicator",
         )
-    return {"cases": cases, "books": books}
+    cases.insert(
+        0,
+        {
+            "stock": "S1",
+            "title": "原图 · 两次回到 23.97",
+            "key": "437759",
+            "scene": True,
+            "anchor": clock(438442),
+            "width": 1,
+            "floor": 2410,
+            "high": 2448,
+            "since": clock(438129),
+            "marks": [
+                [s, clock(t)]
+                for s, t in [
+                    ("前高 26.07", 437624),
+                    ("低点 23.58", 438209),
+                    ("第一次 23.97", 438347),
+                    ("第二次 23.97", 438402),
+                    ("小中枢", 438442),
+                    ("24.26", 438486),
+                    ("24.68", 438541),
+                    ("收复前高", 438699),
+                ]
+            ],
+        },
+    )
+    return {"cases": cases, "books": books, "scene": original_scene(books["437759"])}
 
 
 def render(data):

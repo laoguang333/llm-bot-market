@@ -1,6 +1,6 @@
 # 大周期能帮小底部辨方向吗？
 
-[打开交互复盘](replay.html) · 下图的 S3、S2 是前两个案例。选 5 tick 并开启「双图对照」可同步看 120 tick。用已有 V4 逐笔存档运行 `python -B -m tools.dividend_replay` 可重新生成单文件。
+[打开交互复盘](replay.html) · 默认显示 S1 原图。左上角选择「S3　22.70 破底回收」或「S2　25.46 破底回收」即可查看下图的两个案例。选 5 tick 并开启「双图对照」可同步看 120 tick。用已有 V4 逐笔存档运行 `python -B -m tools.dividend_replay` 可重新生成单文件。
 
 [前篇的原买家](bottom-flow.md) · [底部定义](bottoms.md) · [小底部账本](bottom-context.csv) · [破位后的第二次观察](bottom-breach.csv)
 
