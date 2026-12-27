@@ -1,5 +1,7 @@
 # 私人分红股票世界
 
+**[上涨、震荡和下跌中，中枢怎样形成、离开和迁移](dividend-lab/center-study/README.md)**　V4 五股双向分笔、轮动户停单复演与突破后的回试。
+
 **[S1 两次回到 23.97 元 · 原局独立档案](../archive/dividend-lab-v4-s1-438209/README.md)**　[看图与盘口解读](../archive/dividend-lab-v4-s1-438209/index.html) · [离线复盘](../archive/dividend-lab-v4-s1-438209/replay.html) · [版本、参数与校验值](../archive/dividend-lab-v4-s1-438209/manifest.json)。档案内可从五股重选、从成交重画或从封存源码重跑。
 
 **[存储、批量运行与查询](dividend-storage.md)**　默认输出 `summary.json`、`input.toml` 与 `bars.parquet`。只看成绩用 `--output summary`，研究账户用 `--output research`，保存逐笔另加 `--record-book`。旧报告需要原始文件名时使用 `--output legacy`。
