@@ -1,6 +1,6 @@
 # 多少卖盘能打断背离后的上涨
 
-[五股原局](dividend-intent.md) · [逐段门槛](dividend-lab/sell/thresholds.csv) · [同一市值上限](dividend-lab/sell/budgets.csv) · [各档成交和回补](dividend-lab/sell/grid.csv) · [S1 对照图](dividend-lab/sell/s1.png) · [S1 逐笔价量](dividend-lab/sell/s1-detail.html)
+[五股原局](dividend-intent.md) · [逐段门槛](dividend-lab/sell/thresholds.csv) · [同一市值上限](dividend-lab/sell/budgets.csv) · [各档成交和回补](dividend-lab/sell/grid.csv) · [S1 对照图](dividend-lab/sell/s1.png) · [S1 逐笔价量](dividend-lab/sell/s1-detail.html) · [没有外部卖方的 S1 下跌与反转](dividend-swing.md)
 
 **在这局五股模拟里，每段备 3 万元市值的股票，匀速卖 80 个开市 tick，能暂时压住 22/33 段上涨。备 6 万元能压住 29/33 段。** 价格已明显下跌时暂停卖出，有机会少消耗约两成筹码，但股价更容易回升。
 
