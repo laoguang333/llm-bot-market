@@ -2,6 +2,8 @@
 
 **[五股对手识别赛](dividend-intent.md)**　[三买、背驰与四类 MACD 背离](dividend-macd.md) · [谁的交易造成了背离](dividend-formation.md) · [减仓后会不会买回](dividend-reentry.md) · [多少卖盘能打断上涨](dividend-sell.md) · [跌破小中枢后的反转](dividend-swing.md) · [对比三家同场、单独交易和静止时的五股日 K 线](dividend-lab/funds.html#intent) · [逐段核对预测与净买卖](dividend-lab/funds.html#rivals) · [现金与仓位](dividend-lab/funds.html#pnl)
 
+**[单段行情研究](dividend-lab/episodes/README.md)**　[S1 的下跌中枢与反弹中枢](dividend-lab/episodes/v4-s1-438209/README.md) · [两次回到 23.97 元的逐 tick 放大图](dividend-lab/episodes/v4-s1-438209/rebound.png)
+
 **[第三版封板 · dividend-lab-v3](dividend-open-seed.md)**　两小时公开种子赛与股票浮力。[五股日 K 线](dividend-lab/funds.html#open) · [封版参数与指纹](../archive/dividend-lab-v3/manifest.json)　源码仅在本地和三名参赛者之间共享。
 
 **[三家大资金对战](dividend-classics.md#大资金对战)**　潮汐、北辰、回澜进入同一五股盘口，只用公开信息。可核对实际成交和五股仓位，按扣费后的原仓超额排名。

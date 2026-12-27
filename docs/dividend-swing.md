@@ -1,6 +1,6 @@
 # S1 跌破小中枢之后，谁接走了卖盘
 
-[五股原局](dividend-intent.md) · [前一次外部卖盘实验](dividend-sell.md) · [分段成交](dividend-lab/swing/s1-flows.csv) · [同一批账户跨股换仓](dividend-lab/swing/s1-rotation.csv) · [停买复演](dividend-lab/swing/s1-bids.csv)
+[单段专题 · 反弹中的小中枢与两次 23.97](dividend-lab/episodes/v4-s1-438209/README.md) · [五股原局](dividend-intent.md) · [前一次外部卖盘实验](dividend-sell.md) · [分段成交](dividend-lab/swing/s1-flows.csv) · [同一批账户跨股换仓](dividend-lab/swing/s1-rotation.csv) · [停买复演](dividend-lab/swing/s1-bids.csv)
 
 **S1 跌到 23.58 元时，前一批卖家仍在净卖。** 见底前、后各 80 个开市 tick，全市场主动卖出从 1,115 股增至 1,634 股，买一至下方 5 分钱内的平均挂买量从 49 股增至 131 股。下跌时净卖的 100 户里，低点这根收完只有 1 户清仓。之后 24 户继续净卖、42 户转为净买，这 100 户合计仍净卖 237 股。
 
