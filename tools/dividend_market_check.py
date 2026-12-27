@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
+from dividend_lab import legacy_env
 from dividend_market_tapes import load, people, read_ohlc, require
 
 
@@ -163,7 +164,7 @@ def order_filter(exe, root):
         ]
         if name == "remove":
             opts += ["--intervene", f"no-profit:all:{left}:{right}"]
-        subprocess.run([*opts, "--out", folder], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([*opts, "--out", folder], env=legacy_env(), check=True, stdout=subprocess.DEVNULL)
         book = load(folder / "book.json")
         observed = load(folder / "bars.json")["bars"]
         tape = load(folder / "profit-bars.json")[4]
@@ -234,7 +235,7 @@ def parallel_market(exe, root, n):
         "--out",
         folder,
     ]
-    subprocess.run(args, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(args, env=legacy_env(), check=True, stdout=subprocess.DEVNULL)
     j = load(folder / "summary.json")
     require(
         j["threads"] == n and j["audited_account_ticks"] == j["accounts"] * j["ticks"],
@@ -309,7 +310,7 @@ def check(exe, root, threads=0):
     ]:
         p = root / name
         subprocess.run(
-            [*defaults, "--out", p, *extra], check=True, stdout=subprocess.DEVNULL
+            [*defaults, "--out", p, *extra], env=legacy_env(), check=True, stdout=subprocess.DEVNULL
         )
         j = load(p / "summary.json")
         if name in ("audit", "legacy", "trailing", "waves"):
@@ -414,6 +415,7 @@ def check(exe, root, threads=0):
         require(
             subprocess.run(
                 [*defaults, "--out", root / "reject", "--rights", k],
+                env=legacy_env(),
                 capture_output=True,
                 check=False,
             ).returncode

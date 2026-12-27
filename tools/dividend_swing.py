@@ -414,7 +414,7 @@ def main():
     p.add_argument("--folder", type=Path, default=ROOT / "swing-reversal")
     p.add_argument("--out", type=Path, default=OUT)
     p.add_argument("--replay", action="store_true")
-    p.add_argument("--binary", type=Path, default=Path("target/release/dividend-lab.exe"))
+    p.add_argument("--binary", type=Path)
     args = p.parse_args()
     tape = read_tape(ROOT / "official")
     cases = pick(tape)

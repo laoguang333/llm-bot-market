@@ -200,6 +200,16 @@ def execute(folder, names, workers, binary, completion=False):
     require(1 <= workers <= bound, "worker count")
     exe = folder / ("complete.exe" if completion else "dividend-sell.exe")
     if not exe.exists():
+        if binary is None:
+            name = "dividend-lab.exe" if os.name == "nt" else "dividend-lab"
+            branch = Path("target/dividend-branch-audit/release") / name
+            binary = branch if branch.is_file() else Path("target/release") / name
+            require(
+                binary.is_file() and b"--sell-study" in subprocess.check_output([binary, "--help"]),
+                "Build the replay binary with cargo build --release --locked -p cli "
+                "--bin dividend-lab --features dividend-branch-audit "
+                "--target-dir target/dividend-branch-audit",
+            )
         shutil.copy2(binary, exe)
     frozen = digest(exe)
 
@@ -345,7 +355,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", choices=["prepare", "run", "complete", "pair", "guard", "score"])
     parser.add_argument("--folder", type=Path, default=ROOT / "sell-study")
-    parser.add_argument("--binary", type=Path, default=Path("target/release/dividend-lab.exe"))
+    parser.add_argument("--binary", type=Path)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--batch", nargs="+", help="selected plans for run or complete")
     args = parser.parse_args()

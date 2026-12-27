@@ -11,6 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+from dividend_lab import legacy_env
 from dividend_market_tapes import VIEW, load, require, sha
 
 BATCHES = (
@@ -155,6 +156,7 @@ def run(binary, out, batch, jobs):
         with (target / (key + ".log")).open("wb") as f:
             result = subprocess.run(
                 [exe.resolve(), *argv, "--out", target / key],
+                env=legacy_env(),
                 stdout=f,
                 stderr=subprocess.STDOUT,
                 check=False,

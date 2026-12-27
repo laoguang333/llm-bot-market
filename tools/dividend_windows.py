@@ -20,6 +20,7 @@ from dividend_lab import (
     SEEDS,
     batch_options,
     digest,
+    legacy_env,
     validate,
 )
 
@@ -267,7 +268,7 @@ def main():
         cmd = [str(exe), "--scenario", str(cfg), "--out", str(folder), *job.args()]
         started = time.perf_counter()
         subprocess.run(
-            cmd, cwd=ROOT, timeout=120, check=True, stdout=subprocess.DEVNULL
+            cmd, env=legacy_env(), cwd=ROOT, timeout=120, check=True, stdout=subprocess.DEVNULL
         )
         elapsed = time.perf_counter() - started
         info = verify(folder, job, ticks)

@@ -13,7 +13,7 @@ from statistics import mean
 
 from dividend_five_check import load_run, read, require
 from dividend_five_report import csv_file, proof
-from dividend_lab import DEFAULT, ROOT, digest
+from dividend_lab import DEFAULT, ROOT, digest, legacy_env
 from dividend_selloff_inventory import holdings
 
 PHASES = {
@@ -103,7 +103,7 @@ def run(exe, out, workers, arms):
 
     def one(k):
         subprocess.run(
-            [exe.resolve(), *jobs[k], "--out", out / k], check=True, cwd=ROOT
+            [exe.resolve(), *jobs[k], "--out", out / k], check=True, env=legacy_env(), cwd=ROOT
         )
 
     with ThreadPoolExecutor(max_workers=workers) as pool:

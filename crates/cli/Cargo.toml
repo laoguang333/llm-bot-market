@@ -20,6 +20,8 @@ bots = { path = "../bots" }
 anyhow.workspace = true
 serde_json.workspace = true
 serde.workspace = true
+parquet = { version = "60.2", default-features = false, features = ["zstd"] }
+zstd = { version = "0.14", default-features = false }
 
 [lints]
 workspace = true

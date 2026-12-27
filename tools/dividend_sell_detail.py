@@ -185,7 +185,7 @@ def check_case(result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", type=Path, default=ROOT / "sell-study")
-    parser.add_argument("--binary", type=Path, default=Path("target/release/dividend-lab.exe"))
+    parser.add_argument("--binary", type=Path)
     parser.add_argument("--out", type=Path, default=DEST)
     parser.add_argument("--replay", action="store_true", help="create the single-case detailed audit")
     args = parser.parse_args()

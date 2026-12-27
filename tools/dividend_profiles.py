@@ -11,7 +11,16 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from dividend_lab import DEFAULT, ROOT, SCENARIO, SEEDS, batch_options, digest, validate
+from dividend_lab import (
+    DEFAULT,
+    ROOT,
+    SCENARIO,
+    SEEDS,
+    batch_options,
+    digest,
+    legacy_env,
+    validate,
+)
 from dividend_windows import read
 
 # Scenario seeds used in development stay separate from the new evaluation set.
@@ -235,7 +244,7 @@ def main():
         ]
         start = time.perf_counter()
         subprocess.run(
-            cmd, cwd=ROOT, check=True, timeout=120, stdout=subprocess.DEVNULL
+            cmd, env=legacy_env(), cwd=ROOT, check=True, timeout=120, stdout=subprocess.DEVNULL
         )
         seconds = time.perf_counter() - start
         u = verify(folder, m)

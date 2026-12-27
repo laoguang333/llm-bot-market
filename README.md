@@ -4,6 +4,8 @@
 
 **[S1 两次回到 23.97 元 · 独立档案](archive/dividend-lab-v4-s1-438209/README.md)**　[打开多周期原图](archive/dividend-lab-v4-s1-438209/replay.html) · [盘口解读](archive/dividend-lab-v4-s1-438209/index.html) · [继续研究中枢](docs/dividend-lab/episodes/v4-s1-438209/README.md)。保留 V4 原局、五股选段数据、历史源码和复现命令。标签 `dividend-lab-v4-s1-438209`。
 
+**[实验记录与存储](docs/dividend-storage.md)**　默认保留 5 tick 行情和资金流，支持精简汇总、独立审计、逐笔盘口和 DuckDB 跨局查询。旧版复现工具继续读取原格式。
+
 **[五股大资金对战](docs/dividend-classics.md#大资金对战)** · [三局回放](docs/dividend-lab/funds.html)　默认增加三家各持普通户 30 倍资产的交易者。可轮换座次，按恢复原仓后的现金增量排名，支持五股逐日回放。
 
 **[当前五股阵容](docs/dividend-classics.md)**　`--five-world` 默认启用海龟、双均线、布林带和配对调仓。四类都能参与择优补位。旧防守户已退出当前阵容。
@@ -26,7 +28,7 @@
 
 [八类策略与零分红交易者](docs/dividend-profiles.md) · [对照 K 线与群体账本](docs/dividend-lab/profiles.html) · [随机活跃窗口实验](docs/dividend-windows.md) · [第一轮与分红机制](docs/dividend-lab.md) · [场景](scenarios/dividend-lab.toml)。`dividend-lab` 默认让 2,400 名领息者和 1,600 名纯交易者成群随机上线，在十只股票的连续订单簿中跟进交易。另有四个零分红研究席位。用 `--trader-pct 60` 将普通账户中的纯交易者增加至 60%。`--population classic` 复现活跃窗口实验，再加 `--activity fixed` 回到第一轮。四周期期货、旧股票和斗兽沿用自己的规则。
 
-在新目录中复现图表第一局，运行 `cargo run --locked --release -j 8 -p cli --bin dividend-lab -- --threads 1 --seed 83101 --out runs/dividend-profile-example`。Windows 上请按本机半核预算调整构建任务数。
+在新目录中复现图表第一局，运行 `cargo run --locked --release -j 8 -p cli --bin dividend-lab -- --output legacy --threads 1 --seed 83101 --out runs/dividend-profile-example`。Windows 上请按本机半核预算调整构建任务数。
 
 ## Tier 0 · 期货交易世界
 

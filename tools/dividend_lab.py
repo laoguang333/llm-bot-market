@@ -10,6 +10,12 @@ import subprocess
 import time
 from pathlib import Path
 
+
+def legacy_env():
+    """Keep historical JSON readers and exact argv checks working, including on old binaries."""
+    return {**os.environ, "DIVIDEND_LAB_OUTPUT": "legacy"}
+
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = (
     ROOT
@@ -108,7 +114,7 @@ def run_measured(cmd, measure):
     if not measure or os.name != "nt":
         start = time.perf_counter()
         subprocess.run(
-            cmd, cwd=ROOT, timeout=120, check=True, stdout=subprocess.DEVNULL
+            cmd, env=legacy_env(), cwd=ROOT, timeout=120, check=True, stdout=subprocess.DEVNULL
         )
         return time.perf_counter() - start, None
 
@@ -130,7 +136,7 @@ def run_measured(cmd, measure):
     counters = Counters(ctypes.sizeof(Counters))
     peak = 0
     start = time.perf_counter()
-    with subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.DEVNULL) as child:
+    with subprocess.Popen(cmd, env=legacy_env(), cwd=ROOT, stdout=subprocess.DEVNULL) as child:
         try:
             # CPython owns this handle until the Popen object is released. Reused
             # Windows process IDs cannot combine samples from two separate runs.

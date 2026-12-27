@@ -1,6 +1,8 @@
 //! Standalone entry point. No changes to the futures world or baseline runner.
 #[path = "dividend_lab/balances.rs"]
 mod balances;
+#[path = "dividend_lab/columnar.rs"]
+mod columnar;
 #[path = "dividend_lab/defense.rs"]
 mod defense;
 #[path = "dividend_lab/five.rs"]
@@ -21,6 +23,8 @@ mod profit;
 #[cfg(feature = "dividend-branch-audit")]
 #[path = "dividend_lab/sell.rs"]
 mod sell;
+#[path = "dividend_lab/storage.rs"]
+mod storage;
 #[path = "dividend_lab/timing.rs"]
 mod timing;
 use anyhow::{bail, ensure, Context, Result};
@@ -46,6 +50,7 @@ fn main() -> Result<()> {
     let mut second_world = false;
     let mut out = None;
     let mut audit = false;
+    let mut storage = storage::Options::default();
     let mut full_tape = false;
     let mut balances = false;
     #[cfg(feature = "dividend-profit-audit")]
@@ -217,8 +222,28 @@ fn main() -> Result<()> {
             "--activity-seed" => timing.seed = Some(next()?.parse()?),
             "--continuous-seats" => timing.continuous_seats = true,
             "--audit" => audit = true,
+            "--output" => storage.output = Some(next()?),
+            "--record-book" => storage.record_book = true,
+            "--compression" => storage.compression = Some(next()?),
+            "--purpose" => storage.purpose = next()?,
+            "--retention" => storage.retention = Some(next()?),
             "--full-tape" => full_tape = true,
+            "--version" | "-V" => {
+                println!(
+                    "dividend-lab {} {} branch_audit={} profit_audit={} reject_audit={}",
+                    env!("CARGO_PKG_VERSION"),
+                    env!("MARKET_VERSION"),
+                    cfg!(feature = "dividend-branch-audit"),
+                    cfg!(feature = "dividend-profit-audit"),
+                    cfg!(feature = "dividend-reject-audit")
+                );
+                return Ok(());
+            }
             "--help" | "-h" => {
+                println!("--output summary|market (default)|research|full|legacy. Market adds 5-tick Parquet OHLCV and net flows. Research adds account, roster and balance records. Full includes the book.");
+                println!("--record-book adds a separate Parquet ledger at any modern level. Requires --five-world --threads 1. --audit independently checks correctness.");
+                println!("--compression zstd (default)|none. --purpose TEXT and --retention LABEL are searchable metadata, never automatic deletion.");
+                println!("--output legacy preserves the original JSON and binary research interface. Old specialized diagnostics imply legacy when no level is specified.");
                 println!("Five-stock world: --five-world --out NEW_DIR [--ticks N] [--learners N]. Defaults to 600000 ticks, 4000 desks, rolling 60:12000 rights, S5=10 waves, trailing sales at 40%, merit succession, 3000 yuan per entrant, cash rebids and budgeted maker bids.");
                 println!("World also enables --sessions 1200:240:70 --earnings-cycles --dividend-divisor 10 --income-days 6 --entry-stock-pct 35 --hold-pct 35 --investor-pct 70. No pooled dividends. --five-world-v2 restores managed cash, --five-world-v1 restores the first preset.");
                 println!("Five: --dividend-divisor 1..100 divides per-tick stock and pair payments. --income-days 0..20 sets the longest private valuation horizon (0 keeps the original short estimates). --entry-stock-pct 0..100 selects entrants bringing up to half of --entry-cash in new shares. --hold-pct 0..100 selects loss waiters. --investor-pct 0..100 allows personal profit withdrawals or limited top-ups.");
@@ -229,13 +254,13 @@ fn main() -> Result<()> {
                 println!("--five-world includes Turtle, SMA crossover, Bollinger and pairs by default. --classic-pct 0..100 sets the share of trend/fade desks (default 60 with sessions). --five-world-legacy replays the frozen dividend-lab-v2 roster.");
                 println!("--classic-trail-pct 0..100 gives that percentage of new Turtle and SMA operators a 0.75 N trailing exit (live default 100).");
                 println!("--turtle-reset-pct 0..100 selects trailing Turtles that need a close back to the 10/20-day mean before re-entry (live default 100).");
-                println!("--five-world includes three public funds in session markets. --fund-size N sets each opening stake in ordinary accounts (default 30, 0 disables); --fund-rotation 0|1|2 rotates their order. --audit saves fund_days.json.");
+                println!("--five-world includes three public funds in session markets. --fund-size N sets each opening stake in ordinary accounts (default 30, 0 disables); --fund-rotation 0|1|2 rotates their order. --output legacy --audit saves fund_days.json.");
                 println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
                 #[cfg(feature = "dividend-profit-audit")]
                 println!("Five diagnostics: --profit-study records actual tagged sales and fee-inclusive cost at disposal. Add --rights-window 12000 to compare the same switches under rolling and frozen rights.");
-                println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in --audit.");
+                println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in research, full and legacy audits.");
                 println!("Book study only: --intervene no-profit:all:5340:5374 removes new tagged take-profit sell IOCs, preserving other actions.");
-                println!("--fund-intent saves pre-trade rival estimates for post-run scoring. Requires active --five-world funds, --audit --threads 1. Use --calendar-ticks for prefixes.");
+                println!("--fund-intent saves pre-trade rival estimates for post-run scoring. Requires active --five-world funds, --threads 1 and research/full output or a legacy audit. Use --calendar-ticks for prefixes.");
                 println!("Fund audit: --fund-probe hold, solo:tide|north|south or buy|sell|drop:S1:FIRST:LAST:CENTS_PER_FUND_OR_DROP_BPS. Requires --five-world --threads 1 --audit. Pulses require a short --calendar-ticks prefix. The dividend ramp uses this calendar unless --growth-ticks overrides it.");
                 #[cfg(feature = "dividend-branch-audit")]
                 println!("--sell-study PLAN.json runs independent intraday inventory trials only with --five-world --audit --threads 1.");
@@ -299,7 +324,33 @@ fn main() -> Result<()> {
     }
     five.live_strategies(trader_pct != Some(0), classic, classic_trail, turtle_reset);
     timing.sessions = five.sessions;
+    let special = attribution
+        || pressure_log
+        || inspect_stock.is_some()
+        || watch_defense
+        || book_window.is_some()
+        || liquidity
+        || windows_only
+        || fund_probe.is_some();
+    #[cfg(feature = "dividend-branch-audit")]
+    let special = special || sell_study.is_some();
+    // Preserve old JSON consumers even on older releases that do not parse
+    // --output. A modern research run can opt into the same measurements.
+    if storage.output.is_none() && std::env::var_os("DIVIDEND_LAB_OUTPUT").is_none() {
+        if (balances || (fund_intent && audit)) && !storage.record_book {
+            storage.output = Some("legacy".into());
+        } else if balances || fund_intent {
+            storage.output = Some("research".into());
+        }
+    }
+    let output = storage.resolve(special)?;
+    ensure!(
+        !balances || output.details(),
+        "--balances requires research, full or legacy output"
+    );
+    let log_audit = output.legacy() && audit; // legacy readers consume learning.csv, session.json and sale traces
     let dir = out.context("--out NEW_DIR required")?;
+    let details = output.reports(&dir);
     let start = Instant::now();
     let path = five.path(scenario)?;
     let (mut cfg, mut settings) = dividend_lab::load(&path)?;
@@ -312,7 +363,7 @@ fn main() -> Result<()> {
         !watch_defense || (is_five && audit),
         "--defense-study requires five stocks and --audit"
     );
-    balances |= is_five && audit;
+    balances |= is_five && (log_audit || (output.details() && !output.legacy()));
     let population =
         population.unwrap_or_else(|| if is_five { "adaptive" } else { "mixed" }.into());
     five.configure(
@@ -323,7 +374,7 @@ fn main() -> Result<()> {
         &variant,
     )?;
     let cycle = settings.five.as_ref().is_some_and(|f| f.capital.is_some());
-    balances |= cycle;
+    balances |= cycle && output.details();
     ensure!(
         !cycle || book_window.is_none() || world,
         "only --five-world supports --book-study with capital"
@@ -363,8 +414,12 @@ fn main() -> Result<()> {
     );
     funds::append(&mut cfg, multiple, fund_rotation)?;
     ensure!(
-        !fund_intent || (multiple > 0 && audit && cfg.schedule.threads == 1),
-        "--fund-intent requires active funds, --audit --threads 1"
+        !fund_intent || (multiple > 0 && output.details() && (!output.legacy() || audit) && cfg.schedule.threads == 1),
+        "--fund-intent requires active funds, --threads 1 and research/full output or a legacy audit"
+    );
+    ensure!(
+        !output.record_book || (world && cfg.schedule.threads == 1 && book_window.is_none()),
+        "--record-book and --output full require --five-world --threads 1 without --book-study"
     );
     ensure!(
         !liquidity || (world && audit && cfg.schedule.threads == 1 && book_window.is_none()),
@@ -415,9 +470,7 @@ fn main() -> Result<()> {
             micro::Plan::parse(&cfg, spec, intervention.as_deref(), only_traders.as_deref())
         })
         .transpose()?;
-    if audit {
-        cfg.schedule.check_interval = 200;
-    }
+    cfg.schedule.check_interval = if audit { 200 } else { 0 };
     match variant.as_str() {
         "base" | "samples" => (),
         "quiet" | "quiet-samples" => settings.shocks.clear(),
@@ -653,7 +706,7 @@ fn main() -> Result<()> {
                 prior[id] += 1;
             }
         }
-        bots::dividend_lab::five::Roster::with_investors(
+        let mut roster = bots::dividend_lab::five::Roster::with_investors(
             rule,
             count,
             five.succession.unwrap_or_default(),
@@ -663,7 +716,13 @@ fn main() -> Result<()> {
                 .as_ref()
                 .and_then(|v| v.open_capital)
                 .map(|r| (r.period, r.hold_pct)),
-        )
+        );
+        if !output.details() {
+            std::sync::Arc::get_mut(&mut roster)
+                .unwrap()
+                .summarize_reviews();
+        }
+        roster
     });
     cfg.dividend_lab = Some(settings);
     let timing = timing.settings(
@@ -683,15 +742,15 @@ fn main() -> Result<()> {
         );
         return timing::export_windows(&cfg, timing, &dir);
     }
-    let trace = audit.then(|| {
+    let trace = log_audit.then(|| {
         cfg.bots
             .iter()
             .take_while(|g| g.bot != "learner")
             .map(|g| g.count)
             .sum()
     });
-    let ordinary = Recorder::with_calendar(cfg.ticks, trace, calendar_ticks);
-    let seats = Recorder::with_calendar(cfg.ticks, None, calendar_ticks);
+    let ordinary = Recorder::recording(cfg.ticks, trace, calendar_ticks, output.details());
+    let seats = Recorder::recording(cfg.ticks, None, calendar_ticks, output.details());
     let fund_probe = if let Some(spec) = fund_probe {
         ensure!(
             multiple > 0 && audit && cfg.schedule.threads == 1 && intervention.is_none(),
@@ -714,25 +773,28 @@ fn main() -> Result<()> {
             inspect,
         )
     });
-    let flows = flows::Attribution::new(audit.then_some(&learning), study.as_ref());
-    let role_flows = cycle.then(|| {
+    let flows = flows::Attribution::new(log_audit.then_some(&learning), study.as_ref());
+    let role_flows = (cycle && (output.bars() || audit)).then(|| {
         dividend_lab::RoleFlows::new(
             members.as_ref().unwrap().len(),
             cfg.ticks,
             five.role_names(),
         )
     });
-    let pairs = balances.then(|| cfg.rules(&[0; 5]).combos);
+    let observe = balances || (is_five && audit) || role_flows.is_some() || output.record_book;
+    let pairs = observe.then(|| cfg.rules(&[0; 5]).combos);
     let samples = pairs.as_ref().map(|rules| {
         let next: Option<&dyn market::engine::MatchObserver> = if attribution {
             Some(&flows)
-        } else if audit {
+        } else if log_audit {
             Some(&learning)
         } else {
             None
         };
         let mut samples = balances::Samples::new(cfg.ticks, rules, audit, next);
         samples.flows = role_flows.as_ref();
+        samples.collect_balances = balances;
+        samples.audit_log = output.legacy();
         samples.classic_audit = audit && five.classic_pct > 0;
         #[cfg(feature = "dividend-profit-audit")]
         if profit_study {
@@ -864,11 +926,13 @@ fn main() -> Result<()> {
                 .set((s.period, shifts))
                 .unwrap();
         }
-        shared.observer = Some(&learning);
+        if log_audit {
+            shared.observer = Some(&learning);
+        }
     }
     if attribution {
         shared.observer = Some(&flows);
-    } else if !audit && !full_tape {
+    } else if !audit && !full_tape && !output.record_book {
         dividend_lab::enable_compaction(&mut shared)?;
     }
     #[cfg(feature = "dividend-profit-audit")]
@@ -889,10 +953,12 @@ fn main() -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::create_dir(&dir).context("use a new output directory")?;
-    ledger = if liquidity {
+    ledger = if liquidity || output.record_book {
         Some(micro::liquidity::Audit::new(
             &dir,
             samples.as_ref().unwrap(),
+            output.record_book.then_some(output.zstd),
+            audit,
         )?)
     } else {
         None
@@ -918,14 +984,36 @@ fn main() -> Result<()> {
     }
     let run = shared.run()?;
     let elapsed = start.elapsed().as_secs_f64();
-    let mut summary = dividend_lab::report_with_sessions(
-        &shared,
-        &run,
-        seed,
-        &dir,
-        role_flows.as_ref(),
-        timing.sessions.map(|s| (s.period, s.closed)),
-    )?;
+    let sessions = timing.sessions.map(|s| (s.period, s.closed));
+    let mut summary = if output.legacy() {
+        dividend_lab::report_with_sessions(
+            &shared,
+            &run,
+            seed,
+            &dir,
+            role_flows.as_ref(),
+            sessions,
+        )?
+    } else {
+        let (summary, bars) = dividend_lab::report_selected(
+            &shared,
+            &run,
+            seed,
+            details,
+            role_flows.as_ref(),
+            sessions,
+        )?;
+        if output.bars() {
+            let names: Vec<_> = cfg.stocks.iter().map(|s| s.name.as_str()).collect();
+            let roles = if role_flows.is_some() {
+                five.role_names()
+            } else {
+                &[]
+            };
+            columnar::bars(&dir, &names, &bars, roles, output.details(), output.zstd)?;
+        }
+        summary
+    };
     if attribution {
         flows.save(
             &shared,
@@ -952,7 +1040,11 @@ fn main() -> Result<()> {
         summary["book_study"] = serde_json::to_value(observer.plan)?;
     }
     if let Some(observer) = ledger.as_ref() {
-        summary["liquidity_audit"] = observer.finish_files(&shared, &dir)?;
+        summary[if liquidity {
+            "liquidity_audit"
+        } else {
+            "book_recording"
+        }] = observer.finish_files(&shared, &dir)?;
     }
     if let Some(ticks) = calendar_ticks {
         summary["calendar_ticks"] = ticks.into();
@@ -969,18 +1061,25 @@ fn main() -> Result<()> {
             calendar_ticks.unwrap_or(cfg.ticks),
         )?;
         if audit {
-            funds::audit(&shared, &summary, &dir, timing.sessions.unwrap().period)?;
+            funds::audit(
+                &shared,
+                &summary,
+                log_audit.then_some(dir.as_path()),
+                timing.sessions.unwrap().period,
+            )?;
         }
     }
     if let Some(p) = predictions {
-        p.save(&dir)?;
+        p.save(details.context("fund forecasts need research output")?)?;
     }
     drop(shared);
     drop(book);
     drop(ledger);
     if let Some(observer) = samples {
-        observer.save(&dir)?;
-        summary["balances_every"] = 50.into();
+        if balances {
+            observer.save(details.context("balances need research output")?)?;
+            summary["balances_every"] = 50.into();
+        }
         if watch_defense {
             summary["defense_horizons"] = serde_json::json!([30, 90]);
         }
@@ -991,8 +1090,8 @@ fn main() -> Result<()> {
             }
         }
     }
-    timing::save(&mut summary, &dir, timing, &ordinary, &seats)?;
-    if audit {
+    timing::save(&mut summary, details, timing, &ordinary, &seats)?;
+    if log_audit {
         learning.save(&dir)?;
     }
     summary["variant"] = variant.clone().into();
@@ -1005,15 +1104,23 @@ fn main() -> Result<()> {
         summary["population"]["trend_share"] = pool.trend_share.into();
     }
     if is_five {
-        five.save(&mut summary, &dir, roster.as_deref(), count)?;
+        five.save(&mut summary, details, roster.as_deref(), count)?;
+    }
+    let metadata = output.metadata(audit, liquidity);
+    if output.legacy() {
+        // Frozen checksums include every non-timing field of the old summary.
+        // Keep provenance beside it so their normalized digest is unchanged.
+        std::fs::write(
+            dir.join("storage.json"),
+            serde_json::to_vec_pretty(&metadata)?,
+        )?;
+    } else {
+        summary["storage"] = metadata;
     }
     summary["through_match_seconds"] = elapsed.into();
     summary["through_report_seconds"] = start.elapsed().as_secs_f64().into();
     summary["args"] = serde_json::json!(std::env::args().skip(1).collect::<Vec<_>>());
-    std::fs::write(
-        dir.join("summary.json"),
-        serde_json::to_vec_pretty(&summary)?,
-    )?;
+    storage::publish(&dir, &summary)?;
     println!(
         "{} seed={} earners={} trades={} threads={} engine={:.3}s elapsed={:.3}s output={}",
         variant,

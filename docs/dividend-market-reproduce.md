@@ -4,8 +4,10 @@
 
 ## 直接运行完整五股世界
 
+下面的复现命令会把原始 JSON 交给旧版核对和画图工具，因此指定 `--output legacy`。日常批量运行可省略它，见[输出档位与 DuckDB 查询](dividend-storage.md)。
+
 ```powershell
-cargo run --release -j 1 -p cli --bin dividend-lab -- --five-world --threads 1 --seed 601501 --out runs/dividend-lab/world-601501
+cargo run --release -j 1 -p cli --bin dividend-lab -- --output legacy --five-world --threads 1 --seed 601501 --out runs/dividend-lab/world-601501
 ```
 
 `--five-world` 默认 4,000 个普通户、60 万期，五股同时交易。只有 S5 的分红中心分段升到十倍。每股分红资格单独轮换。保留跟踪止盈、择优补位、新人带资 3,000 元和跨股做市预算。默认加入[四种经典策略](dividend-classics.md)。想看完 55 日海龟预热，可加 `--learners 400 --ticks 96000 --audit`。复现第二版封板使用 `--five-world-legacy`，分红回流版用 `--five-world-v2`，初版用 `--five-world-v1`。单独使用 `--five` 仍按场景文件开局。
@@ -40,7 +42,7 @@ $env:OPENBLAS_NUM_THREADS = "1"
 $env:OMP_NUM_THREADS = "1"
 $root = "runs/dividend-lab/recheck-$(Get-Date -Format yyyyMMdd-HHmmss)"
 cargo build --release --locked --offline -p cli --bin dividend-lab -j 1
-target/release/dividend-lab.exe --five --threads 1 --ticks 600000 --learners 4000 --seed 601501 --growth S5=10 --rights 60:12000 --cycle --out "$root/ordinary"
+target/release/dividend-lab.exe --output legacy --five --threads 1 --ticks 600000 --learners 4000 --seed 601501 --growth S5=10 --rights 60:12000 --cycle --out "$root/ordinary"
 ```
 
 | 选项 | 实际含义 |

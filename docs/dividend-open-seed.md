@@ -27,6 +27,8 @@
 
 ## 复验
 
+用当前程序运行下方旧版复验命令时，给 `dividend-lab.exe` 加 `--output legacy`，保留逐户表和审计输出。封存版本按原命令运行。
+
 ```powershell
 cargo build --locked --release -j 2 -p cli --bin dividend-lab
 .\target\release\dividend-lab.exe --five-world --learners 800 --ticks 600000 --threads 1 --seed 569999045 --audit --fund-size 30 --fund-rotation 0 --out runs/open-game

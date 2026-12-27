@@ -284,7 +284,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--replay", action="store_true")
     parser.add_argument("--folder", type=Path, default=WORK)
-    parser.add_argument("--binary", type=Path, default=Path("target/release/dividend-lab.exe"))
+    parser.add_argument("--binary", type=Path)
     args = parser.parse_args()
     ref = paths(FOLDER, restart=True)[ROT]
     specs = probes(ref)

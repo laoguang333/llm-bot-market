@@ -1,11 +1,11 @@
 //! Build sessions only after the market has settled. All boundaries align
 //! to the existing 5-tick candles. Never carry a price through an empty day.
+use super::Reports;
 use super::{Bar, BAR};
 use anyhow::{ensure, Result};
 use bot_api::{Money, Tick};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::path::Path;
 
 #[derive(Default, Serialize)]
 struct Day {
@@ -80,7 +80,7 @@ fn sessions(bars: &[Bar], ticks: Tick, period: Tick, closed: Tick) -> Vec<Day> {
 }
 
 pub(super) fn save(
-    dir: &Path,
+    dir: Option<Reports<'_>>,
     bars: &[Vec<Bar>],
     names: &[&String],
     ticks: Tick,
@@ -109,10 +109,12 @@ pub(super) fn save(
             "pause_trades":days.iter().map(|d|d.pause_trades).sum::<usize>()
         }));
     }
-    std::fs::write(
-        dir.join("sessions.json"),
-        serde_json::to_vec(&json!({"stocks":names,"bars":data,"period":period,"closed":closed}))?,
-    )?;
+    if let Some(dir) = dir {
+        dir.json(
+            "sessions.json",
+            &json!({"stocks":names,"bars":data,"period":period,"closed":closed}),
+        )?;
+    }
     Ok(json!(counts))
 }
 

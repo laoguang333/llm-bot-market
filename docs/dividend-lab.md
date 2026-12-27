@@ -2,6 +2,8 @@
 
 **[S1 两次回到 23.97 元 · 原局独立档案](../archive/dividend-lab-v4-s1-438209/README.md)**　[看图与盘口解读](../archive/dividend-lab-v4-s1-438209/index.html) · [离线复盘](../archive/dividend-lab-v4-s1-438209/replay.html) · [版本、参数与校验值](../archive/dividend-lab-v4-s1-438209/manifest.json)。档案内可从五股重选、从成交重画或从封存源码重跑。
 
+**[存储、批量运行与查询](dividend-storage.md)**　默认输出 `summary.json`、`input.toml` 与 `bars.parquet`。只看成绩用 `--output summary`，研究账户用 `--output research`，保存逐笔另加 `--record-book`。旧报告需要原始文件名时使用 `--output legacy`。
+
 **[五股对手识别赛](dividend-intent.md)**　[三买、背驰与四类 MACD 背离](dividend-macd.md) · [谁的交易造成了背离](dividend-formation.md) · [减仓后会不会买回](dividend-reentry.md) · [多少卖盘能打断上涨](dividend-sell.md) · [跌破小中枢后的反转](dividend-swing.md) · [对比三家同场、单独交易和静止时的五股日 K 线](dividend-lab/funds.html#intent) · [逐段核对预测与净买卖](dividend-lab/funds.html#rivals) · [现金与仓位](dividend-lab/funds.html#pnl)
 
 **[单段行情研究](dividend-lab/episodes/README.md)**　[S1 的下跌中枢与反弹中枢](dividend-lab/episodes/v4-s1-438209/README.md) · [两次回到 23.97 元的逐 tick 放大图](dividend-lab/episodes/v4-s1-438209/rebound.png)
@@ -160,7 +162,7 @@
 
 [Rust 调度与撮合](../crates/market/src/engine.rs)以账户的已完成 tick 下中位数衡量落后，股票场景的最大进度差为 4。最近 8 次决策至少 6 次超过 2 毫秒且落后至少 2 tick 才跳决策。单次超时不会被强行打断。少数慢账户仍可能触发进度上限，调度器、各股订单簿和共享面板都有必要的同步。成交时从公共订单簿立即扣除对应数量，未成交余量可以保留。挂单者在收取邮箱回报后更新自己的账本。分红按个人结算时已记账的持股计，异步成交两方可能处于不同个人 tick，未规定全市场同时登记股权。
 
-`--audit` 开启逐账户逐 tick 的有符号子单位核对、时钟和权限检查、每 200 tick 守恒检查及学习记录。学习记录每 20 tick 采样余数 0、4、19 的时刻。持有状态以结算时为准。审计数据不发给 bot。高成本核对仅在审计模式触发。
+`--audit` 开启逐账户逐 tick 的有符号子单位核对、时钟和权限检查及每 200 tick 守恒检查。新模式下输出档位独立选择。旧研究脚本使用 `--output legacy` 对应的格式，开审计时也生成学习记录，每 20 tick 采样余数 0、4、19 的时刻。持有状态以结算时为准。审计数据不发给 bot。
 
 ### 生成每个人的随机分红要花多久
 
@@ -177,7 +179,7 @@
 
 初版完整保留成交，每笔 32 字节。现在 `dividend-lab` 常规运行在每只股票写锁内按撮合顺序分段汇总。最近 8 笔逐笔数据始终保留，较旧部分达到 1,024 笔时一次并入五 tick 成交 K 线和群体流量。单次扫单可能暂时超过这一数量，向量容量随单次最大批次有所增加。保留绝对成交序号，慢账户仍按上次已读位置和八笔上限取交集。晚到的较小个人 tick 可以继续更新所属 K 线。其他交易世界未启用汇总。此优化减少的是逐笔记录，五 tick 汇总、公共路径和报告空间仍随局长增长。
 
-`--full-tape` 保留完整逐笔记录供对照，`--audit` 同样保留。完整逐笔记录仅留在进程内，不输出逐笔文件。种子 73101 的单线程 4,000 人主场景共有 2,086,138 笔成交，汇总版折叠了 2,081,189 笔。汇总版、完整逐笔版和初版的逐户文件、五 tick 文件逐字节相同，国库、各股统计和四席结果一致。额外测试覆盖不同读者进度、同根 K 线跨批次、乱序个人 tick，及 0、1、8、1123 笔可见上限。
+`--full-tape` 保留完整逐笔记录供对照，`--audit` 同样保留。这两个开关本身不写逐笔文件。在五股世界中用 `--record-book --threads 1` 单独记录委托、撤单与成交双方。种子 73101 的单线程 4,000 人主场景共有 2,086,138 笔成交，汇总版折叠了 2,081,189 笔。汇总版、完整逐笔版和初版的逐户文件、五 tick 文件逐字节相同，国库、各股统计和四席结果一致。额外测试覆盖不同读者进度、同根 K 线跨批次、乱序个人 tick，及 0、1、8、1123 笔可见上限。
 
 下表为同一可执行文件的 12 局交替对照。每个单元格取三次中位数。Windows 下每 200 毫秒通过子进程句柄读取系统记录的工作集峰值，最后一次读取与进程退出之间仍可能有短暂峰值。逐笔占用按收局仍在内存中的逐笔条数乘结构大小计算，不含预留容量和汇总表。MB 按十进制。
 
@@ -202,7 +204,7 @@
 
 ```powershell
 cargo build -j 8 --release -p cli --bin dividend-lab
-.\target\release\dividend-lab.exe --out runs/dividend-example --threads 1 --seed 73101 --population classic --activity fixed
+.\target\release\dividend-lab.exe --output legacy --out runs/dividend-example --threads 1 --seed 73101 --population classic --activity fixed
 python -B tools/dividend_lab.py --plan study --out runs/dividend-study
 python -B tools/dividend_lab.py --plan check --out runs/dividend-check
 python -B tools/dividend_lab.py --plan signals --out runs/dividend-signals
@@ -215,4 +217,4 @@ python -B tools/dividend_report.py runs/dividend-study runs/dividend-check runs/
 cargo test --locked --release -j 8 -p market --lib dividend_lab::tests::panel_cost -- --ignored --nocapture --test-threads=1
 ```
 
-`summary.json` 给出各股、各组和零分红席位的实测，`accounts.jsonl` 保留逐户现金、残仓和静态基准。`bars.json` 按成交发起方个人 tick 分入 5 tick 窗口，开收按该股票真实撮合顺序，空窗价格为 null，净流量按买卖双方分组。行情比例取每根最后时点。`learning.csv` 仅审计生成。输入副本和命令参数一同保存，变体的有效分红设置见摘要。研究脚本核对文件摘要、账户进度、逐股数量、国库及全市场超额分解。原始输出在忽略的 `runs/` 下。聚合文件的 `groups` 将开发、留出及长局分列，`runs` 给出逐局数据。`--plan all` 只合并初始的 study、check、bench 三项。
+以下为历史脚本和 `--output legacy` 的文件约定。`summary.json` 给出各股、各组和零分红席位的实测，`accounts.jsonl` 保留逐户现金、残仓和静态基准。`bars.json` 按成交发起方个人 tick 分入 5 tick 窗口，开收按该股票真实撮合顺序，空窗价格为 null，净流量按买卖双方分组。行情比例取每根最后时点。`learning.csv` 仅审计生成。输入副本和命令参数一同保存，变体的有效分红设置见摘要。研究脚本核对文件摘要、账户进度、逐股数量、国库及全市场超额分解。原始输出在忽略的 `runs/` 下。聚合文件的 `groups` 将开发、留出及长局分列，`runs` 给出逐局数据。`--plan all` 只合并初始的 study、check、bench 三项。 新版兼容模式把构建信息单独放在 `storage.json`，以保留旧的摘要指纹。

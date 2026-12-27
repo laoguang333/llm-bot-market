@@ -9,7 +9,6 @@ use serde::Serialize;
 use std::{
     collections::BTreeMap,
     io::{BufWriter, Write},
-    path::Path,
     sync::Mutex,
 };
 
@@ -97,6 +96,8 @@ pub struct Samples<'a> {
     pub pairs: &'a [ComboRule],
     pub ticks: Tick,
     pub audit: bool,
+    pub collect_balances: bool,
+    pub audit_log: bool,
     pub shifts: std::sync::OnceLock<(Tick, Vec<bots::dividend_lab::activity::Shift>)>,
     #[cfg(feature = "dividend-profit-audit")]
     pub profits: Option<super::profit::Study>,
@@ -119,18 +120,19 @@ impl<'a> Samples<'a> {
             ticks,
             pairs,
             audit,
+            collect_balances: true,
+            audit_log: true,
             next,
             ..Self::default()
         }
     }
 
-    pub fn save(&self, dir: &Path) -> Result<()> {
-        let mut writer = BufWriter::new(std::fs::File::create(dir.join("balances.json"))?);
-        serde_json::to_writer(
-            &mut writer,
+    pub fn save(&self, files: market::dividend_lab::Reports<'_>) -> Result<()> {
+        files.json(
+            "balances.json",
             &self.bins.lock().unwrap().values().collect::<Vec<_>>(),
         )?;
-        writer.flush()?;
+        let dir = files.dir;
         #[cfg(feature = "dividend-profit-audit")]
         if let Some(study) = &self.profits {
             study.save(dir)?;
@@ -139,21 +141,21 @@ impl<'a> Samples<'a> {
             study.save(dir, self.ticks)?;
         }
         #[cfg(feature = "dividend-reject-audit")]
-        {
+        if self.audit_log {
             let mut rows = self.rejected.lock().unwrap();
             rows.sort_unstable_by_key(|r| (r.tick, r.account));
             let mut file = BufWriter::new(std::fs::File::create(dir.join("rejections.json"))?);
             serde_json::to_writer(&mut file, &*rows)?;
             file.flush()?;
         }
-        if self.classic_audit {
+        if self.audit_log && self.classic_audit {
             let mut orders = self.classic_orders.lock().unwrap();
             orders.sort_unstable_by_key(|r| (r.tick, r.account));
             let mut file = BufWriter::new(std::fs::File::create(dir.join("classic_orders.json"))?);
             serde_json::to_writer(&mut file, &*orders)?;
             file.flush()?;
         }
-        if self.audit {
+        if self.audit_log && self.audit {
             let mut rows = self.sales.lock().unwrap();
             rows.sort_unstable_by_key(|r| (r.tick, r.account));
             let mut file = BufWriter::new(std::fs::File::create(dir.join("unwind.json"))?);
@@ -235,7 +237,9 @@ impl<'a> Samples<'a> {
             let sign = if buy { 1 } else { -1 };
             assert_eq!(a.shares[stock] - o.account.shares[stock], sign * row.filled);
             assert_eq!(a.cash - o.account.cash, -sign * row.notional - row.fees);
-            self.classic_orders.lock().unwrap().push(row);
+            if self.audit_log {
+                self.classic_orders.lock().unwrap().push(row);
+            }
         }
     }
 
@@ -285,7 +289,9 @@ impl<'a> Samples<'a> {
             i128::from(a.cash) - i128::from(o.account.cash),
             sale.turnover_cents - i128::from(sale.fees)
         );
-        self.sales.lock().unwrap().push(sale);
+        if self.audit_log {
+            self.sales.lock().unwrap().push(sale);
+        }
     }
 }
 
@@ -318,7 +324,7 @@ impl MatchObserver for Samples<'_> {
             r.observe(a, o, !actions.is_empty());
         }
         #[cfg(feature = "dividend-reject-audit")]
-        if let Some(o) = obs.filter(|_| !a.inbox.rejects.is_empty()) {
+        if let Some(o) = obs.filter(|_| self.audit_log && !a.inbox.rejects.is_empty()) {
             // observation() drains earlier rejections before apply_actions().
             self.rejected.lock().unwrap().push(RejectedStep {
                 tick: t,
@@ -338,7 +344,7 @@ impl MatchObserver for Samples<'_> {
                 reserved_after: a.reserved_buy,
             });
         }
-        let sample = (t + 1).is_multiple_of(50) || t + 1 == self.ticks;
+        let sample = self.collect_balances && ((t + 1).is_multiple_of(50) || t + 1 == self.ticks);
         if !sample && !self.audit {
             return;
         }

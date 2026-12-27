@@ -8,6 +8,8 @@ pub use capital::{statement, Capital};
 pub use investors::OpenCapital;
 mod cycles;
 pub use cycles::EarningsCycles;
+mod reports;
+pub use reports::{ReportSink, Reports};
 mod evidence;
 pub use evidence::DailyTape;
 mod five;
@@ -19,7 +21,9 @@ pub use pool::{Member, Pool};
 #[cfg(test)]
 mod tests;
 pub(crate) use evidence::TradeArchive;
-pub use evidence::{enable_compaction, report, report_with_roles, report_with_sessions};
+pub use evidence::{
+    enable_compaction, report, report_selected, report_with_roles, report_with_sessions, Bar, BAR,
+};
 mod reinvestment;
 pub use reinvestment::Reinvestment;
 mod rights;

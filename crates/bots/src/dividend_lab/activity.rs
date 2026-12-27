@@ -210,6 +210,7 @@ pub struct Recorder {
     shifts: Mutex<Vec<Shift>>,
     trace: Option<(usize, Mutex<Vec<Decision>>)>,
     ticks: usize,
+    bin_mask: usize,
     shards: usize,
     bins: Vec<Counters>,
 }
@@ -245,7 +246,20 @@ impl Recorder {
     /// calendar. Count only the observed part, without clipping the budget
     /// inside a window that continues beyond the recording.
     pub fn with_calendar(ticks: Tick, account: Option<usize>, calendar: Option<Tick>) -> Arc<Self> {
+        Self::recording(ticks, account, calendar, true)
+    }
+
+    /// Totals-only games fold counts into a bounded set of bins. This never
+    /// changes the calendar, personal budgets or the timing of a callback.
+    pub fn recording(
+        ticks: Tick,
+        account: Option<usize>,
+        calendar: Option<Tick>,
+        detailed: bool,
+    ) -> Arc<Self> {
         assert!(calendar.is_none_or(|n| n >= ticks));
+        let fold = !detailed && ticks > 8192;
+        let ticks = if fold { 8192 } else { ticks };
         let shards = (200_000 / ticks.max(1) as usize).clamp(1, 16);
         Arc::new(Self {
             calendar,
@@ -254,6 +268,7 @@ impl Recorder {
             trace: account.map(|id| (id, Mutex::new(Vec::new()))),
             shards,
             ticks: ticks as usize,
+            bin_mask: if fold { 8191 } else { usize::MAX },
             bins: (0..ticks as usize * shards)
                 .map(|_| Counters::default())
                 .collect(),
@@ -403,7 +418,7 @@ impl Clock {
     }
 
     fn bin(&self, t: Tick) -> &Counters {
-        &self.recording.bins[self.shard + t as usize]
+        &self.recording.bins[self.shard + (t as usize & self.recording.bin_mask)]
     }
 
     pub fn enter(&mut self, tick: Tick) -> Option<Budget> {

@@ -12,7 +12,15 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from dividend_lab import DEFAULT, ROOT, SCENARIO, batch_options, digest, validate
+from dividend_lab import (
+    DEFAULT,
+    ROOT,
+    SCENARIO,
+    batch_options,
+    digest,
+    legacy_env,
+    validate,
+)
 from dividend_window_report import check_bars
 from dividend_windows import read
 
@@ -565,7 +573,7 @@ def batch(
         start_ns = time.time_ns()
         start = time.perf_counter()
         subprocess.run(
-            cmd, cwd=ROOT, check=True, timeout=timeout, stdout=subprocess.DEVNULL
+            cmd, env=legacy_env(), cwd=ROOT, check=True, timeout=timeout, stdout=subprocess.DEVNULL
         )
         elapsed = time.perf_counter() - start
         end_ns = time.time_ns()

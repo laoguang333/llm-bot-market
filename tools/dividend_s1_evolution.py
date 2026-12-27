@@ -561,7 +561,7 @@ def main():
     p.add_argument("--folder", type=Path, default=FOLDER)
     p.add_argument("--out", type=Path, default=DEST)
     p.add_argument("--replay", action="store_true")
-    p.add_argument("--binary", type=Path, default=Path("target/release/dividend-lab.exe"))
+    p.add_argument("--binary", type=Path)
     args = p.parse_args()
     if args.replay:
         run(args.folder, args.binary)

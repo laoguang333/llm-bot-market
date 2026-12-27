@@ -103,6 +103,7 @@ struct Admissions {
     // earlier personal tick reusing a slot just returned on another worker.
     available: BinaryHeap<Reverse<Tick>>,
     transitions: Vec<Event>,
+    omitted_reviews: usize,
     allocator: Option<Allocator>,
 }
 
@@ -115,6 +116,7 @@ pub struct Roster {
     selection: Succession,
     investors: Option<(Tick, u32)>,
     ledger: Mutex<Admissions>,
+    keep_reviews: bool,
 }
 
 impl Roster {
@@ -143,13 +145,23 @@ impl Roster {
             rule,
             selection,
             investors,
+            keep_reviews: true,
             ledger: Mutex::new(Admissions {
+                omitted_reviews: 0,
                 available: BinaryHeap::from(vec![Reverse(0); size - floor]),
                 transitions: Vec::new(),
                 allocator: (selection != Succession::Inherit)
                     .then(|| Allocator::new(selection, prior)),
             }),
         })
+    }
+
+    pub fn summarize_reviews(&mut self) {
+        self.keep_reviews = false;
+    }
+
+    pub fn omitted_reviews(&self) -> usize {
+        self.ledger.lock().unwrap().omitted_reviews
     }
 
     fn reserve(&self, tick: Tick) -> bool {
@@ -181,6 +193,7 @@ impl Roster {
             log.available.clone(),
             log.allocator.clone(),
             log.transitions.len(),
+            log.omitted_reviews,
         );
         drop(log);
         move || {
@@ -188,6 +201,7 @@ impl Roster {
             log.available.clone_from(&state.0);
             log.allocator.clone_from(&state.1);
             log.transitions.truncate(state.2);
+            log.omitted_reviews = state.3;
         }
     }
 
@@ -400,6 +414,16 @@ impl Desk {
         draw: Option<Draw>,
     ) {
         let t = self.tenure;
+        // An assessment still feeds merit succession, even when the caller
+        // does not want a full snapshot of every ordinary review.
+        if kind == "review" && !self.roster.keep_reviews {
+            let mut log = self.roster.ledger.lock().unwrap();
+            if let (Some(a), Some(v)) = (&mut log.allocator, assessment) {
+                a.record(o.tick, self.policy.style, v.bps);
+            }
+            log.omitted_reviews += 1;
+            return;
+        }
         self.roster.record(Event {
             tick: o.tick,
             turtle_reset: if kind == "exit" {

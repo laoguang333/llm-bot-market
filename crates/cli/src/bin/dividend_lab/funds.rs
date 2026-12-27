@@ -25,7 +25,7 @@ impl Predictions {
         Box::new(move |t, f| out.lock().unwrap().push((t, f)))
     }
 
-    pub fn save(&self, dir: &Path) -> Result<()> {
+    pub fn save(&self, dir: market::dividend_lab::Reports<'_>) -> Result<()> {
         let mut samples = serde_json::Map::new();
         for (i, name) in FUND_NAMES.into_iter().enumerate() {
             let rows = self.0[i].lock().unwrap();
@@ -44,7 +44,7 @@ impl Predictions {
             "horizon": FORECAST_STRIDE,
             "samples": samples,
         });
-        std::fs::write(dir.join("fund_forecasts.json"), serde_json::to_vec(&data)?)?;
+        dir.json("fund_forecasts.json", &data)?;
         Ok(())
     }
 }
@@ -185,7 +185,7 @@ struct Receipts {
     vs_funds_qty: i64,
 }
 
-pub fn audit(shared: &Shared<'_>, summary: &Value, dir: &Path, period: Tick) -> Result<()> {
+pub fn audit(shared: &Shared<'_>, summary: &Value, dir: Option<&Path>, period: Tick) -> Result<()> {
     let accounts = summary["funds"]["accounts"].as_array().unwrap();
     let mut agents = vec![None; shared.n_accounts()];
     let days = shared.cfg.ticks.div_ceil(period) as usize;
@@ -257,11 +257,15 @@ pub fn audit(shared: &Shared<'_>, summary: &Value, dir: &Path, period: Tick) -> 
             "fund receipts disagree with settled account {}",
             a["group"]
         );
-        result.insert(
-            a["group"].as_str().unwrap().to_owned(),
-            serde_json::to_value(receipts)?,
-        );
+        if dir.is_some() {
+            result.insert(
+                a["group"].as_str().unwrap().to_owned(),
+                serde_json::to_value(receipts)?,
+            );
+        }
     }
-    std::fs::write(dir.join("fund_days.json"), serde_json::to_vec(&result)?)?;
+    if let Some(dir) = dir {
+        std::fs::write(dir.join("fund_days.json"), serde_json::to_vec(&result)?)?;
+    }
     Ok(())
 }

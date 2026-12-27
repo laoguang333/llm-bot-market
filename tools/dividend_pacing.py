@@ -17,7 +17,7 @@ from dividend_cycle_events import aggregate, study
 from dividend_cycle_prices import drawdown
 from dividend_five_check import load_run, matched, read, require
 from dividend_five_report import csv_file, proof
-from dividend_lab import DEFAULT, ROOT, digest
+from dividend_lab import DEFAULT, ROOT, digest, legacy_env
 
 SEEDS = (556204, *range(608101, 608111))
 ARMS = ("base", "paced", "learn", "pacelearn")
@@ -73,7 +73,7 @@ def run(exe, workers, out, seeds):
     def execute(name):
         start = time.monotonic()
         subprocess.run(
-            [exe.resolve(), *plan[name], "--out", out / name], cwd=ROOT, check=True
+            [exe.resolve(), *plan[name], "--out", out / name], env=legacy_env(), cwd=ROOT, check=True
         )
         summary = read(out / name / "summary.json")
         print(

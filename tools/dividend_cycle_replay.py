@@ -15,7 +15,7 @@ from dividend_cycle import SCENARIO
 from dividend_cycle_effects import cohort, estimates
 from dividend_five_check import load_run, read, require
 from dividend_five_report import csv_file, proof
-from dividend_lab import DEFAULT, ROOT, digest
+from dividend_lab import DEFAULT, ROOT, digest, legacy_env
 from dividend_selloff_inventory import holdings
 
 
@@ -300,7 +300,7 @@ def replay(exe, cache, source, out, sellers=False, bid_controls=False):
             )
             started = time.monotonic()
             subprocess.run(
-                [exe.resolve(), *flags, "--out", folder.resolve()], cwd=ROOT, check=True
+                [exe.resolve(), *flags, "--out", folder.resolve()], env=legacy_env(), cwd=ROOT, check=True
             )
             walls[arm] = time.monotonic() - started
             write(out / "wall.json", walls)

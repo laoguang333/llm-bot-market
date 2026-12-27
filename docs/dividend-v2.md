@@ -18,7 +18,7 @@ Set-Location ../dividend-lab-v2
 cargo build --release --locked -j 4 -p cli --bin dividend-lab
 ```
 
-以下命令适用于运行包和上述封版工作目录。使用当前源码时，把两处 `--five-world` 换成 `--five-world-legacy`。每次重跑使用新输出目录。
+以下命令适用于运行包和上述封版工作目录。使用当前源码时，把两处 `--five-world` 换成 `--five-world-legacy --output legacy`。每次重跑使用新输出目录。
 
 ```powershell
 .\target\release\dividend-lab.exe --five-world --learners 400 --ticks 25200 --threads 1 --seed 601501 --audit --out runs/audit-601501

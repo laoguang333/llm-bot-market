@@ -13,35 +13,35 @@ mod daily_tape;
 mod session_bars;
 pub use daily_tape::DailyTape;
 
-pub(super) const BAR: Tick = 5;
+pub const BAR: Tick = 5;
 
 #[derive(Clone, Default, Serialize)]
-struct Bar {
-    end: Tick,
-    open: Option<i64>,
-    high: Option<i64>,
-    low: Option<i64>,
-    close: Option<i64>,
-    trades: usize,
-    volume: i64,
-    turnover_cents: i128,
-    net_early: i64,
-    net_late: i64,
-    net_resilient: i64,
-    net_oracle: i64,
-    net_chart: i64,
+pub struct Bar {
+    pub end: Tick,
+    pub open: Option<i64>,
+    pub high: Option<i64>,
+    pub low: Option<i64>,
+    pub close: Option<i64>,
+    pub trades: usize,
+    pub volume: i64,
+    pub turnover_cents: i128,
+    pub net_early: i64,
+    pub net_late: i64,
+    pub net_resilient: i64,
+    pub net_oracle: i64,
+    pub net_chart: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    net_funds: Option<Box<[i64; FUND_NAMES.len()]>>,
+    pub net_funds: Option<Box<[i64; FUND_NAMES.len()]>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    net_public: Option<i64>,
+    pub net_public: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    net_slots: Option<[i64; 8]>,
+    pub net_slots: Option<[i64; 8]>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    net_roles: Vec<i64>,
-    mean_center: f64,
-    positive_fraction: f64,
-    mean_sample: f64,
-    positive_sample_fraction: f64,
+    pub net_roles: Vec<i64>,
+    pub mean_center: f64,
+    pub positive_fraction: f64,
+    pub mean_sample: f64,
+    pub positive_sample_fraction: f64,
 }
 
 const CHUNK: usize = 1024;
@@ -256,6 +256,53 @@ pub fn report_with_sessions(
     roles: Option<&RoleFlows>,
     calendar: Option<(Tick, Tick)>,
 ) -> Result<Value> {
+    let (result, bars) = report_selected(
+        shared,
+        run,
+        seed,
+        Some(Reports::plain(dir)),
+        roles,
+        calendar,
+    )?;
+    let cfg = shared.cfg;
+    let names: Vec<_> = cfg.stocks.iter().map(|s| &s.name).collect();
+    if cfg.ticks > 100_000 {
+        // Avoid a second JSON tree for hundreds of thousands of wide bars.
+        let mut output = BufWriter::new(std::fs::File::create(dir.join("bars.json"))?);
+        #[derive(Serialize)]
+        struct History<'a> {
+            stocks: Vec<&'a String>,
+            width: Tick,
+            bars: Vec<Vec<Bar>>,
+        }
+        serde_json::to_writer(
+            &mut output,
+            &History {
+                stocks: names,
+                width: BAR,
+                bars,
+            },
+        )?;
+        output.flush()?;
+    } else {
+        std::fs::write(
+            dir.join("bars.json"),
+            serde_json::to_vec(&json!({"stocks":names,"width":BAR,"bars":bars}))?,
+        )?;
+    }
+    Ok(result)
+}
+
+/// The CLI owns the columnar format. Reuse the exact same settled series for
+/// the summary, legacy exports and columnar exports, even when no files are kept.
+pub fn report_selected(
+    shared: &Shared<'_>,
+    run: &RunOutput,
+    seed: u64,
+    dir: Option<Reports<'_>>,
+    roles: Option<&RoleFlows>,
+    calendar: Option<(Tick, Tick)>,
+) -> Result<(Value, Vec<Vec<Bar>>)> {
     let w = shared.dividends.as_ref().context("not a dividend lab")?;
     let cfg = shared.cfg;
     let n = shared.n_accounts();
@@ -327,6 +374,9 @@ pub fn report_with_sessions(
             if t == bars[s][(t / BAR) as usize].end {
                 let b = &mut bars[s][(t / BAR) as usize];
                 b.mean_center = tot.centers as f64 / f.earners as f64;
+                if dir.is_none() {
+                    continue;
+                }
                 b.positive_fraction = tot.positive as f64 / f.earners as f64;
                 b.mean_sample = tot.realized as f64 / f.earners as f64;
                 b.positive_sample_fraction = f
@@ -404,7 +454,9 @@ pub fn report_with_sessions(
     let mut issued = [0_i64; 5];
     let (mut admissions, mut stock_entries, mut issue_cost, mut additions, mut payouts) =
         (0_i64, 0usize, 0_i64, 0_i64, 0_i64);
-    let mut file = BufWriter::new(std::fs::File::create(dir.join("accounts.jsonl"))?);
+    let mut file = dir
+        .map(|files| files.stream("accounts.jsonl"))
+        .transpose()?;
     let mut idx = 0;
     for group in &cfg.bots {
         let label = if group.bot == "learner" {
@@ -456,25 +508,33 @@ pub fn report_with_sessions(
                 .and_then(|w| w.funding.as_ref())
                 .and_then(|f| f.owner.as_ref())
                 .map(|o| &o.ledger);
-            // Residual inventory is the sum of fills, excluding outside shares.
-            let residual: Vec<_> = a
-                .shares
-                .iter()
-                .zip(&a.initial_shares)
-                .enumerate()
-                .map(|(s, (q, q0))| q - q0 - ledger.map_or(0, |l| l.issued[s]))
-                .collect();
-            let mut row = json!({"id":idx,"name":a.owner,"group":label,"initial":start,"cash":a.cash,
+            let detailed = file.is_some()
+                || matches!(w.roles[idx], Role::Oracle | Role::Chart | Role::Fund(_));
+            let mut row = if detailed {
+                // Residual inventory is the sum of fills, excluding outside shares.
+                let residual: Vec<_> = a
+                    .shares
+                    .iter()
+                    .zip(&a.initial_shares)
+                    .enumerate()
+                    .map(|(s, (q, q0))| q - q0 - ledger.map_or(0, |l| l.issued[s]))
+                    .collect();
+                json!({"id":idx,"name":a.owner,"group":label,"initial":start,"cash":a.cash,
                 "initial_cash":a.initial_cash, "marked":marked,"passive":passive,
                 "excess":marked-passive, "cash_change":a.cash-a.initial_cash,
                 "residual_abs_shares":residual.iter().map(|x|x.abs()).sum::<i64>(),
                 "dividends":paid, "passive_dividends":baseline,
                 "fees":st.trade_fees,"trades":st.trades,"inventory_change":residual,
-                "residual_mark":value(&residual,&marks),"bad_debt":st.bad_debt});
+                "residual_mark":value(&residual,&marks),"bad_debt":st.bad_debt})
+            } else {
+                Value::Null
+            };
             if let Some(r) = w.five.as_ref().and_then(|p| p.rights.as_ref()) {
-                row["rights_open"] = r.initial[idx].into();
-                row["rights_close"] = r.closing[idx].into();
-                row["eligible_ticks"] = json!(r.eligible_ticks[idx]);
+                if detailed {
+                    row["rights_open"] = r.initial[idx].into();
+                    row["rights_close"] = r.closing[idx].into();
+                    row["eligible_ticks"] = json!(r.eligible_ticks[idx]);
+                }
                 for (s, &qty) in a.shares.iter().enumerate() {
                     if qty > 0 {
                         holders[s] += 1;
@@ -489,8 +549,11 @@ pub fn report_with_sessions(
                 let adjusted =
                     marked + flow.withdrawn - flow.deposited - ledger.map_or(0, |l| l.issue_cost);
                 if let Some(l) = ledger {
-                    row["outside"] = json!(l);
-                    row["outside"]["issue_gain"] = (value(&l.issued, &marks) - l.issue_cost).into();
+                    if detailed {
+                        row["outside"] = json!(l);
+                        row["outside"]["issue_gain"] =
+                            (value(&l.issued, &marks) - l.issue_cost).into();
+                    }
                     admissions += flow.deposited - l.additions;
                     stock_entries += l.issues.len();
                     issue_cost += l.issue_cost;
@@ -500,36 +563,42 @@ pub fn report_with_sessions(
                         *total += n;
                     }
                 }
-                row["statement"] = json!(flow);
+                if detailed {
+                    row["statement"] = json!(flow);
+                }
                 if let Some(m) = a
                     .private
                     .as_ref()
                     .and_then(|w| w.funding.as_ref())
                     .and_then(|f| f.mandate.as_ref())
                 {
-                    row["client_funds"] = json!(m);
                     overdue += m.requested - m.returned;
                     late_accounts += usize::from(m.requested > m.returned);
-                    if let Some(rank) = w
-                        .five
-                        .as_ref()
-                        .and_then(|p| p.reinvestment.as_ref())
-                        .and_then(|plan| plan.rank(idx))
-                    {
-                        row["client_funds"]["rank"] = rank.into();
+                    if detailed {
+                        row["client_funds"] = json!(m);
+                        if let Some(rank) = w
+                            .five
+                            .as_ref()
+                            .and_then(|p| p.reinvestment.as_ref())
+                            .and_then(|plan| plan.rank(idx))
+                        {
+                            row["client_funds"]["rank"] = rank.into();
+                        }
                     }
                 }
-                row["dividends_by_stock"] = json!(
-                    a.private
-                        .as_ref()
-                        .unwrap()
-                        .funding
-                        .as_ref()
-                        .unwrap()
-                        .by_stock
-                );
-                row["adjusted"] = adjusted.into();
-                row["excess"] = (adjusted - passive).into();
+                if detailed {
+                    row["dividends_by_stock"] = json!(
+                        a.private
+                            .as_ref()
+                            .unwrap()
+                            .funding
+                            .as_ref()
+                            .unwrap()
+                            .by_stock
+                    );
+                    row["adjusted"] = adjusted.into();
+                    row["excess"] = (adjusted - passive).into();
+                }
                 *g.adjusted.get_or_insert(0) += adjusted;
                 *g.withdrawn.get_or_insert(0) += flow.withdrawn;
                 *g.deposited.get_or_insert(0) += flow.deposited;
@@ -541,15 +610,17 @@ pub fn report_with_sessions(
                     pairs.iter().map(|p| p.paid).sum::<Money>() == st.combo_dividends,
                     "pair ledger mismatch"
                 );
-                row["opening_shares"] = json!(a.initial_shares);
-                row["closing_shares"] = json!(a.shares);
-                row["eligible"] = (w.roles[idx] == Role::Earner).into();
-                row["stock_dividends"] = st.dividends.into();
-                row["passive_stock_dividends"] = hold[idx].into();
-                row["pairs"] = json!(pairs);
-                row["passive_pairs"] = json!(passive_pairs);
-                row["combo_dividends"] = st.combo_dividends.into();
-                row["passive_combo_dividends"] = baseline_pairs.into();
+                if detailed {
+                    row["opening_shares"] = json!(a.initial_shares);
+                    row["closing_shares"] = json!(a.shares);
+                    row["eligible"] = (w.roles[idx] == Role::Earner).into();
+                    row["stock_dividends"] = st.dividends.into();
+                    row["passive_stock_dividends"] = hold[idx].into();
+                    row["pairs"] = json!(pairs);
+                    row["passive_pairs"] = json!(passive_pairs);
+                    row["combo_dividends"] = st.combo_dividends.into();
+                    row["passive_combo_dividends"] = baseline_pairs.into();
+                }
                 *g.combo_paid.get_or_insert(0) += st.combo_dividends;
                 *g.passive_combo_paid.get_or_insert(0) += baseline_pairs;
             }
@@ -558,10 +629,12 @@ pub fn report_with_sessions(
                     p.trading_only == (w.roles[idx] == Role::Public),
                     "policy does not match settlement role"
                 );
-                row["policy"] = serde_json::to_value(p)?;
-                row["slot"] = w.flow_slot.as_ref().and_then(|slots| slots[idx]).into();
+                if detailed {
+                    row["policy"] = serde_json::to_value(p)?;
+                    row["slot"] = w.flow_slot.as_ref().and_then(|slots| slots[idx]).into();
+                }
             }
-            if policy.is_some() || matches!(w.roles[idx], Role::Fund(_)) {
+            if detailed && (policy.is_some() || matches!(w.roles[idx], Role::Fund(_))) {
                 row["notional"] = st.volume_notional.into();
             }
             if w.roles[idx] != Role::Earner {
@@ -570,7 +643,9 @@ pub fn report_with_sessions(
                     "unexpected dividend for trading-only account"
                 );
             }
-            writeln!(file, "{row}")?;
+            if let Some(file) = &mut file {
+                writeln!(file, "{row}")?;
+            }
             if matches!(w.roles[idx], Role::Oracle | Role::Chart) {
                 seats.push(row);
             } else if matches!(w.roles[idx], Role::Fund(_)) {
@@ -602,7 +677,9 @@ pub fn report_with_sessions(
             idx += 1;
         }
     }
-    file.flush()?;
+    if let Some(file) = file {
+        Reports::close(file)?;
+    }
     let mut cash_plan = None;
     if let Some(path) = &w.five {
         if let Some(plan) = &path.reinvestment {
@@ -623,7 +700,9 @@ pub fn report_with_sessions(
                 json!({"harvested":harvested,"subscribed":subscribed,"returned":redeemed,
                 "outstanding":subscribed-redeemed,"admissions":external,"overdue":overdue,"late_accounts":late_accounts}),
             );
-            std::fs::write(dir.join("reinvestment.json"), serde_json::to_vec(&records)?)?;
+            if let Some(dir) = dir {
+                dir.json("reinvestment.json", &records)?;
+            }
         }
         if let Some(r) = &path.rights {
             // Closing prints can differ from the 20-tick account marks. Skip
@@ -644,45 +723,24 @@ pub fn report_with_sessions(
                 stock["eligible_holders"] = eligible_holders[s].into();
                 stock["eligible_shares"] = eligible_shares[s].into();
             }
-            let mut out = BufWriter::new(std::fs::File::create(dir.join("rights.json"))?);
-            serde_json::to_writer(&mut out, r)?;
-            out.flush()?;
+            if let Some(dir) = dir {
+                dir.json("rights.json", r)?;
+            }
         }
-        let mut regimes = json!({
-            "segments":path.segments, "pairs":path.pairs, "scale":w.scale, "opening":opening,
-        });
-        if let Some(factors) = &path.factors {
-            regimes["factors"] = json!(factors);
+        if let Some(dir) = dir {
+            let mut regimes = json!({
+                "segments":path.segments, "pairs":path.pairs, "scale":w.scale, "opening":opening,
+            });
+            if let Some(factors) = &path.factors {
+                regimes["factors"] = json!(factors);
+            }
+            dir.json("regimes.json", &regimes)?;
         }
-        std::fs::write(dir.join("regimes.json"), serde_json::to_vec(&regimes)?)?;
     }
     let sessions = calendar
         .map(|(period, closed)| session_bars::save(dir, &bars, &names, cfg.ticks, period, closed))
         .transpose()?;
-    if cfg.ticks > 100_000 {
-        // Avoid a second JSON tree for hundreds of thousands of wide bars.
-        let mut output = BufWriter::new(std::fs::File::create(dir.join("bars.json"))?);
-        #[derive(Serialize)]
-        struct History<'a> {
-            stocks: Vec<&'a String>,
-            width: Tick,
-            bars: Vec<Vec<Bar>>,
-        }
-        serde_json::to_writer(
-            &mut output,
-            &History {
-                stocks: names,
-                width: BAR,
-                bars,
-            },
-        )?;
-        output.flush()?;
-    } else {
-        std::fs::write(
-            dir.join("bars.json"),
-            serde_json::to_vec(&json!({"stocks":names,"width":BAR,"bars":bars}))?,
-        )?;
-    }
+
     let mut result = json!({"seed":seed,"ticks":cfg.ticks,"threads":run.threads,"engine_seconds":run.wall_seconds,
         "max_tick_skew":cfg.schedule.max_tick_skew,"accounts":n,"earners":w.earners,"trades":trades,
         "trading_only":w.roles.iter().filter(|&&r|r==Role::Public).count(),
@@ -714,5 +772,5 @@ pub fn report_with_sessions(
     if let Some(f) = cash_plan {
         result["client_funds"] = f;
     }
-    Ok(result)
+    Ok((result, bars))
 }

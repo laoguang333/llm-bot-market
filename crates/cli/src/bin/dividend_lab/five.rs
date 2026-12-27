@@ -6,10 +6,7 @@ use bots::dividend_lab::five::{Behavior, LearnQuotes, Roster, Succession};
 use market::{config::Config, dividend_lab::Settings};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::{
-    io::BufWriter,
-    path::{Path, PathBuf},
-};
+use std::path::PathBuf;
 
 #[derive(Default)]
 pub struct Options {
@@ -451,14 +448,14 @@ impl Options {
     pub fn save(
         &self,
         summary: &mut Value,
-        dir: &Path,
+        dir: Option<market::dividend_lab::Reports<'_>>,
         roster: Option<&Roster>,
         size: usize,
     ) -> Result<()> {
         let floor = roster.map_or(size, |r| r.floor);
         let events = roster.map(|r| r.take_events()).unwrap_or_default();
         let (mut stops, mut exits, mut entries) = (0usize, 0usize, 0usize);
-        let (mut reviews, mut recent_only) = (0usize, 0usize);
+        let (mut reviews, mut recent_only) = (roster.map_or(0, Roster::omitted_reviews), 0usize);
         let (mut min, mut max_closing, mut max_vacant) = (size, 0, 0);
         let open = !summary["settings"]["five"]["open_capital"].is_null();
         let mut waiting = std::collections::BTreeSet::new();
@@ -567,21 +564,21 @@ impl Options {
         }
         summary["population"]["confirm_pct"] = self.behavior().confirm_pct.into();
         summary["population"]["short_trend_pct"] = self.behavior().short_trend_pct.into();
+        let Some(dir) = dir else {
+            return Ok(());
+        };
         #[derive(Serialize)]
         struct Log<'a> {
             changes: Vec<Change>,
             events: &'a [bots::dividend_lab::five::Event],
         }
-        let mut out = BufWriter::new(std::fs::File::create(dir.join("roster.json"))?);
-        serde_json::to_writer(
-            &mut out,
+        dir.json(
+            "roster.json",
             &Log {
                 changes,
                 events: &events,
             },
-        )?;
-        std::io::Write::flush(&mut out)?;
-        Ok(())
+        )
     }
 }
 

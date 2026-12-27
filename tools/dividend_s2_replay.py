@@ -400,7 +400,7 @@ def launch(root, source, arm, rep=0, mask=0):
     name = arm if arm not in PULSE + BALANCED else arm + "-" + str(rep)
     dest = root / name
     require(not dest.exists(), f"new directory required {dest}")
-    env = dict(os.environ, S2_REPLAY=arm)
+    env = dict(os.environ, S2_REPLAY=arm, DIVIDEND_LAB_OUTPUT="legacy")
     if arm in PULSE + BALANCED:
         env["S2_PULSE"] = str(make_pulse(root, arm, rep))
     started = time.perf_counter()

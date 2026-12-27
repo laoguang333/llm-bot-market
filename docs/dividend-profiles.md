@@ -198,8 +198,8 @@ S3 在 800 给 30% 的领息者加 65，60% 的晚期组从 860 到 1099 逐步�
 
 ```powershell
 cargo build --locked --release -j 8 -p cli --bin dividend-lab
-target/release/dividend-lab.exe --seed 83101 --threads 1 --out runs/profile-one
-target/release/dividend-lab.exe --seed 83101 --threads 1 --trader-pct 60 --out runs/profile-sixty
+target/release/dividend-lab.exe --output legacy --seed 83101 --threads 1 --out runs/profile-one
+target/release/dividend-lab.exe --output legacy --seed 83101 --threads 1 --trader-pct 60 --out runs/profile-sixty
 
 $root = "runs/dividend-lab/profile-replication"
 python -B tools/dividend_profiles.py --out "$root/smoke" --plan smoke

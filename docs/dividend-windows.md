@@ -120,9 +120,9 @@ S3 最接近“少数人先改善，然后慢慢扩散”。在 800 时，三成
 
 ```powershell
 cargo build --release --locked -j 8 -p cli --bin dividend-lab
-.\target\release\dividend-lab.exe --seed 73101 --threads 1 --out runs/window-example --audit
-.\target\release\dividend-lab.exe --seed 73101 --threads 1 --out runs/window-old --population classic --activity fixed
-.\target\release\dividend-lab.exe --seed 73101 --threads 1 --out runs/window-other --population classic --activity clustered --execution follow --window-min 20 --window-max 80 --clusters 8 --activity-seed 92101
+.\target\release\dividend-lab.exe --output legacy --seed 73101 --threads 1 --out runs/window-example --audit
+.\target\release\dividend-lab.exe --output legacy --seed 73101 --threads 1 --out runs/window-old --population classic --activity fixed
+.\target\release\dividend-lab.exe --output legacy --seed 73101 --threads 1 --out runs/window-other --population classic --activity clustered --execution follow --window-min 20 --window-max 80 --clusters 8 --activity-seed 92101
 ```
 
 `--activity independent` 单独随机，`--execution rotate` 在窗口内轮换股票，`--continuous-seats` 仅恢复零分红席位连续在线。`activity.json` 按个人 tick 分别给出普通账户和席位的计数，`summary.json` 给出时间表设置和合计，`session.json` 与 `learning.csv` 仅审计生成。`rechecks` 包含下一时点直接确认已完成的目标。`actions` 统计发出至少一个动作的决策次数。

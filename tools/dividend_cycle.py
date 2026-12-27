@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from dividend_lab import DEFAULT, ROOT, digest
+from dividend_lab import DEFAULT, ROOT, digest, legacy_env
 
 SCENARIO = ROOT / "scenarios/dividend-five.toml"
 
@@ -116,7 +116,7 @@ def execute(args):
         name, command = job
         started = time.monotonic()
         print("running", name, flush=True)
-        subprocess.run([exe, *command, "--out", out / name], cwd=ROOT, check=True)
+        subprocess.run([exe, *command, "--out", out / name], env=legacy_env(), cwd=ROOT, check=True)
         elapsed = time.monotonic() - started
         print("finished", name, round(elapsed, 1), flush=True)
         return name, elapsed

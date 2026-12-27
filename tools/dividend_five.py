@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from dividend_lab import DEFAULT, ROOT, digest
+from dividend_lab import DEFAULT, ROOT, digest, legacy_env
 
 SCENARIO = ROOT / "scenarios/dividend-five.toml"
 ARMS = {
@@ -114,7 +114,7 @@ def execute(args):
         name, flags = job
         cmd = [str(args.exe), *flags, "--out", str(args.out / name)]
         start = time.perf_counter()
-        subprocess.run(cmd, cwd=ROOT, check=True)
+        subprocess.run(cmd, env=legacy_env(), cwd=ROOT, check=True)
         return name, time.perf_counter() - start
 
     with ThreadPoolExecutor(max_workers=args.workers) as pool:

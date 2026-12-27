@@ -110,7 +110,7 @@ fn totals(rows: &[Counts], recorder: &Recorder) -> Value {
 
 pub fn save(
     summary: &mut Value,
-    dir: &Path,
+    dir: Option<market::dividend_lab::Reports<'_>>,
     settings: Settings,
     ordinary: &Recorder,
     seats: &Recorder,
@@ -144,7 +144,8 @@ pub fn save(
             (0, 0)
         };
         ensure!(
-            calls + rested + vacant + skipped == people.len() as u64 * select("count"),
+            calls + rested + vacant + skipped
+                == summary["ticks"].as_u64().unwrap() * select("count"),
             "missing account time"
         );
         ensure!(
@@ -171,14 +172,16 @@ pub fn save(
             *counts.entry(shift.group).or_insert(0usize) += 1;
         }
         timing["shifts"] = json!(counts);
-        std::fs::write(dir.join("shifts.json"), serde_json::to_vec(&shifts)?)?;
+        if let Some(dir) = dir {
+            dir.json("shifts.json", &shifts)?;
+        }
     }
     summary["activity"] = timing;
+    let Some(dir) = dir else {
+        return Ok(());
+    };
     if let Some((account, rows)) = ordinary.take_audit() {
-        std::fs::write(
-            dir.join("session.json"),
-            serde_json::to_vec(&json!({"account":account,"decisions":rows}))?,
-        )?;
+        dir.json("session.json", &json!({"account":account,"decisions":rows}))?;
     }
     // Stream by reference instead of constructing a second JSON tree per tick.
     #[derive(serde::Serialize)]
@@ -186,12 +189,11 @@ pub fn save(
         ordinary: &'a [Counts],
         seats: &'a [Counts],
     }
-    std::fs::write(
-        dir.join("activity.json"),
-        serde_json::to_vec(&Activity {
+    dir.json(
+        "activity.json",
+        &Activity {
             ordinary: &people,
             seats: &other,
-        })?,
-    )?;
-    Ok(())
+        },
+    )
 }

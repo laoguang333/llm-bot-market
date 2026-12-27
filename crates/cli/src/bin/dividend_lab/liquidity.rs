@@ -1,6 +1,8 @@
-//! Optional audit-only ledger of realized book changes, including passive
-//! withdrawals. No extra observations or timing work on normal matches.
+//! Optional recording of realized book changes. Legacy audits write the
+//! original fixed-width format. Modern runs join the passive identities
+//! after the game and publish a single Parquet ledger.
 use super::{changes, Levels};
+use crate::columnar;
 use anyhow::{ensure, Result};
 use bot_api::{Action, Money, Observation, Side, Tick};
 use market::{
@@ -15,10 +17,13 @@ use std::{
     sync::Mutex,
 };
 
+use crate::storage::Sink;
+
 struct Stock {
     book: Levels,
-    events: BufWriter<File>,
-    hashes: DefaultHasher,
+    events: Option<BufWriter<Sink>>,
+    hashes: Option<DefaultHasher>,
+    modern: bool,
     fills: usize,
     rows: usize,
 }
@@ -26,19 +31,34 @@ struct Stock {
 pub struct Audit<'a> {
     logs: Mutex<std::io::Result<Vec<Stock>>>,
     next: &'a dyn MatchObserver,
+    parquet: Option<bool>,
 }
 
 impl<'a> Audit<'a> {
-    pub fn new(dir: &Path, next: &'a dyn MatchObserver) -> Result<Self> {
+    pub fn new(
+        dir: &Path,
+        next: &'a dyn MatchObserver,
+        parquet: Option<bool>,
+        audit: bool,
+    ) -> Result<Self> {
         let mut stocks = Vec::new();
         for s in 1..=5 {
+            let sink = match parquet {
+                None => Sink::Plain(File::create_new(dir.join(format!("events-S{s}.bin")))?),
+                Some(zstd) => {
+                    let file = File::create_new(dir.join(format!("events-S{s}.partial")))?;
+                    if zstd {
+                        Sink::Compressed(zstd::stream::write::Encoder::new(file, 1)?)
+                    } else {
+                        Sink::Plain(file)
+                    }
+                }
+            };
             stocks.push(Stock {
                 book: Levels::default(),
-                events: BufWriter::with_capacity(
-                    1 << 18,
-                    File::create(dir.join(format!("events-S{s}.bin")))?,
-                ),
-                hashes: DefaultHasher::new(),
+                events: Some(BufWriter::with_capacity(1 << 18, sink)),
+                hashes: audit.then(DefaultHasher::new),
+                modern: parquet.is_some(),
                 fills: 0,
                 rows: 0,
             });
@@ -46,47 +66,87 @@ impl<'a> Audit<'a> {
         Ok(Self {
             logs: Mutex::new(Ok(stocks)),
             next,
+            parquet,
         })
     }
 
     pub fn finish_files(&self, shared: &Shared<'_>, dir: &Path) -> Result<serde_json::Value> {
         let mut logs = self.logs.lock().unwrap();
         let mut counts = Vec::new();
+        let mut ledger = self
+            .parquet
+            .map(|zstd| columnar::Book::new(dir, zstd))
+            .transpose()?;
         for (s, stock) in logs
             .as_mut()
             .map_err(|e| anyhow::anyhow!("{e}"))?
             .iter_mut()
             .enumerate()
         {
-            stock.events.flush()?;
-            // Keep passive identities in exact execution order. Check every
-            // aggressor receipt against the engine's independent trade tape.
+            stock
+                .events
+                .take()
+                .expect("finish once")
+                .into_inner()
+                .map_err(|e| e.into_error())?
+                .finish()?;
+            // Passive ids follow stock-local execution order. Only explicit
+            // audits also hash every receipt against the independent tape.
             let book = shared.markets[s].read();
             ensure!(
                 stock.fills == book.tape.len(),
                 "lost executions on S{}",
                 s + 1
             );
-            let mut out = BufWriter::new(File::create(dir.join(format!("makers-S{}.bin", s + 1)))?);
-            let mut hashes = DefaultHasher::new();
-            for f in &book.tape {
-                let passive = if f.aggressor == Side::Buy {
-                    -f.qty
-                } else {
-                    f.qty
-                };
-                (f.tick, f.taker, f.price, passive).hash(&mut hashes);
-                out.write_all(&f.maker.to_le_bytes())?;
+            if let Some(expected) = &stock.hashes {
+                let mut hashes = DefaultHasher::new();
+                for f in &book.tape {
+                    let passive = if f.aggressor == Side::Buy {
+                        -f.qty
+                    } else {
+                        f.qty
+                    };
+                    (f.tick, f.taker, f.price, passive).hash(&mut hashes);
+                }
+                ensure!(
+                    expected.finish() == hashes.finish(),
+                    "trade mismatch on S{}",
+                    s + 1
+                );
             }
-            out.flush()?;
-            ensure!(
-                stock.hashes.finish() == hashes.finish(),
-                "trade mismatch on S{}",
-                s + 1
-            );
+            if let Some(ledger) = &mut ledger {
+                let input = File::open(dir.join(format!("events-S{}.partial", s + 1)))?;
+                let source: Box<dyn std::io::Read> = if self.parquet == Some(true) {
+                    Box::new(zstd::stream::read::Decoder::new(input)?)
+                } else {
+                    Box::new(std::io::BufReader::new(input))
+                };
+                ledger.stock(
+                    &shared.cfg.stocks[s].name,
+                    source,
+                    stock.rows,
+                    book.tape.iter().map(|f| f.maker),
+                )?;
+            } else {
+                let mut out = BufWriter::new(File::create_new(
+                    dir.join(format!("makers-S{}.bin", s + 1)),
+                )?);
+                for f in &book.tape {
+                    out.write_all(&f.maker.to_le_bytes())?;
+                }
+                out.flush()?;
+            }
             counts.push(serde_json::json!({"events":stock.rows, "fills":stock.fills}));
         }
-        Ok(serde_json::json!({"format":1,"counts":counts}))
+        if let Some(ledger) = ledger {
+            ledger.finish()?;
+            for s in 1..=counts.len() {
+                std::fs::remove_file(dir.join(format!("events-S{s}.partial")))?;
+            }
+            Ok(serde_json::json!({"format":"parquet-v1","counts":counts}))
+        } else {
+            Ok(serde_json::json!({"format":1,"counts":counts}))
+        }
     }
 }
 
@@ -100,7 +160,7 @@ fn record(
     actions: &[Action],
 ) -> std::io::Result<()> {
     let mut result = Ok(());
-    changes(a, o, actions, |s, _, kind, side, price, qty, age| {
+    changes(a, o, actions, |s, order, kind, side, price, qty, age| {
         if result.is_err() {
             return;
         }
@@ -113,8 +173,10 @@ fn record(
             "cancel" => 1,
             "pull" => 2,
             "hit" => {
-                assert_eq!(before, price);
-                (o.tick, actor, price, signed).hash(&mut stock.hashes);
+                if let Some(hashes) = &mut stock.hashes {
+                    assert_eq!(before, price);
+                    (o.tick, actor, price, signed).hash(hashes);
+                }
                 stock.fills += 1;
                 3
             }
@@ -124,7 +186,18 @@ fn record(
             .book
             .change(side, price, if tag == 0 { qty } else { -qty });
         let after = stock.book.touch(side).0;
-        let mut row = [0u8; 32];
+        if stock.modern
+            && (u32::try_from(price).is_err()
+                || u32::try_from(before).is_err()
+                || u32::try_from(after).is_err()
+                || age > 0x00ff_ffff)
+        {
+            result = Err(std::io::Error::other(
+                "book change exceeds fixed-width encoding",
+            ));
+            return;
+        }
+        let mut row = [0u8; 40];
         row[0..4].copy_from_slice(&o.tick.to_le_bytes());
         row[4..8].copy_from_slice(&actor.to_le_bytes());
         row[8..16].copy_from_slice(&signed.to_le_bytes());
@@ -133,7 +206,13 @@ fn record(
         row[24..28].copy_from_slice(&(after as u32).to_le_bytes());
         row[28..32].copy_from_slice(&age.min(0x00ff_ffff).to_le_bytes());
         row[31] = tag;
-        result = stock.events.write_all(&row);
+        let len = if stock.modern {
+            row[32..].copy_from_slice(&order.to_le_bytes());
+            40
+        } else {
+            32
+        };
+        result = stock.events.as_mut().unwrap().write_all(&row[..len]);
         stock.rows += 1;
     });
     result

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from dividend_book_study import COLUMNS, phase_stats
 from dividend_cycle_replay import audit_arm, plan
+from dividend_lab import legacy_env
 from dividend_market_results import intervals, write_csv
 from dividend_market_study import study
 from dividend_market_tapes import (
@@ -190,6 +191,7 @@ def run(root, long_root, exe, jobs, key=KEY):
         with (path / (k + ".log")).open("wb") as f:
             q = subprocess.run(
                 [binary.resolve(), *batch[k], "--out", path / k],
+                env=legacy_env(),
                 stdout=f,
                 stderr=subprocess.STDOUT,
                 check=False,
