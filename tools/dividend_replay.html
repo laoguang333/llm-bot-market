@@ -1,0 +1,1195 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>中枢复盘 · 私人分红市场</title>
+    <style>
+      :root {
+        font:
+          14px/1.5 "Segoe UI",
+          "Microsoft YaHei",
+          sans-serif;
+        color: #182d43;
+        background: #edf1f5;
+        --muted: #5c7083;
+        --line: #dbe3ec;
+        --accent: #205fbc;
+        --ink: #142b45;
+        --up: #cb4d44;
+        --down: #088374;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      button,
+      select {
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: white;
+        height: 33px;
+        padding: 0 11px;
+        white-space: nowrap;
+      }
+      button:hover,
+      select:hover {
+        border-color: #9ab7da;
+        background: #f1f6ff;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      button.on,
+      button[aria-pressed="true"] {
+        color: #1858af;
+        background: #e9f2ff;
+        border-color: #bdd5f5;
+        font-weight: 600;
+      }
+      button.primary {
+        background: #215db0;
+        color: white;
+        border-color: #215db0;
+      }
+      button.primary:hover {
+        background: #144c99;
+      }
+      header,
+      .row,
+      nav,
+      .periods,
+      .meta,
+      .controls,
+      .group,
+      .legend,
+      .read,
+      .title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      header {
+        background: #122b46;
+        color: white;
+        padding: 13px 2%;
+        gap: 18px;
+      }
+      h1 {
+        font-size: 20px;
+        letter-spacing: 1px;
+        margin: 0;
+        white-space: nowrap;
+      }
+      .logo {
+        width: 29px;
+        height: 29px;
+      }
+      .title {
+        gap: 10px;
+      }
+      .small,
+      small {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      header .small {
+        color: #b2c6dc;
+      }
+      header select {
+        border-color: #49617c;
+        background: #203f5d;
+        color: white;
+        min-width: 245px;
+        font-weight: 600;
+      }
+      header select:hover,
+      header button:hover {
+        background: #335579;
+      }
+      header button {
+        background: transparent;
+        border-color: #506781;
+        color: #e7edf5;
+      }
+      header .spacer {
+        flex: 1;
+      }
+      main {
+        max-width: 2400px;
+        margin: auto;
+        padding: 14px 1.5% 8px;
+      }
+      .card {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        overflow: hidden;
+        box-shadow: 0 2px 4px #1c3c5e05;
+      }
+      nav {
+        justify-content: space-between;
+        padding: 10px 15px;
+        border-bottom: 1px solid var(--line);
+      }
+      .periods {
+        gap: 3px;
+      }
+      .periods button {
+        border-color: transparent;
+        font-weight: 600;
+        min-width: 37px;
+        padding: 0 9px;
+      }
+      .periods button.on {
+        background: var(--ink);
+        color: white;
+      }
+      .sep {
+        height: 19px;
+        width: 1px;
+        background: var(--line);
+        margin: 0 5px;
+      }
+      #charts {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      #charts.dual {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      article {
+        min-width: 0;
+        padding: 12px 14px 1px;
+      }
+      article + article {
+        border-left: 1px solid var(--line);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .meta {
+        min-height: 32px;
+        justify-content: space-between;
+      }
+      .meta b {
+        font-size: 16px;
+      }
+      .meta select {
+        height: 29px;
+      }
+      .tag {
+        font-size: 12px;
+        color: #4f657c;
+        background: #eff3f8;
+        border-radius: 4px;
+        padding: 3px 7px;
+      }
+      .read,
+      .legend {
+        font-family: "Cascadia Mono", Consolas, "Microsoft YaHei", monospace;
+        font-size: 13px;
+        gap: 9px;
+        margin: 5px 0;
+        min-height: 20px;
+      }
+      .read span,
+      .legend span {
+        white-space: nowrap;
+      }
+      .read b {
+        font-weight: 600;
+      }
+      .read i,
+      .legend i {
+        font: normal 12px "Microsoft YaHei";
+        color: var(--muted);
+        margin-right: 4px;
+      }
+      .chart {
+        height: clamp(415px, calc(100dvh - 382px), 1200px);
+        touch-action: pan-y;
+      }
+      .dual .chart {
+        height: clamp(390px, calc(100dvh - 417px), 1200px);
+      }
+      .up {
+        color: var(--up);
+      }
+      .down {
+        color: var(--down);
+      }
+      .blue {
+        color: #285ea8;
+      }
+      .gold {
+        color: #b16a0b;
+      }
+      .legend {
+        margin: 0 0 1px;
+        border-top: 1px solid #edf1f5;
+        padding-top: 5px;
+      }
+      .legend .small {
+        margin-left: auto;
+      }
+      #deck {
+        margin-top: 11px;
+        padding: 12px 17px;
+      }
+      .controls {
+        justify-content: space-between;
+      }
+      .group {
+        gap: 6px;
+      }
+      .timeline {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: 12px;
+        margin: 9px 0 7px;
+      }
+      .timeline input {
+        width: 100%;
+        accent-color: var(--accent);
+        margin: 0;
+      }
+      .clock {
+        font:
+          bold 17px Consolas,
+          monospace;
+        color: #184979;
+      }
+      .step {
+        min-width: 34px;
+        padding: 0 8px;
+        font-size: 17px;
+      }
+      #marks {
+        gap: 6px;
+      }
+      #marks button {
+        height: 28px;
+        font-size: 12px;
+        padding: 0 9px;
+      }
+      #marks button small {
+        margin-left: 7px;
+      }
+      #marks button.on small {
+        color: inherit;
+      }
+      .foot {
+        padding: 9px 2px;
+        justify-content: space-between;
+      }
+      .foot span {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .jump {
+        border: 1px solid var(--line);
+        height: 31px;
+        border-radius: 5px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding-left: 8px;
+        color: var(--muted);
+      }
+      .jump input {
+        width: 7ch;
+        border: none;
+        cursor: text;
+        outline-color: #6189cc;
+      }
+      .jump button {
+        border: 0;
+        border-left: 1px solid var(--line);
+        background: #f3f6fa;
+        height: 29px;
+        padding: 0 8px;
+      }
+      #error {
+        color: #b03628;
+      }
+      dialog {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        width: min(590px, 94vw);
+        color: inherit;
+        line-height: 1.75;
+        padding: 22px;
+      }
+      dialog::backdrop {
+        background: #091c3280;
+      }
+      dialog h2 {
+        margin: 0;
+        font-size: 19px;
+      }
+      dialog pre {
+        max-height: 160px;
+        overflow: auto;
+        white-space: pre-wrap;
+        font-size: 11px;
+      }
+      kbd {
+        border: 1px solid #c2ccd7;
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+      #back {
+        margin-left: auto;
+      }
+      .dual .read {
+        min-height: 47px;
+        align-content: center;
+      }
+      @media (max-width: 920px) {
+        header {
+          gap: 9px;
+        }
+        header .small,
+        .sep {
+          display: none;
+        }
+        main {
+          padding: 8px;
+        }
+        nav {
+          gap: 5px;
+          padding: 8px;
+        }
+        .periods button {
+          padding: 0 6px;
+          min-width: 29px;
+        }
+        #charts.dual {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        article + article {
+          border-left: none;
+          border-top: 1px solid var(--line);
+        }
+        .chart,
+        .dual .chart {
+          height: 430px;
+        }
+        .dual .read {
+          min-height: 0;
+        }
+        .controls {
+          gap: 10px;
+        }
+        .meta {
+          gap: 5px;
+        }
+        article {
+          padding: 9px 8px 0;
+        }
+        .read,
+        .legend {
+          font-size: 12px;
+          gap: 5px 9px;
+        }
+        #deck {
+          padding: 10px;
+        }
+        .timeline {
+          gap: 6px;
+        }
+        .timeline small {
+          font-size: 10px;
+        }
+        header select {
+          min-width: 0;
+          max-width: 90vw;
+        }
+        .foot {
+          padding: 9px 4px;
+        }
+        button {
+          padding: 0 8px;
+        }
+        #marks button small {
+          display: none;
+        }
+      }
+      @media (max-width: 550px) {
+        header {
+          padding: 10px 12px;
+        }
+        header select {
+          order: 3;
+          width: 100%;
+        }
+        h1 {
+          font-size: 17px;
+        }
+        .periods {
+          gap: 1px;
+        }
+        .periods button {
+          font-size: 13px;
+        }
+        .legend .small {
+          display: none;
+        }
+        .meta b {
+          font-size: 14px;
+        }
+        button,
+        select {
+          font-size: 13px;
+        }
+        .chart,
+        .dual .chart {
+          height: 390px;
+        }
+        .jump {
+          margin-left: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="title">
+        <svg class="logo" viewBox="0 0 32 32" fill="none" stroke-width="2">
+          <path stroke="#77b9ff" d="M6 8v19M16 3v21M26 6v23" />
+          <path stroke="#77b9ff" fill="#77b9ff" d="M3 12h6v9H3zM13 7h6v10h-6z" />
+          <path stroke="#fff" fill="#fff" d="M23 14h6v10h-6z" />
+        </svg>
+        <h1>中枢复盘</h1>
+      </div>
+      <select id="case" aria-label="选择行情"></select
+      ><span class="small" id="path"></span><span class="spacer"></span
+      ><span class="small">私人分红市场　V4</span><button id="guide">操作说明</button>
+    </header>
+    <main>
+      <section class="card">
+        <nav>
+          <div class="periods" id="periods"><small>周期 · tick</small></div>
+          <div class="group">
+            <button id="dual">双图对照</button><span class="sep"></span
+            ><button id="measure">量两段</button><button id="levels">关键价</button
+            ><button id="avg">均线</button><button id="vol">成交量</button
+            ><button id="macd">MACD</button>
+          </div>
+        </nav>
+        <div
+          id="measurements"
+          style="padding: 8px 16px; background: #f4f8fc; font-size: 13px"
+          hidden
+        ></div>
+        <div id="charts"></div>
+      </section>
+      <section id="deck" class="card">
+        <div class="controls">
+          <div class="group">
+            <span class="small">回放至</span><span class="clock" id="time"></span
+            ><span id="delta" class="tag"></span>
+          </div>
+          <div class="group">
+            <button id="prev" class="step" title="上一根（←）">‹</button
+            ><button id="play" class="primary">▶ 播放</button
+            ><button id="next" class="step" title="下一根（→）">›</button>
+            <select id="speed" aria-label="每秒播放根数">
+              <option value="1">1 根/秒</option>
+              <option value="2" selected>2 根/秒</option>
+              <option value="5">5 根/秒</option>
+            </select>
+            <span id="stepLabel" class="small"></span>
+          </div>
+          <div class="group">
+            <button id="blind">回到观察点</button><button id="future">后看 200</button
+            ><button id="end">全部行情</button>
+          </div>
+        </div>
+        <div class="timeline">
+          <small id="startTime"></small
+          ><input type="range" id="scrub" step="1" aria-label="回放时间" /><small id="endTime"></small>
+        </div>
+        <div class="row">
+          <div id="marks" class="row"></div>
+          <form id="jump" class="jump">
+            <label for="target">T</label
+            ><input
+              id="target"
+              inputmode="numeric"
+              placeholder="输入时刻"
+              maxlength="7"
+              required
+            /><button>跳转</button>
+          </form>
+          <small id="error" role="status"></small>
+        </div>
+      </section>
+      <div class="row foot">
+        <span>滚轮缩放 · 拖动平移 · 单击 K 线回放至该根 · ← → 逐根 · 空格播放</span
+        ><span id="note">仅显示已收盘的 K 线，休市不计入交易 tick</span>
+      </div>
+    </main>
+    <dialog id="help">
+      <button id="close" style="float: right">关闭</button>
+      <h2>复盘方法</h2>
+      <p>
+        先选行情，点「回到观察点」隐藏后续。单击图中的 K 线可把时间截到该根收盘。按 <kbd>←</kbd>
+        <kbd>→</kbd> 按主图周期逐根回退或推进，<kbd>空格</kbd> 播放或暂停。点「后看
+        200」直接看到观察点之后 200 个交易 tick。滚轮和拖动只改变视野。
+      </p>
+      <p>
+        「量两段」可在同一张价格图上分别点击每一段的起止两根，比较 A、B
+        两段。两端都计入，涨跌按首开到末收，柱面积为区间内各色 MACD
+        柱高度绝对值之和。再点击可重选，切周期或步进会清空测量。
+      </p>
+      <p>
+        双图共享同一个回放时刻。大周期只取该时刻已经收完的 K
+        线，未收线时显示上一根。悬停可联动查看另一图截至该时刻的最近收盘。点「定位」回到回放时刻。时间轴以
+        T 标出实际市场时钟，每 1,200 tick 中有 960 个交易 tick，浅灰竖线标记跨日。
+      </p>
+      <p>
+        数据为 V4 五股模拟市场，种子 569999045。1 tick
+        取实际成交，空档不造价。大周期按交易日对齐聚合。价格为元，成交量为股，MACD（24、52、9）用本周期收盘价计算，单位为分；均线为
+        MA5 和 MA20。红涨绿跌。橙色虚线为观察点，蓝色虚线标出已确认的前低与反弹前高，23.97
+        案例标出小中枢上下沿。
+      </p>
+      <p>
+        图中只展示各案例附近的行情，周期越大可向前翻得越远。观察点、案例名称和跳转按钮均由复盘者事后选取。轮动分支从
+        T438475 起采用干预路径，至 T440159 截止。页面不联网。
+      </p>
+      <details>
+        <summary>图表组件与许可</summary>
+        <pre><!--LICENSE--></pre>
+      </details>
+    </dialog>
+    <script>
+      /*ECHARTS*/
+    </script>
+    <script id="ledger" type="application/json">
+      /*LEDGER*/
+    </script>
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id),
+        data = JSON.parse($("ledger").textContent);
+      const widths = Object.keys(data.books["429344"]).map(Number),
+        up = "#cf5048",
+        down = "#088875",
+        blue = "#2863b2",
+        gold = "#b87110";
+      const wall = (t) => Math.floor(t / 960) * 1200 + (t % 960),
+        stamp = (t) => "T" + wall(t),
+        fmt = (p) => (p / 100).toFixed(2);
+      const diff = (t) => (t > 0 ? "+" : "") + t,
+        clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+      const state = { measure: false, dual: false, levels: true, avg: false, vol: true, macd: true };
+      let current,
+        book,
+        cut,
+        first,
+        last,
+        timer,
+        panels = [],
+        linking = false;
+      function index(rows, t) {
+        let l = 0,
+          h = rows.length;
+        while (l < h) {
+          let i = (l + h) >> 1;
+          if (rows[i][0] <= t) l = i + 1;
+          else h = i;
+        }
+        return l - 1;
+      }
+      function seriesColor(r) {
+        return r[4] >= r[1] ? up : down;
+      }
+      function cell(k, v, c = "") {
+        return "<span><i>" + k + '</i><b class="' + c + '">' + v + "</b></span>";
+      }
+      function makePanel(n) {
+        const el = document.createElement("article");
+        el.hidden = !!n;
+        el.innerHTML =
+          '<div class="meta"><div class="group"><b></b><select aria-label="对照图周期"></select><span class="tag"></span></div><div class="group"><button title="缩小">−</button><button title="放大">＋</button><button>定位</button></div></div><div class="read"></div><div class="chart"></div><div class="legend"></div>';
+        $("charts").append(el);
+        const find = (s) => el.querySelector(s),
+          select = find("select");
+        select.hidden = !n;
+        for (let w of widths) select.add(new Option(w + " tick", w));
+        const p = {
+          el,
+          n,
+          w: n ? 120 : 5,
+          count: n ? 56 : 112,
+          select,
+          title: find("b"),
+          tag: find(".tag"),
+          read: find(".read"),
+          legend: find(".legend"),
+          box: find(".chart"),
+        };
+        select.onchange = () => {
+          stop();
+          p.w = +select.value;
+          clearMeasure();
+          panels.forEach(render);
+        };
+        const [less, more, reset] = el.querySelectorAll("button");
+        less.onclick = () => zoom(p, 1.45);
+        more.onclick = () => zoom(p, 0.7);
+        reset.onclick = () => {
+          p.count = p.n ? 56 : 112;
+          clearMeasure();
+          panels.forEach(render);
+        };
+        return p;
+      }
+      function read(p, i) {
+        const r = p.rows[i];
+        if (!r) {
+          p.tag.textContent = "—";
+          p.read.textContent = "当前周期在此时刻还没有收盘记录";
+          p.legend.textContent = "";
+          return;
+        }
+        const [, o, h, l, c, v, d, e, m] = r,
+          prev = p.rows[i - 1]?.[4],
+          change = c - prev;
+        const ch = prev
+          ? diff((change / 100).toFixed(2)) + " (" + diff(((change / prev) * 100).toFixed(2)) + "%)"
+          : "—";
+        p.tag.textContent = stamp(r[0]) + " · 第 " + (1 + Math.floor(r[0] / 960)) + " 天";
+        p.read.innerHTML =
+          cell("开", fmt(o)) +
+          cell("高", fmt(h)) +
+          cell("低", fmt(l)) +
+          cell("收", fmt(c), c >= o ? "up" : "down") +
+          cell("涨跌", ch, change >= 0 ? "up" : "down") +
+          cell("量", v.toLocaleString() + " 股");
+        p.legend.innerHTML =
+          (state.macd
+            ? cell("DIF", d.toFixed(2), "blue") +
+              cell("DEA", e.toFixed(2), "gold") +
+              cell("柱", m.toFixed(2), m > 0 ? "up" : "down")
+            : "") +
+          (state.avg
+            ? cell("MA5", p.ma5[i]?.toFixed(2) ?? "—", "blue") +
+              cell("MA20", p.ma20[i]?.toFixed(2) ?? "—", "gold")
+            : "") +
+          '<span class="small">距观察点 ' +
+          diff(r[0] - current.anchor) +
+          " tick</span>";
+      }
+      function zoom(p, factor) {
+        const opt = p.ec.getOption().dataZoom[0],
+          end = opt.endValue;
+        const count = Math.min(
+          p.rows.length,
+          Math.max(12, Math.round((end - opt.startValue + 1) * factor)),
+        );
+        const start = clamp(end - count + 1, 0, p.rows.length - count);
+        p.ec.dispatchAction({ type: "dataZoom", startValue: start, endValue: start + count - 1 });
+      }
+      let selection = [];
+      function clearMeasure() {
+        selection = [];
+        $("measurements").hidden = !state.measure;
+        $("measurements").textContent = "在同一张价格图上点击起点和终点，依次量取 A、B 两段。";
+      }
+      function measure(p, i) {
+        if (selection.length === 4 || (selection.length && selection[0].panel !== p)) {
+          selection[0].panel.ec.setOption({ series: [{ markArea: { data: [] } }] });
+          clearMeasure();
+        }
+        selection.push({ panel: p, i });
+        const areas = [],
+          info = [];
+        for (let k = 0; k < selection.length; k += 2) {
+          const a = selection[k].i,
+            b = selection[k + 1]?.i ?? a;
+          const start = Math.min(a, b),
+            end = Math.max(a, b);
+          areas.push([
+            { xAxis: start, itemStyle: { color: k ? "#d68c2128" : "#2e6bcc26" } },
+            { xAxis: end },
+          ]);
+          const rows = p.rows.slice(start, end + 1),
+            x = rows[0],
+            y = rows.at(-1);
+          const sum = (fn) => rows.reduce((total, r) => total + fn(r), 0);
+          const delta = (y[4] / x[1] - 1) * 100;
+          const caption = selection[k + 1]
+            ? [
+                stamp(x[0]) + " – " + stamp(y[0]),
+                rows.length + " 根 × " + p.w + " tick",
+                "涨跌 " + diff(delta.toFixed(2)) + "%",
+                "最高 " + fmt(Math.max(...rows.map((r) => r[2]))),
+                "最低 " + fmt(Math.min(...rows.map((r) => r[3]))),
+                "成交 " + sum((r) => r[5]).toLocaleString() + " 股",
+                "绿柱面积 " + sum((r) => Math.max(0, -r[8])).toFixed(2),
+                "红柱面积 " + sum((r) => Math.max(0, r[8])).toFixed(2),
+              ].join("　")
+            : stamp(x[0]) + "　请选择终点";
+          info.push('<b class="' + (k ? "gold" : "blue") + '">' + (k ? "B" : "A") + "</b>　" + caption);
+        }
+        $("measurements").innerHTML = info.join("<br>");
+        p.ec.setOption({
+          series: [{ markArea: { silent: true, label: { show: false }, data: areas } }],
+        });
+      }
+      function init(p) {
+        const ec = (p.ec = echarts.init(p.box, null, { renderer: "canvas" }));
+        ec.on("datazoom", () => {
+          const z = ec.getOption().dataZoom[0];
+          p.count = z.endValue - z.startValue + 1;
+        });
+        ec.on("updateAxisPointer", (ev) => {
+          if (linking) return;
+          const i = ev.axesInfo?.[0]?.value;
+          if (!p.rows[i]) return;
+          read(p, i);
+          if (!state.dual) return;
+          const q = panels[1 - p.n],
+            j = index(q.rows, p.rows[i][0]);
+          linking = true;
+          try {
+            if (j >= 0) q.ec.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: j });
+            else q.ec.dispatchAction({ type: "hideTip" });
+            read(q, j);
+          } finally {
+            linking = false;
+          }
+        });
+        ec.getZr().on("globalout", () => {
+          linking = true;
+          for (const q of panels)
+            if (!q.el.hidden && q.rows) {
+              read(q, q.rows.length - 1);
+              q.ec.dispatchAction({ type: "hideTip" });
+            }
+          linking = false;
+        });
+        ec.getZr().on("click", (ev) => {
+          const xy = [ev.offsetX, ev.offsetY];
+          if (!ec.containPixel({ gridIndex: 0 }, xy)) return;
+          const i = ec.convertFromPixel({ xAxisIndex: 0 }, xy[0]);
+          if (!p.rows[i]) return;
+          if (state.measure) {
+            measure(p, i);
+            return;
+          }
+          if (p.rows[i][0] < first) {
+            $("error").textContent = "该时刻早于精细回放范围，仅可查看历史";
+            return;
+          }
+          seek(p.rows[i][0]);
+        });
+      }
+      function average(rows, n) {
+        let sum = 0;
+        return rows.map((r, i) => {
+          sum += r[4];
+          if (i >= n) sum -= rows[i - n][4];
+          return i >= n - 1 ? sum / n / 100 : null;
+        });
+      }
+      function render(p) {
+        if (p.el.hidden) return;
+        if (!p.ec) init(p);
+        if (p.ec.getWidth() !== p.box.clientWidth || p.ec.getHeight() !== p.box.clientHeight)
+          p.ec.resize();
+        const raw = book[p.w],
+          end = index(raw, cut);
+        const rows = (p.rows = raw.slice(0, end + 1)),
+          n = rows.length;
+        p.title.textContent = p.n ? "对照" : current.stock + " · " + p.w + " tick";
+        p.select.value = p.w;
+        p.ma5 = average(rows, 5);
+        p.ma20 = average(rows, 20);
+        read(p, end);
+        const grid = [],
+          xAxis = [],
+          yAxis = [],
+          series = [],
+          ticks = rows.map((r) => stamp(r[0]));
+        const small = p.box.clientWidth < 640,
+          height = p.ec.getHeight(),
+          bottom = height - 29;
+        const vh = state.vol ? Math.round(height * 0.153) : 0,
+          mh = state.macd ? Math.round(height * 0.21) : 0;
+        const priceH = bottom - vh - mh - 30 * (Number(state.vol) + Number(state.macd)) - 27;
+        const labels = [];
+        function pane(name, y, h, price = false) {
+          const i = grid.length;
+          grid.push({ left: small ? 48 : 61, right: small ? 12 : 30, top: y, height: h });
+          xAxis.push({
+            type: "category",
+            gridIndex: i,
+            data: ticks,
+            boundaryGap: true,
+            axisLine: { lineStyle: { color: "#dce4ec" } },
+            axisTick: { show: false },
+            axisLabel: { show: false },
+            axisPointer: { label: { show: false } },
+          });
+          yAxis.push({
+            gridIndex: i,
+            scale: price,
+            splitNumber: price ? 6 : 3,
+            axisLabel: {
+              color: "#63788e",
+              fontSize: 11,
+              formatter: (v) =>
+                price
+                  ? v.toFixed(2)
+                  : Math.abs(v) >= 1000
+                    ? (v / 1000).toFixed(1) + "k"
+                    : Number(v.toFixed(2)),
+            },
+            splitLine: { lineStyle: { color: "#eaf0f5" } },
+            axisPointer: { label: { precision: 2, backgroundColor: "#3a5070" } },
+          });
+          if (!price)
+            labels.push({
+              type: "text",
+              left: small ? 49 : 62,
+              top: y - 20,
+              style: { text: name, font: '12px "Microsoft YaHei"', fill: "#526980" },
+            });
+          return i;
+        }
+        pane("价格", 27, priceH, true);
+        const lines = [];
+        const a = index(rows, current.anchor);
+        if (a >= 0 && current.anchor <= cut)
+          lines.push({
+            name: "观察点",
+            xAxis: a,
+            lineStyle: { color: gold, width: 1.4, type: "dashed" },
+            label: {
+              show: true,
+              formatter: rows[a][0] === current.anchor ? "观察点" : "观察前收线",
+              position: "insideEndTop",
+              rotate: 0,
+              backgroundColor: "#fff3d9",
+              color: "#8a550d",
+              padding: [3, 5],
+            },
+          });
+        if (state.levels && cut >= current.since) {
+          const start = Math.max(0, index(rows, current.marks[0][1]));
+          for (let v of [current.floor, current.high]) {
+            lines.push([
+              { coord: [start, v / 100], lineStyle: { color: "#6084ba", type: "dashed", width: 1.1 } },
+              {
+                coord: [end, v / 100],
+                label: {
+                  show: true,
+                  position: "insideEndTop",
+                  formatter: fmt(v),
+                  color: "#285ea8",
+                  backgroundColor: "#f0f6ff",
+                  padding: [2, 3],
+                },
+              },
+            ]);
+          }
+        }
+        const sessions = [];
+        for (let i = 1; i < n; i++)
+          if (p.w <= 30 && Math.floor(rows[i][0] / 960) !== Math.floor(rows[i - 1][0] / 960))
+            sessions.push({
+              xAxis: i,
+              label: { show: false },
+              lineStyle: { type: "dotted", color: "#bdcad9", width: 1 },
+            });
+        series.push({
+          name: "价格",
+          type: "candlestick",
+          data: rows.map((r) => [r[1] / 100, r[4] / 100, r[3] / 100, r[2] / 100]),
+          barMaxWidth: 24,
+          itemStyle: { color: up, color0: down, borderColor: up, borderColor0: down },
+          markLine: {
+            silent: true,
+            symbol: "none",
+            animation: false,
+            label: { show: false },
+            data: lines.concat(sessions),
+          },
+          large: false,
+        });
+        function line(name, values, color, i) {
+          series.push({
+            name,
+            type: "line",
+            xAxisIndex: i,
+            yAxisIndex: i,
+            data: values,
+            symbol: "none",
+            lineStyle: { width: 1.4, color },
+            silent: true,
+          });
+        }
+        if (state.avg) {
+          line("MA5", p.ma5, blue, 0);
+          line("MA20", p.ma20, gold, 0);
+        }
+        const colored = (i, name, values, colors) =>
+          series.push({
+            type: "bar",
+            name,
+            xAxisIndex: i,
+            yAxisIndex: i,
+            data: values,
+            barWidth: "66%",
+            barMaxWidth: 24,
+            itemStyle: { color: (it) => colors(rows[it.dataIndex]) },
+          });
+        let top = 27 + priceH + 30;
+        if (state.vol) {
+          const i = pane("成交量  ·  股", top, vh);
+          colored(
+            i,
+            "成交量",
+            rows.map((r) => r[5]),
+            seriesColor,
+          );
+          top += vh + 30;
+        }
+        if (state.macd) {
+          const i = pane("MACD  (24, 52, 9)  ·  分", top, mh);
+          colored(
+            i,
+            "柱",
+            rows.map((r) => r[8]),
+            (r) => (r[8] >= 0 ? up : down),
+          );
+          line(
+            "DIF",
+            rows.map((r) => r[6]),
+            blue,
+            i,
+          );
+          line(
+            "DEA",
+            rows.map((r) => r[7]),
+            gold,
+            i,
+          );
+        }
+        xAxis.at(-1).axisLabel = {
+          show: true,
+          color: "#596f86",
+          fontSize: 11,
+          hideOverlap: true,
+          margin: 10,
+        };
+        xAxis.at(-1).axisPointer.label = { show: true, backgroundColor: "#3a5070" };
+        const count = Math.min(n, Math.max(12, p.count));
+        const opt = {
+          animation: false,
+          grid,
+          xAxis,
+          yAxis,
+          graphic: labels,
+          axisPointer: { link: [{ xAxisIndex: "all" }], snap: true, lineStyle: { color: "#758ba3" } },
+          tooltip: {
+            trigger: "axis",
+            showContent: false,
+            axisPointer: { type: "cross", crossStyle: { color: "#8297ab" } },
+          },
+          dataZoom: [
+            {
+              type: "inside",
+              xAxisIndex: grid.map((_, i) => i),
+              startValue: n - count,
+              endValue: end,
+              minValueSpan: Math.min(10, n - 1),
+              filterMode: "filter",
+              throttle: 35,
+            },
+          ],
+          series,
+        };
+        p.ec.setOption(opt, { notMerge: true });
+      }
+      function stop() {
+        clearInterval(timer);
+        timer = null;
+        $("play").textContent = "▶ 播放";
+      }
+      function seek(t, playing = false) {
+        clearMeasure();
+        if (!playing) stop();
+        cut = clamp(t, first, last);
+        $("time").textContent = stamp(cut);
+        $("delta").textContent = diff(cut - current.anchor) + " tick";
+        $("scrub").value = cut;
+        $("error").textContent = "";
+        $("prev").disabled = cut <= first;
+        $("next").disabled = cut >= last;
+        $("play").disabled = cut >= last;
+        if (cut >= last) stop();
+        for (const b of $("marks").children) b.classList.toggle("on", +b.dataset.time === cut);
+        for (const p of panels) render(p);
+      }
+      function step(dir, playing = false) {
+        const w = panels[0].w;
+        if (w === 1) {
+          const rows = book[1],
+            i = index(rows, cut - (dir < 0 ? 1 : 0));
+          seek(dir > 0 ? (rows[i + 1]?.[0] ?? last) : (rows[i]?.[0] ?? first), playing);
+          return;
+        }
+        const t = dir > 0 ? (Math.floor((cut + 1) / w) + 1) * w - 1 : Math.floor(cut / w) * w - 1;
+        seek(t, playing);
+      }
+      function play() {
+        if (timer) {
+          stop();
+          return;
+        }
+        if (cut >= last) return;
+        $("play").textContent = "Ⅱ 暂停";
+        timer = setInterval(() => step(1, true), 1000 / Number($("speed").value));
+      }
+      function period(w) {
+        stop();
+        panels[0].w = w;
+        for (const b of $("periods").querySelectorAll("button"))
+          b.classList.toggle("on", +b.dataset.w === w);
+        $("stepLabel").textContent = "每根 " + w + " tick";
+        if (state.dual && panels[1].w === w) panels[1].w = w === 120 ? 5 : 120;
+        panels[0].count = w === 1 && cut - current.anchor === 200 ? 260 : w === 1 ? 144 : 112;
+        seek(cut);
+      }
+      function change() {
+        current = data.cases[+$("case").value];
+        book = data.books[current.key];
+        $("case").blur();
+        first = book[1][0][0];
+        last = book[5].at(-1)[0];
+        $("path").textContent =
+          (current.key === "rotation" ? "干预分支" : "五股原局") +
+          "   /   观察点 " +
+          stamp(current.anchor);
+        $("scrub").min = first;
+        $("scrub").max = last;
+        $("startTime").textContent = stamp(first);
+        $("endTime").textContent = stamp(last);
+        $("marks").replaceChildren();
+        for (const [label, t] of current.marks) {
+          const b = document.createElement("button");
+          b.dataset.time = t;
+          b.innerHTML = label + "<small>" + stamp(t) + "</small>";
+          b.onclick = () => seek(t);
+          $("marks").append(b);
+        }
+        cut = current.anchor + (current.width === 1 ? 70 : 200);
+        period(current.width);
+        document.title = current.stock + " " + current.title + " · 中枢复盘";
+      }
+      panels = [makePanel(0), makePanel(1)];
+      for (const [i, c] of data.cases.entries()) $("case").add(new Option(c.stock + "　" + c.title, i));
+      for (const w of widths) {
+        const b = document.createElement("button");
+        b.textContent = w === 960 ? "960 · 日" : w;
+        b.dataset.w = w;
+        b.onclick = () => period(w);
+        $("periods").append(b);
+      }
+      for (const k of Object.keys(state)) {
+        const btn = $(k);
+        btn.setAttribute("aria-pressed", state[k]);
+        btn.onclick = () => {
+          stop();
+          state[k] = !state[k];
+          clearMeasure();
+          btn.setAttribute("aria-pressed", state[k]);
+          if (k === "dual") {
+            panels[1].el.hidden = !state.dual;
+            $("charts").classList.toggle("dual", state.dual);
+            if (state.dual && panels[0].w === panels[1].w) panels[1].w = panels[0].w === 120 ? 5 : 120;
+          }
+          panels.forEach(render);
+        };
+      }
+      $("case").onchange = change;
+      $("scrub").oninput = (e) => seek(+e.target.value);
+      $("blind").onclick = () => seek(current.anchor);
+      $("future").onclick = () => seek(current.anchor + 200);
+      $("end").onclick = () => seek(last);
+      $("prev").onclick = () => step(-1);
+      $("next").onclick = () => step(1);
+      $("play").onclick = play;
+      $("speed").onchange = () => {
+        if (timer) {
+          stop();
+          play();
+        }
+      };
+      $("jump").onsubmit = (e) => {
+        e.preventDefault();
+        const text = $("target").value.trim().replace(/^T/i, ""),
+          v = Number(text);
+        if (!/^\d+$/.test(text) || v % 1200 >= 960 || v < wall(first) || v > wall(last)) {
+          $("error").textContent = "请输入时间轴范围内的交易时刻";
+          return;
+        }
+        seek(Math.floor(v / 1200) * 960 + (v % 1200));
+        $("target").blur();
+      };
+      $("guide").onclick = () => {
+        stop();
+        $("help").showModal();
+      };
+      $("close").onclick = () => $("help").close();
+      document.addEventListener("keydown", (e) => {
+        if (
+          $("help").open ||
+          e.altKey ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.target.matches("select,input:not([type=range])")
+        )
+          return;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          step(e.key === "ArrowLeft" ? -1 : 1);
+        }
+        if (e.code === "Space") {
+          e.preventDefault();
+          if (!e.repeat) play();
+        }
+      });
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) stop();
+      });
+      let resize;
+      window.addEventListener("resize", () => {
+        clearTimeout(resize);
+        resize = setTimeout(() => {
+          clearMeasure();
+          panels.forEach(render);
+        }, 100);
+      });
+      change();
+    </script>
+  </body>
+</html>
