@@ -12,3 +12,9 @@ docs/dividend-lab/cycle/data.js -diff
 docs/dividend-lab/market/tape-*.js -diff
 docs/dividend-lab/market/index.js -diff
 docs/dividend-lab/episodes/v4-s1-438209/replay.html -diff
+# Frozen S1 kit. Checksums cover the actual bytes, including LF on Windows.
+archive/dividend-lab-v4-s1-438209/** text eol=lf
+archive/dividend-lab-v4-s1-438209/*.png binary
+archive/dividend-lab-v4-s1-438209/*.npz binary
+archive/dividend-lab-v4-s1-438209/*.zip binary
+archive/dividend-lab-v4-s1-438209/replay.html -diff

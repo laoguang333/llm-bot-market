@@ -1,0 +1,219 @@
+{
+  "tag": "dividend-lab-v4-s1-438209",
+  "source_tags": {
+    "official": "dividend-lab-v4-s1-438209-market",
+    "audit": "dividend-lab-v4-s1-438209-audit"
+  },
+  "local_ledger_backup": {
+    "filename": "V4-ledgers.zip",
+    "bytes": 744139278,
+    "sha256": "b77477cf3a6e1ac5831dc8c8be257b646caf0ac7fe89894adda6d7b1c0469698"
+  },
+  "commits": {
+    "official": "994c4137a6936387fdea25f3bc9ea48880a2095a",
+    "audit": "3a23b18bcf98b4a18477711cf0def66175779b76",
+    "discovery": "4de5cc0b8cb03a90985486a84e8e5c9d0d45aacc",
+    "analysis": "a1223c74e2736d8bd4f0eedf3c95769aa13490f6",
+    "viewer": "71c6b982cf868963a4b1b83e7b7053ceecc8602e"
+  },
+  "platform": {
+    "host": "x86_64-pc-windows-msvc",
+    "os": "Windows 10 19045",
+    "rustc": "1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "1.100.0 (3acc79c0c 2026-11-05)",
+    "python": "3.14.10",
+    "numpy": "2.5.4",
+    "matplotlib": "3.11.2",
+    "pillow": "12.2.0",
+    "freetype": "2.14.3",
+    "font": "Microsoft YaHei",
+    "font_sha256": {
+      "msyh.ttc": "d79c55e68b1131eea0cc1c47be4f572d964f28c682e143db2ad09c1e4cb07a3f",
+      "msyhbd.ttc": "4508821b3dffe01f0ef5e5326a3e60df705a44633858811f67b6982dce3f6ee6"
+    }
+  },
+  "args": {
+    "official": [
+      "--five-world",
+      "--learners",
+      "800",
+      "--ticks",
+      "600000",
+      "--threads",
+      "1",
+      "--seed",
+      "569999045",
+      "--audit",
+      "--fund-size",
+      "30",
+      "--fund-rotation",
+      "0",
+      "--fund-intent"
+    ],
+    "audit": [
+      "--five-world",
+      "--learners",
+      "800",
+      "--threads",
+      "1",
+      "--seed",
+      "569999045",
+      "--audit",
+      "--fund-size",
+      "30",
+      "--fund-rotation",
+      "0",
+      "--fund-intent",
+      "--ticks",
+      "600000",
+      "--liquidity-audit"
+    ]
+  },
+  "output": {
+    "accounts": 807,
+    "trades": 24176436,
+    "ticks": 600000,
+    "threads": 1,
+    "seed": 569999045,
+    "audited_account_ticks": 484200000
+  },
+  "selected": [
+    {
+      "stock": "S1",
+      "extrema_ticks": [
+        437624,
+        437739,
+        438029,
+        438084,
+        438129,
+        438209,
+        438364,
+        438404
+      ],
+      "extrema_cents": [
+        2607,
+        2378,
+        2452,
+        2410,
+        2448,
+        2358,
+        2454,
+        2397
+      ],
+      "reclaim_tick": 438699,
+      "close_180_cents": 2875
+    }
+  ],
+  "cargo_lock_sha256": "16e81ee98ac39ded27a8d5e915faa0ca2ce0a5b4e18c7c774d920d9cc8478c5f",
+  "original_windows_exe_sha256": {
+    "official": "fdb9bd3f3c637612cdbde57e9dbb16a0fca637884cd862f23a0e598a93ef818d",
+    "audit": "a2beeae32358966e9bcec5964ed924f255afc4ba13677721ea2dfce2b1dc6927"
+  },
+  "economic_sha256": {
+    "accounts.jsonl": "ec063882b43ae4cd2043c1c1fbd52c03e5011c46b56ef0dc0cc05a6e56e2b170",
+    "activity.json": "6db768bc6069bae9023c173cbcfca735a9f74ef8af902c4a53c04a3aa4fde59e",
+    "balances.json": "f49e2c85510ffdbd7bf33c971e206a0a376ddb136552695bc85ecf0b4c832fa7",
+    "bars.json": "027de7b319595154da469b1c1b9db1c6b42297830a4c5b7bd31295ab17764fb2",
+    "classic_orders.json": "d363661cc8fcbf53aa1616c286bdc31dbb3e8c3b7ef1017ecc917e94f8bfc653",
+    "fund_days.json": "6022bd6b8c2cf4a281adea9b4359832e82485f97e516208b1d61127922636188",
+    "fund_forecasts.json": "d0935cd7830f64b97fb9dab0adcc80c168aaf6c473a0e7f20ec693daad81922c",
+    "input.toml": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+    "learning.csv": "89e1975465aa7f95ac485508c99d16040604d6b70f88d7d298b2f6d88a023bbf",
+    "regimes.json": "2636e2b9700db8a36c002e9db0353951e77551f5fb9b997998110c7d87d73ad5",
+    "rights.json": "0b5ff4ef0d500cee505a842359793f3392facc871e35910563f206f079fb9110",
+    "roster.json": "c17eec3c85221d81c5297b13d093b3daab72cc5d3362a05efd275c8b57d2a3a1",
+    "session.json": "f3e88e656afc8a2cf080170a6b9bcf6fb722969987c6f333a5dd4ea738000924",
+    "sessions.json": "dd17e050e0f6968a4ffbd7a3cb89de884021609e37ef5cab0a60d1cc94708625",
+    "shifts.json": "6ccdb982dd604e1c6ea408a7c8aea8f520e0421a7623ea9dadaf6cb09f6b2ef7",
+    "unwind.json": "62eda835f4d238bb3c63d8757386b50e2c52faa7ed1e00cf03060279517c152d"
+  },
+  "liquidity_sha256": {
+    "events-S1.bin": "4ddb44667e9f33b2827240807fdff3c714b878b4a1c5f487379f9ea877f03653",
+    "events-S2.bin": "93e650919968caf1da8a6faa5be484edb5125643f5dd9b372baa763c2d394f1a",
+    "events-S3.bin": "2577612187d8bc5bc435dade4693c65ff6a38120d9a881170161346bbd2649a4",
+    "events-S4.bin": "7100caf369b004a5deff24a64f57acc64802093f74b03e56f8d33ea00846ac76",
+    "events-S5.bin": "27040e67ad58fefbc3be8c7251756841ccd1434684e2bd8a34facb96bc91d62c",
+    "makers-S1.bin": "d38c1a48023ede335cd7a751208d8c9da5b958e0e5e3ca7affac785eca0d2cd5",
+    "makers-S2.bin": "517ef740b1a7b329a6a0df44dd39bf4a39b5dd26613a5fb45f02cbfbc2266896",
+    "makers-S3.bin": "9547f6eb2128f8114e91833fed52a7b8a6766525ae1502ae931956cd74695051",
+    "makers-S4.bin": "7ca674270ccfb2a7449a91c547d617cfda36d5d206443d2c6445aa220facb0e6",
+    "makers-S5.bin": "47127868b5f3c2024c48add3b597b007b72306e8879efc3d47e8d446ae653d36"
+  },
+  "files": {
+    "README.md": "6c2168174851046e60b9a5517b5f9e0ea2e752a535ec6f61bc61e6891660f7c7",
+    "data/audit-summary.json": "a4a284e6537a9485240272b98e1928321545e7ced8b51f489c8ba74e7d2f458e",
+    "data/dividend-five.toml": "83e269585ca9b85e8a3be4ddb2ccc1adb96a9698e99e28db626d1c264c1ad9dd",
+    "data/draw.json": "c06b2475f10ff272d9ff578e7557514ccf3d73738e4fb32494d2014b350e862e",
+    "data/official-summary.json": "90302db8cd55d32f60f040b810ff622ee8d66d110ce869d5bbf45f6361f5437c",
+    "data/s1-flows.csv": "2603602f47ce7cee0e6c9415a10946a02a67e6d2f5d5b800cbfe748fc48b3889",
+    "data/ticks.csv": "cf808e45d97633a97f9c32bac30c78ac7de0deecca0bd464c122fd29fb045726",
+    "data/touches.csv": "42bfc3938b270dee97b417b56587f46822aa636cede483271d9f05cf73ec9a11",
+    "five.npz": "daeaa3de0320c4280ff99f61e7d1424fa9d01316ffedbc2be70972a9179f18a4",
+    "index.html": "ae1185e830df94f15fd20ed2d2c95220627df69a4794ed82e73bfc209b70cf01",
+    "orders.zip": "f378b3da6b98d47a66e1b3e42c7b53771cb2c1605830de44515262bc25830e05",
+    "rebound.png": "9fb22bc347ea6e0725c06f80e7dc8d1d8c3d2e4319ca62aa4335826e63d70f83",
+    "replay.html": "a58ff94f76078260c4a8317377da30ca8bc100ef8ed91b99356411ce104983cd",
+    "reproduce.py": "571dcf89d34f5628f3ac2e2c9b0013f10e3761fba21acf0250d38f07af553a84",
+    "requirements.txt": "594de6623ebf2624139fff7eca39c3a6ae5eac590858796bc42e85e1268709a8",
+    "s1.png": "c20c0a73734ea54e63990d93d79f777670480d04f20978368b749b6eee9d2136",
+    "sources.zip": "0ac24e957b572960cd1a96428f432a30dc8a0711028fdea5cb9126b24399e8b5"
+  },
+  "offline_extra_sha256": {
+    "cargo-vendor.zip": "ed9f0c60442079a44f01951657aba5a19fa545493f163595d2a3d425e80857c3",
+    "wheels/contourpy-1.4.0-cp314-cp314-win_amd64.whl": "181bea01bc742734ae672fa00c717d855dd35e1f029536406538c52e7b0cd73d",
+    "wheels/cycler-0.12.1-py3-none-any.whl": "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30",
+    "wheels/fonttools-4.68.0-cp314-cp314-win_amd64.whl": "1782f2cf952eb262c4126b1f57b5f0e027e71bf2b632350a033dec526f448428",
+    "wheels/kiwisolver-1.5.1-cp314-cp314-win_amd64.whl": "f4167e87b397f273dc2356fcf1eaf50a6bac51e6105f45103ef7129c8efb0255",
+    "wheels/matplotlib-3.11.2-cp314-cp314-win_amd64.whl": "ecea603dd2fbf8242fd31a305a8b12a4ece2de28096870c65fdd0d1e35b8d9a6",
+    "wheels/numpy-2.5.4-cp314-cp314-win_amd64.whl": "2ca144f15135b6212a5c47b1e2aeca6e412f102f95a2d5d88d8aec77eb255de3",
+    "wheels/packaging-26.3-py3-none-any.whl": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+    "wheels/pillow-12.2.0-cp314-cp314-win_amd64.whl": "4e6c62e9d237e9b65fac06857d511e90d8461a32adcc1b9065ea0c0fa3a28150",
+    "wheels/pyparsing-3.3.3-py3-none-any.whl": "ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4",
+    "wheels/python_dateutil-4.0.0-py3-none-any.whl": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+    "wheels/requirements-win314.txt": "9baf777a4cea8ca6d0244c1ac14421d0267381b02c5ba4c052cc3c9a86d49c3c",
+    "wheels/tzdata-2026.6-py2.py3-none-any.whl": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+    "windows/audit.exe": "a2beeae32358966e9bcec5964ed924f255afc4ba13677721ea2dfce2b1dc6927",
+    "windows/official.exe": "fdb9bd3f3c637612cdbde57e9dbb16a0fca637884cd862f23a0e598a93ef818d"
+  },
+  "reproduction": {
+    "date_utc": "2026-12-27",
+    "built_from_sources_zip_equivalent_trees": true,
+    "matches": {
+      "official": {
+        "git": "994c4137a6936387fdea25f3bc9ea48880a2095a",
+        "exe_sha256": "e4ac7525d396473696e1c8449fbd78f25ee3aec1d97714de0d0d21b5898d5910",
+        "trades": 24176436,
+        "ticks": 600000,
+        "through_report_seconds": 1763.0819356,
+        "byte_identical_files": 16,
+        "normalized_summary_equal": true
+      },
+      "audit": {
+        "git": "3a23b18bcf98b4a18477711cf0def66175779b76",
+        "exe_sha256": "9f24abf6e77c0b8d220d3a7cd015770a32392aa03e3de416fc46dab8ee8b24cd",
+        "trades": 24176436,
+        "ticks": 600000,
+        "through_report_seconds": 1818.1792477,
+        "byte_identical_files": 26,
+        "normalized_summary_equal": true
+      }
+    },
+    "audit_to_figure": {
+      "equal_5_tick_rows": 480000,
+      "fields_per_row": 8,
+      "selected_episodes": 1,
+      "matched_lf_normalized": [
+        "ticks.csv",
+        "touches.csv"
+      ],
+      "matched_bytes": {
+        "orders.csv": "0309c3ec7f749e1e4472da08d0fa7055c9d7f0f1bc2a2550cc966e264cfc12c7",
+        "opening-depth.csv": "0265d2b8c907a35d55048b3a3e2b15804d88817ee7d86b214ebbb3af70e75a73",
+        "rebound.png": "9fb22bc347ea6e0725c06f80e7dc8d1d8c3d2e4319ca62aa4335826e63d70f83"
+      },
+      "price_levels": 28,
+      "window_events": 47721,
+      "window_fills": 10121
+    }
+  }
+}

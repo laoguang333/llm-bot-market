@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>S1 两次回到 23.97 元 · 五股原局档案</title>
+    <style>
+      :root {
+        --ink: #142f43;
+        --sub: #506579;
+        --line: #d6e0e7;
+        --blue: #1f579d;
+        --sell: #007968;
+        --buy: #bc372f;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        overflow-wrap: anywhere;
+        background: #f1f5f7;
+        color: var(--ink);
+        font:
+          16px/1.75 "Segoe UI",
+          "Microsoft YaHei",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      a {
+        color: var(--blue);
+        text-underline-offset: 0.25em;
+      }
+      a:hover {
+        color: #123353;
+      }
+      :focus-visible {
+        outline: 3px solid #db9225;
+        outline-offset: 4px;
+      }
+      .page {
+        max-width: 1700px;
+        margin: auto;
+        padding: 0 clamp(16px, 3.2vw, 54px);
+      }
+      nav {
+        background: #142f43;
+        color: white;
+        font-size: 14px;
+      }
+      nav div,
+      header,
+      .links,
+      figcaption,
+      footer {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px 20px;
+      }
+      nav div {
+        min-height: 52px;
+      }
+      nav strong {
+        letter-spacing: 0.05em;
+      }
+      nav a {
+        color: #d3e6f4;
+        text-decoration: none;
+      }
+      nav a:first-of-type {
+        margin-left: auto;
+      }
+      nav a:hover {
+        color: white;
+        text-decoration: underline;
+      }
+      header {
+        justify-content: space-between;
+        margin: 24px 0 20px;
+      }
+      header p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--sub);
+      }
+      h1,
+      h2,
+      h3 {
+        line-height: 1.35;
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(24px, 2.2vw, 38px);
+        margin-top: 4px;
+      }
+      h2 {
+        font-size: 22px;
+      }
+      h3 {
+        font-size: 18px;
+      }
+      .play {
+        padding: 10px 18px;
+        background: var(--blue);
+        border-radius: 6px;
+        color: white;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      .play:hover {
+        background: #163f78;
+        color: white;
+      }
+      .spread {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(316px, 26vw, 380px);
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        overflow: hidden;
+      }
+      figure {
+        margin: 0;
+        align-self: center;
+        min-width: 0;
+      }
+      figure img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      figcaption {
+        font-size: 13px;
+        padding: 10px 5.6% 15px;
+        color: var(--sub);
+      }
+      aside {
+        border-left: 1px solid var(--line);
+        padding: clamp(18px, 2vw, 36px);
+        align-self: stretch;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      aside h2 {
+        font-size: 20px;
+      }
+      aside div {
+        margin: 20px 0 0;
+        border-top: 1px solid var(--line);
+        padding-top: 16px;
+      }
+      aside p {
+        font-size: 15px;
+        margin: 7px 0 0;
+      }
+      aside small {
+        display: block;
+        color: var(--sub);
+        font-size: 13px;
+        margin-bottom: 4px;
+      }
+      aside .sell {
+        color: var(--sell);
+      }
+      aside .buy {
+        color: var(--buy);
+      }
+      .note {
+        color: var(--sub);
+        font-size: 14px;
+        margin-top: 18px;
+      }
+      .notes {
+        max-width: 1150px;
+        margin: 32px auto;
+      }
+      .notes h2 {
+        margin: 32px 0 12px;
+      }
+      .notes p {
+        margin: 8px 0;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 150px 1fr;
+        gap: 10px;
+        padding: 14px 0;
+        border-top: 1px solid var(--line);
+      }
+      .row b {
+        color: #1d518c;
+      }
+      .row:last-of-type {
+        border-bottom: 1px solid var(--line);
+      }
+      .links {
+        font-size: 14px;
+        margin: 14px 0;
+      }
+      code,
+      pre {
+        font:
+          14px/1.75 Consolas,
+          "Microsoft YaHei",
+          monospace;
+      }
+      pre {
+        overflow: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        color: #e9f3f9;
+        background: var(--ink);
+        padding: 15px 18px;
+        border-radius: 6px;
+        margin: 12px 0;
+      }
+      details {
+        padding: 12px 0;
+        border-top: 1px solid var(--line);
+      }
+      summary {
+        font-weight: 600;
+        cursor: pointer;
+        color: var(--blue);
+      }
+      footer {
+        font-size: 13px;
+        border-top: 1px solid var(--line);
+        padding: 22px 0 34px;
+        color: var(--sub);
+        justify-content: space-between;
+      }
+      @media (max-width: 1020px) {
+        .spread {
+          grid-template-columns: 1fr;
+        }
+        aside {
+          border-left: 0;
+          border-top: 1px solid var(--line);
+        }
+        aside div {
+          margin-top: 13px;
+          padding-top: 13px;
+        }
+      }
+      @media (max-width: 600px) {
+        nav div {
+          padding-block: 10px !important;
+          font-size: 13px;
+          gap: 4px 14px;
+        }
+        nav strong {
+          width: 100%;
+        }
+        nav a:first-of-type {
+          margin-left: 0;
+        }
+        header {
+          margin: 16px 0;
+        }
+        .play {
+          margin-top: 6px;
+          font-size: 14px;
+        }
+        .row {
+          grid-template-columns: 1fr;
+          gap: 2px;
+        }
+        .notes {
+          margin: 24px 0;
+        }
+        .notes h2 {
+          font-size: 20px;
+        }
+      }
+      @media print {
+        body {
+          background: white;
+          font-size: 11pt;
+        }
+        nav,
+        .play {
+          display: none;
+        }
+        .spread {
+          display: block;
+        }
+        aside,
+        .row,
+        pre {
+          break-inside: avoid;
+        }
+        pre {
+          color: black;
+          background: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <nav aria-label="归档导航">
+      <div class="page">
+        <strong>私人分红市场　/　V4 原局档案</strong>
+        <a href="#centers">两层中枢</a>
+        <a href="#discovery">选段过程</a>
+        <a href="#restore">版本与复现</a>
+      </div>
+    </nav>
+    <main class="page">
+      <header>
+        <div>
+          <p>五股同场　/　S1　/　第 365～366 天　/　无外部干预</p>
+          <h1>两次回到 23.97 元，谁在主动成交？</h1>
+        </div>
+        <a class="play" href="replay.html">打开多周期复盘　→</a>
+      </header>
+      <section class="spread" aria-label="原图及两次关键成交">
+        <figure>
+          <a href="replay.html" title="从这张原图进入可逐根回放的行情">
+            <img
+              src="rebound.png"
+              width="2015"
+              height="1456"
+              alt="五股原局 S1，5 tick 从 26.07 回落到 23.58 再收复前高，1 tick 放大两次 23.97 及换手过程"
+            />
+          </a>
+          <figcaption>
+            <a href="rebound.png">查看原尺寸 PNG</a>
+            <a href="s1.png">前后量价与 MACD</a>
+            <span>点图进复盘，可同步看 5 tick 和 1 tick。</span>
+          </figcaption>
+        </figure>
+        <aside>
+          <h2>同一个低点，相隔 55 tick</h2>
+          <p>只看下影线，两次都跌到了 23.97。翻到撮合记录，才知道哪一方先动手。</p>
+          <div>
+            <small>T438347　·　整根成交 34 股</small>
+            <h3 class="sell">轮动户主动卖出 6 股</h3>
+            <p>做市户撤去 24.06 的买单，买一退到 23.97。轮动户按这个价卖出，价差户接走。</p>
+          </div>
+          <div>
+            <small>T438402　·　整根成交 71 股</small>
+            <h3 class="buy">北辰主动买入 10 股</h3>
+            <p>
+              买一已退到 23.85。价差户把卖一压到 23.97，北辰买完这 10 股，又买下 23.99 的 8 股，随后在
+              23.99 挂买 22 股。
+            </p>
+          </div>
+          <p class="note">
+            6 股与 10 股只统计 23.97 这个价位。<br /><a href="data/touches.csv">查两次盘口原始顺序</a>
+          </p>
+        </aside>
+      </section>
+      <article class="notes">
+        <section id="centers">
+          <h2>第一次回踩守住了哪一层？</h2>
+          <div class="row">
+            <b>5 tick　原中枢</b
+            ><span
+              >26.07 下跌后，23.78 → 24.52 → 24.10 → 24.48 三段重叠在
+              <strong>24.10～24.48</strong>。股价随后跌到 23.58，再反弹到 24.54。</span
+            >
+          </div>
+          <div class="row">
+            <b>1 tick　小中枢</b
+            ><span
+              >反弹中，24.45 → 23.97 → 24.23 → 24.07 重叠在 <strong>24.07～24.23</strong>。从 T438390
+              收完至 T438442，三家大户净买 1,230 股，轮动组净卖 1,253 股。其中 655
+              股直接从轮动组转给大户，反向为零。</span
+            >
+          </div>
+          <div class="row">
+            <b>T438486　24.26</b
+            ><span>价格试到 24.48 又回落。低点比小中枢上沿高 3 分，仍在原中枢内。</span>
+          </div>
+          <div class="row">
+            <b>T438541　24.68</b
+            ><span
+              >价格冲到 24.84 后回落，低点高出原中枢上沿 20 分。到 T438699，已有连续四根 5 tick K 线收在
+              26.07 以上。</span
+            >
+          </div>
+          <p class="links">
+            <a href="data/ticks.csv">逐 tick 成交与资金</a
+            ><a href="data/s1-flows.csv">分段成交量与净买入</a
+            ><a href="orders.zip">47,721 条订单与期初买卖盘</a>
+          </p>
+        </section>
+        <section id="discovery">
+          <h2>怎样从五只股票中找到这一段</h2>
+          <p>
+            五只股票在同一个模拟市场里交易 500 天。三家大户和 800 个普通账户、4
+            个研究席位一起下单。程序没有按中枢形态安排走势。行情结束后，研究者在前 495 天的 5 tick K
+            线上搜索下跌、震荡、破底、反弹和回踩。
+          </p>
+          <p>
+            筛选还要求随后收复前高，并在较长时间内不再触及低点。<strong
+              >全部条件只留下 S1 这一段。</strong
+            >因为筛选用到了后续行情，单凭这张图无法判断下一次出现类似底部时的胜率。
+          </p>
+          <details>
+            <summary>查看筛选条件、时钟和样本范围</summary>
+            <p>
+              选相邻八个转折点，跌幅至少
+              5%，其中三笔重叠且至少一半中间收盘在重叠带内。跌破前两低后反弹回到带内或以上，回踩未触底。低点后
+              140 根内完成回踩并连续四根收在前高以上，180 根内未再触底，末 20 根收盘中位数高于前高。
+            </p>
+            <p>
+              再用 1 tick 找到持续离开 24.48 前最后一组重叠的下、上、下三笔。两层都用三笔重叠近似划分。T
+              从 0 起，每天开市 960 tick、休市 240 tick。实际低点 23.58 在 T438207，所属 5 tick 收线为
+              T438209。档案按收线时间编号。
+            </p>
+            <p>
+              上图共 178 根。局部 T438315～438549 共 235 格，保留两格无成交时隙。另一个常见案例 22.03
+              属于第 367 天恢复轮动买入的干预分支。
+            </p>
+          </details>
+        </section>
+        <section id="restore">
+          <h2>版本与复现</h2>
+          <p>
+            <strong>2026-12-27 已从源码重跑两版，各 500 天。</strong>
+            正式赛的 16 份文件和逐笔版的 26 份文件均与历史原件逐字节一致。 新生成的五股 48 万根 K
+            线和三家大户的净买量全部吻合，重新选段后画出的 PNG 与原图逐字节一致。
+          </p>
+          <p>
+            正式赛 <code>994c413</code>，逐笔审计 <code>3a23b18</code>，原图
+            <code>a1223c7</code>，离线复盘 <code>71c6b98</code>。固定种子
+            <strong>569999045</strong>，单线程，600,000 tick。实际时长和种子由启动参数覆盖。
+          </p>
+          <p class="links">
+            <a href="README.md">完整说明</a><a href="manifest.json">参数和校验值</a
+            ><a href="data/dividend-five.toml">场景</a><a href="sources.zip">封存源码</a
+            ><a href="reproduce.py">复现脚本</a>
+          </p>
+          <p>
+            进入档案目录，依次校验、查第二次触价的盘口、从五股中重新选段、用已保存的成交重画。后两步需要安装
+            <a href="requirements.txt">Python 依赖</a>。
+          </p>
+          <pre>
+python -B reproduce.py check
+python -B reproduce.py orders T438402
+python -B reproduce.py scan
+python -B reproduce.py draw new-drawing</pre>
+          <details>
+            <summary>从第一个 tick 重新生成市场和原图</summary>
+            <p>
+              安装 Rust 和 Python
+              依赖后，在本目录执行下行。输出目录需要是新目录。脚本会编译逐笔审计版，核对五股 K
+              线、资金和逐笔账本，再把原图画到 <code>new-audit/figure/rebound.png</code>。
+            </p>
+            <pre>python -B reproduce.py audit new-audit</pre>
+            <p>
+              只复验原始计分局时用
+              <code>python -B reproduce.py official new-match</code>。对应的正式赛启动参数如下。
+            </p>
+            <pre>
+--five-world --learners 800 --ticks 600000 --threads 1 --seed 569999045 --audit --fund-size 30 --fund-rotation 0 --fund-intent</pre>
+            <p>
+              正式赛记录 24,176,436 笔成交。审计版额外启用
+              <code>--liquidity-audit</code>。已有审计结果时可以直接执行
+              <code>python -B reproduce.py extract 结果目录 new-figure</code>。
+            </p>
+          </details>
+          <details>
+            <summary>使用 Windows 离线备份</summary>
+            <p>
+              本机备份在 <code>D:\llm-bot-market-data\archive\dividend-lab-v4-s1-438209</code>。解压
+              <code>S1-23.97.zip</code> 即可浏览。另一个 <code>V4-ledgers.zip</code> 保存了 500
+              天的完整账本。
+            </p>
+            <p>
+              在有标准 Python 3.14 x64 的 Windows
+              上，进入前一个包的解压目录。前三行离线安装并重画，最后一行用封存程序从头重跑。
+            </p>
+            <pre>
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --no-index --find-links wheels --require-hashes -r wheels/requirements-win314.txt
+.\.venv\Scripts\python.exe -B reproduce.py draw new-drawing
+.\.venv\Scripts\python.exe -B reproduce.py audit new-audit --binary windows/audit.exe</pre>
+          </details>
+        </section>
+      </article>
+      <footer>
+        <span>私人分红市场 V4　/　原局 S1　/　T438209</span><code>dividend-lab-v4-s1-438209</code>
+      </footer>
+    </main>
+  </body>
+</html>

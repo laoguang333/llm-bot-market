@@ -1,0 +1,36 @@
+{
+  "new_exe_sha256": "fdb9bd3f3c637612cdbde57e9dbb16a0fca637884cd862f23a0e598a93ef818d",
+  "base": "9e342486c9f9e609937aac208f2e27266d366aeb",
+  "base_archive_sha256": "daa559e993138d6e732c1b865165e9349bf8246f3d9937967349109752c0ca40",
+  "base_exe_sha256": "edd37e32772c7b719224e67ad92ee6aaa43cd5dec07a14de822e8005993c5d1f",
+  "development_utc": [
+    "2026-12-26T12:50:00+00:00",
+    "2026-12-26T14:50:00+00:00"
+  ],
+  "seed_public_in_development": true,
+  "candidate_mtime_utc": {
+    "tide": "2026-12-26T14:10:44.259048+00:00",
+    "north": "2026-12-26T14:17:30.650098+00:00",
+    "south": "2026-12-26T13:59:26.275033+00:00"
+  },
+  "sealed_utc": "2026-12-26T14:27:01.251659+00:00",
+  "sha256": {
+    "crates/bots/src/dividend_lab/funds/tide.rs": "e7d56e4ea32d25866a933a9eb02b39cd91429d0db9b4e26289295f735f404304",
+    "crates/bots/src/dividend_lab/funds/north.rs": "f02e73f1176fef7197bdb6c57a17d554eacd6bf650bf1e1087e3f879acb7203c",
+    "crates/bots/src/dividend_lab/funds/south.rs": "946bb1528708a5ce2e1e5aabd887b7471aad007a4b324970e67c1de8b0298efc"
+  },
+  "seed": 569999045,
+  "rotation": 0,
+  "ticks": 600000,
+  "learners": 800,
+  "threads": 1,
+  "fund_size": 30,
+  "audit": true,
+  "fund_intent": true,
+  "formal": "official",
+  "reference": "../open-seed/official",
+  "hold": "../open-seed/passive",
+  "protocol_sha256": "3ecfdcd8dcf3e10d5bb7919f87a4ebcc687ef7400ca6397f72a6e64178a73e29",
+  "release": "72d65b7f83381bf832a97e67f4cc815c33c13a53",
+  "v3_archive_sha256": "fb77d32baf79905e22a0d77227fc8d584a965c2672fca9208d2c2f0b0a7cbffa"
+}

@@ -2,6 +2,8 @@
 
 ## Tier 0 · 私人分红股票世界
 
+**[S1 两次回到 23.97 元 · 独立档案](archive/dividend-lab-v4-s1-438209/README.md)**　[打开多周期原图](archive/dividend-lab-v4-s1-438209/replay.html) · [盘口解读](archive/dividend-lab-v4-s1-438209/index.html) · [继续研究中枢](docs/dividend-lab/episodes/v4-s1-438209/README.md)。保留 V4 原局、五股选段数据、历史源码和复现命令。标签 `dividend-lab-v4-s1-438209`。
+
 **[五股大资金对战](docs/dividend-classics.md#大资金对战)** · [三局回放](docs/dividend-lab/funds.html)　默认增加三家各持普通户 30 倍资产的交易者。可轮换座次，按恢复原仓后的现金增量排名，支持五股逐日回放。
 
 **[当前五股阵容](docs/dividend-classics.md)**　`--five-world` 默认启用海龟、双均线、布林带和配对调仓。四类都能参与择优补位。旧防守户已退出当前阵容。
