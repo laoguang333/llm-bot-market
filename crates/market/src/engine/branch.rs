@@ -378,7 +378,7 @@ struct State {
 }
 
 fn fork_account(a: &Account) -> Result<Account> {
-    ensure!(a.holder.is_none() && a.social.is_none() && a.private.is_some());
+    ensure!(a.social.is_none() && a.private.is_some());
     ensure!(a.disabled.is_none() && a.stats.bot_errors == 0);
     let bot = a
         .bot
@@ -415,7 +415,6 @@ fn fork_account(a: &Account) -> Result<Account> {
         liquidation_events: a.liquidation_events.clone(),
         bot: Some(bot),
         disabled: a.disabled.clone(),
-        holder: None,
         private: a.private.clone(),
         initial_cash: a.initial_cash,
         initial_shares: a.initial_shares.clone(),
@@ -879,7 +878,7 @@ mod tests {
     fn clearing_respects_pending_fills_and_leaves_other_orders_alone() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../scenarios/baseline-v6.toml"
+            "/tests/fixtures/baseline-v6.toml"
         );
         let mut cfg = Config::load(std::path::Path::new(path)).unwrap();
         cfg.bots.truncate(1);

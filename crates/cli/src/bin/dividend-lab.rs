@@ -1,4 +1,4 @@
-//! Standalone entry point. No changes to the futures world or baseline runner.
+//! The live five-stock dividend market and its explicit research controls.
 #[path = "dividend_lab/balances.rs"]
 mod balances;
 #[path = "dividend_lab/columnar.rs"]
@@ -247,6 +247,8 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             "--help" | "-h" => {
+                println!("Usage: dividend-lab --out NEW_DIR [--ticks N] [--learners N] [--threads N] [--seed N]");
+                println!("Default preset: --five-world. For a short run use --ticks 2400 --learners 800 --threads 1.");
                 println!("--output summary|market (default)|research|full|legacy. Market adds 5-tick Parquet OHLCV and net flows. Research adds account, roster and balance records. Full includes the book.");
                 println!("--record-book adds a separate Parquet ledger at any modern level. Requires --five-world --threads 1. --audit independently checks correctness.");
                 println!("--compression zstd (default)|none. --purpose TEXT and --retention LABEL are searchable metadata, never automatic deletion.");
@@ -262,7 +264,7 @@ fn main() -> Result<()> {
                 println!("--classic-trail-pct 0..100 gives that percentage of new Turtle and SMA operators a 0.75 N trailing exit (live default 100).");
                 println!("--turtle-reset-pct 0..100 selects trailing Turtles that need a close back to the 10/20-day mean before re-entry (live default 100).");
                 println!("--five-world includes three public funds in session markets. --fund-size N sets each opening stake in ordinary accounts (default 30, 0 disables); --fund-rotation 0|1|2 rotates their order. --output legacy --audit saves fund_days.json.");
-                println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. Without --five the original world is unchanged.");
+                println!("Five defaults: adaptive, 50% public, 30% holders, 50% breakout flow, 25 bps post, 25% of spread desks bilateral. --five alone loads the base controls. --scenario FILE selects a custom file without preset defaults.");
                 #[cfg(feature = "dividend-profit-audit")]
                 println!("Five diagnostics: --profit-study records actual tagged sales and fee-inclusive cost at disposal. Add --rights-window 12000 to compare the same switches under rolling and frozen rights.");
                 println!("Five diagnostics: --balances samples ordinary cash, shares and membership every 50 personal ticks. Included in research, full and legacy audits.");
@@ -295,7 +297,7 @@ fn main() -> Result<()> {
                 println!("Five timing: --confirm-pct 55 uses tape confirmation for this % of discount and fade accounts. --short-trend-pct 70 limits exposure before rest on this % of trend accounts.");
                 println!("dividend-lab --out NEW_DIR [--scenario FILE] [--seed N] [--threads N] [--learners N] [--audit] [--full-tape] [--variant base|quiet|instant|clear|equal-view|static|fixed|quiet-clear|chart-only|swap|memory|capital|yield|combined|rotate-base|rotate|samples|quiet-samples|clear-samples]");
                 println!("Timing: --activity fixed|independent|clustered (default clustered) --execution rotate|follow (default follow for windows) --window-min 20 --window-max 80 --clusters 8 --activity-seed N --continuous-seats");
-                println!("Population: --population classic|control|memory|mixed|adaptive (default mixed) --trader-pct 0..99 (mixed/adaptive 40, others 0) --profile-seed N --common-prices --no-drawdown");
+                println!("Population: --population classic|control|memory|mixed|adaptive (default adaptive) --trader-pct 0..99 (default 50 for five stocks) --profile-seed N --common-prices --no-drawdown");
                 println!("Mixed/adaptive: --trend-share 0..100 (% of trend + fade, default 50) --attribution (full tape and matched counterparties)");
                 println!("Five: --trail-pct 0..100 samples private adaptive desks without cost locks for trailing take-profit on whole positions.");
                 println!("Adaptive: --take-profit-bps 0..10000 (default 150, 0 disables) --take-profit-from T --immediate --maker-pct 0..100 (% of spread desks, default 25)");
@@ -310,6 +312,10 @@ fn main() -> Result<()> {
             }
             _ => bail!("unknown option {key}"),
         }
+    }
+    // Only an explicit scenario or preset can bypass the live market.
+    if !five.enabled && scenario.is_none() && !frozen_world && !old_world && !second_world {
+        world = true;
     }
     ensure!(
         [world, frozen_world, old_world, second_world]

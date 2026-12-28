@@ -1,3 +1,5 @@
 /target
 runs/
 __pycache__/
+/archive/local/
+/.ruff_cache/

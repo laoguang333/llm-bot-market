@@ -86,7 +86,7 @@ impl World {
 mod tests {
     use super::*;
     fn config() -> Config {
-        Config::load(std::path::Path::new("../../scenarios/baseline-v8.toml")).unwrap()
+        Config::load(std::path::Path::new("tests/fixtures/baseline-v8.toml")).unwrap()
     }
     #[test]
     fn research_respects_time_truth_and_does_not_change_other_accounts_or_world() {

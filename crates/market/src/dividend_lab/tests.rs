@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 pub(super) fn tiny() -> (Config, Settings) {
     let (mut cfg, mut settings) = load(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../scenarios/dividend-lab.toml")
+            .join("tests/fixtures/dividend-lab.toml")
             .as_path(),
     )
     .unwrap();
@@ -282,7 +282,7 @@ fn public_account_never_gets_a_flat_signal_a_dividend_or_an_oracle_panel() {
 fn default_population_preserves_slot_and_clock_strata_when_converting_accounts() {
     let (cfg, _) = load(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../scenarios/dividend-lab.toml")
+            .join("tests/fixtures/dividend-lab.toml")
             .as_path(),
     )
     .unwrap();
@@ -459,7 +459,7 @@ fn daily_subtypes_only_replace_their_directional_public_family() {
 fn makers_are_a_nested_subset_of_spread_accounts() {
     let (cfg, _) = load(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../scenarios/dividend-lab.toml")
+            .join("tests/fixtures/dividend-lab.toml")
             .as_path(),
     )
     .unwrap();
@@ -709,7 +709,7 @@ fn panel_cost() {
     use std::time::Instant;
     let (mut cfg, s) = load(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../scenarios/dividend-lab.toml")
+            .join("tests/fixtures/dividend-lab.toml")
             .as_path(),
     )
     .unwrap();

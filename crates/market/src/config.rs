@@ -34,7 +34,6 @@ pub struct Config {
     /// Optional, conserved redistribution before bots receive Start.
     #[serde(default)]
     pub capital_redistribution: Option<CapitalRedistributionCfg>,
-    pub inventory_market: Option<crate::inventory::InventoryMarket>,
     pub dividend_lab: Option<crate::dividend_lab::Settings>,
 }
 
@@ -787,9 +786,6 @@ impl Config {
         if !(0..=MAX_PRICE).contains(&self.fees.min_fee_per_share) {
             bail!("fees.min_fee_per_share out of range");
         }
-        if let Some(inventory) = &self.inventory_market {
-            inventory.validate(self)?;
-        }
         if let Some(settings) = &self.dividend_lab {
             settings.validate(self)?;
         }
@@ -848,7 +844,6 @@ impl Config {
             change_sd: l.change_sd,
         };
         Rules {
-            holder_contract: None,
             stocks: self
                 .stocks
                 .iter()

@@ -257,26 +257,6 @@ impl<'a> Shared<'a> {
                     a.private = Some(Box::new(Wallet::new(n_stocks)));
                     account_rules.min_dividend = i64::from(i32::MIN);
                 }
-                if let Some(inventory) = &cfg.inventory_market {
-                    let holder = inventory.holder(cfg, seed, idx, &a.owner);
-                    account_rules.objective = holder.objective().into();
-                    let rate_range = if holder.dealer {
-                        inventory.dealer_rates
-                    } else {
-                        inventory.retail_rates
-                    };
-                    account_rules.min_dividend = rate_range.0;
-                    account_rules.terminal_ticks = world.terminal_payments as Tick;
-                    account_rules.holder_contract = Some(HolderContract {
-                        rate_range,
-                        min_quote_cents: inventory.min_quote_cents,
-                        reset_ticks: inventory.reset_ticks,
-                    });
-                    for (stock, rate) in account_rules.stocks.iter_mut().zip(holder.rates(0)) {
-                        stock.initial_dividend = *rate;
-                    }
-                    a.holder = Some(holder);
-                }
                 let start = Start {
                     account: a.name.clone(),
                     owner: a.owner.clone(),
@@ -723,12 +703,7 @@ impl<'a> Shared<'a> {
         let mut total = 0;
         if tick > 0 && tick.is_multiple_of(period) {
             for s in 0..a.shares.len() {
-                let amt = match &mut a.holder {
-                    Some(holder) => holder.pay(s, tick, a.shares[s], self.rules.dividend_scale),
-                    None => self
-                        .rules
-                        .dividend_payment(a.shares[s], w.dividend(s, tick)),
-                };
+                let amt = self.rules.dividend_payment(a.shares[s], w.dividend(s, tick));
                 if amt != 0 {
                     total += amt;
                     a.stats.dividends += amt;
@@ -1021,10 +996,9 @@ impl<'a> Shared<'a> {
             m.depth_into(Side::Sell, depth, &mut book.asks);
             book.last = m.last;
             book.mark = m.mark;
-            book.dividend = match (&a.private, &a.holder) {
-                (Some(wallet), _) => wallet.observed[s],
-                (_, Some(holder)) => holder.rates(tick)[s],
-                _ => self.world.dividend(s, tick),
+            book.dividend = match &a.private {
+                Some(wallet) => wallet.observed[s],
+                None => self.world.dividend(s, tick),
             };
             let recent = m.unseen_trades(&mut a.tape_seen[s], limit);
             obs.trades[s].clear();
@@ -1223,15 +1197,7 @@ impl<'a> Shared<'a> {
             return self.reject(a, act, RejectReason::BadQty);
         }
         if let Some(p) = limit {
-            if p <= 0
-                || p > crate::config::MAX_PRICE
-                || p % self.rules.tick_size != 0
-                || self
-                    .cfg
-                    .inventory_market
-                    .as_ref()
-                    .is_some_and(|m| p < m.min_quote_cents)
-            {
+            if p <= 0 || p > crate::config::MAX_PRICE || p % self.rules.tick_size != 0 {
                 return self.reject(a, act, RejectReason::BadPrice);
             }
         }
@@ -1611,7 +1577,7 @@ mod scheduling_tests {
     fn config() -> Config {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../scenarios/baseline-v6.toml"
+            "/tests/fixtures/baseline-v6.toml"
         );
         let mut c = Config::load(std::path::Path::new(path)).unwrap();
         c.ticks = 100;

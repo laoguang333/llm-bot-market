@@ -1,12 +1,8 @@
 [package]
 name = "cli"
-default-run = "llm-market"
+default-run = "dividend-lab"
 edition.workspace = true
 version.workspace = true
-
-[[bin]]
-name = "llm-market"
-path = "src/main.rs"
 
 [features]
 dividend-motive-audit = ["bots/dividend-motive-audit"]

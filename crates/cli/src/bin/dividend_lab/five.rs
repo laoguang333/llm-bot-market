@@ -1,5 +1,4 @@
-//! Opt-in experiments. The historical ten-stock CLI never enables these
-//! defaults and keeps the original output schema.
+//! Live five-stock preset, research controls and explicit compatibility presets.
 use super::pressure;
 use anyhow::{ensure, Result};
 use bots::dividend_lab::five::{Behavior, LearnQuotes, Roster, Succession};
@@ -181,13 +180,7 @@ impl Options {
             !self.enabled || scenario.is_none(),
             "choose --five or --scenario FILE"
         );
-        Ok(scenario.unwrap_or_else(|| {
-            if self.enabled {
-                "scenarios/dividend-five.toml".into()
-            } else {
-                "scenarios/dividend-lab.toml".into()
-            }
-        }))
+        Ok(scenario.unwrap_or_else(|| "scenarios/dividend-five.toml".into()))
     }
 
     pub fn configure(

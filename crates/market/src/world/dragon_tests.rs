@@ -4,7 +4,7 @@ use std::path::Path;
 fn config() -> Config {
     Config::load(Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../scenarios/baseline-v7.toml"
+        "/tests/fixtures/baseline-v7.toml"
     )))
     .unwrap()
 }
@@ -13,7 +13,7 @@ fn config() -> Config {
 fn configurable_growth_start_preserves_legacy_and_advances_disclosure() {
     let mut cfg = Config::load(Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../scenarios/baseline-v14.toml"
+        "/tests/fixtures/baseline-v14.toml"
     )))
     .unwrap();
     assert_eq!(cfg.dragon_start_tick(), 5500);

@@ -1,0 +1,5 @@
+# Tested on Python 3.14. A standalone Rust simulation does not require these packages.
+numpy>=2
+matplotlib>=3.8
+duckdb>=1.4
+pyarrow>=18

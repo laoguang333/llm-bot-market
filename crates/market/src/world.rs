@@ -459,7 +459,7 @@ mod tests {
     fn news_access_changes_only_selected_accounts_private_delivery_probability() {
         let cfg = Config::load(std::path::Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../scenarios/baseline.toml"
+            "/tests/fixtures/baseline.toml"
         )))
         .unwrap();
         let ordinary = World::generate(&cfg, 7, 3);
@@ -511,7 +511,7 @@ mod tests {
     fn news_access_rejects_invalid_config_and_defaults_to_one() {
         let mut cfg = Config::load(std::path::Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../scenarios/baseline.toml"
+            "/tests/fixtures/baseline.toml"
         )))
         .unwrap();
         assert!(cfg.bots.iter().all(|g| g.news_multiplier == 1.0));
@@ -545,7 +545,7 @@ mod tests {
 
     #[test]
     fn generated_world_cache_and_sparse_fallback_agree_including_future_ticks() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenarios/baseline.toml");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/baseline.toml");
         let cfg = Config::load(std::path::Path::new(path)).unwrap();
         let mut world = World::generate(&cfg, 7, 2);
         let cache = world.dividend_cache.clone();

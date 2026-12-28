@@ -323,7 +323,7 @@ impl Settings {
         let width = cfg.stocks.len();
         let news = &cfg.world.news;
         ensure!(cfg.market.tick_size == 1 && cfg.margin.max_leverage == 1.0
-            && cfg.inventory_market.is_none() && cfg.capital_redistribution.is_none()
+            && cfg.capital_redistribution.is_none()
             && cfg.market.opening_spread.is_none() && cfg.world.dividend_period == 1
             && cfg.world.dividend_risk.is_none() && !cfg.world.dragon.enabled
             && cfg.stocks.iter().all(|st| st.dividend == 0)

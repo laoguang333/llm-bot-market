@@ -219,21 +219,8 @@ impl Default for DividendRiskRules {
     }
 }
 
-/// Known distribution for this holder. Each reset independently draws a rate
-/// for each stock. Last effective rates persist throughout the post-close tail.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct HolderContract {
-    /// Fixed cash amount per share per tick, in dividend_scale units per cent.
-    pub rate_range: (Money, Money),
-    #[serde(default)]
-    pub min_quote_cents: Price,
-    pub reset_ticks: Tick,
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Rules {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub holder_contract: Option<HolderContract>,
     pub stocks: Vec<StockInfo>,
     pub sectors: Vec<String>,
     pub combos: Vec<ComboRule>,

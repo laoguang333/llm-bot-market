@@ -2,16 +2,13 @@
 scenarios/dividend-five.toml text eol=lf
 archive/dividend-lab-v2/dividend-five.toml text eol=lf
 # Generated, compressed tapes share a single long line. Review their CSVs instead.
-docs/dividend-lab/funds-data.js -diff
-docs/dividend-lab/funds-open.js -diff
-docs/dividend-lab/funds-intent.js -diff
-docs/dividend-lab/funds-rematch.js -diff
-docs/dividend-lab/five/data.js -diff
-docs/dividend-lab/five/cases.js -diff
-docs/dividend-lab/cycle/data.js -diff
-docs/dividend-lab/market/tape-*.js -diff
-docs/dividend-lab/market/index.js -diff
-docs/dividend-lab/episodes/v4-s1-438209/replay.html -diff
+docs/dividend/replay/funds-data.js -diff
+docs/dividend/replay/funds-open.js -diff
+docs/dividend/replay/funds-intent.js -diff
+docs/dividend/replay/funds-rematch.js -diff
+docs/dividend/research/episodes/v4-s1-438209/replay.html -diff
+script/common/vendor/*.min.js -diff
+script/launcher/*.cmd text eol=crlf
 # Frozen S1 kit. Checksums cover the actual bytes, including LF on Windows.
 archive/dividend-lab-v4-s1-438209/** text eol=lf
 archive/dividend-lab-v4-s1-438209/*.png binary

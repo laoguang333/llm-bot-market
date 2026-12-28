@@ -18,7 +18,6 @@ pub fn start() -> Start {
         cash: 2_000_000,
         shares: vec![20; 2],
         rules: Rules {
-            holder_contract: None,
             stocks: vec![
                 StockInfo {
                     name: "S".into(),

@@ -3,10 +3,13 @@ use serde_json::Value;
 use std::{fs, path::Path, process::Command, time::SystemTime};
 
 fn run(out: &Path, flags: &[&str]) -> Value {
+    // These tests compare the raw JSON ledgers, independent of the CLI storage default.
     let result = Command::new(env!("CARGO_BIN_EXE_dividend-lab"))
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .args([
             "--five",
+            "--output",
+            "legacy",
             "--learners",
             "40",
             "--threads",
@@ -27,6 +30,54 @@ fn run(out: &Path, flags: &[&str]) -> Value {
         String::from_utf8_lossy(&result.stderr)
     );
     serde_json::from_slice(&fs::read(out.join("summary.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn default_market_matches_the_live_five_stock_preset() {
+    let root = std::env::temp_dir().join(format!("dividend-default-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let run_preset = |name: &str, extra: &[&str]| {
+        let out = root.join(name);
+        let status = Command::new(env!("CARGO_BIN_EXE_dividend-lab"))
+            .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .args([
+                "--threads",
+                "1",
+                "--ticks",
+                "1200",
+                "--learners",
+                "40",
+                "--seed",
+                "552001",
+            ])
+            .args(["--output", "legacy", "--audit"])
+            .args(extra)
+            .arg("--out")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(
+            status.status.success(),
+            "{}",
+            String::from_utf8_lossy(&status.stderr)
+        );
+        out
+    };
+    let default = run_preset("default", &[]);
+    let live = run_preset("live", &["--five-world"]);
+    for file in [
+        "accounts.jsonl",
+        "bars.json",
+        "fund_days.json",
+        "sessions.json",
+        "rights.json",
+    ] {
+        assert!(
+            fs::read(default.join(file)).unwrap() == fs::read(live.join(file)).unwrap(),
+            "{file}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -552,6 +603,7 @@ fn pulse_probes_only_trade_one_stock_in_a_matched_audited_prefix() {
 
 #[test]
 fn reject_invalid_growth_and_conflicting_fixed_membership() {
+    let custom = "crates/market/tests/fixtures/dividend-lab.toml";
     for (i, flags) in [
         vec![
             "--five",
@@ -562,7 +614,7 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
             "keep-bid,skip-replace:all:200:300",
         ],
         vec!["--five", "--defense-study"],
-        vec!["--cash-rebid"],
+        vec!["--scenario", custom, "--cash-rebid"],
         vec!["--five", "--calendar-ticks", "240000"],
         vec![
             "--five",
@@ -636,7 +688,7 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
             "--fund-probe",
             "drop:S1:200:359:10000",
         ],
-        vec!["--fund-size", "30"],
+        vec!["--scenario", custom, "--fund-size", "30"],
         vec!["--five-world", "--fund-rotation", "3"],
         vec!["--five-world", "--fund-size", "0", "--fund-rotation", "1"],
         vec!["--five-world", "--fund-size", "4294967295"],
@@ -690,7 +742,7 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
         vec!["--five", "--growth-ticks", "400"],
         vec!["--five", "--growth", "S5=1", "--growth-ticks", "99"],
         vec!["--five", "--growth", "S5=10", "--growth-ticks", "6001"],
-        vec!["--growth-ticks", "500"],
+        vec!["--scenario", custom, "--growth-ticks", "500"],
         vec!["--five", "--growth", "S6=10"],
         vec!["--five", "--growth", "S5=11"],
         vec!["--five", "--flat-centers", "--growth", "S5=10"],
@@ -699,7 +751,7 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
         vec!["--five", "--attribution", "--succession", "lottery"],
         vec!["--five", "--harvest-pct", "101"],
         vec!["--five", "--rebate-pct", "101"],
-        vec!["--cycle"],
+        vec!["--scenario", custom, "--cycle"],
     ]
     .iter()
     .enumerate()
@@ -707,7 +759,7 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
         let dst = std::env::temp_dir().join(format!("reject-five-{}-{i}", std::process::id()));
         let out = Command::new(env!("CARGO_BIN_EXE_dividend-lab"))
             .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-            .args(["--learners", "40", "--threads", "1"])
+            .args(["--learners", "40", "--threads", "1", "--output", "legacy"])
             .args(flags)
             .arg("--out")
             .arg(&dst)
