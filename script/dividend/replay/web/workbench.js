@@ -250,7 +250,7 @@ function ledger(r) {
       ' 股</b><span class="muted">对手 ' +
       label(maker, true) +
       '</span><button class="push" id="switch-time">' +
-      (inspection ? "回到收线 T" + inspection.close : "查看 T" + t) +
+      (inspection ? "返回对照 T" + inspection.returnTo : "查看 T" + t) +
       "</button></div>";
   }
   const headers = changes
@@ -308,8 +308,8 @@ function ledger(r) {
   }
   if (selected)
     $("switch-time").onclick = () => {
-      if (inspection) seek(inspection.close);
-      else inspect(t, selected[0], s.t);
+      if (inspection) seek(inspection.returnTo);
+      else inspect(t, selected[0]);
     };
 }
 
@@ -412,7 +412,7 @@ function draw() {
   const g = game();
   const layout = !wide.matches && s.mode === "row" ? "column" : s.mode;
   $("day").textContent = g.period
-    ? "第 " + Replay.day(g, s.t) + " 日 · 开市 " + (1 + (s.t % g.period))
+    ? "第 " + Replay.day(g, s.t) + " 日 · " + (1 + (s.t % g.period)) + " / " + g.opened + " tick"
     : "回放时刻";
   $("time").textContent = "T" + s.t;
   $("scrub").value = Replay.elapsed(g, s.t);
@@ -468,10 +468,11 @@ function seek(t) {
   panels.forEach((p) => (p.shift = 0));
   schedule();
 }
-function inspect(t, seq, close) {
+function inspect(t, seq) {
+  const returnTo = inspection?.returnTo ?? s.t;
   seek(t);
   const trade = data.book.events[t].find((x) => x[0] === seq);
-  inspection = { seq, close, tick: t, price: trade[2], oldWidth: panels[0].width, oldFocus: s.focus };
+  inspection = { seq, returnTo, tick: t, price: trade[2], oldWidth: panels[0].width, oldFocus: s.focus };
   panels[0].width = 1;
   s.kind = "hits";
   active(0);
@@ -588,7 +589,7 @@ $("comparison").onclick = (e) => {
   if (!btn) return;
   const t = Number(btn.dataset.low),
     x = detail(s.compare).get(t).low;
-  inspect(x.tick, x.seq, t);
+  inspect(x.tick, x.seq);
 };
 $("compare").onchange = (e) => {
   s.compare = Number(e.target.value);
