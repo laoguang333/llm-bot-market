@@ -134,6 +134,37 @@ def transitions(q, rim):
     return counts
 
 
+def later_paths(q):
+    """Keep the four joint outcomes of the two arms, including reversals."""
+    names = {
+        (True, False): "bought_only",
+        (True, True): "both",
+        (False, True): "control_only",
+        (False, False): "neither",
+    }
+    groups = defaultdict(list)
+    for r in q:
+        a, b = r["break80"] > 0, r["base_break80"] > 0
+        groups["all"].append(r)
+        groups["new" if a and not b else names[a, b]].append(r)
+        if a and not b:
+            groups["new_return" if r["back_at"] else "new_no_return"].append(r)
+    for name, group in groups.items():
+        for at, field in ((320, "outside"), (960, "outside960")):
+            counts = {
+                key: sum((r[field] > 0, r["base_" + field] > 0) == flags for r in group)
+                for flags, key in names.items()
+            }
+            require(sum(counts.values()) == len(group), "joint outcomes")
+            yield {
+                "breaks": name,
+                "at": at,
+                "n": len(group),
+                **counts,
+                "net": counts["bought_only"] - counts["control_only"],
+            }
+
+
 def metrics(rim):
     base = (
         "paid_yuan",
@@ -362,6 +393,13 @@ def report(rim=False, original=False):
     prefix = "rim" if rim else ("old-boxes" if original else "boxes")
     for d in (3,) if rim else WIDTHS:
         labels = [label(r, d) for r in q if r["box" + str(d)] is not None]
+        if rim:
+            require(
+                len(labels) == len(q)
+                and all(r["wide"] and r["dist"] <= 1 for r in labels),
+                "near-ceiling sample",
+            )
+            save_csv(STUDY / "rim-outcomes.csv", list(later_paths(labels)))
         for width in (True,) if rim or d != 3 else (True, False):
             part = [r for r in labels if r["wide"] == width]
             rows, ci = panel(part, d, rim, width)

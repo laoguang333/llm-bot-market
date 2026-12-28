@@ -5,7 +5,13 @@ from copy import deepcopy
 
 import numpy as np
 
-from .dividend_buy_box import distance_match, label, same_box_examples, transitions
+from .dividend_buy_box import (
+    distance_match,
+    label,
+    later_paths,
+    same_box_examples,
+    transitions,
+)
 from .dividend_buy_joint import BOOK, correlations, role_row
 from .dividend_buy_peers import within_centered
 from .dividend_buy_placebo import disconnected, gaps
@@ -138,6 +144,10 @@ class Ranges(unittest.TestCase):
             (2, 1, 1, 1),
         )
         self.assertEqual((v["outside960_only"], v["outside960_both"]), (1, 1))
+        d = {(r["breaks"], r["at"]): r for r in later_paths([a, b, c])}
+        self.assertEqual(d["all", 320]["net"], -2)
+        self.assertEqual(d["new_return", 960]["net"], 1)
+        self.assertEqual(d["new", 320]["control_only"], 1)
         self.assertEqual(
             (v["new_back80"], v["new_back160"], v["new_held960"]), (0, 2, 0)
         )
