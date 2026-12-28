@@ -48,7 +48,7 @@ def add_arguments(parser):
     parser.add_argument("--db", type=Path, default=store.RUNS / "experiments.duckdb")
     parser.add_argument("--html", "--out", type=Path, help="写入新的单文件 HTML")
     parser.add_argument("--stock", default="S1", help="初始股票，默认 S1")
-    parser.add_argument("--at", type=int, help="首次打开时的原局 tick，保留后续回放")
+    parser.add_argument("--at", type=int, help="首局打开时的原局 tick，保留后续回放")
     parser.add_argument(
         "--through", type=int, help="仅导出截至该原局 tick 的数据，不含事后标注"
     )
@@ -64,7 +64,7 @@ def add_arguments(parser):
     parser.add_argument("--open", action="store_true", help="导出后在默认浏览器打开")
 
 
-def dataset(source, args):
+def dataset(source, args, *, primary=True):
     """Bind the view, ledger coverage and optional landmarks to one source."""
     summary, clock = source.summary, source.clock
     meta = summary.get("storage", {})
@@ -86,7 +86,8 @@ def dataset(source, args):
             close = t + width - 1 - (t % clock.period) % width
             if close <= last:
                 marks.append(dict(**mark, close=close))
-    at = args.at
+    # Other runs can be shorter or use a different session calendar.
+    at = args.at if primary else None
     if at is None:
         at = marks[-1]["close"] if marks and args.stock == marks[-1]["stock"] else last
     if not 0 <= at <= last or clock.last_open(at) != at:
@@ -145,7 +146,7 @@ def dataset(source, args):
         # A book-only run has no prices outside the exported excerpt.
         info.update(first=book["first"], last=book["last"])
     elif not info["hasBars"]:
-        if args.through is not None or args.at is not None:
+        if args.through is not None or (primary and args.at is not None):
             raise ValueError("汇总局没有可截取的行情记录")
         info["summary"] = [
             {"stock": s["stock"], "trades": s["trades"], "close": s.get("close")}
@@ -213,7 +214,7 @@ def render(sources, args):
 
     if not sources:
         raise ValueError("请指定原局、列式缓存目录或 --latest")
-    runs = [dataset(source, args) for source in sources]
+    runs = [dataset(source, args, primary=i == 0) for i, source in enumerate(sources)]
     config = {
         "runs": runs,
         "stock": args.stock,

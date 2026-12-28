@@ -266,6 +266,17 @@ class BoardTests(unittest.TestCase):
             board.export(options(str(src.root), "--html", str(out)))
         self.assertEqual(out.read_bytes(), b"keep")
 
+    def test_entry_point_is_local_but_time_cut_applies_to_all_runs(self):
+        sources = [history.Source.read(self.make_run(name)) for name in ("a", "b")]
+        sources[1].clock = ARCHIVE
+        page = board.render(sources, options("--at", "1079"))
+        self.assertEqual([g["at"] for g in config(page)["runs"]], [1079, 959])
+        page = board.render(sources, options("--at", "9", "--through", "15"))
+        self.assertEqual([g["last"] for g in config(page)["runs"]], [15, 15])
+        self.assertEqual([g["at"] for g in config(page)["runs"]], [9, 15])
+        self.assertTrue(all(g["cut"] for g in config(page)["runs"]))
+        self.assertEqual(list(unpack(page, 1)["book"]["events"]), ["3"])
+
     @unittest.skipUnless(EXE, "release simulation")
     def test_three_record_levels_produce_the_same_five_price_histories(self):
         sources = []
