@@ -148,6 +148,8 @@ def audit(seed, job):
         "audits": run["audits"],
         "repeat_controls": run["controls"] - len(spec["cases"]),
         "peer_paths": 4 * len(spec["cases"]),
+        "seconds": pretty(run["seconds"]),
+        "results_bytes": (directory / job / "results.jsonl").stat().st_size,
         "binary": sealed["binary"],
         "plan": sealed["plan"],
         "inputs": hashes["range-inputs.json"],

@@ -10,6 +10,7 @@ from .dividend_buy_box import (
     label,
     later_paths,
     same_box_examples,
+    split_turnover,
     transitions,
 )
 from .dividend_buy_joint import BOOK, correlations, role_row, trades_outside_pair
@@ -51,6 +52,9 @@ def scenario():
         "late_price": 1100,
         "base_late_price": 1101,
         "stable": 1,
+        "stable_at": 165,
+        "fund_after": 2,
+        "base_fund_after": -3,
         "stable_level": 100 * 20 / 1080,
         "base_stable": 0,
         "base_stable_level": None,
@@ -181,6 +185,48 @@ class Ranges(unittest.TestCase):
         )
         self.assertEqual(matched, ([a], [b]))
 
+    def test_turnover_at_cutoff_and_overlapping_samples(self):
+        a = label(
+            dict(
+                scenario(),
+                seed=21,
+                day=60,
+                stock=0,
+                state=0,
+                peers=0,
+                same_day=True,
+                fill=1,
+                r80=1,
+                clock=True,
+                turnover=100,
+                extra_end=1,
+                extra_late=0,
+                extra_long=2,
+                extra_at_stable=1,
+                continued=0,
+                base_continued=0,
+                delta_continue=0,
+            ),
+            3,
+        )
+        table, gaps = split_turnover(
+            [a, dict(a, rim=False, turnover=101, extra_end=0)], 100
+        )
+        rows = {
+            (r["panel"], r["turnover_group"]): r for r in table if r["group"] == "all"
+        }
+        self.assertEqual(set(rows), {("wide", "low"), ("wide", "high"), ("rim", "low")})
+        self.assertEqual(rows["rim", "low"]["extra_long"], 2)
+        self.assertIsNone(rows["wide", "low"]["extra_long"])
+        self.assertEqual(
+            [
+                r["gap"]
+                for r in gaps
+                if r["group"] == "all" and r["metric"] == "extra_end"
+            ],
+            [1],
+        )
+
     def test_same_box_example_requires_same_stock_time_order_and_edges(self):
         a = dict(
             scenario(),
@@ -207,6 +253,8 @@ class Ranges(unittest.TestCase):
         rows = same_box_examples([b, a, *wrong])
         self.assertEqual([r["moment"] for r in rows], ["low", "near"])
         self.assertEqual(rows[0]["rank_pct"], 5)
+        self.assertEqual((rows[0]["long"], rows[1]["back_at"]), (None, 105))
+        self.assertEqual((rows[0]["fund_after"], rows[1]["base_fund_after"]), (2, -3))
 
 
 class Peers(unittest.TestCase):

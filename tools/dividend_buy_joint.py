@@ -209,6 +209,8 @@ def panel(switched):
                     "accounts": summary["accounts"],
                     "trades": summary["trades"],
                     "audits": summary["audits"],
+                    "engine_seconds": pretty(summary["engine_seconds"]),
+                    "through_report_seconds": pretty(summary["through_report_seconds"]),
                     "pairs": len(rules["pairs"]),
                     "rights": rights,
                     "tape": digest(path / "tape.npy"),

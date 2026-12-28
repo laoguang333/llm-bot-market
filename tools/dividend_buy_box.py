@@ -5,11 +5,13 @@ from collections import defaultdict
 
 import numpy as np
 
-from .dividend_buy_range_data import data
+from .dividend_buy_inputs import amount_bars
+from .dividend_buy_range_data import csv_rows, data
 from .dividend_buy_range_stats import SAMPLE, audit, contrast, subsets, summary
 from .dividend_buy_ranges import EXTRA, JOBS, SESSION, STUDY, WIDTHS
-from .dividend_buy_runs import SEEDS
+from .dividend_buy_runs import DEST, SEEDS
 from .dividend_liquidity import require
+from .dividend_macd_tape import NAMES
 from .dividend_sell_results import save_csv
 
 RETENTION = ("others_break", "held320", "held960")
@@ -353,13 +355,24 @@ def same_box_examples(rows):
                             "base_end": round(p * (1 + r["base_end"] / 100) / 100, 3),
                             "late": r["late_price"] / 100,
                             "base_late": r["base_late_price"] / 100,
+                            "flat_at": int(r["stable_at"]),
                             "flat": round(p * (1 + r["stable_level"] / 100) / 100, 3)
                             if r["stable"]
                             else None,
+                            "fund_after": int(r["fund_after"]),
+                            "base_fund_after": int(r["base_fund_after"]),
                             "jumped": int(r["break80"] > 0),
                             "base_jumped": int(r["base_break80"] > 0),
                             "outside": int(r["outside"] > 0),
                             "base_outside": int(r["base_outside"] > 0),
+                            "cross_at": int(r["cross_at"]) if r["rim"] else None,
+                            "back_at": int(r["back_at"]) if r["rim"] else None,
+                            "long": round(p * (1 + r["long"] / 100) / 100, 3)
+                            if r["rim"]
+                            else None,
+                            "base_long": round(p * (1 + r["base_long"] / 100) / 100, 3)
+                            if r["rim"]
+                            else None,
                         }
                     )
     return sorted(
@@ -382,6 +395,92 @@ def short_vs_wide(q):
     gap = []
     add_gap(gap, g["mid", "low"], g["mid", "high"], "short_low_minus_high_in_middle")
     return out, gap
+
+
+def split_turnover(records, cutoff):
+    """Use the old development threshold without fitting to the new worlds."""
+    short = (
+        "turnover",
+        "paid_yuan",
+        "dist",
+        "extra_end",
+        "extra_late",
+        "stable_level",
+        "extra_at_stable",
+        "continued",
+        "base_continued",
+        "break80",
+        "base_break80",
+        "change_break80",
+        "outside",
+        "base_outside",
+        "change_outside",
+    )
+    long = (
+        "extra_long",
+        "held960",
+        "base_held960",
+        "outside960",
+        "base_outside960",
+        "change_outside960",
+    )
+    diff = (
+        "extra_end",
+        "extra_late",
+        "delta_continue",
+        "change_break80",
+        "change_outside",
+    )
+    result, gaps = [], []
+    for name in ("wide", "narrow", "rim"):
+        rim = name == "rim"
+        items = [
+            r
+            for r in records
+            if (r["rim"] if rim else r["clock"] and r["wide"] == (name == "wide"))
+        ]
+        features = short + long if rim else short
+        metrics = (
+            diff + ("extra_long", "change_held960", "change_outside960")
+            if rim
+            else diff
+        )
+        for tag, group in cuts(items, rim).items():
+            if tag not in ("all", "low", "mid", "high", "up_and_peers"):
+                continue
+            parts = [
+                [r for r in group if (r["turnover"] <= cutoff) == flag]
+                for flag in (True, False)
+            ]
+            header = {"panel": name, "group": tag, "threshold": cutoff}
+            for side, v in zip(("low", "high"), parts, strict=True):
+                if v:
+                    stats = summary(v, features)
+                    if not rim:
+                        stats.update(dict.fromkeys(long))
+                    result.append({**header, "turnover_group": side, **stats})
+            if all(parts):
+                gaps.extend({**header, **r} for r in contrast(*parts, metrics))
+    return result, gaps
+
+
+def turnover_review(q):
+    cutoff = float(next(csv_rows(DEST / "thresholds.csv"))["turnover"])
+    by_stock = defaultdict(list)
+    for r in q:
+        if r["box3"]:
+            by_stock[r["seed"], r["stock"]].append(r)
+    records = []
+    for (seed, stock), items in by_stock.items():
+        amounts = amount_bars(seed, NAMES[stock])
+        for r in items:
+            t = r["t"]
+            value = int(amounts[t - 15 : t + 1].sum()) / 100
+            require(value > 0, "missing pre-order turnover")
+            records.append(label(dict(r, turnover=value), 3))
+    result, gaps = split_turnover(records, cutoff)
+    save_csv(STUDY / "turnover.csv", result)
+    save_csv(STUDY / "turnover-diff.csv", gaps)
 
 
 def report(rim=False, original=False):
@@ -418,6 +517,7 @@ def report(rim=False, original=False):
     if not rim and not original:
         save_csv(STUDY / "audit.csv", [audit(s, j) for s in EXTRA for j in JOBS])
         save_csv(STUDY / "same-box.csv", same_box_examples(all_rows))
+        turnover_review(all_rows)
 
 
 if __name__ == "__main__":

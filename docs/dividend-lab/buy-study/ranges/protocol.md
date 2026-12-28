@@ -31,6 +31,28 @@
 - 相关系数为第 11～494 日取不重叠的等长对数收益，按股票对计算 Pearson 相关后等权平均。两组内有两对，两组之间有四对，S5 与其他股有四对。每日第一段从前收计，另有剔除第一段的 80 tick 结果。只用成交价格，不用分红中心代替价格。
 - 区间表的 `gap` 按事件汇总，`block_low/high` 每局按十天为整块一起重抽五股，共 2,000 次。`world_mean` 按开局等权，`world_low/high` 仅在至少五局能算出对应指标时按整局重抽 10,000 次。区间取第 2.5～97.5 百分位。均为单项分析，不覆盖多次尝试、不同市场规则或换一批策略的风险。
 
+## 结果表
+
+- [宽窄箱和一、三、五日分组](boxes.csv) · [各组区间](boxes-intervals.csv) · [组间差异](boxes-diff.csv) · [距顶相近的 117 对](boxes-matched.csv)。不同长度分组可以重叠，统计各自锁定的箱顶。三日箱低、中、高三组不含每日近顶专项的额外样本。
+- [短线位置与三日位置交叉](locations.csv) · [同股同上下沿的七对举例](same-box.csv)。前者统一用 25% 和 75% 划分短、长位置。后者要求同局同股、两端价格完全相同，低位在前，随后两个开市日以内有一次进入近顶专项。按开局、低位和近顶时刻排序，仅用于说明。
+- [沿用旧分界的成交额分组](turnover.csv) · [低成交额减高成交额](turnover-diff.csv)。补充分析按[原开发局门槛](../thresholds.csv) 73,919.30 元分组。成交额取截至起点的 16 根线的全部成交价格乘成交股数之和，不含实验单。低组包含门槛值。宽窄常规组和每日近顶专项分开计算。
+- [近顶样本](rim.csv) · [途中回落和两个终点的去向](rim-outcomes.csv) · [分组区间](rim-intervals.csv)。`new_return` 与 `new_no_return` 以整个 +960 期间是否回落分组，+320 一列也用相同分组。这是事后分类。
+- [其他股票信号](signals.csv) · [强弱差值](signal-diff.csv) · [上涨家数与搭档强弱](breadth.csv) · [控制其他变量](adjusted.csv) · [错开开局](placebo.csv) · [单股买入对其他股票的影响](spillovers.csv)。`mate_outside` 的两位数字依次表示搭档、组外三股平均是否上涨。1 为上涨，0 包含持平。
+- [八局分账户成交](desk-flow.csv) · [原局相关](correlations.csv) · [原局走势](natural.csv) · [整局对照相关](switch-correlations.csv) · [整局对照走势](switch-natural.csv)。账户表的每一格是该种子该组的股数之和，跨局相加后除以该阶段的起点数合计。阶段 `prior`、`during`、`after` 依次为前 80、随后 80、再往后 240 tick。
+- [分支审计](audit.csv) · [整局审计](switch-audit.csv)。共 11,527 个买入分支、11,752 个无订单分支。225 次重复对照均一致，逐起点核对其余四股合计 46,108 条配对记录。三个种子的两种整局对照都通过 3,000 次审计，逐局核对分红资格及收入路径，取消奖扣后固定合约数由两项降为零。
+
+## 这批模拟花了多少时间
+
+本机 20 个逻辑核心，最多同时运行 10 个单线程任务。分支和完整对照并行，本批从首次启动到最后一局结束约 3 小时 15 分钟。采用 release 版本，全程开启审计。
+
+| 工作 | 规模 | 计时 |
+|---|---:|---:|
+| 常规组跟踪到 +320 | 10,251 个起点，20,699 条路径 | 每个起点分摊 5.35 秒 |
+| 近顶组跟踪到 +960 | 1,276 个起点，2,580 条路径 | 每个起点分摊 29.18 秒 |
+| 单独改变奖扣或大户行为的整局 | 6 个 500 日对照，共 144,405,581 笔成交 | 每局 31～61 分钟 |
+
+分摊时间用各分片总秒数除以起点总数，包含重放原局、买与不买两条路径和核对。近顶组每局起点少，分摊到每个起点的重放时间也更多。两批分支结果文件合计约 288 MB。整局对照每局模拟 60 万 tick、807 个账户，运行记录中引擎阶段合计占出报告前用时的 97.4%。各任务并发和负载不同，这些数值仅用于说明这次实验的规模，不能用来估算普通无审计开局的速度。
+
 ## 如何复查上次两个验证局
 
 [原有起点的箱体分组](old-boxes.csv) · [分组区间](old-boxes-intervals.csv) · [组间差异](old-boxes-diff.csv) · [距离匹配](old-boxes-matched.csv) · [位置口径](position.md) · [五股关系](links.md)
@@ -48,3 +70,27 @@ python -B -m tools.dividend_buy_joint --orders
 python -B -m tools.dividend_buy_joint
 python -B -m tools.dividend_buy_placebo --natural
 ```
+
+## 如何复算八个开局
+
+先按[原实验](../protocol.md#本机复算)保留 `569999048`～`569999055` 的逐笔对照和五股成交。新开局从原方案中 `dividend_buy_strict` 生成的行情抽取起点。已有起点和分支文件时可从 `dividend_buy_range_data` 开始，已有通过核对的汇总数据时可从 `dividend_buy_box` 开始。八份近顶复演完成就可以单独复算近顶结果。常规分析要读两个批次，包含同时满足两种条件的七个起点。
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$env:OMP_NUM_THREADS='1'
+cargo build --locked --offline --release -j 4 -p cli --bin dividend-lab --features dividend-branch-audit --target-dir target/dividend-branch-audit
+python -B -m tools.dividend_buy_ranges --workers 8 --run
+python -B -m tools.dividend_buy_range_data --jobs rim
+python -B -m tools.dividend_buy_range_data --jobs band
+python -B -m tools.dividend_buy_box --rim
+python -B -m tools.dividend_buy_box
+python -B -m tools.dividend_buy_peers
+python -B -m tools.dividend_buy_placebo
+python -B -m tools.dividend_buy_joint
+python -B -m tools.dividend_buy_background --workers 2
+python -B -m tools.dividend_buy_joint --switch
+```
+
+命令按本机 20 个逻辑核心举例。并行执行时合计最多 10 个工作线程。普通整局用原实验封存的 `baseline.exe`，分支专用文件为 `range-peer.exe`。运行清单和原始成交保留在 `runs/dividend-lab/intent/buy-study`。核对脚本会检查文件内容指纹和对照行情。只有分支审计开启并在计划中指定 `peer_audit` 时，才额外记录每根线的其他四股成交，普通盘无需采集。
+
+[近顶复演结果](breakout.md) · [五股联动](links.md) · [返回结论](README.md)
