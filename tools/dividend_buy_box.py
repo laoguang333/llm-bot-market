@@ -12,6 +12,8 @@ from .dividend_buy_runs import SEEDS
 from .dividend_liquidity import require
 from .dividend_sell_results import save_csv
 
+RETENTION = ("others_break", "held320", "held960")
+
 
 def label(row, days):
     """Re-use a path across horizon sensitivities, always with its own frozen ceiling."""
@@ -50,6 +52,16 @@ def label(row, days):
             q[side + "still_out"] = 100 * int(
                 jumped and late and q[side + "outside960"] > 0
             )
+            if days == 3:
+                cross, back = row[side + "cross_at"], row[side + "back_at"]
+                require(
+                    bool(cross) == jumped and (not back or back > cross > 0),
+                    "return order",
+                )
+                for at, tag in ((320, "outside"), (960, "outside960")):
+                    q[side + f"held{at}"] = 100 * int(
+                        jumped and (not back or back > at) and q[side + tag] > 0
+                    )
     for k in (
         "break80",
         "outside",
@@ -57,6 +69,7 @@ def label(row, days):
         "flat_above",
         "outside960",
         "still_out",
+        *RETENTION,
     ):
         if k in q:
             q["change_" + k] = q[k] - q["base_" + k]
@@ -105,6 +118,11 @@ def transitions(q, rim):
         "neither": sum(r["break80"] == r["base_break80"] == 0 for r in q),
     }
     require(sum(counts.values()) == len(q), "break accounting")
+    if rim:
+        for k in RETENTION:
+            counts["new_" + k] = sum(r[k] > 0 for r in new)
+        for at in (80, 160, 320, 960):
+            counts[f"new_back{at}"] = sum(0 < r["back_at"] <= at for r in new)
     for tag in ("outside", "outside960") if rim else ("outside",):
         counts[tag + "_only"] = sum(r[tag] > r["base_" + tag] for r in new)
         counts[tag + "_both"] = sum(r[tag] == r["base_" + tag] == 100 for r in new)
@@ -130,8 +148,12 @@ def metrics(rim):
         "change_break_and_out",
         "change_flat_above",
     )
-    return base + (
-        ("extra_long", "change_outside960", "change_still_out") if rim else ()
+    if not rim:
+        return base
+    return (
+        base
+        + ("extra_long", "change_outside960", "change_still_out")
+        + tuple("change_" + k for k in RETENTION)
     )
 
 
@@ -142,8 +164,7 @@ def table(q, rim):
         "outside",
         "break_and_out",
         "flat_above",
-        "outside960",
-        "still_out",
+        *(("outside960", "still_out", *RETENTION) if rim else ()),
     ):
         if k in q[0]:
             fields.extend((k, "base_" + k, "change_" + k))

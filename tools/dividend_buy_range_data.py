@@ -8,7 +8,7 @@ import numpy as np
 
 from .dividend_buy_inputs import prices_for_windows
 from .dividend_buy_measure import verify
-from .dividend_buy_plan import BAR, LONG, MAIN, SESSION, SHORT, START, STOP
+from .dividend_buy_plan import BAR, LONG, MAIN, SESSION, SHORT, START, STOP, WINDOW
 from .dividend_buy_ranges import BINARY, EXTRA, JOBS, cohort, selected
 from .dividend_buy_results import JOBS as OLD_JOBS
 from .dividend_buy_results import key, paired_effects
@@ -156,6 +156,29 @@ def peer_stats(raw, t, tape, prices, active, levels, side_rows):
         side_rows.append(entry)
 
 
+def rim_path(path, p, ceiling):
+    """Distinguish outside at a checkpoint from never having returned for four bars."""
+    bars = np.asarray(path["bars"], dtype=np.int64)
+    require(len(bars) == LONG // BAR and p <= ceiling, "near-ceiling horizon")
+    close = closes(bars, p)
+    # Require actual trades by other participants in each bar of this extra test.
+    other = bars[: WINDOW // BAR, 11]
+    require(((other > 0) == (bars[: WINDOW // BAR, 12] > 0)).all(), "other price")
+    windows = np.lib.stride_tricks.sliding_window_view
+    crosses = np.flatnonzero(windows(close[: WINDOW // BAR] > ceiling, 4).all(axis=1))
+    result = {
+        "others_break": 100 * int(windows(other > ceiling, 4).all(axis=1).any()),
+        "cross_at": (int(crosses[0]) + 4) * BAR if crosses.size else 0,
+        "back_at": 0,
+    }
+    if crosses.size:
+        start = int(crosses[0]) + 4
+        back = np.flatnonzero(windows(close[start:] <= ceiling, 4).all(axis=1))
+        if back.size:
+            result["back_at"] = (start + int(back[0]) + 4) * BAR
+    return result
+
+
 def measure(seed, job):
     base = folder(seed)
     check(seed)
@@ -176,16 +199,26 @@ def measure(seed, job):
         and list(map(signature, expected)) == list(map(signature, plan["cases"])),
         "wrong cases",
     )
-    peers = []
+    peers, retention = [], {}
 
     def hook(row, t):
         peer_stats(row, t, tape, prices, signed, levels, peers)
+        if job == "rim":
+            item = expected[len(retention)]
+            require(signature(item) == signature(row["case"]), "different rim order")
+            retention[key(item)] = {
+                prefix + k: v
+                for prefix, path in zip(("", "base_"), row["paths"][-2:], strict=True)
+                for k, v in rim_path(path, item["price"], item["box3"][1]).items()
+            }
 
     measured = list(verify(seed, job, tape, binary=BINARY, observe=hook))
     require(
         len(measured) == len(expected) and len(peers) == 4 * len(expected), "coverage"
     )
     for r in measured:
+        if job == "rim":
+            r.update(retention[key(r)])
         t = (r["at"] // DAY) * SESSION + r["at"] % DAY // BAR
         v = signed[r["stock"], t + 1 : t + 65]
         require(

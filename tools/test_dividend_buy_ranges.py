@@ -8,8 +8,15 @@ import numpy as np
 from .dividend_buy_box import distance_match, label, same_box_examples, transitions
 from .dividend_buy_joint import BOOK, correlations, role_row
 from .dividend_buy_peers import within_centered
+from .dividend_buy_placebo import disconnected, gaps
 from .dividend_buy_plan import MAIN, START
-from .dividend_buy_range_data import observe_natural, peer_stats, public_info, stocks
+from .dividend_buy_range_data import (
+    observe_natural,
+    peer_stats,
+    public_info,
+    rim_path,
+    stocks,
+)
 from .dividend_buy_range_stats import world_stats
 from .dividend_buy_ranges import GAP, SESSION, boxes, selected
 from .dividend_center_study import scales
@@ -43,6 +50,12 @@ def scenario():
         "base_stable_level": None,
         "long": 100 * 21 / 1080,
         "base_long": 100 * 20 / 1080,
+        "others_break": 100,
+        "base_others_break": 0,
+        "cross_at": 35,
+        "back_at": 105,
+        "base_cross_at": 0,
+        "base_back_at": 0,
         "rim": True,
     }
 
@@ -107,7 +120,17 @@ class Ranges(unittest.TestCase):
         self.assertEqual((a["break80"], a["base_break80"], a["outside"]), (100, 0, 0))
         self.assertEqual((a["change_outside"], a["change_outside960"]), (-100, 100))
         self.assertEqual((a["flat_above"], a["still_out"]), (0, 0))
-        b = label(dict(scenario(), max_floor=1100, base_max_floor=1101), 3)
+        b = label(
+            dict(
+                scenario(),
+                max_floor=1100,
+                base_max_floor=1101,
+                cross_at=0,
+                back_at=0,
+                base_cross_at=20,
+            ),
+            3,
+        )
         c = label(dict(scenario(), late_price=1101, base_long=3), 3)
         v = transitions([a, b, c], True)
         self.assertEqual(
@@ -115,6 +138,29 @@ class Ranges(unittest.TestCase):
             (2, 1, 1, 1),
         )
         self.assertEqual((v["outside960_only"], v["outside960_both"]), (1, 1))
+        self.assertEqual(
+            (v["new_back80"], v["new_back160"], v["new_held960"]), (0, 2, 0)
+        )
+
+    def test_rim_first_return_and_other_players_prints(self):
+        x = np.zeros((192, 13), dtype=np.int64)
+        x[:, 3] = x[:, 11] = 1100
+        x[:, 12] = 1
+        x[12:, 3] = 1101
+        x[19:22, 3] = x[60:64, 3] = 1100
+        z = rim_path({"bars": x}, 1090, 1100)
+        self.assertEqual(z, {"cross_at": 80, "back_at": 320, "others_break": 0})
+        x[12:16, 11] = 1101
+        x[12, 3] = 1100
+        z = rim_path({"bars": x}, 1090, 1100)
+        self.assertEqual(z, {"cross_at": 0, "back_at": 0, "others_break": 100})
+        x[12, 3] = 1101
+        x[60:64, 3] = 1101
+        x[12, 11:13] = 0
+        self.assertEqual(
+            rim_path({"bars": x}, 1090, 1100),
+            {"cross_at": 80, "back_at": 0, "others_break": 0},
+        )
 
     def test_matching_does_not_reuse_an_unrelated_opportunity(self):
         a = {"seed": 2, "stock": 1, "dist": 0.4, "start": 1000, "state": 1}
@@ -154,6 +200,18 @@ class Ranges(unittest.TestCase):
 
 
 class Peers(unittest.TestCase):
+    def test_placebo_uses_only_distinct_other_worlds(self):
+        assignments = disconnected(8)
+        self.assertEqual(assignments.shape, (14833, 8))
+        self.assertTrue((assignments != np.arange(8)).all())
+        self.assertTrue((np.sort(assignments, axis=1) == np.arange(8)).all())
+        # One and two positive signals respectively. Preserve their actual denominators.
+        totals = np.array(
+            [[[1, 3, 10, 6], [2, 3, 8, 8]], [[1, 4, 4, 9], [2, 4, 12, 6]]]
+        )
+        self.assertAlmostEqual(gaps(totals, np.array([[0, 1]]))[0, 0], 22 / 3 - 12 / 4)
+        self.assertAlmostEqual(gaps(totals, disconnected(2))[0, 0], 12 / 3 - 17 / 4)
+
     def test_fixed_mates_and_independent_fifth(self):
         for s in range(4):
             x = stocks(s)
