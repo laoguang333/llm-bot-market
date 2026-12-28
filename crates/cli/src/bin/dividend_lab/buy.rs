@@ -4,9 +4,12 @@ use super::{later, open_clock, Reference, CASH, CLIP, ORIGINAL};
 use anyhow::{ensure, Result};
 use bot_api::{Action, Level, Money, Price, Rules, Side, Tick};
 use bots::dividend_lab::{five::Roster, styles::Charts};
-use market::engine::{
-    branch::{Fork, Replay, Trial, View},
-    Shared,
+use market::{
+    book::TapeEntry,
+    engine::{
+        branch::{Fork, Replay, Trial, View},
+        Shared,
+    },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -25,6 +28,9 @@ struct Spec {
     window: Tick,
     horizon: Tick,
     cases: Vec<Anchor>,
+    /// Post-run observations only. The desk always trades just the specified stock.
+    #[serde(default)]
+    peer_audit: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -102,12 +108,38 @@ impl Desk {
     }
 }
 
+/// Five-open-tick closes, volume, signed aggressive volume and net desk purchases
+/// on one untouched order book. Reject any trade involving the trial seat.
+fn peer_bars(tape: &[TapeEntry], at: Tick, horizon: Tick) -> Result<Vec<[i64; 4]>> {
+    let mut bars = vec![[0; 4]; (horizon / 5) as usize];
+    for e in &tape[tape.partition_point(|e| e.tick <= at)..] {
+        let age = open_clock(e.tick) - open_clock(at);
+        ensure!(
+            (1..=horizon).contains(&age)
+                && e.tick % 1200 < 960
+                && (e.taker.max(e.maker) as usize) < ORIGINAL
+        );
+        let b = &mut bars[((age - 1) / 5) as usize];
+        let signed = if e.aggressor == Side::Buy {
+            e.qty
+        } else {
+            -e.qty
+        };
+        b[0] = e.price;
+        b[1] += e.qty;
+        b[2] += signed;
+        b[3] += signed * (i64::from(e.taker >= 804) - i64::from(e.maker >= 804));
+    }
+    Ok(bars)
+}
+
 fn report(
     m: &Shared<'_>,
     c: &Anchor,
     desk: &Desk,
     window: Tick,
     horizon: Tick,
+    peer_audit: bool,
 ) -> Result<serde_json::Value> {
     ensure!(m.n_accounts() == ORIGINAL + 1);
     let book = m.markets[c.stock].read();
@@ -177,10 +209,18 @@ fn report(
     ensure!(
         spent <= desk.budget && acct.stats.rejects == 0 && acct.stats.trades == fills.len() as u64
     );
-    Ok(
-        json!({"budget":desk.budget,"paid":spent,"fees":fees,"shares":shares,
-        "bars":bars,"fills":fills,"orders":desk.orders}),
-    )
+    let mut result = json!({"budget":desk.budget,"paid":spent,"fees":fees,"shares":shares,
+        "bars":bars,"fills":fills,"orders":desk.orders});
+    if peer_audit {
+        let mut peers = vec![None; m.markets.len()];
+        for (s, market) in m.markets.iter().enumerate() {
+            if s != c.stock {
+                peers[s] = Some(peer_bars(&market.read().tape, c.at, horizon)?);
+            }
+        }
+        result["peers"] = serde_json::to_value(peers)?;
+    }
+    Ok(result)
 }
 
 pub fn run(
@@ -267,7 +307,7 @@ pub fn run(
                     reference.check(m, later(c.at, horizon), false)?;
                     controls += 1;
                 }
-                results.push(report(m, c, desk, window, horizon)?);
+                results.push(report(m, c, desk, window, horizon, spec.peer_audit)?);
                 trials += 1;
                 Ok(())
             },
@@ -307,6 +347,35 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bystander_bars_exclude_the_anchor_and_break_and_count_both_sides() {
+        let trade = |tick, price, taker, maker, aggressor| TapeEntry {
+            tick,
+            price,
+            taker,
+            maker,
+            aggressor,
+            qty: 3,
+        };
+        let tape = [
+            trade(954, 90, 0, 1, Side::Buy),
+            trade(955, 98, 804, 2, Side::Buy),
+            trade(959, 99, 3, 806, Side::Sell),
+            trade(1200, 97, 805, 804, Side::Sell),
+            trade(1204, 96, 1, 805, Side::Buy),
+        ];
+        assert_eq!(
+            peer_bars(&tape, 954, 15).unwrap(),
+            [[99, 6, 0, 6], [96, 6, 0, -3], [0; 4]]
+        );
+        for bad in [
+            trade(955, 99, 807, 2, Side::Buy),
+            trade(987, 98, 3, 5, Side::Sell),
+        ] {
+            assert!(peer_bars(&[bad], 954, 15).is_err());
+        }
+    }
 
     #[test]
     fn budget_tracks_exact_cost_and_never_extends_the_window() {
