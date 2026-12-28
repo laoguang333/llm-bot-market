@@ -2,4 +2,4 @@
 
 pub mod dividend_lab;
 #[cfg(test)]
-mod news_test_support;
+mod test_support;

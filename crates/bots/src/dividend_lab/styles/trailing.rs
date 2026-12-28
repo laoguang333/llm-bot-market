@@ -187,7 +187,7 @@ impl Trailing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::news_test_support::observation;
+    use crate::test_support::observation;
 
     fn test_agent() -> Trailing {
         Trailing {

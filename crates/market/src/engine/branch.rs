@@ -378,7 +378,7 @@ struct State {
 }
 
 fn fork_account(a: &Account) -> Result<Account> {
-    ensure!(a.social.is_none() && a.private.is_some());
+    ensure!(a.private.is_some());
     ensure!(a.disabled.is_none() && a.stats.bot_errors == 0);
     let bot = a
         .bot
@@ -404,13 +404,9 @@ fn fork_account(a: &Account) -> Result<Account> {
         share_frac: a.share_frac.clone(),
         inbox: a.inbox.clone(),
         tape_seen: a.tape_seen.clone(),
-        delivery_cursor: a.delivery_cursor,
-        season_cursor: a.season_cursor,
-        hint_cursor: a.hint_cursor,
         skipped_since: a.skipped_since,
         consecutive_errors: a.consecutive_errors,
         decision_pace: a.decision_pace.clone(),
-        social: None,
         stats: a.stats.clone(),
         liquidation_events: a.liquidation_events.clone(),
         bot: Some(bot),
@@ -482,7 +478,7 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
             .as_ref()
             .and_then(|d| d.daily.as_ref())
             .is_some());
-        ensure!(m.observer.is_none() && m.social_groups.is_empty());
+        ensure!(m.observer.is_none());
         ensure!(m.accounts.iter().all(|a| a.lock().samples == 0));
         let obs = m.empty_observation();
         Ok(Self {
@@ -878,12 +874,11 @@ mod tests {
     fn clearing_respects_pending_fills_and_leaves_other_orders_alone() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/baseline-v6.toml"
+            "/tests/fixtures/matching.toml"
         );
         let mut cfg = Config::load(std::path::Path::new(path)).unwrap();
         cfg.bots.truncate(1);
         cfg.bots[0].count = 2;
-        cfg.bots[0].count_max = None;
         cfg.bots[0].cash = 1_000_000;
         cfg.bots[0].shares_each = 100;
         struct Idle;

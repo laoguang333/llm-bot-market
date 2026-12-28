@@ -104,7 +104,7 @@ impl Feedback {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::news_test_support::observation;
+    use crate::test_support::observation;
     fn fill(side: Side) -> Fill {
         Fill {
             order_id: 3,

@@ -1,6 +1,6 @@
 use super::*;
 use crate::dividend_lab::activity::Budget;
-use crate::news_test_support::{observation, start};
+use crate::test_support::{observation, start};
 use bot_api::{Fill, Level, Money, OpenOrder};
 
 fn profile(slot: usize) -> Profile {

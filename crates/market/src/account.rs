@@ -1,7 +1,7 @@
 //! Per-account state. Each account is written only by the worker currently
 //! stepping it; fills on its resting orders arrive through its mailbox.
 
-use bot_api::{Ack, Bot, Fill, Income, Money, NewsItem, OrderId, Price, Qty, Reject, Side, Tick};
+use bot_api::{Ack, Bot, Fill, Income, Money, OrderId, Price, Qty, Reject, Side, Tick};
 use std::ops::Index;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,10 +118,7 @@ pub struct Inbox {
     pub fills: Vec<Fill>,
     pub acks: Vec<Ack>,
     pub rejects: Vec<Reject>,
-    pub news: Vec<NewsItem>,
-    pub season_changes: Vec<(Tick, bool)>,
     pub income: Vec<Income>,
-    pub terminal_hints: Vec<(i64, i64)>,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -191,13 +188,9 @@ pub struct Account {
     pub share_frac: Vec<i64>,
     pub inbox: Inbox,
     pub tape_seen: Vec<usize>,
-    pub delivery_cursor: usize,
-    pub season_cursor: usize,
-    pub hint_cursor: usize,
     pub skipped_since: u32,
     pub consecutive_errors: u32,
     pub(crate) decision_pace: crate::pace::DecisionPace,
-    pub(crate) social: Option<crate::social::Tracker>,
     pub stats: Stats,
     pub liquidation_events: Vec<LiquidationEvent>,
     pub bot: Option<Box<dyn Bot>>,
@@ -239,13 +232,9 @@ impl Account {
             share_frac: vec![0; n],
             inbox: Inbox::default(),
             tape_seen: vec![0; n],
-            delivery_cursor: 0,
-            season_cursor: 0,
-            hint_cursor: 0,
             skipped_since: 0,
             consecutive_errors: 0,
             decision_pace: Default::default(),
-            social: None,
             stats: Stats::default(),
             liquidation_events: Vec::new(),
             bot: None,

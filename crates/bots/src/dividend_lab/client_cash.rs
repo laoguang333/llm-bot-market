@@ -56,7 +56,7 @@ impl Learner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::news_test_support::{observation, start};
+    use crate::test_support::{observation, start};
 
     #[test]
     fn principal_limits_plain_and_two_sided_bids_and_never_creates_a_sale() {

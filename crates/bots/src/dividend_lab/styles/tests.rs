@@ -1,5 +1,5 @@
 use super::*;
-use crate::news_test_support::{observation, start};
+use crate::test_support::{observation, start};
 use bot_api::Level;
 
 fn build(trading_only: bool, slot: usize) -> Profile {

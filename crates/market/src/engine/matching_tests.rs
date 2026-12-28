@@ -1,8 +1,8 @@
 //! Engine tests with scripted bots.
 
+use crate::config::Config;
+use crate::engine::Shared;
 use bot_api::*;
-use market::config::Config;
-use market::engine::Shared;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -82,19 +82,6 @@ threads = 1
 check_interval = 10
 [world]
 sectors = ["s"]
-[world.news.market]
-events_per_1000_ticks = 0
-change_sd = 0
-[world.news.sector]
-events_per_1000_ticks = 0
-change_sd = 0
-[world.news.stock]
-events_per_1000_ticks = 0
-change_sd = 0
-[world.news.disclosure]
-lead_ticks = 10
-stages = [[0, 1.0]]
-range_widths = []
 [[stocks]]
 name = "A"
 sector = "s"
@@ -112,7 +99,6 @@ initial_price = 1000
     if !extra.contains("[fees]") {
         cfg.fees.idle_rate = 0.0;
     }
-    cfg.world.seasons.calm_to_turbulent = 0.0;
     cfg.validate().unwrap();
     cfg
 }
@@ -151,9 +137,11 @@ fn invalid_numeric_configuration_is_rejected_before_bot_initialization() {
         |c| c.margin.max_leverage = f64::NAN,
         |c| c.margin.mark_window = 0,
         |c| c.world.news.market.change_sd = -1.0,
+        |c| c.world.news.sector.events_per_1000_ticks = 1.0,
+        |c| c.world.seasons.calm_to_turbulent = 0.2,
         |c| c.world.news.disclosure.stages[0].1 = f64::NAN,
         |c| c.scoring.terminal_ratio = f64::INFINITY,
-        |c| c.scoring.terminal_hints = vec![(5, 2), (0, 1)],
+        |c| c.scoring.terminal_payments = Some((1, 2)),
         |c| c.bots[0].count = 0,
         |c| c.stocks[1].name = c.stocks[0].name.clone(),
     ];
@@ -195,7 +183,7 @@ fn fees_do_not_overflow_at_the_valid_order_and_fee_limits() {
     cfg.fees.trade_fee_bps = 10_000;
     cfg.validate().unwrap();
     let rules = cfg.rules(&[1, 1]);
-    let notional = market::config::MAX_PRICE * market::config::MAX_SHARES;
+    let notional = crate::config::MAX_PRICE * crate::config::MAX_SHARES;
     assert_eq!(rules.trade_fee(notional), notional);
 }
 
@@ -327,11 +315,8 @@ fn market_buy_capped_by_buying_power() {
 }
 
 #[test]
-fn baseline_conserves_money_and_shares_multithreaded() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/baseline-v6.toml"
-    );
+fn matching_conserves_money_and_shares_multithreaded() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/matching.toml");
     let mut cfg = Config::load(std::path::Path::new(path)).unwrap();
     cfg.ticks = 600;
     cfg.schedule.threads = 4;

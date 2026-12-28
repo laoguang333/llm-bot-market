@@ -321,16 +321,11 @@ impl Settings {
     fn layout(&self, cfg: &Config) -> Result<Layout> {
         let s = self;
         let width = cfg.stocks.len();
-        let news = &cfg.world.news;
         ensure!(cfg.market.tick_size == 1 && cfg.margin.max_leverage == 1.0
-            && cfg.capital_redistribution.is_none()
             && cfg.market.opening_spread.is_none() && cfg.world.dividend_period == 1
-            && cfg.world.dividend_risk.is_none() && !cfg.world.dragon.enabled
             && cfg.stocks.iter().all(|st| st.dividend == 0)
-            && (s.five.is_some() || cfg.combos.is_empty()) && cfg.fees.idle_rate == 0.0
-            && cfg.terminal_payments_range() == (0,0) && cfg.terminal_hints().is_empty()
-            && [&news.market,&news.sector,&news.stock].iter().all(|n| n.events_per_1000_ticks == 0.0),
-            "dividend-lab requires one-cent ticks, no borrowing, fixed openings, per-tick private payments only, no news, idle fees, redistribution or terminal payment; combos require five");
+            && (s.five.is_some() || cfg.combos.is_empty()) && cfg.fees.idle_rate == 0.0,
+            "dividend-lab requires one-cent ticks, no borrowing, fixed openings, per-tick private payments only, no idle fees; combos require five");
         ensure!(
             s.centers.len() == width
                 && (1..=64).contains(&width)
@@ -359,11 +354,8 @@ impl Settings {
         let mut cash = 0_i128;
         for group in &cfg.bots {
             ensure!(
-                group.count_max.is_none()
-                    && group.social_group.is_none()
-                    && group.forecast_access.horizon == 0
-                    && group.count <= 100_000 - roles.len(),
-                "use fixed counts, at most 100000 seats, no social or forecast channels"
+                group.count <= 100_000 - roles.len(),
+                "use at most 100000 seats"
             );
             let role = match group.bot.as_str() {
                 "learner" => Role::Earner,

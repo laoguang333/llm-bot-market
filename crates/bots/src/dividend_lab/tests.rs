@@ -1,5 +1,5 @@
 use super::*;
-use crate::news_test_support::{observation, start};
+use crate::test_support::{observation, start};
 use activity::{Execution, Mode};
 use bot_api::{Level, OpenOrder};
 

@@ -1,6 +1,6 @@
 use super::*;
 use crate::dividend_lab::styles::Family;
-use crate::news_test_support::{observation, start};
+use crate::test_support::{observation, start};
 use bot_api::OpenOrder;
 
 fn desk() -> Box<Rush> {

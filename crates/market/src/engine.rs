@@ -4,11 +4,13 @@
 #[cfg(feature = "dividend-branch-audit")]
 pub mod branch;
 
+#[cfg(test)]
+mod matching_tests;
+
 use crate::account::{Account, Mail, OwnOrder};
 use crate::book::{Resting, StockMarket};
 use crate::config::Config;
 use crate::dividend_lab::{DividendWorld, Wallet};
-use crate::world::World;
 use anyhow::{bail, Result};
 use bot_api::*;
 use parking_lot::{Condvar, Mutex, RwLock};
@@ -94,7 +96,6 @@ impl Sched {
 pub struct Shared<'a> {
     pub cfg: &'a Config,
     pub rules: Rules,
-    pub world: World,
     pub(crate) dividends: Option<DividendWorld>,
     pub markets: Vec<RwLock<StockMarket>>,
     marks: Vec<AtomicI64>,
@@ -111,7 +112,6 @@ pub struct Shared<'a> {
     pub audits: AtomicU64,
     pub book_samples: Mutex<Vec<BookSample>>,
     pub observer: Option<&'a dyn MatchObserver>,
-    social_groups: Vec<Mutex<crate::social::Group>>,
 }
 
 /// Order book snapshot for market-quality statistics.
@@ -134,7 +134,9 @@ pub struct RunOutput {
 }
 
 impl<'a> Shared<'a> {
-    pub fn new(cfg: &'a Config, seed: u64, factory: &BotFactory<'_>) -> Result<Shared<'a>> {
+    /// Synthetic, fixed-payment fixtures for matching and scheduler tests only.
+    #[cfg(test)]
+    pub(super) fn new(cfg: &'a Config, seed: u64, factory: &BotFactory<'_>) -> Result<Shared<'a>> {
         if cfg.dividend_lab.is_some() {
             bail!("private dividends require the dividend-lab runner");
         }
@@ -166,25 +168,10 @@ impl<'a> Shared<'a> {
         dividends: Option<DividendWorld>,
     ) -> Result<Shared<'a>> {
         let n_stocks = cfg.stocks.len();
-        // with count_max, each world draws its own number of accounts per group
-        let counts: Vec<usize> = cfg
-            .bots
-            .iter()
-            .enumerate()
-            .map(|(gi, g)| match g.count_max {
-                Some(max) if max > g.count => {
-                    let h = (seed ^ 0xc0_4e7).wrapping_mul(0x9e3779b97f4a7c15)
-                        ^ (gi as u64 + 1).wrapping_mul(0xd1b54a32d192ed03);
-                    let h = (h ^ (h >> 31)).wrapping_mul(0xbf58476d1ce4e5b9);
-                    g.count + ((h >> 33) as usize) % (max - g.count + 1)
-                }
-                _ => g.count,
-            })
-            .collect();
         let mut accounts = Vec::new();
         let owner_offsets = cfg.auto_owner_offsets()?;
-        for ((g, &count), base) in cfg.bots.iter().zip(&counts).zip(owner_offsets) {
-            for i in 0..count {
+        for (g, base) in cfg.bots.iter().zip(owner_offsets) {
+            for i in 0..g.count {
                 // one account per owner: without an explicit owner each account is its own
                 let owner = g
                     .owner
@@ -209,49 +196,16 @@ impl<'a> Shared<'a> {
         if n == 0 {
             bail!("world {seed} has no accounts; give at least one group a positive minimum count");
         }
-        crate::capital::redistribute(cfg, &counts, &mut accounts)?;
         let initial_shares: Vec<Qty> = (0..n_stocks)
             .map(|s| accounts.iter().map(|a| a.shares[s]).sum())
             .collect();
         let initial_cash = accounts.iter().map(|a| a.cash).sum();
-        let news_multipliers: Vec<_> = cfg
-            .bots
-            .iter()
-            .zip(&counts)
-            .flat_map(|(g, &count)| std::iter::repeat_n(g.news_multiplier, count))
-            .collect();
-        let forecasts: Vec<_> = cfg
-            .bots
-            .iter()
-            .zip(&counts)
-            .flat_map(|(g, &count)| std::iter::repeat_n(g.forecast_access, count))
-            .collect();
-        let world = World::generate_with_information(cfg, seed, &news_multipliers, &forecasts);
-        let mut rules = cfg.rules(&initial_shares);
-        for (st, &p) in rules.stocks.iter_mut().zip(&world.opening_prices) {
-            st.initial_price = p;
-        }
-
-        let mut social_names = std::collections::HashMap::new();
-        let mut social_groups: Vec<Mutex<crate::social::Group>> = Vec::new();
+        let rules = cfg.rules(&initial_shares);
         // create bots
         let mut idx = 0;
-        for (g, &count) in cfg.bots.iter().zip(&counts) {
-            for _ in 0..count {
+        for g in &cfg.bots {
+            for _ in 0..g.count {
                 let a = &mut accounts[idx];
-                if let Some(name) = &g.social_group {
-                    let group = *social_names.entry(name.clone()).or_insert_with(|| {
-                        social_groups.push(Mutex::new(crate::social::Group::new(n_stocks)));
-                        social_groups.len() - 1
-                    });
-                    social_groups[group].get_mut().members += 1;
-                    a.social = Some(crate::social::Tracker::new(
-                        group,
-                        a.cash,
-                        &a.shares,
-                        &world.opening_prices,
-                    ));
-                }
                 let mut account_rules = rules.clone();
                 if dividends.is_some() {
                     a.private = Some(Box::new(Wallet::new(n_stocks)));
@@ -262,8 +216,6 @@ impl<'a> Shared<'a> {
                     owner: a.owner.clone(),
                     account_index: idx,
                     n_accounts: n,
-                    news_multiplier: g.news_multiplier,
-                    forecast_access: g.forecast_access,
                     // Intentionally reversible: every bot is reviewed before it runs.
                     // Review forbids reconstructing hidden world information. Seed
                     // derivability itself is accepted, not an information-isolation bug.
@@ -286,21 +238,21 @@ impl<'a> Shared<'a> {
         let idle = (0..n as u32).map(|i| Reverse((0, i))).collect();
         let check = cfg.schedule.check_interval;
         Ok(Shared {
-            markets: world
-                .opening_prices
+            markets: rules
+                .stocks
                 .iter()
-                .map(|&p| {
+                .map(|stock| {
                     RwLock::new(StockMarket::with_depth_cache(
-                        p,
+                        stock.initial_price,
                         cfg.margin.mark_window,
                         cfg.market.book_depth,
                     ))
                 })
                 .collect(),
-            marks: world
-                .opening_prices
+            marks: rules
+                .stocks
                 .iter()
-                .map(|&p| AtomicI64::new(p))
+                .map(|stock| AtomicI64::new(stock.initial_price))
                 .collect(),
             mark_ticks: (0..n_stocks).map(|_| AtomicU32::new(0)).collect(),
             accounts: accounts.into_iter().map(Mutex::new).collect(),
@@ -320,14 +272,12 @@ impl<'a> Shared<'a> {
             cv: Condvar::new(),
             cfg,
             rules,
-            world,
             dividends,
             initial_cash,
             initial_shares,
             audits: AtomicU64::new(0),
             book_samples: Mutex::new(Vec::new()),
             observer: None,
-            social_groups,
         })
     }
 
@@ -545,7 +495,8 @@ impl<'a> Shared<'a> {
             world.settle(a, &current, &self.treasury);
             world.is_oracle(idx).then_some(current)
         } else {
-            self.settle_world(a, tick);
+            #[cfg(test)]
+            self.settle_fixture(a, tick);
             None
         };
         self.periodic_charges(a, tick);
@@ -677,33 +628,15 @@ impl<'a> Shared<'a> {
         }
     }
 
-    fn settle_world(&self, a: &mut Account, tick: Tick) {
-        let w = &self.world;
-        let deliveries = &w.deliveries[a.idx];
-        while a.delivery_cursor < deliveries.len() && deliveries[a.delivery_cursor].tick <= tick {
-            let d = deliveries[a.delivery_cursor];
-            a.inbox.news.push(w.delivery_view(d, a.idx));
-            a.delivery_cursor += 1;
-        }
-        while a.hint_cursor < w.hints_due(tick) {
-            a.inbox
-                .terminal_hints
-                .push(w.terminal_hint(a.idx, a.hint_cursor));
-            a.hint_cursor += 1;
-        }
-        while a.season_cursor < w.season_changes.len()
-            && w.season_changes[a.season_cursor].0 <= tick
-        {
-            a.inbox
-                .season_changes
-                .push(w.season_changes[a.season_cursor]);
-            a.season_cursor += 1;
-        }
+    #[cfg(test)]
+    fn settle_fixture(&self, a: &mut Account, tick: Tick) {
         let period = self.rules.dividend_period;
         let mut total = 0;
         if tick > 0 && tick.is_multiple_of(period) {
             for s in 0..a.shares.len() {
-                let amt = self.rules.dividend_payment(a.shares[s], w.dividend(s, tick));
+                let amt = self
+                    .rules
+                    .dividend_payment(a.shares[s], self.rules.stocks[s].initial_dividend);
                 if amt != 0 {
                     total += amt;
                     a.stats.dividends += amt;
@@ -969,7 +902,6 @@ impl<'a> Shared<'a> {
             tick: 0,
             ticks_total: self.rules.ticks_total,
             reference_tick: 0,
-            season: self.world.season(0),
             account: AccountView::default(),
             open_orders: Vec::new(),
             books: vec![BookView::default(); self.markets.len()],
@@ -978,11 +910,7 @@ impl<'a> Shared<'a> {
             fills: Vec::new(),
             acks: Vec::new(),
             rejects: Vec::new(),
-            news: Vec::new(),
-            season_changes: Vec::new(),
             income: Vec::new(),
-            terminal_hints: Vec::new(),
-            social: None,
         }
     }
 
@@ -998,7 +926,7 @@ impl<'a> Shared<'a> {
             book.mark = m.mark;
             book.dividend = match &a.private {
                 Some(wallet) => wallet.observed[s],
-                None => self.world.dividend(s, tick),
+                None => self.rules.stocks[s].initial_dividend,
             };
             let recent = m.unseen_trades(&mut a.tape_seen[s], limit);
             obs.trades[s].clear();
@@ -1071,7 +999,6 @@ impl<'a> Shared<'a> {
         // OrderStore already yields increasing IDs, including after removals.
         obs.tick = tick;
         obs.reference_tick = reference;
-        obs.season = self.world.season(tick);
         obs.skipped = std::mem::take(&mut a.skipped_since);
         // Give the account empty buffers for subsequent events. The worker may
         // serve another account next; never retain any previous event contents.
@@ -1082,18 +1009,7 @@ impl<'a> Shared<'a> {
         receive(&mut obs.fills, &mut a.inbox.fills);
         receive(&mut obs.acks, &mut a.inbox.acks);
         receive(&mut obs.rejects, &mut a.inbox.rejects);
-        receive(&mut obs.news, &mut a.inbox.news);
-        receive(&mut obs.season_changes, &mut a.inbox.season_changes);
         receive(&mut obs.income, &mut a.inbox.income);
-        receive(&mut obs.terminal_hints, &mut a.inbox.terminal_hints);
-        // No other account lock, no world barrier. Only opted-in members pay
-        // this O(stocks + fills) cost. Reset when a worker switches accounts.
-        obs.social = if let Some(member) = &mut a.social {
-            member.update(obs);
-            Some(self.social_groups[member.group].lock().publish(member))
-        } else {
-            None
-        };
     }
 
     fn buying_power(&self, a: &Account, equity: Money, gross: Money) -> Money {
@@ -1575,19 +1491,11 @@ mod scheduling_tests {
     }
 
     fn config() -> Config {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/baseline-v6.toml"
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/matching.toml");
         let mut c = Config::load(std::path::Path::new(path)).unwrap();
         c.ticks = 100;
         c.bots.truncate(1);
         c.bots[0].count = 1;
-        c.bots[0].count_max = None;
-        c.fees.idle_rate = 0.0;
-        c.world.news.market.events_per_1000_ticks = 0.0;
-        c.world.news.sector.events_per_1000_ticks = 0.0;
-        c.world.news.stock.events_per_1000_ticks = 0.0;
         c
     }
 
@@ -1651,7 +1559,10 @@ mod scheduling_tests {
         {
             let mut seller = shared.accounts[0].lock();
             shared.place(&mut seller, 0, Action::limit(0, Side::Sell, 100, 10), false);
-            seller.inbox.terminal_hints.push((10, 20));
+            seller.inbox.income.push(Income::Dividend {
+                stock: 0,
+                amount: 10,
+            });
         }
         {
             let mut buyer = shared.accounts[1].lock();
@@ -1666,7 +1577,13 @@ mod scheduling_tests {
             assert_eq!(obs.fills.len(), 2);
             assert_eq!(obs.acks.len(), 1);
             assert_eq!(obs.open_orders[0].remaining, 8);
-            assert_eq!(obs.terminal_hints, [(10, 20)]);
+            assert!(matches!(
+                obs.income.as_slice(),
+                [Income::Dividend {
+                    stock: 0,
+                    amount: 10
+                }]
+            ));
             assert_eq!(obs.trades[0].len(), 1);
             assert_eq!(obs.trades[0][0].tick, 2);
         }
@@ -1678,7 +1595,7 @@ mod scheduling_tests {
             assert!(obs.fills.iter().all(|fill| !fill.maker));
             assert_eq!(obs.acks.len(), 2);
             assert!(obs.open_orders.is_empty());
-            assert!(obs.terminal_hints.is_empty());
+            assert!(obs.income.is_empty());
             assert_eq!(obs.trades[0].len(), 1);
         }
         {
@@ -1686,7 +1603,7 @@ mod scheduling_tests {
             shared.observation(&mut seller, 4, 4, &mut obs);
             assert!(obs.fills.is_empty());
             assert!(obs.acks.is_empty());
-            assert!(obs.terminal_hints.is_empty());
+            assert!(obs.income.is_empty());
             assert!(obs.trades.iter().all(Vec::is_empty));
             assert_eq!(obs.books[0].asks[0].qty, 8);
             shared.cancel_all(&mut seller, None, AckStatus::Cancelled);

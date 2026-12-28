@@ -1,0 +1,61 @@
+# Fixed stock and account inputs for the order-book and scheduling tests.
+ticks = 100
+seed = 7
+[market]
+tick_size = 1
+book_depth = 10
+trade_tape_limit = 200
+[fees]
+trade_fee_bps = 5
+idle_period = 50
+idle_rate = 0.0
+credit_ratio = 0.01
+credit_side = "both"
+[margin]
+max_leverage = 4.0
+maintenance_leverage = 5.0
+loan_rate = 0.003
+interest_period = 50
+mark_window = 20
+[schedule]
+threads = 4
+max_tick_skew = 16
+skip_decision_lag = 2
+decision_budget_us = 2000
+check_interval = 500
+[world]
+dividend_period = 1
+dividend_scale = 50
+combo_period = 1
+combo_scale = 50
+sectors = ["fixture"]
+[[stocks]]
+name = "T1"
+sector = "fixture"
+initial_price = 10000
+dividend = 100
+[[stocks]]
+name = "T2"
+sector = "fixture"
+initial_price = 8000
+dividend = 80
+[[stocks]]
+name = "T3"
+sector = "fixture"
+initial_price = 12000
+dividend = 120
+[[stocks]]
+name = "T4"
+sector = "fixture"
+initial_price = 6000
+dividend = 60
+[[stocks]]
+name = "T5"
+sector = "fixture"
+initial_price = 10000
+dividend = 100
+[[bots]]
+bot = "scripted"
+count = 100
+cash = 4000000
+shares_each = 120

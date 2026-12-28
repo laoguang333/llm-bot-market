@@ -847,7 +847,7 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::news_test_support::{observation, start};
+    use crate::test_support::{observation, start};
 
     fn setup() -> (Desk, Observation) {
         let mut entry = start();

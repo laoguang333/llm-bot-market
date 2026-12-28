@@ -1,5 +1,5 @@
 use super::*;
-use crate::news_test_support::start;
+use crate::test_support::start;
 
 fn settings(mode: Mode) -> Settings {
     Settings {

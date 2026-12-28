@@ -297,7 +297,7 @@ mod tests {
 
     #[test]
     fn common_limits_do_not_reuse_pending_cancel_or_unsettled_cash() {
-        use crate::news_test_support::{observation, start};
+        use crate::test_support::{observation, start};
         let mut rules = start().rules;
         rules.tick_size = 1;
         rules.min_fee_per_share = 1;
