@@ -27,7 +27,9 @@ def reproduce(folder, binary):
     directory = folder / "s1-detail"
     directory.mkdir(exist_ok=True)
     case = read(folder / "cases.json")["historic"]
-    require(case == {"at": 433974, "high": 2876, "price": 2857, "stock": 0}, "S1 reference")
+    require(
+        case == {"at": 433974, "high": 2876, "price": 2857, "stock": 0}, "S1 reference"
+    )
     make_plan(
         directory,
         "volume",
@@ -70,13 +72,20 @@ def aggregate(prints, first, n, width=1):
 
 def before(folder, raw):
     """Take 160 open ticks of common history; the reference signs the maker."""
-    data = np.memmap(folder / "reference" / "S1.bin", dtype="<i4", mode="r").reshape(-1, 5)
+    data = np.memmap(folder / "reference" / "S1.bin", dtype="<i4", mode="r").reshape(
+        -1, 5
+    )
     lo, hi = data[:, 0].searchsorted([AT - PRE, AT], side="right")
     require(PRE <= AT % DAY < OPEN, "prefix crosses a close")
-    trades = [(int(t) - AT, int(p), -int(q), int(a), int(m)) for t, a, m, p, q in data[lo:hi]]
+    trades = [
+        (int(t) - AT, int(p), -int(q), int(a), int(m)) for t, a, m, p, q in data[lo:hi]
+    ]
     end = (AT // DAY * OPEN + AT % DAY + 1) // 5
     five = aggregate(trades, 1 - PRE, PRE // 5, 5)
-    require(np.array_equal(five[:, :8], raw[0, end - PRE // 5 : end]), "confirmation history")
+    require(
+        np.array_equal(five[:, :8], raw[0, end - PRE // 5 : end]),
+        "confirmation history",
+    )
     return aggregate(trades, 1 - PRE, PRE), trades
 
 
@@ -86,10 +95,20 @@ def audit_orders(item, ticks):
     floor = (item["case"]["price"] * 97 + 99) // 100 if protected else 0
     require(len(item["bids"]) == 80, "missing bid view")
     sold = 0
-    for k, (age, shares, best, qty1, second, qty2, limit, request, closing) in enumerate(
-        item["bids"], 1
-    ):
-        require(k == age and shares == 1600 - sold and not closing, "inventory before order")
+    for k, (
+        age,
+        shares,
+        best,
+        qty1,
+        second,
+        qty2,
+        limit,
+        request,
+        closing,
+    ) in enumerate(item["bids"], 1):
+        require(
+            k == age and shares == 1600 - sold and not closing, "inventory before order"
+        )
         require(best >= second >= 0 and qty1 >= 0 and qty2 >= 0, "bad depth")
         expected = min(40, max(0, k * 20 - sold)) if best and best >= floor else 0
         price = max(second or best, floor) if expected else 0
@@ -108,7 +127,11 @@ def read_detail(folder):
     prior = before(folder, raw)
     result = {}
     base, even = paths(folder)
-    for line in (directory / "volume-run" / "results.jsonl").read_text(encoding="utf-8").splitlines():
+    for line in (
+        (directory / "volume-run" / "results.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ):
         item = json.loads(line)
         p = item["plan"]
         name = p["style"]
@@ -116,20 +139,38 @@ def read_detail(folder):
             continue
         prints = item["prints"]
         bars = np.asarray(item["bars"], dtype=np.int64)
-        require(np.array_equal(aggregate(prints, 1, END // 5, 5), bars), "trade tape differs from bars")
+        require(
+            np.array_equal(aggregate(prints, 1, END // 5, 5), bars),
+            "trade tape differs from bars",
+        )
         ticks = aggregate(prints, 1, END)
         require(
-            np.array_equal(ticks[:, 4], ticks[:, 9] + ticks[:, 10] - ticks[:, 8]), "volume counted twice"
+            np.array_equal(ticks[:, 4], ticks[:, 9] + ticks[:, 10] - ticks[:, 8]),
+            "volume counted twice",
         )
         if name in ("control", "even"):
-            require(np.array_equal(bars, base if name == "control" else even), "original chart changed")
+            require(
+                np.array_equal(bars, base if name == "control" else even),
+                "original chart changed",
+            )
         if name != "control":
             audit_orders(item, ticks)
             actual = [[t, p, q] for t, p, q, taker, maker in prints if taker == 807]
-            require(actual == [f[:3] for f in item["fills"]], "seller tape differs from receipts")
+            require(
+                actual == [f[:3] for f in item["fills"]],
+                "seller tape differs from receipts",
+            )
         if name in result:
-            require(item["prints"] == result[name]["prints"], "control print sequence changed")
-        result[name] = {"prints": prints, "bids": item["bids"], "ticks": ticks, "bars": bars}
+            require(
+                item["prints"] == result[name]["prints"],
+                "control print sequence changed",
+            )
+        result[name] = {
+            "prints": prints,
+            "bids": item["bids"],
+            "ticks": ticks,
+            "bars": bars,
+        }
     require(set(result) == {"even", "guarded", "control"}, "missing path")
     return prior, result
 
@@ -150,7 +191,11 @@ def publish_data(prior, result, destination):
         return tape
 
     prefix, previous = prior
-    payload = {"at": AT, "prefix": compact(prefix), "previous": prints_by_tick(previous, 1 - PRE, PRE)}
+    payload = {
+        "at": AT,
+        "prefix": compact(prefix),
+        "previous": prints_by_tick(previous, 1 - PRE, PRE),
+    }
     for name, data in result.items():
         payload[name] = {
             "ticks": compact(data["ticks"]),
@@ -158,19 +203,34 @@ def publish_data(prior, result, destination):
             "tape": prints_by_tick(data["prints"], 1, END),
         }
     js = "window.s1Detail=" + json.dumps(payload, separators=(",", ":")) + ";\n"
-    (destination / "s1-data.js").write_text(js, encoding="utf-8", newline="\n")
+    web = (
+        PROJECT_ROOT / "script/dividend/replay/web"
+        if destination.resolve() == DEST.resolve()
+        else destination
+    )
+    (web / "s1-data.js").write_text(js, encoding="utf-8", newline="\n")
 
 
 def check_case(result):
     """Assert the price and volume claims used as fixed captions on the charts."""
     even, guard = [result[k] for k in ("even", "guarded")]
     require(
-        [p for p in even["prints"] if p[0] <= 73] == [p for p in guard["prints"] if p[0] <= 73],
+        [p for p in even["prints"] if p[0] <= 73]
+        == [p for p in guard["prints"] if p[0] <= 73],
         "decision contrast must have an identical prefix",
     )
-    require([(b[0], b[2]) for b in guard["bids"] if not b[7]] == [(74, 2770), (79, 2771)], "bid pauses")
-    require(-guard["ticks"][:, 8].sum() == 1565 and guard["bars"][:32, 2].min() == 2751, "guarded path")
-    require([p for p in even["prints"] if p[1] == 2706] == [[80, 2706, -6, 236, 109]], "low print")
+    require(
+        [(b[0], b[2]) for b in guard["bids"] if not b[7]] == [(74, 2770), (79, 2771)],
+        "bid pauses",
+    )
+    require(
+        -guard["ticks"][:, 8].sum() == 1565 and guard["bars"][:32, 2].min() == 2751,
+        "guarded path",
+    )
+    require(
+        [p for p in even["prints"] if p[1] == 2706] == [[80, 2706, -6, 236, 109]],
+        "low print",
+    )
     require(min(p[1] for p in even["prints"] if p[3] == 807) == 2710, "seller bottom")
     b = even["bars"]
     require((b[15, 4], -b[15, 8], b[15, 5:8].sum()) == (345, 100, 115), "last candle")
@@ -189,7 +249,9 @@ def main():
     parser.add_argument("--folder", type=Path, default=ROOT / "sell-study")
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--out", type=Path, default=DEST)
-    parser.add_argument("--replay", action="store_true", help="create the single-case detailed audit")
+    parser.add_argument(
+        "--replay", action="store_true", help="create the single-case detailed audit"
+    )
     args = parser.parse_args()
     if args.replay:
         reproduce(args.folder, args.binary)

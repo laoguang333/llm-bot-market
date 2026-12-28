@@ -5,7 +5,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const ec = require("../common/vendor/echarts-5.6.0.min.js");
-const root = path.resolve(__dirname, "../../docs/dividend/replay");
+const root = path.resolve(__dirname, "../dividend/replay/web");
 const read = f => fs.readFileSync(path.join(root, f),"utf8").replaceAll("\r\n","\n");
 function check(width, height) {
   let chart;
@@ -33,7 +33,7 @@ function check(width, height) {
   const assets=["funds-rivals.js","funds-kline.js","funds-data.js","funds-rematch.js","funds-open.js"].map(read);
   const latest=process.argv[2] || path.join(root,"funds-intent.js");
   if(fs.existsSync(latest)) assets.push(fs.readFileSync(latest,"utf8"));
-  const page=read("funds.html");
+  const page=fs.readFileSync(path.resolve(__dirname,"../../docs/dividend/replay/funds.html"), "utf8");
   const entry=page.match(/<script>([\s\S]*?)<\/script>/)[1];
   const click=id=>get(id).onclick();
   const symbol=i=>get("symbols").children[i].onclick();

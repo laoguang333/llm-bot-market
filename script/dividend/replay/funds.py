@@ -2,8 +2,8 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
-
 
 from script import PROJECT_ROOT
 from script.dividend.audit.five import FUND_NAMES, centers, check_funds, read, require
@@ -125,7 +125,9 @@ def solo_tape(folder, reference, name):
         and all(a["trades"] == a["excess"] == 0 for k, a in desks.items() if k != name),
         "expected an audited solo run for " + name,
     )
-    data = session_tape(s, read(folder / "sessions.json"), read(folder / "regimes.json"))
+    data = session_tape(
+        s, read(folder / "sessions.json"), read(folder / "regimes.json")
+    )
     data.update(name=LABELS[name], excess=desks[name]["excess"])
     return data
 
@@ -230,41 +232,42 @@ def payload(games):
 
 
 def replay(games, output):
-    template = (
-        PROJECT_ROOT / "docs/dividend/replay/funds.html"
-    ).read_text("utf8")
+    page = PROJECT_ROOT / "docs/dividend/replay/funds.html"
+    web = Path(__file__).resolve().parent / "web"
+    vendor = PROJECT_ROOT / "script/common/vendor"
+
+    def script_tag(asset):
+        src = Path(os.path.relpath(asset, page.parent)).as_posix()
+        return f'<script src="{src}"></script>'
+
+    template = page.read_text("utf8")
     html = template.replace(
-        '<script src="funds-data.js"></script>\n<script src="funds-rematch.js"></script>\n<script src="funds-open.js"></script>\n<script src="funds-intent.js"></script>',
+        "\n".join(
+            script_tag(web / f"funds-{key}.js")
+            for key in ("data", "rematch", "open", "intent")
+        ),
         "<script>" + payload(games) + "</script>",
     )
     require(html != template, "missing game data slot")
+    charts = [
+        vendor / "echarts-5.6.0.min.js",
+        web / "funds-kline.js",
+        web / "funds-rivals.js",
+    ]
     if any(g.get("tape") for g in games):
-        root = PROJECT_ROOT
-        vendor = root / "script/common/vendor"
         notices = "\n".join(
             (vendor / name).read_text("utf8")
             for name in ("ECHARTS-NOTICE", "ECHARTS-LICENSE")
         )
-        for src, path, header in (
-            (
-                "../../../script/common/vendor/echarts-5.6.0.min.js",
-                vendor / "echarts-5.6.0.min.js",
-                "/*\n" + notices + "\n*/\n",
-            ),
-            ("funds-kline.js", root / "docs/dividend/replay/funds-kline.js", ""),
-            ("funds-rivals.js", root / "docs/dividend/replay/funds-rivals.js", ""),
-        ):
-            ref = f'<script src="{src}"></script>'
+        for path in charts:
+            header = "/*\n" + notices + "\n*/\n" if path.parent == vendor else ""
+            ref = script_tag(path)
             code = header + path.read_text("utf8")
             require(ref in html and "</script" not in code.lower(), "chart script")
             html = html.replace(ref, "<script>\n" + code + "\n</script>")
     else:
-        for src in (
-            "../../../script/common/vendor/echarts-5.6.0.min.js",
-            "funds-kline.js",
-            "funds-rivals.js",
-        ):
-            html = html.replace(f'<script src="{src}"></script>', "")
+        for path in charts:
+            html = html.replace(script_tag(path), "")
     output.write_text(html, encoding="utf8")
 
 
@@ -289,18 +292,26 @@ def main():
         help="matching no-trade fund control for the K-line chart",
     )
     parser.add_argument(
-        "--intent-round", type=Path, metavar="SOLO_ROOT",
+        "--intent-round",
+        type=Path,
+        metavar="SOLO_ROOT",
         help="audit the new opponent forecasts and compare all three solo-* controls",
     )
     parser.add_argument(
-        "--current-solo", type=Path, metavar="CURRENT_ROOT",
+        "--current-solo",
+        type=Path,
+        metavar="CURRENT_ROOT",
         help="additional solo-* controls from the submitted strategies",
     )
     args = parser.parse_args()
     if args.current_solo and not args.intent_round:
         parser.error("--current-solo needs --intent-round")
-    if args.intent_round and (not args.reference or not args.hold_reference or args.public_seed):
-        parser.error("--intent-round needs --reference and --hold-reference without --public-seed")
+    if args.intent_round and (
+        not args.reference or not args.hold_reference or args.public_seed
+    ):
+        parser.error(
+            "--intent-round needs --reference and --hold-reference without --public-seed"
+        )
     if args.hold_reference and not (args.public_seed or args.intent_round):
         parser.error("--hold-reference requires --public-seed or --intent-round")
     if args.public_seed and not args.reference:
@@ -320,9 +331,13 @@ def main():
         games[0]["hold"] = hold_tape(args.hold_reference, args.games[0])
     if args.intent_round:
         from script.dividend.analysis.intent import score
+
         games[0]["edition"], games[1]["edition"] = "对手识别赛", "上版三家同场"
         games[0]["intent"] = score(
-            args.games[0], replay=True, reference=args.reference, solo_reference=args.intent_round,
+            args.games[0],
+            replay=True,
+            reference=args.reference,
+            solo_reference=args.intent_round,
         )
         for g, root, match in (
             (games[1], args.intent_round, args.reference),

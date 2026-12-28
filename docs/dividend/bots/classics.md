@@ -62,7 +62,7 @@ python -B -m script.dividend.replay.funds runs/dividend-lab/live-125562123 --htm
 
 期末账本按开局策略汇总同一账户历任交易者的结果。交易毛利扣除出入金、发行收益与分红影响。要比较实际操作者，使用上面的任期统计命令。带策略明细的成交后价格变化按当时的策略分别计算。
 
-可给 `script.dividend.replay.funds` 传入多个局目录，生成一份可离线切换场次的回放。用 `python -B -m script.dividend.replay.funds NEW_RUN --reference OLD_RUN --html rematch.html` 比较同一开局的两个版本。工具先核对参数、座次、初始账户、分红路径、资格和时段，再按交易日比较扣费超额。复赛数据用 `--data-js docs/dividend/replay/funds-rematch.js` 更新。公开种子赛用 `--public-seed --data-js docs/dividend/replay/funds-open.js`，保留此前各局。
+可给 `script.dividend.replay.funds` 传入多个局目录，生成一份可离线切换场次的回放。用 `python -B -m script.dividend.replay.funds NEW_RUN --reference OLD_RUN --html rematch.html` 比较同一开局的两个版本。工具先核对参数、座次、初始账户、分红路径、资格和时段，再按交易日比较扣费超额。复赛数据用 `--data-js script/dividend/replay/web/funds-rematch.js` 更新。公开种子赛用 `--public-seed --data-js script/dividend/replay/web/funds-open.js`，保留此前各局。
 
 `summary.json` 的 `funds` 记录账户和排名，`bars.json` 的 `net_funds` 按 `flow_order` 列净买入股数，缺省为零。只有 `--audit` 写入按日、按股的实际收付 `fund_days.json`。日内成交归属以撮合 tick 为准，中间按收盘价估值，终局与账户结算核对。
 

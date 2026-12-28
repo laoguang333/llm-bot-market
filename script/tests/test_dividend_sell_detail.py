@@ -13,7 +13,7 @@ from script.dividend.experiment.sell.detail import aggregate
 class S1Volume(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        folder = PROJECT_ROOT / "docs/dividend/research/sell"
+        folder = PROJECT_ROOT / "script/dividend/replay/web"
         data = (folder / "s1-data.js").read_text(encoding="utf-8")
         cls.data = json.loads(data.removeprefix("window.s1Detail=").strip().removesuffix(";"))
 

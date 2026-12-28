@@ -1,9 +1,11 @@
 """Local navigation, command examples and module paths in the maintained project."""
 
 import ast
+import os
 import re
 import unittest
 from html.parser import HTMLParser
+from importlib import import_module
 from urllib.parse import unquote, urlsplit
 
 from script import PROJECT_ROOT as ROOT
@@ -82,3 +84,24 @@ class ProjectLinks(unittest.TestCase):
                     )
                     if name.startswith("script."):
                         self.assertTrue(module_exists(name), f"{path} -> {name}")
+
+    @unittest.skipUnless(
+        os.environ.get("DIVIDEND_TEST_EXE"), "full research dependencies"
+    )
+    def test_research_modules_and_deferred_imports(self):
+        # Some dependencies are only imported on a specific audit or plotting path.
+        for path in (ROOT / "script").rglob("*.py"):
+            relative = path.relative_to(ROOT)
+            if path.name != "__init__.py" and "tests" not in relative.parts:
+                import_module(".".join(relative.with_suffix("").parts))
+            tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(
+                    "script."
+                ):
+                    source = import_module(node.module)
+                    for item in node.names:
+                        self.assertTrue(
+                            hasattr(source, item.name),
+                            f"{path} -> {node.module}.{item.name}",
+                        )
