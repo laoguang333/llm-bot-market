@@ -68,6 +68,10 @@ BINARY = {
     "accelerated",
     "strong",
     "base_lifted",
+    "step_up",
+    "base_step_up",
+    "continued4",
+    "base_continued4",
 }
 
 
@@ -79,6 +83,11 @@ def paired_effects(z):
     z["advantage"] = int(z["extra_late"] > 0)
     z["all_three"] = int(z["extra_end"] > 0 and z["continued"] and z["extra_late"] > 0)
     z["accelerated"] = int(z["continued"] and z["extra_follow"] > 0)
+    for prefix in ("", "base_"):
+        end, early, late = (z[prefix + k] for k in ("end", "early", "late"))
+        z[prefix + "step_up"] = int(end > 0 and early >= end and late > early)
+        final = z["move320"] - (z["impact320"] if prefix else 0)
+        z[prefix + "continued4"] = int(end > 0 and final - end > 1e-9)
     z["delta_flat"] = 100 * (z["high_flat"] - z["base_high_flat"])
     z["delta_continue"] = 100 * (z["continued"] - z["base_continued"])
     z["delta_lifted"] = 100 * (z["lifted"] - z["base_lifted"])
@@ -175,6 +184,10 @@ def summarize(rows):
         "continued",
         "base_continued",
         "delta_continue",
+        "step_up",
+        "base_step_up",
+        "continued4",
+        "base_continued4",
         "follow",
         "extra_follow",
         "over",
@@ -216,8 +229,13 @@ def summarize(rows):
     ):
         z = values(rows, k)
         d["median_" + k] = float(np.nanmedian(z)) if np.isfinite(z).any() else None
-    for k in ("lifted", "continued", "stable", "all_three"):
+    for k in ("lifted", "continued", "base_continued", "stable", "all_three"):
         d["n_" + k] = sum(int(r[k]) for r in rows)
+    d["n_continued_both"] = sum(
+        bool(r["continued"] and r["base_continued"]) for r in rows
+    )
+    d["n_continued_buy_only"] = d["n_continued"] - d["n_continued_both"]
+    d["n_continued_base_only"] = d["n_base_continued"] - d["n_continued_both"]
     d["n_stable_pair"] = sum(r["extra_stable"] is not None for r in rows)
     d["n_long"] = sum(r["long"] is not None for r in rows)
     d["n_full"] = sum(r["fill"] >= 0.98 for r in rows)
@@ -300,28 +318,29 @@ def groups(rows, cuts):
     return {k: v for k, v in parts.items() if v}
 
 
-BLOCKS = (STOP - START + 4) // 5
-
-
 @lru_cache(maxsize=6)
-def weights(worlds):
+def weights(worlds, blocks):
     rng = np.random.default_rng(569999045)
     return np.column_stack(
         [
-            rng.multinomial(BLOCKS, np.full(BLOCKS, 1 / BLOCKS), size=2000)
+            rng.multinomial(blocks, np.full(blocks, 1 / blocks), size=2000)
             for _ in worlds
         ]
     )
 
 
-def diff(rows, others, metrics=INTEREST):
+def diff(rows, others, metrics=INTEREST, *, block_days=5):
     """Fixed-score, same resample for all stocks, arms, groups and metrics."""
     worlds = tuple(sorted({r["seed"] for r in rows + others}))
-    w = weights(worlds)
+    blocks = (STOP - START + block_days - 1) // block_days
+    w = weights(worlds, blocks)
 
     def estimate(q):
         ids = np.array(
-            [worlds.index(r["seed"]) * BLOCKS + (r["day"] - START - 1) // 5 for r in q]
+            [
+                worlds.index(r["seed"]) * blocks + (r["day"] - START - 1) // block_days
+                for r in q
+            ]
         )
         vals = np.column_stack([values(q, k) for k in metrics])
         require(np.isfinite(vals).all(), "incomplete block inputs")

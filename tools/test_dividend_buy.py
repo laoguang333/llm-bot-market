@@ -19,10 +19,12 @@ from .dividend_buy_match import match
 from .dividend_buy_measure import audit_orders, pair, plateau
 from .dividend_buy_models import fit, quality, rank
 from .dividend_buy_plan import LARGE, MAIN, SMALL, allowed, schedule
-from .dividend_buy_results import diff
+from .dividend_buy_results import diff, paired_effects
 from .dividend_buy_retests import tag, worlds
 from .dividend_buy_runs import ORIGINAL
 from .dividend_buy_targets import before
+from .dividend_buy_transfer import METRICS as TRANSFER
+from .dividend_buy_transfer import describe, score, within
 from .dividend_center_study import SESSION
 from .dividend_motive_trace import METRICS, ROLES
 
@@ -229,6 +231,24 @@ class PulseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mark_exit(r)
 
+    def test_late_rebound_does_not_count_as_staircase(self):
+        data = {
+            "case": {"at": 12204, "stock": 2, "price": 1000},
+            "bid": [999, 1, 0, 0],
+            "ask": [1000, 20, 0, 0],
+            "paths": [bought(), control(1010, 1010)],
+        }
+        data["paths"][0]["bars"][16:32] = series(1000, 1000)[:16]
+        r = next(pair(data))
+        paired_effects(r)
+        self.assertEqual(
+            [r[k] for k in ("continued", "step_up", "continued4", "base_continued4")],
+            [1, 0, 1, 0],
+        )
+        r["early"] = r["end"]
+        paired_effects(r)
+        self.assertEqual(r["step_up"], 1)
+
     def test_start_of_flat_window_uses_correct_control_window(self):
         test = bought()
         base = control(1010, 1030)
@@ -311,6 +331,48 @@ class PulseTests(unittest.TestCase):
         b = [{"seed": 1, "extra_end": 1}, {"seed": 2, "extra_end": 1}]
         result = worlds(a, b, ("extra_end",))["extra_end"]
         self.assertEqual(result, (2, 1, 1.0, None, None))
+
+    def test_public_card_excludes_hidden_or_future_fields(self):
+        line = {
+            "intercept": 1,
+            "mean": 3,
+            "std": 2,
+            "beta": 3,
+            "feature": "book_spread",
+        }
+        self.assertEqual(score([line], {"book_spread": 5}), 4)
+        self.assertEqual(score([line], {"book_spread": 30}), 13)
+        for k in ("motive_flow_gap", "extra_late", "role_rotation20", "paid"):
+            with self.assertRaises(ValueError):
+                score([dict(line, feature=k)], {k: 11})
+
+    def test_manual_readout_on_thresholds(self):
+        row = {
+            "price_regime": "1",
+            "turnover": "100",
+            "price_market80": "0",
+            "region": "core",
+            "lower_edge": 1120,
+            "upper_edge": 1230,
+        }
+        a, b = describe(row, 100)
+        self.assertIn("上涨", a)
+        self.assertIn("持平或下跌", a)
+        self.assertIn("低于或等于", a)
+        self.assertIn("核心内", b)
+        self.assertIn("11.20～12.30", b)
+        self.assertIn("未确认", list(describe(dict(row, region="old"), 100))[1])
+
+    def test_period_controls_exclude_other_times_stocks_and_seeds(self):
+        a = {"seed": 4, "stock": 0, "day": 11, **{k: 1 for k in TRANSFER}}
+        b = dict(a, day=40, extra_end=3, continued=0)
+        q = [a, b, dict(b, stock=1), dict(b, day=41), dict(b, seed=8)]
+        picked = [True, False, True, True, True]
+        out = within(q, picked)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["d_extra_end"], -2)
+        self.assertEqual(out[0]["d_continued"], 100)
+        self.assertFalse(within(q, picked, minimum=5))
 
     def test_resampling_is_synchronized(self):
         rows = [{"seed": 9, "day": k, "effect": float(k % 12)} for k in range(11, 495)]
