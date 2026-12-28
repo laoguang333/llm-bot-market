@@ -12,7 +12,7 @@ from .dividend_buy_box import (
     same_box_examples,
     transitions,
 )
-from .dividend_buy_joint import BOOK, correlations, role_row
+from .dividend_buy_joint import BOOK, correlations, role_row, trades_outside_pair
 from .dividend_buy_peers import within_centered
 from .dividend_buy_placebo import disconnected, gaps
 from .dividend_buy_plan import MAIN, START
@@ -210,6 +210,29 @@ class Ranges(unittest.TestCase):
 
 
 class Peers(unittest.TestCase):
+    def test_per_desk_orders_use_the_focal_stock_and_exclude_s5(self):
+        x = np.zeros((5, 80, 8), dtype=np.int64)
+        x[0, 15, 5] = 3
+        x[0, 16, 6] = -2
+        x[0, 32, 7] = 1
+        a = {
+            "t": 15,
+            "stock": 0,
+            "outside": 1,
+            "prior_funds": 3,
+            "base_fund_during": -2,
+            "base_fund_after": 1,
+        }
+        out = list(
+            trades_outside_pair(43, x, [a, dict(a, stock=4), dict(a, outside=0)])
+        )
+        self.assertEqual([r["all"] for r in out], [3, -2, 1] * 2)
+        self.assertEqual(
+            (out[0]["fund_tide"], out[1]["fund_north"], out[2]["fund_south"]),
+            (3, -2, 1),
+        )
+        self.assertTrue(all(r["n"] == 1 for r in out))
+
     def test_placebo_uses_only_distinct_other_worlds(self):
         assignments = disconnected(8)
         self.assertEqual(assignments.shape, (14833, 8))

@@ -14,6 +14,7 @@ from .dividend_buy_ranges import EXTRA, STUDY, clock_indices
 from .dividend_buy_runs import ORIGINAL, SEEDS, WORK, folder
 from .dividend_buy_source import ledgers
 from .dividend_center_study import regime, scales
+from .dividend_five_check import FUND_NAMES
 from .dividend_liquidity import ROOT, require
 from .dividend_macd_tape import DAY, NAMES, read_match, tick
 from .dividend_sell_results import digest, read, save_csv
@@ -85,6 +86,19 @@ def correlations_by_window(x, prices):
         for k, arr in (("price", r), ("funds", a)):
             yield {"width": width, "series": k, "windows": len(t), **correlations(arr)}
         if width == 80:
+            by_desk = (
+                x[:, START * SESSION : STOP * SESSION, 5:]
+                .reshape(5, len(t), n, len(FUND_NAMES))
+                .sum(axis=2)
+            )
+            require(np.array_equal(by_desk.sum(2), a), "desk windows")
+            for i, name in enumerate(FUND_NAMES):
+                yield {
+                    "width": width,
+                    "series": name,
+                    "windows": len(t),
+                    **correlations(by_desk[:, :, i]),
+                }
             mask = t % SESSION >= n
             yield {
                 "width": width,
@@ -161,7 +175,7 @@ def panel(switched):
         setups.extend(
             (ORIGINAL, k) for k in ("passive", "solo-tide", "solo-north", "solo-south")
         )
-    ccs, groups, audits = [], [], []
+    ccs, groups, audits, desks = [], [], [], []
     for seed, mode in setups:
         base = folder(seed)
         if mode == "active":
@@ -212,6 +226,7 @@ def panel(switched):
                 if r["clock"] and r["state"] == 1
             }
             require(ids == {(r["stock"], r["t"]) for r in z}, "up membership")
+            desks.extend(trades_outside_pair(seed, x, z))
         header = {"seed": seed, "mode": mode}
         ccs.extend({**header, **r} for r in correlations_by_window(x, prices))
         groups.extend({**header, **r} for r in compare(z))
@@ -221,6 +236,8 @@ def panel(switched):
     save_csv(STUDY / (prefix + "natural.csv"), groups)
     if switched:
         save_csv(STUDY / "switch-audit.csv", audits)
+    else:
+        save_csv(STUDY / "desk-flow.csv", desks)
 
 
 BOOK = (
@@ -236,6 +253,30 @@ BOOK = (
     "lift",
 )
 PHASES = (("prior", -16, 0), ("during", 0, 16), ("after", 16, 64))
+
+
+def trades_outside_pair(seed, x, q):
+    """Which desks contribute to net demand for an advancing stock in S1..S4?"""
+    for name, strong in (("strong", True), ("rest", False)):
+        group = [r for r in q if r["stock"] < 4 and (r["outside"] > 0) == strong]
+        require(group, "missing out-of-pair group")
+        for (phase, i, j), field in zip(
+            PHASES, ("prior_funds", "base_fund_during", "base_fund_after"), strict=True
+        ):
+            totals = np.zeros(len(FUND_NAMES), np.int64)
+            for r in group:
+                t = r["t"] + 1
+                flow = x[r["stock"], t + i : t + j, 5:].sum(0)
+                require(flow.sum() == r[field], "focal fund totals")
+                totals += flow
+            yield {
+                "seed": seed,
+                "outside": name,
+                "phase": phase,
+                "n": len(group),
+                **dict(zip(FUND_NAMES, totals.tolist(), strict=True)),
+                "all": int(totals.sum()),
+            }
 
 
 def role_row(book, groups, name):
