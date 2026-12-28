@@ -20,6 +20,9 @@ use std::{
     time::Instant,
 };
 
+#[path = "buy.rs"]
+pub(super) mod buy;
+
 const CLIP: Qty = 40;
 const CASH: Money = 180_000 * 100;
 const ORIGINAL: usize = 807;

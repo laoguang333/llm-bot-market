@@ -115,8 +115,9 @@ def aggregate(rows, lut, days):
     return result, cursor
 
 
-def collect():
+def collect(work=WORK, source=ROOT / "official"):
     require(ROW.itemsize == 52, "trace layout")
+    audit = work / "motive"
     for f in (
         "bars.json",
         "sessions.json",
@@ -125,9 +126,9 @@ def collect():
         "roster.json",
         "fund_forecasts.json",
     ):
-        require(sha(AUDIT / f) == sha(ROOT / "official" / f), "replay differs " + f)
-    groups, lut = roles(ROOT / "official", by_person=True)
-    trace = np.memmap(AUDIT / "motives.bin", dtype=ROW, mode="r")
+        require(sha(audit / f) == sha(source / f), "replay differs " + f)
+    groups, lut = roles(source, by_person=True)
+    trace = np.memmap(audit / "motives.bin", dtype=ROW, mode="r")
     # Resolve entrants rather than assuming that the slot kept its original style.
     ids = np.array([ROLES.index(role) if role in ROLES else -1 for role in groups])
     for offset in range(0, len(trace), 500000):
@@ -138,8 +139,8 @@ def collect():
             "strategy mismatch",
         )
     data, n = aggregate(trace, lut, 495)
-    np.save(WORK / "intent.npy", data)
-    (WORK / "intent.json").write_text(
+    np.save(work / "intent.npy", data)
+    (work / "intent.json").write_text(
         json.dumps(
             {
                 "rows": len(trace),
@@ -147,7 +148,7 @@ def collect():
                 "observations": int(data[..., 0].sum()),
                 "metrics": METRICS,
                 "roles": ROLES,
-                "trace": sha(AUDIT / "motives.bin"),
+                "trace": sha(audit / "motives.bin"),
             },
             indent=2,
         ),

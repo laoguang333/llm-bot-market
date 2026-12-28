@@ -39,10 +39,15 @@ def read_tape(folder):
         with path.open("rb") as f:
             digest = hashlib.file_digest(f, "sha256").hexdigest()
         require(digest == hashes[f"runs/dividend-lab/intent/official/{path.name}"], name)
+    return read_match(folder, 569999045)
+
+
+def read_match(folder, seed):
+    """Read a single V4 match and verify fills and day ledgers against its own seed."""
     summary = read(folder / "summary.json")
     daily = read(folder / "sessions.json")
     receipts = read(folder / "fund_days.json")
-    require(summary["seed"] == 569999045 and summary["ticks"] == 500 * DAY, "V4")
+    require(summary["seed"] == seed and summary["ticks"] == 500 * DAY, "V4")
     require(tuple(summary["funds"]["flow_order"]) == FUND_NAMES, "desk order")
     require(summary["funds"]["exit_open_ticks"] == 5 * OPEN, "exit")
     require((daily["period"], daily["closed"]) == (DAY, DAY - OPEN), "clock")

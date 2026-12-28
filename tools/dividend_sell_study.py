@@ -168,7 +168,7 @@ def extended(folder, cases, historic):
     )
 
 
-def reference(folder, replay):
+def reference(folder, replay, expected_trades=24_176_436):
     """Compact the already reconciled participant-level tape for exact comparisons."""
     folder.mkdir(parents=True, exist_ok=False)
     count = 0
@@ -192,7 +192,7 @@ def reference(folder, replay):
                 cursor = end
         require(cursor == len(makers), "missing passive identity")
         count += cursor
-    require(count == 24_176_436, "not the sealed V4 run")
+    require(count == expected_trades, "unexpected trade count")
 
 
 def execute(folder, names, workers, binary, completion=False):
