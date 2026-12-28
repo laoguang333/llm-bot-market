@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>五股复盘 · 多周期行情与资金</title>
+<style>%%STYLE%%</style>
+</head>
+<body>
+<main>
+  <header class="row mast">
+    <div class="row brand">
+      <svg viewBox="0 0 32 32" class="mark" aria-hidden="true">
+        <path d="M6 7v21M16 3v20M26 9v18" stroke="currentColor" stroke-width="2"/>
+        <path d="M3 13h6v10H3zm20 0h6v9h-6z" fill="#69d2c1"/>
+        <path d="M13 7h6v11h-6z" fill="#81baff"/>
+      </svg>
+      <h1>五股复盘</h1><span class="tag" id="calendar"></span>
+    </div>
+    <div class="tabs sym" role="group" aria-label="选择股票" id="symbols"></div>
+    <div class="push info">
+      <select id="source" aria-label="选择模拟局"></select>
+      <button id="guide">数据与口径</button>
+    </div>
+  </header>
+  <div id="status" role="status">正在读取本地行情…</div>
+  <section id="summary" hidden></section>
+  <section id="desk" hidden>
+    <div class="clockrow">
+      <div class="clockbox"><small id="day"></small><span class="clock" id="time"></span></div>
+      <div><input type="range" id="scrub" aria-label="按开市 tick 定位" step="1">
+        <div class="row split nums ends"><span id="from"></span><span id="to"></span></div>
+      </div>
+      <div class="choose">
+        <div id="anchors" class="row tight"></div>
+        <div class="row tight transport">
+          <button class="step" id="prev" aria-label="上一步" title="上一步">‹</button>
+          <select id="stride" aria-label="回放步长" title="按周期收线或单个开市 tick 步进"></select>
+          <button class="step" id="next" aria-label="下一步" title="下一步">›</button>
+        </div>
+        <form class="goto" id="jump">
+          <label for="tval">T</label><input type="text" inputmode="numeric" id="tval" autocomplete="off" aria-label="输入原局 tick">
+          <button type="submit">定位</button>
+        </form>
+      </div>
+    </div>
+    <nav class="row tools">
+      <div class="row policy"><b>仅显示已收线</b><span id="hovertext"></span></div>
+      <div class="tabs" id="layout" role="group" aria-label="排列方式">
+        <button data-layout="row">同列</button><button data-layout="column">上下</button><button data-layout="focus">单图</button>
+      </div>
+      <span class="divider"></span>
+      <button id="ma" title="MA5 和 MA20">均线</button>
+      <button id="volume">成交量</button>
+      <button id="macd">MACD</button>
+      <select id="param" aria-label="MACD 参数"></select>
+      <select id="flow" aria-label="资金副图">
+        <option value="net">轮动与三家</option><option value="funds">三家分列</option>
+        <option value="aggressive">主动买卖差</option><option value="direct">直接换手</option>
+        <option value="none">隐藏资金</option>
+      </select>
+      <button id="reset">复位</button>
+    </nav>
+    <section class="board" id="board" aria-label="多周期行情"></section>
+    <div class="row split chartnote">
+      <span>悬停联读，单击 K 线回到收盘。滚轮缩放，拖动平移。← → 按所选周期步进，Shift 加方向键移动 1 tick。</span>
+      <span id="cuttext"></span>
+    </div>
+    <section class="evidence">
+      <article>
+        <div class="row split header"><h2>相邻两根对照</h2><select id="compare" aria-label="对照周期"></select></div>
+        <div id="comparison"></div>
+        <p class="flowfoot" id="context"></p>
+      </article>
+      <article>
+        <div class="row split header">
+          <h2 id="ledgerTitle">逐笔成交</h2>
+          <div class="tabs" id="listing" role="group" aria-label="逐笔类型">
+            <button data-kind="hits">成交</button><button data-kind="quotes">最优报价变化</button>
+          </div>
+          <small id="tradetime" class="nums"></small>
+        </div>
+        <div id="trades"></div>
+      </article>
+    </section>
+  </section>
+  <footer class="row split"><span id="provenance"></span><span>价格为元 · 量为股 · MACD 为分</span></footer>
+</main>
+<template id="panel">
+  <article>
+    <div class="tiletop">
+      <b class="stock nums"></b><select class="period"></select>
+      <span class="warm"></span><span class="asof nums"></span>
+      <button class="max plain" title="展开或返回" aria-label="展开或返回">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5"/></svg>
+      </button>
+    </div>
+    <div class="read"></div>
+    <div class="plot"></div>
+    <div class="indicators"></div>
+  </article>
+</template>
+<div class="microtoast" id="toast" role="status" hidden></div>
+<dialog id="help">
+  <div class="row split"><h2>数据与口径</h2><button id="done">关闭</button></div>
+  <h3>本局交易日历</h3><p id="hours"></p><p id="coverage"></p>
+  <h3>同一时刻，各周期独立收线</h3>
+  <p>每根 K 线的 T 是原局最后一个 tick。先按时钟分段，再跳过整段无成交的柱。只读已收线的量价、指标和净买入。收盘时不足整段的短柱按实际长度标注并计入指标。模拟中途停止时未收完的柱不计入。</p>
+  <p>光标只联动图表读数，点击 K 线才改变回放时刻。各图独立缩放和平移。用顶部滑杆、方向键或输入 T 定位。光标早于某图可见区时，读数仍按最后已收线更新。</p>
+  <h3>价格与指标</h3>
+  <p>涨跌相对同周期前收。MA5、MA20 是最近 5、20 根收盘价的均值。各周期先按完整前史计算，再裁剪显示。DIF 为快慢 EMA 之差，DEA 为 DIF 的信号线，柱为 2 × (DIF − DEA)。以首个有效值初始化 EMA。历史不足慢线周期的三倍时标记预热。1 tick 从逐笔窗口起算。</p>
+  <h3>成交证据</h3>
+  <p>分组净买入包含主动和被动成交，三家为潮汐、北辰、回澜。主动买卖差是主动买量减主动卖量。直接换手只计轮动户和三家互为对手的成交。破折号表示没有足够记录。主动方向由挂单方向确定，低点取首次触及最低价的成交。身份以原局可用的任期记录为准，不能据此断定动机。</p>
+  <details><summary>来源与版本</summary><pre id="finger"></pre></details>
+  <details><summary>图表组件与许可</summary><pre>%%LICENSE%%</pre></details>
+</dialog>
+<script>%%VENDOR%%</script>
+<script id="config" type="application/json">%%CONFIG%%</script>
+%%CHUNKS%%
+<script>
+%%MODEL%%
+%%CHART%%
+%%APP%%
+</script>
+</body></html>

@@ -254,7 +254,7 @@ fn main() -> Result<()> {
                 println!("--compression zstd (default)|none. --purpose TEXT and --retention LABEL are searchable metadata, never automatic deletion.");
                 println!("--output legacy preserves the original JSON and binary research interface. Old specialized diagnostics imply legacy when no level is specified.");
                 println!("Five-stock world: --five-world --out NEW_DIR [--ticks N] [--learners N]. Defaults to 600000 ticks, 4000 desks, rolling 60:12000 rights, S5=10 waves, trailing sales at 40%, merit succession, 3000 yuan per entrant, cash rebids and budgeted maker bids.");
-                println!("World also enables --sessions 1200:240:70 --earnings-cycles --dividend-divisor 10 --income-days 6 --entry-stock-pct 35 --hold-pct 35 --investor-pct 70. No pooled dividends. --five-world-v2 restores managed cash, --five-world-v1 restores the first preset.");
+                println!("World also enables --sessions 1200:120:70 (1080 open ticks per day) --earnings-cycles --dividend-divisor 10 --income-days 6 --entry-stock-pct 35 --hold-pct 35 --investor-pct 70. No pooled dividends. --five-world-v2 restores managed cash, --five-world-v1 restores the first preset.");
                 println!("Five: --dividend-divisor 1..100 divides per-tick stock and pair payments. --income-days 0..20 sets the longest private valuation horizon (0 keeps the original short estimates). --entry-stock-pct 0..100 selects entrants bringing up to half of --entry-cash in new shares. --hold-pct 0..100 selects loss waiters. --investor-pct 0..100 allows personal profit withdrawals or limited top-ups.");
                 println!("Five sessions: --sessions PERIOD:PAUSE:LIMITED_PCT. Last PAUSE ticks are quiet. Early, middle, late and flexible desks. Use multiples of 5. Fixed activity disables the preset calendar.");
                 println!("Five income: --earnings-cycles enables demand, sector rotation and company reports. Default cycle without sessions is 1200 ticks.");
@@ -274,7 +274,7 @@ fn main() -> Result<()> {
                 println!("--motive-audit records private directional targets before execution. Requires --audit --fund-intent --output legacy.");
                 println!("Fund audit: --fund-probe hold, solo:tide|north|south or buy|sell|drop:S1:FIRST:LAST:CENTS_PER_FUND_OR_DROP_BPS. Requires --five-world --threads 1 --audit. Pulses require a short --calendar-ticks prefix. The dividend ramp uses this calendar unless --growth-ticks overrides it.");
                 #[cfg(feature = "dividend-branch-audit")]
-                println!("--sell-study PLAN.json or --buy-study PLAN.json runs independent inventory or cash trials only with --five-world --audit --threads 1.");
+                println!("--sell-study PLAN.json or --buy-study PLAN.json runs independent V4 inventory or cash trials only with --five-world --audit --threads 1. Uses the historical --sessions 1200:240:70 calendar.");
                 println!("--liquidity-audit writes per-stock book changes and passive account IDs. Requires --five-world --audit --threads 1.");
                 println!("--windows-only writes learner availability in windows.jsonl instead of running a game. Requires --five-world --audit with a full calendar.");
                 println!("--only-traders 68.0,35.2 limits a five-world ordinary --intervene to those ACCOUNT.GENERATION pairs (zero-based).");
@@ -329,6 +329,11 @@ fn main() -> Result<()> {
         five.world(&mut trail_pct);
     }
     five.revised = world;
+    #[cfg(feature = "dividend-branch-audit")]
+    if branch_study.is_some() && timing.activity.as_deref() != Some("fixed") {
+        // These plans reference the original V4 tape in 960-open-tick time.
+        five.sessions.get_or_insert(five::HISTORICAL_SESSION);
+    }
     if world || frozen_world {
         five.open_world(timing.activity.as_deref() == Some("fixed"));
     } else if second_world {
@@ -992,7 +997,10 @@ fn main() -> Result<()> {
         let session = timing
             .sessions
             .context("branch study needs daily sessions")?;
-        ensure!((session.period, session.open_ticks()) == (1200, 960));
+        ensure!(
+            (session.period, session.open_ticks()) == (1200, 960),
+            "V4 branch plans require the historical 960-open-tick calendar"
+        );
         // No aggregate observer is allowed to mix different branches.
         shared.observer = None;
         let study = if buy { sell::buy::run } else { sell::run };

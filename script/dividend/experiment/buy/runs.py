@@ -38,9 +38,15 @@ def dispatch(seed, binary, name, *, scratch=None):
     path = (base if scratch is None else Path(scratch)) / name
     source = name in {"source", "motive"}
     plan = base / (name + ".json")
+    manifest = base / (name + ".manifest.json")
+    # These references use the V4 open clock. Retain the original command
+    # when reopening an existing manifest created before the preset changed.
+    previous = read(manifest) if path.exists() and manifest.is_file() else None
+    pinned = source and (not previous or "--sessions" in previous["command"])
     command = [
         str(binary),
         "--five-world",
+        *(["--sessions", "1200:240:70"] if pinned else []),
         "--learners",
         "800",
         "--threads",
@@ -74,11 +80,10 @@ def dispatch(seed, binary, name, *, scratch=None):
         "plan": None if source else digest(plan),
         "command": command,
     }
-    manifest = base / (name + ".manifest.json")
     done = path / ("summary.json" if source else "verified.json")
     if path.exists():
         require(
-            done.is_file() and read(manifest) == metadata,
+            done.is_file() and previous == metadata,
             f"incomplete or different {path}",
         )
     else:

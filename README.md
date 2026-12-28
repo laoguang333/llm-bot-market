@@ -22,11 +22,18 @@ python -B -m script demo
 cargo run --release --locked -j 4 -- --ticks 2400 --learners 800 --threads 1 --seed 569999045 --out runs/dividend-lab/first
 ```
 
-只给 `--out` 时，当前预设采用 **4,000 个普通账户、600,000 tick，共 500 个交易日**。显式 `--five` 是基础对照。场景文件中的起始参数还会应用预设，查看本局有效设置应读 `summary.json`。
+只给 `--out` 时，当前预设采用 **4,000 个普通账户、600,000 tick，共 500 个交易日**。每日开市 1,080 tick，休市 120 tick。显式 `--five` 是基础对照。场景文件中的起始参数还会应用预设，查看本局有效设置应读 `summary.json`。
+
+安装[研究依赖](script/README.md)后，可以把上面生成的局导出为[离线看板](docs/dividend/replay/README.md)。Windows 也可以把局目录拖到[打开复盘看板.cmd](script/launcher/打开复盘看板.cmd)。
+
+```powershell
+python -B -m script board runs/dividend-lab/first --open
+```
 
 | 想看什么 | 从这里进入 |
 | --- | --- |
 | 开局与收盘、现金和股份变化、策略成绩 | 本局 `summary.json` |
+| 10、60、360 tick 同列，查看 MACD、净买入和逐笔成交 | [五股复盘看板](docs/dividend/replay/README.md) |
 | 5 tick 行情和净流向、原场景 | 本局 `bars.parquet` 和 `input.toml` |
 | 逐户数据、盘口记录、批量查询 | [存储与复验](docs/dividend/architecture/storage.md) |
 | 直接看一次市场里发生了什么 | [S1 两次回到 23.97 元](archive/dividend-lab-v4-s1-438209/index.html) · [离线回放](archive/dividend-lab-v4-s1-438209/replay.html) |

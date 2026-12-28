@@ -15,21 +15,16 @@ from pathlib import Path
 
 import numpy as np
 
-from script.dividend.analysis.macd_tape import BAR, DAY, NAMES, OPEN, candles, read_tape, tick
-
-
-def macd(closes, fast=24, slow=52):
-    def ema(x, period):
-        out = np.empty(len(x))
-        out[0] = x[0]
-        k = 2 / (period + 1)
-        for i in range(1, len(x)):
-            out[i] = out[i - 1] + k * (x[i] - out[i - 1])
-        return out
-
-    dif = ema(closes, fast) - ema(closes, slow)
-    dea = ema(dif, 9)
-    return dif, dea, 2 * (dif - dea)
+from script.dividend.analysis.macd_tape import (
+    BAR,
+    DAY,
+    NAMES,
+    OPEN,
+    candles,
+    read_tape,
+    tick,
+)
+from script.dividend.analysis.periods import macd
 
 
 @dataclass(frozen=True)

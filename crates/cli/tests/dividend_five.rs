@@ -65,6 +65,15 @@ fn default_market_matches_the_live_five_stock_preset() {
     };
     let default = run_preset("default", &[]);
     let live = run_preset("live", &["--five-world"]);
+    let sessions: Value =
+        serde_json::from_slice(&fs::read(live.join("sessions.json")).unwrap()).unwrap();
+    assert_eq!(sessions["period"], 1200);
+    assert_eq!(sessions["closed"], 120);
+    for stock in sessions["bars"].as_array().unwrap() {
+        assert_eq!(stock[0]["end"], 1080);
+        assert_eq!(stock[0]["pause_trades"], 0);
+        assert!(stock[0]["last_bar_end"].as_u64().is_none_or(|t| t < 1080));
+    }
     for file in [
         "accounts.jsonl",
         "bars.json",
@@ -437,10 +446,11 @@ fn sampled_forecasts_do_not_change_matching_or_cross_session_breaks() {
             .unwrap();
         assert!(data.len() > 40);
         assert_eq!(data[0][0], 0);
+        assert!(data.iter().any(|r| r[0].as_u64().unwrap() % 1200 >= 960));
         for row in data {
             let t = row[0].as_u64().unwrap();
             assert_eq!(t % 40, 0);
-            assert!(t % 1200 + 45 <= 960);
+            assert!(t % 1200 + 45 <= 1080);
             assert_eq!(row[1].as_array().unwrap().len(), 3);
             assert!(row[1][i]
                 .as_array()
@@ -683,7 +693,7 @@ fn reject_invalid_growth_and_conflicting_fixed_membership() {
             "--calendar-ticks",
             "600000",
             "--fund-probe",
-            "sell:S1:200:960:10000",
+            "sell:S1:200:1080:10000",
         ],
         vec![
             "--five-world",
@@ -958,7 +968,7 @@ fn open_world_keeps_private_income_and_accounts_for_cash_and_stock_separately() 
     assert_eq!(f["accounts"][1]["group"], "fund_south");
     assert_eq!(f["accounts"][2]["group"], "fund_tide");
     assert_eq!(f["accounts"][0]["initial_cash"], 3_000_000);
-    assert_eq!(f["exit_open_ticks"], 2880);
+    assert_eq!(f["exit_open_ticks"], 3 * 1080);
     for r in f["standings"].as_array().unwrap() {
         let a = f["accounts"]
             .as_array()

@@ -1,11 +1,24 @@
 //! Live five-stock preset, research controls and explicit compatibility presets.
 use super::pressure;
 use anyhow::{ensure, Result};
+use bots::dividend_lab::activity::Sessions;
 use bots::dividend_lab::five::{Behavior, LearnQuotes, Roster, Succession};
 use market::{config::Config, dividend_lab::Settings};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
+
+// Keep the 1,200 settlement ticks per day. The live session fits three
+// 360-tick candles. Historical presets and V4 branch plans retain their clock.
+pub(super) const HISTORICAL_SESSION: Sessions = Sessions {
+    period: 1200,
+    closed: 240,
+    limited_pct: 70,
+};
+const LIVE_SESSION: Sessions = Sessions {
+    closed: 120,
+    ..HISTORICAL_SESSION
+};
 
 #[derive(Default)]
 pub struct Options {
@@ -17,7 +30,7 @@ pub struct Options {
     pub growth_ticks: Option<u32>,
     pub growth_waves: bool,
     pub cycle: bool,
-    pub sessions: Option<bots::dividend_lab::activity::Sessions>,
+    pub sessions: Option<Sessions>,
     pub earnings_cycles: bool,
     pub reinvest_pct: Option<u32>,
     pub redeem_pct: Option<u32>,
@@ -80,12 +93,11 @@ impl Options {
 
     fn session_defaults(&mut self, fixed_clock: bool) {
         if !fixed_clock {
-            self.sessions
-                .get_or_insert(bots::dividend_lab::activity::Sessions {
-                    period: 1200,
-                    closed: 240,
-                    limited_pct: 70,
-                });
+            self.sessions.get_or_insert(if self.revised {
+                LIVE_SESSION
+            } else {
+                HISTORICAL_SESSION
+            });
         }
         self.earnings_cycles = true;
     }
@@ -689,6 +701,35 @@ mod tests {
         let mut single = [None, Some(0), Some(3)];
         current.include_both_styles(&mut single);
         assert_eq!(single, [None, Some(0), Some(3)]);
+    }
+
+    #[test]
+    fn live_clock_leaves_compatibility_and_explicit_sessions_alone() {
+        let mut live = Options {
+            revised: true,
+            ..Default::default()
+        };
+        live.open_world(false);
+        let hours = live.sessions.unwrap();
+        assert_eq!(
+            (hours.period, hours.open_ticks(), hours.limited_pct),
+            (1200, 1080, 70)
+        );
+        let mut old = Options::default();
+        old.open_world(false);
+        assert_eq!(old.sessions.unwrap().open_ticks(), 960);
+        let mut custom = Options {
+            revised: true,
+            sessions: Some(Sessions {
+                period: 900,
+                closed: 90,
+                limited_pct: 20,
+            }),
+            ..Default::default()
+        };
+        let explicit = custom.sessions;
+        custom.open_world(false);
+        assert_eq!(custom.sessions, explicit);
     }
 
     #[test]

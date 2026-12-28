@@ -9,11 +9,13 @@
 ```powershell
 python -B -m script demo
 python -m pip install -r script/requirements.txt
+python -B -m script demo --board
 python -B -m script check
 python -B -m script check --full
 ```
 
 - `demo` 运行两个交易日，固定单线程，每次自动选择新目录。可选 `--out 新目录`、`--seed 种子`。Windows 入口为[启动分红市场.cmd](launcher/启动分红市场.cmd)。
+- `demo --board` 结算后额外导出[五股复盘看板](../docs/dividend/replay/README.md)。已有原局可用 `python -B -m script board 局目录 --open` 或拖至[打开复盘看板.cmd](launcher/打开复盘看板.cmd)。默认显示 10、60、360 tick 和 MACD，按本局日历跳过休市。
 - `check` 串行执行默认 Rust 测试、Python 用例和 Node 离线图表验证。默认 Python 单测可能跳过需要指定 release 程序或可选数据库的用例。
 - `check --full` 还会验证 Rust 全部审计特性，并用普通 release 程序测试各档输出、盘口、缓存和批量查询。完整检查已包含普通检查。两种模式均不启动整组历史长局。
 

@@ -25,7 +25,7 @@ def run(*command, **settings):
     subprocess.run(command, check=True, env=env, cwd=PROJECT_ROOT)
 
 
-def demo(out, seed):
+def demo(out, seed, board=False):
     if out is None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         out = Path("runs/dividend-lab") / f"demo-{stamp}"
@@ -53,6 +53,8 @@ def demo(out, seed):
         str(out),
     )
     print("本局摘要", PROJECT_ROOT / out / "summary.json")
+    if board:
+        run(sys.executable, "-B", "-m", "script", "board", str(out))
 
 
 def check(full):
@@ -108,6 +110,7 @@ def check(full):
         **test_env,
     )
     run("node", "script/tests/test_dividend_fund_candles.js")
+    run("node", "script/tests/test_dividend_workbench.js")
 
 
 def main():
@@ -118,6 +121,13 @@ def main():
         "--out", type=Path, help="新目录，默认使用 runs/dividend-lab 下的独立目录"
     )
     short.add_argument("--seed", type=int, default=569999045)
+    short.add_argument("--board", action="store_true", help="结算后额外生成离线复盘看板")
+    board = commands.add_parser("board", help="从已结算局或只读索引导出多周期复盘看板")
+    if sys.argv[1:2] == ["board"]:
+        # Keep the stand-alone demo free of analysis dependencies.
+        from script.dividend.replay import workbench
+
+        workbench.add_arguments(board)
     tests = commands.add_parser("check", help="依次验证 Rust、Python 和离线回放")
     tests.add_argument(
         "--full", action="store_true", help="另测全部审计特性和 release 存储接口"
@@ -125,12 +135,14 @@ def main():
     args = parser.parse_args()
     try:
         if args.action == "demo":
-            demo(args.out, args.seed)
+            demo(args.out, args.seed, args.board)
+        elif args.action == "board":
+            workbench.export(args)
         else:
             check(args.full)
     except subprocess.CalledProcessError as error:
         return error.returncode
-    except OSError as error:
+    except (OSError, ValueError) as error:
         parser.error(str(error))
     return 0
 

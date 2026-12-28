@@ -2,6 +2,8 @@
 
 从 [S1 两次回到 23.97 元](../../../archive/dividend-lab-v4-s1-438209/README.md) 能看到两种需求。筛选中枢时，5 tick 行情和资金净买入很有用。要知道同一价格是谁主动成交，还要有逐笔委托。默认保留前一层，指定 `--record-book` 才为新局额外保存逐笔。
 
+[复盘看板](../replay/README.md)在局后将底层 5 tick 行情聚合为 10、60 和 360 tick。当前预设 `--sessions 1200:120:70` 每天开市 1,080 tick，休市 120 tick。V4 使用 `--sessions 1200:240:70`，开市 960 tick。两者同一种子也会产生不同成交路径，复验时应同时核对程序版本和 `activity.settings.sessions`。单独选择 `--output legacy` 只改变保存格式。
+
 ## 选择保留内容
 
 | 参数 | 场景 | 保存内容 |
