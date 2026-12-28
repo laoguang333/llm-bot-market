@@ -123,7 +123,7 @@ pub struct ScheduleCfg {
     /// Skip lagging bots only if at least six of their last eight decisions exceeded
     /// this wall-time allowance. 0 restores the original lag-only policy.
     pub decision_budget_us: u64,
-    /// Pause and audit conservation every this many ticks of the slowest account (0 = only at the end).
+    /// Audit at this interval of the slowest account and after final delivery. Zero disables both.
     pub check_interval: Tick,
     pub mailbox_capacity: usize,
 }
@@ -134,7 +134,7 @@ impl Default for ScheduleCfg {
             max_tick_skew: 16,
             skip_decision_lag: 2,
             decision_budget_us: 2000,
-            check_interval: 500,
+            check_interval: 0,
             mailbox_capacity: 100_000,
         }
     }

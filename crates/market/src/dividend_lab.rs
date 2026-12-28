@@ -1,5 +1,8 @@
 //! Private, noisy per-share cash flows. Exogenous values depend on the world
 //! seed and personal tick, never on holdings, decision order, or worker count.
+mod audit;
+pub use audit::enable_audit;
+use audit::Audit;
 mod capital;
 mod investors;
 pub(crate) use capital::final_refund;
@@ -15,6 +18,8 @@ pub use evidence::DailyTape;
 mod five;
 pub use five::{Five, Growth, Regimes, MAX_FIVE_TICKS};
 mod learning;
+mod passive;
+pub(crate) use passive::Passive;
 mod pool;
 pub use learning::LearningAudit;
 pub use pool::{Member, Pool};
@@ -153,34 +158,8 @@ pub(crate) struct Wallet {
     pub(crate) observed: Vec<Money>,
     rest_marks: Vec<Money>,
     rested: Tick,
-    last_rest: Option<Tick>,
     audit: Option<Box<Audit>>,
     funding: Option<Box<capital::Funding>>,
-}
-
-#[cfg_attr(feature = "dividend-branch-audit", derive(Clone))]
-struct Audit {
-    truth: Vec<(DividendSample, usize, bool)>,
-    units: Vec<i128>,
-    paid: Vec<i128>,
-    pairs: Vec<i128>,
-    next: Tick,
-}
-
-pub fn enable_audit(shared: &mut crate::engine::Shared<'_>) -> Result<()> {
-    ensure!(shared.dividends.is_some(), "not a private market");
-    let n = shared.markets.len();
-    let pairs = shared.rules.combos.len();
-    for lock in &mut shared.accounts {
-        lock.get_mut().private.as_mut().unwrap().audit = Some(Box::new(Audit {
-            truth: vec![(DividendSample::default(), 0, false); n],
-            units: vec![0; n],
-            paid: vec![0; n],
-            pairs: vec![0; pairs],
-            next: 0,
-        }));
-    }
-    Ok(())
 }
 
 /// For the research observer, after settlement. Only accounts in the
@@ -202,7 +181,6 @@ impl Wallet {
             observed: vec![0; n],
             rest_marks: vec![0; n],
             rested: 0,
-            last_rest: None,
             audit: None,
             funding: None,
         }
@@ -247,7 +225,9 @@ pub(crate) fn rest(
         panel,
     });
     wallet.rested += 1;
-    wallet.last_rest = Some(tick);
+    if let Some(audit) = &mut wallet.audit {
+        audit.last_rest = Some(tick);
+    }
     a.inbox.income.clear();
     true
 }
@@ -302,8 +282,10 @@ pub(crate) struct DividendWorld {
     contracts: Vec<Contract>,
     paths: Vec<[i32; 3]>,
     earners: usize,
+    earner_ids: Vec<usize>,
     rotation: Option<RotationPlan>,
     frames: Vec<RwLock<Frame>>,
+    pub(crate) passive: std::sync::OnceLock<Passive>,
 }
 
 struct Layout {
@@ -530,7 +512,14 @@ impl DividendWorld {
             slots,
         } = s.layout(cfg)?;
         let width = cfg.stocks.len();
-        let earners = roles.iter().filter(|&&r| r == Role::Earner).count();
+        // Keep the full shuffled population for the original random draws.
+        // Generation and the passive baseline only visit the fixed earning pool.
+        let earner_ids: Vec<_> = roles
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &role)| (role == Role::Earner).then_some(i))
+            .collect();
+        let earners = earner_ids.len();
         let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0x521c_b1d8_fcaa_1023);
         let mut contracts = vec![Contract::default(); width * roles.len()];
         let resilient = (earners * s.resilient_bps as usize).div_ceil(10_000);
@@ -612,8 +601,10 @@ impl DividendWorld {
             contracts,
             paths,
             earners,
+            earner_ids,
             rotation,
             frames,
+            passive: Default::default(),
         })
     }
 
@@ -636,13 +627,18 @@ impl DividendWorld {
         self.roles[idx] == Role::Oracle
     }
 
-    fn sample(&self, c: Contract, t: Tick, path: [i32; 3]) -> DividendSample {
+    fn sample(
+        &self,
+        c: Contract,
+        t: Tick,
+        path: [i32; 3],
+        epoch: Tick,
+        phase: Tick,
+    ) -> DividendSample {
         let s = &self.settings;
         // One independently timed redraw in each window, never a market-wide reset.
-        let clock = if s.freeze_personal { 0 } else { t };
-        let epoch = clock / s.reset_window;
         let when = bounded(bits(c.key, epoch, 2) as u32, s.reset_window);
-        let change = epoch + u32::from(clock % s.reset_window >= when);
+        let change = epoch + u32::from(phase >= when);
         let mut center = path[c.cohort] + c.fixed + noise(c.key, change, 3, s.changing);
         if c.cohort == RESILIENT {
             center = center.max(s.resilient_floor);
@@ -664,10 +660,11 @@ impl DividendWorld {
             r.prepare(f, t);
         }
         f.totals.fill(DividendTotals::default());
-        for (a, row) in f.rows.chunks_exact_mut(self.width).enumerate() {
-            if self.roles[a] != Role::Earner {
-                continue;
-            }
+        let clock = if self.settings.freeze_personal { 0 } else { t };
+        let epoch = clock / self.settings.reset_window;
+        let phase = clock % self.settings.reset_window;
+        for &a in &self.earner_ids {
+            let row = &mut f.rows[a * self.width..][..self.width];
             for (stock, cell) in row.iter_mut().enumerate() {
                 if !f.rights.is_empty() && f.rights[a] & (1 << stock) == 0 {
                     *cell = DividendSample::default();
@@ -685,7 +682,7 @@ impl DividendWorld {
                         };
                     }
                 }
-                *cell = self.sample(contract, t, path[stock]);
+                *cell = self.sample(contract, t, path[stock], epoch, phase);
                 let totals = &mut f.totals[stock];
                 totals.positive += usize::from(cell.center > 0);
                 totals.centers += i64::from(cell.center);
@@ -742,10 +739,31 @@ impl DividendWorld {
                     Box::new(funds)
                 });
         }
-        let before = a.inbox.income.len();
+        let audit_from = wallet.audit.as_ref().map(|_| a.inbox.income.len());
+        // Roles are fixed for the lifetime of a slot. Public and research
+        // wallets start with zero observations and never acquire a contract.
+        if self.roles[a.idx] == Role::Earner {
+            self.pay_stocks(a, f, treasury);
+            if let Some(path) = &self.five {
+                path.pay(a, tick, self.scale, treasury);
+            }
+        }
+        if let Some(first) = audit_from {
+            self.audit_payments(a, f, first);
+        }
+        // Deposits, withdrawals and fee refunds also apply to non-earners.
+        if let Some(path) = &self.five {
+            if a.private.as_ref().unwrap().funding.is_some() {
+                capital::settle(a, treasury, tick, path.reinvestment.as_ref());
+            }
+        }
+    }
+
+    fn pay_stocks(&self, a: &mut Account, f: &Frame, treasury: &AtomicI64) {
+        let wallet = a.private.as_mut().unwrap();
+        let tick = f.tick;
         let mut total = 0;
-        let eligible = self.roles[a.idx] == Role::Earner;
-        if eligible && !f.rights.is_empty() {
+        if !f.rights.is_empty() {
             wallet.rights = f.rights[a.idx];
         }
         let start = a.idx * self.width;
@@ -755,7 +773,7 @@ impl DividendWorld {
                 continue;
             }
             let q = a.shares[s];
-            let extra = if q == 0 && eligible {
+            let extra = if q == 0 {
                 noise(
                     self.contracts[start + s].key,
                     tick,
@@ -766,7 +784,7 @@ impl DividendWorld {
                 0
             };
             wallet.observed[s] = i64::from(sample.realized + extra);
-            if tick == 0 || q == 0 || !eligible {
+            if tick == 0 || q == 0 {
                 continue;
             }
             let amount = wallet.accrue(s, q, sample.realized, self.scale);
@@ -778,48 +796,10 @@ impl DividendWorld {
                 a.inbox.income.push(Income::Dividend { stock: s, amount });
             }
         }
-        if let Some(audit) = &mut wallet.audit {
-            assert_eq!(audit.next, tick);
-            audit.next += 1;
-            for income in &a.inbox.income[before..] {
-                if let Income::Dividend { stock, amount } = *income {
-                    audit.paid[stock] += i128::from(amount);
-                }
-            }
-            for (s, &qty) in a.shares.iter().enumerate() {
-                let sample = f.rows[start + s];
-                audit.truth[s] = (sample, self.contracts[start + s].cohort, qty > 0);
-                if tick > 0 {
-                    audit.units[s] += i128::from(qty) * i128::from(sample.realized);
-                }
-                assert_eq!(
-                    audit.units[s],
-                    audit.paid[s] * i128::from(self.scale) + i128::from(wallet.remainder[s])
-                );
-                assert!(wallet.remainder[s].abs() < self.scale);
-                if qty > 0 {
-                    assert_eq!(wallet.observed[s], i64::from(sample.realized));
-                }
-                if !eligible || (wallet.rights != u8::MAX && wallet.rights & (1 << s) == 0) {
-                    assert_eq!(wallet.observed[s], 0);
-                    assert_eq!(sample, DividendSample::default());
-                }
-            }
-            assert_eq!(
-                audit.paid.iter().sum::<i128>(),
-                i128::from(a.stats.dividends) + i128::from(total)
-            );
-        }
         if total != 0 {
             a.cash += total;
             a.stats.dividends += total;
             treasury.fetch_sub(total, Ordering::Relaxed);
-        }
-        if let Some(path) = &self.five {
-            path.pay(a, tick, eligible, self.scale, treasury);
-            if a.private.as_ref().unwrap().funding.is_some() {
-                capital::settle(a, treasury, tick, path.reinvestment.as_ref());
-            }
         }
     }
 }

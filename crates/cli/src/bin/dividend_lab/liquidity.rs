@@ -93,12 +93,12 @@ impl<'a> Audit<'a> {
             // Passive ids follow stock-local execution order. Only explicit
             // audits also hash every receipt against the independent tape.
             let book = shared.markets[s].read();
-            ensure!(
-                stock.fills == book.tape.len(),
-                "lost executions on S{}",
-                s + 1
-            );
             if let Some(expected) = &stock.hashes {
+                ensure!(
+                    stock.fills == book.tape.len(),
+                    "lost executions on S{}",
+                    s + 1
+                );
                 let mut hashes = DefaultHasher::new();
                 for f in &book.tape {
                     let passive = if f.aggressor == Side::Buy {

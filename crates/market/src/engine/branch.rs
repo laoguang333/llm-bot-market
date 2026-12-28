@@ -8,7 +8,7 @@ use anyhow::{ensure, Context};
 pub struct Replay<'s, 'cfg> {
     market: &'s mut Shared<'cfg>,
     next: Tick,
-    obs: Observation,
+    buffers: TurnBuffers,
 }
 
 pub struct Trial {
@@ -457,6 +457,8 @@ impl State {
             b.tape = tape;
             *m.marks[i].get_mut() = book.mark;
             *m.mark_ticks[i].get_mut() = book.mark_tick();
+            // Rewound books can have the same tape length but different prices.
+            m.book_changed(i);
             *m.burned[i].get_mut() = self.burned[i];
         }
         *m.treasury.get_mut() = self.treasury;
@@ -480,11 +482,11 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
             .is_some());
         ensure!(m.observer.is_none());
         ensure!(m.accounts.iter().all(|a| a.lock().samples == 0));
-        let obs = m.empty_observation();
+        let buffers = m.turn_buffers();
         Ok(Self {
             market: m,
             next: 0,
-            obs,
+            buffers,
         })
     }
 
@@ -497,10 +499,10 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
         restrictions: (Option<&BuyPause>, Option<&OrderPause>),
         mut trace: Option<&mut Diagnostics>,
     ) {
-        // The lower median of completed ticks advances after floor(n/2)+1.
         // A supplementary seat never changes this reference for incumbents.
+        let inputs = self.market.prepare_tick(t);
         for i in 0..n {
-            let reference = t + Tick::from(i > n / 2);
+            let reference = scheduler::ordered_reference(t, i, n);
             let (pause, mute) = restrictions;
             let (info, issued) = if trace.is_some() {
                 let a = self.market.accounts[i].lock();
@@ -517,7 +519,7 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
                 mute.map(|p| p.for_turn(i, age, stock, self.market))
             };
             self.market
-                .step_with_observation(i, t, reference, &mut self.obs, blocked);
+                .step_account(i, &inputs, reference, &mut self.buffers, blocked);
             if let Some(log) = &mut trace {
                 let a = self.market.accounts[i].lock();
                 log.record(&a, t, age, stock, info.map_or(0, |p| p.defensive_ticks));
@@ -693,7 +695,7 @@ impl<'s, 'cfg> Replay<'s, 'cfg> {
                             }
                             _ => bail!("trial: only one limit order or cancellation"),
                         }
-                        m.apply_actions(&mut a, tick, vec![order]);
+                        m.apply_actions(&mut a, tick, &[order], &mut self.buffers.fills);
                         ensure!(
                             a.stats.rejects == 0,
                             "trial rejected: {:?}",
@@ -872,10 +874,7 @@ mod tests {
 
     #[test]
     fn clearing_respects_pending_fills_and_leaves_other_orders_alone() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/matching.toml"
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/matching.toml");
         let mut cfg = Config::load(std::path::Path::new(path)).unwrap();
         cfg.bots.truncate(1);
         cfg.bots[0].count = 2;
@@ -917,18 +916,5 @@ mod tests {
         assert_eq!(m.accounts[1].lock().live_orders(), 1);
         assert_eq!(m.markets[0].read().depth(Side::Buy, 1)[0].price, 98);
         m.audit().unwrap();
-    }
-
-    #[test]
-    fn single_worker_reference_matches_regular_scheduler() {
-        for n in [1, 2, 3, 20, 807] {
-            let mut progress = TickProgress::new(10, n);
-            for tick in 0..10 {
-                for i in 0..n {
-                    assert_eq!(progress.reference, tick + Tick::from(i > n / 2));
-                    progress.complete(tick);
-                }
-            }
-        }
     }
 }

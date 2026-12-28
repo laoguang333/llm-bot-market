@@ -34,10 +34,10 @@ impl MatchObserver for LearningAudit {
             return;
         };
         let wallet = a.private.as_ref().unwrap();
-        if obs.is_none() && wallet.last_rest != Some(tick) {
+        let audit = wallet.audit.as_ref().unwrap();
+        if obs.is_none() && audit.last_rest != Some(tick) {
             return;
         }
-        let audit = wallet.audit.as_ref().unwrap();
         let mut bins = self.bins.lock();
         for (s, &(sample, cohort, held)) in audit.truth.iter().enumerate() {
             let Some(est) = bot.dividend_estimate(s) else {

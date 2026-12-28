@@ -25,16 +25,18 @@ impl Predictions {
         Box::new(move |t, f| out.lock().unwrap().push((t, f)))
     }
 
-    pub fn save(&self, dir: market::dividend_lab::Reports<'_>) -> Result<()> {
+    pub fn save(&self, dir: market::dividend_lab::Reports<'_>, audit: bool) -> Result<()> {
         let mut samples = serde_json::Map::new();
         for (i, name) in FUND_NAMES.into_iter().enumerate() {
             let rows = self.0[i].lock().unwrap();
-            ensure!(
-                rows.iter().all(|(_, f)| {
-                    f[i] == [0.; 5] && f.iter().flatten().all(|v| (-1.0..=1.0).contains(v))
-                }),
-                "invalid {name} forecasts"
-            );
+            if audit {
+                ensure!(
+                    rows.iter().all(|(_, f)| {
+                        f[i] == [0.; 5] && f.iter().flatten().all(|v| (-1.0..=1.0).contains(v))
+                    }),
+                    "invalid {name} forecasts"
+                );
+            }
             samples.insert(name.into(), serde_json::to_value(&*rows)?);
         }
         let data = json!({

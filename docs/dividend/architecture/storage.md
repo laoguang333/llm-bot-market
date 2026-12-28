@@ -11,11 +11,11 @@
 | `--output research`，L2 | 查账户、持仓、收付和任期 | L1 加逐户、活动、排班、分红资格、换人和每 50 tick 的分组余额等适用记录 |
 | `--output full`，L3 | 重建盘口与对手成交 | L2 加 `book.parquet`，等同于 `--output research --record-book` |
 
-- `--audit` 单独控制逐账户逐 tick 核对、每 200 tick 的守恒检查及适用的成交复核。普通运行保留结束检查。查 `audited_account_ticks` 可分辨两者。开审计不会把 L0、L1 升到高档。
+- `--audit` 单独控制逐账户逐 tick 核对、每 200 tick 及收局时的守恒检查和适用的成交复核。普通运行的 `audits`、`audited_account_ticks` 均为 0。旧版本普通局可能有一次结束检查，读历史结果应查 `storage.audit` 或 `audited_account_ticks`。开审计不会把 L0、L1 升到高档。
 - `--record-book` 可叠加在 L0、L1、L2 上。它和 L3 都要求 `--five-world --threads 1`。`--full-tape` 只控制进程内完整成交带。逐笔记录使用有界缓冲和临时事件流，收盘后按各股撮合顺序配对被动方，完成后移除临时流。单独开逐笔不触发结算审计。
 - `--compression zstd` 是新模式的默认值。行情与委托用 Parquet，研究明细直接写成 `.json.zst` 或 `.jsonl.zst`。`--compression none` 关闭压缩，行情和委托仍为 Parquet。汇总和场景始终可以直接阅读。
 - 需要三家大户的事前判断时，加 `--fund-intent`，使用 `--output research` 或 `full` 和单线程。`--purpose` 记录用途，`--retention` 记录保存标签。标签默认 `keep`，不会触发删除。
-- `--output legacy` 沿用旧 JSON、CSV 和二进制布局，不压缩。新版程序另存 `storage.json`，旧摘要指纹保持不变。旧研究脚本只为其子进程选择这一模式，保留原命令参数。旧的 `--liquidity-audit`、`--book-study`、`--sell-study` 等专用命令继续按各自要求运行。旧版 `--fund-intent --audit` 未指定档位时也保留原文件。老脚本如需 `learning.csv`、`session.json` 或 `fund_days.json`，用 `--output legacy --audit`。旧程序不认识新参数，在封存代码下仍按原命令运行。
+- `--output legacy` 沿用旧 JSON、CSV 和二进制布局，不压缩。新版程序另存 `storage.json`，普通局的审计计数变化也会体现在摘要里。复核历史指纹时使用对应的封存程序。旧研究脚本只为其子进程选择这一模式，保留原命令参数。旧的 `--liquidity-audit`、`--book-study`、`--sell-study` 等专用命令继续按各自要求运行。旧版 `--fund-intent --audit` 未指定档位时也保留原文件。老脚本如需 `learning.csv`、`session.json` 或 `fund_days.json`，用 `--output legacy --audit`。旧程序不认识新参数，在封存代码下仍按原命令运行。
 
 ## 运行与查找
 

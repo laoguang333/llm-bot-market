@@ -466,15 +466,8 @@ impl Path {
         }
     }
 
-    pub(super) fn pay(
-        &self,
-        a: &mut Account,
-        tick: Tick,
-        eligible: bool,
-        scale: i64,
-        treasury: &AtomicI64,
-    ) {
-        if !eligible || self.pairs.is_empty() {
+    pub(super) fn pay(&self, a: &mut Account, tick: Tick, scale: i64, treasury: &AtomicI64) {
+        if self.pairs.is_empty() {
             return;
         }
         let wallet = a.private.as_mut().unwrap();
@@ -496,25 +489,11 @@ impl Path {
                 total += amount;
                 a.inbox.income.push(Income::Combo { rule: i, amount });
             }
-            if let Some(audit) = &mut wallet.audit {
-                audit.pairs[i] += i128::from(sets) * i128::from(rule.bonus);
-                assert_eq!(
-                    audit.pairs[i],
-                    i128::from(entry.paid) * i128::from(scale) + i128::from(entry.remainder)
-                );
-                assert!(entry.remainder.abs() < scale);
-            }
         }
         a.stats.combo_dividends += total;
         if total != 0 {
             a.cash += total;
             treasury.fetch_sub(total, Ordering::Relaxed);
-        }
-        if wallet.audit.is_some() {
-            assert_eq!(
-                a.stats.combo_dividends,
-                wallet.pairs.iter().map(|r| r.paid).sum::<Money>()
-            );
         }
     }
 }

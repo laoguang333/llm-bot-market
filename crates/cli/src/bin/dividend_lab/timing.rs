@@ -114,6 +114,7 @@ pub fn save(
     settings: Settings,
     ordinary: &Recorder,
     seats: &Recorder,
+    audit: bool,
 ) -> Result<()> {
     let people = ordinary.finish();
     let other = seats.finish();
@@ -136,26 +137,28 @@ pub fn save(
         let calls = select("decisions");
         let rested = select("rested");
         let skipped = select("skipped");
-        let active = timing[label]["active"].as_u64().unwrap();
-        let planned = timing[label]["planned"].as_u64().unwrap();
         let (vacant, unstaffed) = if summary["settings"]["five"].is_object() {
             (select("vacant"), select("vacant_decisions"))
         } else {
             (0, 0)
         };
-        ensure!(
-            calls + rested + vacant + skipped
-                == summary["ticks"].as_u64().unwrap() * select("count"),
-            "missing account time"
-        );
-        ensure!(
-            unstaffed <= vacant
-                && active + unstaffed <= planned
-                && planned - active - unstaffed <= skipped,
-            "incorrect decision budget"
-        );
-        if settings.mode != Mode::Fixed {
-            ensure!(calls == active, "unexpected full decisions outside windows");
+        if audit {
+            let active = timing[label]["active"].as_u64().unwrap();
+            let planned = timing[label]["planned"].as_u64().unwrap();
+            ensure!(
+                calls + rested + vacant + skipped
+                    == summary["ticks"].as_u64().unwrap() * select("count"),
+                "missing account time"
+            );
+            ensure!(
+                unstaffed <= vacant
+                    && active + unstaffed <= planned
+                    && planned - active - unstaffed <= skipped,
+                "incorrect decision budget"
+            );
+            if settings.mode != Mode::Fixed {
+                ensure!(calls == active, "unexpected full decisions outside windows");
+            }
         }
         timing[label]["callbacks"] = calls.into();
         timing[label]["rested"] = rested.into();

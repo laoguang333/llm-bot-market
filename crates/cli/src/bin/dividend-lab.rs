@@ -814,7 +814,7 @@ fn main() -> Result<()> {
         let mut samples = balances::Samples::new(cfg.ticks, rules, audit, next);
         samples.flows = role_flows.as_ref();
         samples.collect_balances = balances;
-        samples.audit_log = output.legacy();
+        samples.audit_log = log_audit;
         samples.classic_audit = audit && five.classic_pct > 0;
         #[cfg(feature = "dividend-profit-audit")]
         if profit_study {
@@ -989,7 +989,9 @@ fn main() -> Result<()> {
     std::fs::copy(&path, dir.join("input.toml"))?;
     #[cfg(feature = "dividend-branch-audit")]
     if let Some((plan, buy)) = branch_study {
-        let session = timing.sessions.context("branch study needs daily sessions")?;
+        let session = timing
+            .sessions
+            .context("branch study needs daily sessions")?;
         ensure!((session.period, session.open_ticks()) == (1200, 960));
         // No aggregate observer is allowed to mix different branches.
         shared.observer = None;
@@ -1099,7 +1101,10 @@ fn main() -> Result<()> {
         }
     }
     if let Some(p) = predictions {
-        p.save(details.context("fund forecasts need research output")?)?;
+        p.save(
+            details.context("fund forecasts need research output")?,
+            audit,
+        )?;
     }
     drop(shared);
     drop(book);
@@ -1119,7 +1124,7 @@ fn main() -> Result<()> {
             }
         }
     }
-    timing::save(&mut summary, details, timing, &ordinary, &seats)?;
+    timing::save(&mut summary, details, timing, &ordinary, &seats, audit)?;
     if log_audit {
         learning.save(&dir)?;
     }
@@ -1133,7 +1138,7 @@ fn main() -> Result<()> {
         summary["population"]["trend_share"] = pool.trend_share.into();
     }
     if is_five {
-        five.save(&mut summary, details, roster.as_deref(), count)?;
+        five.save(&mut summary, details, roster.as_deref(), count, audit)?;
     }
     let metadata = output.metadata(audit, liquidity);
     if output.legacy() {

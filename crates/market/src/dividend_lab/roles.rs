@@ -45,8 +45,12 @@ impl RoleFlows {
         // on order submission only, not on passive or idle steps.
         if submitted {
             if let Some(p) = a.bot.as_ref().and_then(|b| b.dividend_policy()) {
+                let prior = &self.prior[a.idx];
+                if self.names.get(prior.load(Ordering::Relaxed) as usize) == Some(&p.style) {
+                    return;
+                }
                 let id = self.names.iter().position(|&v| v == p.style).unwrap();
-                self.prior[a.idx].store(id as u8, Ordering::Relaxed);
+                prior.store(id as u8, Ordering::Relaxed);
             }
         }
     }

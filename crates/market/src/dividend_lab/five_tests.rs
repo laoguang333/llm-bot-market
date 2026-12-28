@@ -22,6 +22,64 @@ fn scenario() -> (Config, Settings) {
 }
 
 #[test]
+fn passive_opening_ledger_matches_untouched_wallets_and_partial_bar() {
+    use crate::{
+        dividend_lab::{enable_audit, Bar, Rights, BAR},
+        engine::Shared,
+    };
+    use bot_api::{Action, Bot, Observation};
+
+    struct Holder;
+    impl Bot for Holder {
+        fn on_tick(&mut self, _: &Observation) -> Vec<Action> {
+            Vec::new()
+        }
+    }
+    let (mut cfg, mut settings) = scenario();
+    cfg.ticks = 503;
+    settings.five.as_mut().unwrap().rights = Some(Rights {
+        pct: 60,
+        tenure: 120,
+    });
+    cfg.dividend_lab = Some(settings);
+    for threads in [1, 3] {
+        cfg.schedule.threads = threads;
+        let mut market =
+            Shared::new_dividend_lab(&cfg, 771, &|_, _| Some(Box::new(Holder))).unwrap();
+        enable_audit(&mut market).unwrap();
+        let run = market.run().unwrap();
+        let w = market.dividends.as_ref().unwrap();
+        assert_eq!(w.passive.get().is_some(), run.threads == 1);
+        let ledger = w.passive_report(&market).unwrap();
+        assert!(ledger.hold.iter().any(|&paid| paid != 0));
+        for account in &market.accounts {
+            let a = account.lock();
+            assert_eq!(a.stats.dividends, ledger.hold[a.idx]);
+        }
+        let mut bars = vec![vec![Bar::default(); cfg.ticks.div_ceil(BAR) as usize]; WIDTH];
+        ledger.write_bars(&mut bars, true);
+        for (i, bar) in bars[0].iter().enumerate() {
+            let f = w.frame(((i as Tick + 1) * BAR).min(cfg.ticks) - 1);
+            let positives = f
+                .rows
+                .as_chunks::<WIDTH>()
+                .0
+                .iter()
+                .filter(|row| row[0].realized > 0)
+                .count();
+            assert_eq!(
+                bar.mean_center,
+                f.totals[0].centers as f64 / f.earners as f64
+            );
+            assert_eq!(
+                bar.positive_sample_fraction,
+                positives as f64 / f.earners as f64
+            );
+        }
+    }
+}
+
+#[test]
 fn private_rights_expire_and_return_with_no_retroactive_payments_or_panel_leaks() {
     let (mut cfg, mut s) = scenario();
     cfg.ticks = 2503;

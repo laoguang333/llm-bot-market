@@ -1,5 +1,5 @@
-//! Aggregate trades in stock-local match order. The passive comparison and all
-//! file I/O happen only after the run has settled.
+//! Aggregate trades in stock-local match order. Merge the passive opening
+//! portfolio and perform all file I/O only after the run has settled.
 use super::*;
 use crate::book::{StockMarket, TapeEntry};
 use crate::engine::{RunOutput, Shared};
@@ -336,7 +336,7 @@ pub fn report_selected(
                 .iter_mut()
                 .zip(by_role.bars(s).chunks_exact(by_role.width()))
             {
-                if shared.cfg.schedule.check_interval > 0 {
+                if shared.audit_enabled {
                     ensure!(
                         net[..4].iter().sum::<i64>() == b.net_early + b.net_late + b.net_resilient
                             && net[4..].iter().sum::<i64>() == b.net_public.unwrap_or(0),
@@ -349,7 +349,7 @@ pub fn report_selected(
                 b.net_roles = net.to_vec();
             }
         }
-        if cfg.schedule.check_interval > 0 {
+        if shared.audit_enabled {
             if let Some(tape) = &w.daily {
                 tape.audit(s, &h.bars)?;
             }
@@ -357,51 +357,10 @@ pub fn report_selected(
         bars.push(std::mem::take(&mut h.bars));
         history.push(h);
     }
-    let mut hold = vec![0_i64; n];
-    let initial: Vec<_> = shared
-        .accounts
-        .iter()
-        .flat_map(|a| a.lock().initial_shares.clone())
-        .collect();
-    let mut remainders = vec![0_i64; initial.len()];
-    let mut min_positive = vec![w.earners; w.width];
-    // Recreate each exogenous sample for a passive account at its exact original
-    // stake. Signed cents truncate toward zero every tick, including sign flips.
-    for t in 0..cfg.ticks {
-        let f = w.frame(t);
-        for (s, tot) in f.totals.iter().enumerate() {
-            min_positive[s] = min_positive[s].min(tot.positive);
-            if t == bars[s][(t / BAR) as usize].end {
-                let b = &mut bars[s][(t / BAR) as usize];
-                b.mean_center = tot.centers as f64 / f.earners as f64;
-                if dir.is_none() {
-                    continue;
-                }
-                b.positive_fraction = tot.positive as f64 / f.earners as f64;
-                b.mean_sample = tot.realized as f64 / f.earners as f64;
-                b.positive_sample_fraction = f
-                    .rows
-                    .chunks_exact(w.width)
-                    .filter(|row| row[s].realized > 0)
-                    .count() as f64
-                    / f.earners as f64;
-            }
-        }
-        if t == 0 {
-            continue;
-        }
-        for (i, row) in f.rows.chunks_exact(w.width).enumerate() {
-            if w.roles[i] != Role::Earner {
-                continue;
-            }
-            for (s, x) in row.iter().enumerate() {
-                let k = i * w.width + s;
-                let units = initial[k] * i64::from(x.realized) + remainders[k];
-                hold[i] += units / w.scale;
-                remainders[k] = units % w.scale;
-            }
-        }
-    }
+    let baseline = w.passive_report(shared)?;
+    baseline.write_bars(&mut bars, dir.is_some());
+    let hold = &baseline.hold;
+    let min_positive = &baseline.min_positive;
     let marks = shared.marks();
     let opening: Vec<_> = stocks.iter().map(|s| s.initial_price).collect();
     let mut metrics = Vec::new();
@@ -604,13 +563,28 @@ pub fn report_selected(
                 *g.deposited.get_or_insert(0) += flow.deposited;
                 *g.rebates.get_or_insert(0) += flow.rebates;
             }
-            if w.five.is_some() {
+            if shared.audit_enabled {
+                if let Some(p) = policy {
+                    ensure!(
+                        p.trading_only == (w.roles[idx] == Role::Public),
+                        "policy does not match settlement role"
+                    );
+                }
+                if w.roles[idx] != Role::Earner {
+                    ensure!(
+                        paid == 0 && baseline == 0 && st.combo_dividends == 0,
+                        "unexpected dividend for trading-only account"
+                    );
+                }
                 let pairs = &a.private.as_ref().unwrap().pairs;
                 ensure!(
                     pairs.iter().map(|p| p.paid).sum::<Money>() == st.combo_dividends,
                     "pair ledger mismatch"
                 );
+            }
+            if w.five.is_some() {
                 if detailed {
+                    let pairs = &a.private.as_ref().unwrap().pairs;
                     row["opening_shares"] = json!(a.initial_shares);
                     row["closing_shares"] = json!(a.shares);
                     row["eligible"] = (w.roles[idx] == Role::Earner).into();
@@ -624,24 +598,12 @@ pub fn report_selected(
                 *g.combo_paid.get_or_insert(0) += st.combo_dividends;
                 *g.passive_combo_paid.get_or_insert(0) += baseline_pairs;
             }
-            if let Some(p) = policy {
-                ensure!(
-                    p.trading_only == (w.roles[idx] == Role::Public),
-                    "policy does not match settlement role"
-                );
-                if detailed {
-                    row["policy"] = serde_json::to_value(p)?;
-                    row["slot"] = w.flow_slot.as_ref().and_then(|slots| slots[idx]).into();
-                }
+            if let Some(p) = policy.filter(|_| detailed) {
+                row["policy"] = serde_json::to_value(p)?;
+                row["slot"] = w.flow_slot.as_ref().and_then(|slots| slots[idx]).into();
             }
             if detailed && (policy.is_some() || matches!(w.roles[idx], Role::Fund(_))) {
                 row["notional"] = st.volume_notional.into();
-            }
-            if w.roles[idx] != Role::Earner {
-                ensure!(
-                    paid == 0 && baseline == 0 && st.combo_dividends == 0,
-                    "unexpected dividend for trading-only account"
-                );
             }
             if let Some(file) = &mut file {
                 writeln!(file, "{row}")?;

@@ -91,6 +91,8 @@ fn personal_clocks_and_ledgers_survive_audits_and_matched_controls() {
     let simple = tmp.join("simple");
     let audit = tmp.join("audit");
     let first = run(&simple, &[]);
+    assert_eq!(first["audits"], 0);
+    assert_eq!(first["audited_account_ticks"], 0);
     assert_eq!(first["stocks"].as_array().unwrap().len(), 5);
     assert_eq!(first["earners"], 20);
     assert_eq!(first["accounts"], 44);
@@ -101,6 +103,9 @@ fn personal_clocks_and_ledgers_survive_audits_and_matched_controls() {
     assert!(!simple.join("rejections.json").exists());
     assert!(!simple.join("unwind.json").exists());
     let other = run(&audit, &["--audit", "--full-tape", "--defense-study"]);
+    // Six periodic checks, then one after draining all maker mail.
+    assert_eq!(other["audits"], 7);
+    assert_eq!(other["audited_account_ticks"], 44 * 1250);
     assert!(!simple.join("defense.jsonl").exists());
     assert_eq!(other["defense_horizons"], serde_json::json!([30, 90]));
     let tracking = fs::read_to_string(audit.join("defense.jsonl")).unwrap();

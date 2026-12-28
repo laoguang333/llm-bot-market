@@ -70,8 +70,8 @@ struct ClassicOrder {
     fees: Money,
 }
 
-// A diagnostic build can examine rejections without paying for a full
-// settlement audit. Normal builds have no fields or branches for this trace.
+// A diagnostic build records rejections only in explicit legacy audits.
+// Normal builds have no fields or branches for this trace.
 #[cfg(feature = "dividend-reject-audit")]
 #[derive(Serialize)]
 struct RejectedStep {
@@ -121,7 +121,7 @@ impl<'a> Samples<'a> {
             pairs,
             audit,
             collect_balances: true,
-            audit_log: true,
+            audit_log: audit,
             next,
             ..Self::default()
         }

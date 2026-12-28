@@ -6,16 +6,17 @@ pub mod branch;
 
 #[cfg(test)]
 mod matching_tests;
+mod public_view;
+mod scheduler;
 
 use crate::account::{Account, Mail, OwnOrder};
-use crate::book::{Resting, StockMarket};
+use crate::book::{MakerFill, Resting, StockMarket};
 use crate::config::Config;
-use crate::dividend_lab::{DividendWorld, Wallet};
+use crate::dividend_lab::{DividendWorld, Frame, Wallet};
 use anyhow::{bail, Result};
 use bot_api::*;
-use parking_lot::{Condvar, Mutex, RwLock};
+use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::time::Instant;
@@ -39,60 +40,6 @@ pub trait MatchObserver: Sync {
 
 const MAX_CONSECUTIVE_BOT_ERRORS: u32 = 20;
 
-/// Completed ticks only advance by one. The lower median therefore moves only
-/// forward, at most `ticks` times across the entire run, rather than requiring
-/// a tree search and two tree updates per account tick under the scheduler lock.
-struct TickProgress {
-    counts: Vec<usize>,
-    rank: usize,
-    reference: Tick,
-    at_or_below: usize,
-}
-
-impl TickProgress {
-    fn new(ticks: Tick, accounts: usize) -> Self {
-        let mut counts = vec![0; ticks as usize + 1];
-        counts[0] = accounts;
-        Self {
-            counts,
-            rank: accounts.div_ceil(2),
-            reference: 0,
-            at_or_below: accounts,
-        }
-    }
-    fn complete(&mut self, tick: Tick) {
-        self.counts[tick as usize] -= 1;
-        self.counts[tick as usize + 1] += 1;
-        // Moving a value below the reference keeps it at or below; only a
-        // value equal to the reference can cross this boundary in one step.
-        if tick == self.reference {
-            self.at_or_below -= 1;
-        }
-        while self.at_or_below < self.rank {
-            self.reference += 1;
-            self.at_or_below += self.counts[self.reference as usize];
-        }
-    }
-}
-
-struct Sched {
-    idle: BinaryHeap<Reverse<(Tick, u32)>>,
-    running: Vec<(u32, Tick)>,
-    progress: TickProgress,
-    finished: usize,
-    next_check: Tick,
-    pausing: bool,
-    error: Option<String>,
-}
-
-impl Sched {
-    fn min_completed(&self, ticks: Tick) -> Tick {
-        let a = self.idle.peek().map(|r| r.0 .0).unwrap_or(ticks);
-        let b = self.running.iter().map(|r| r.1).min().unwrap_or(ticks);
-        a.min(b)
-    }
-}
-
 pub struct Shared<'a> {
     pub cfg: &'a Config,
     pub rules: Rules,
@@ -100,15 +47,16 @@ pub struct Shared<'a> {
     pub markets: Vec<RwLock<StockMarket>>,
     marks: Vec<AtomicI64>,
     mark_ticks: Vec<AtomicU32>,
+    book_versions: Vec<AtomicU64>,
     pub accounts: Vec<Mutex<Account>>,
     pub mailboxes: Vec<Mutex<Vec<Mail>>>,
     pub treasury: AtomicI64,
     pub burned: Vec<AtomicI64>,
     next_order_id: AtomicU64,
-    sched: Mutex<Sched>,
-    cv: Condvar,
+    finished: Mutex<bool>,
     pub initial_cash: Money,
     pub initial_shares: Vec<Qty>,
+    pub(crate) audit_enabled: bool,
     pub audits: AtomicU64,
     pub book_samples: Mutex<Vec<BookSample>>,
     pub observer: Option<&'a dyn MatchObserver>,
@@ -131,6 +79,21 @@ pub struct BookSample {
 pub struct RunOutput {
     pub wall_seconds: f64,
     pub threads: usize,
+}
+
+/// Only exogenous inputs are shared. Each turn still reads the live books,
+/// delivers its own mail and settles against its current holdings.
+struct TickInputs<'a> {
+    tick: Tick,
+    dividends: Option<(&'a DividendWorld, RwLockReadGuard<'a, Frame>)>,
+}
+
+/// One set per worker, never shared between simultaneous decisions.
+struct TurnBuffers {
+    observation: Observation,
+    public: Vec<public_view::Cursor>,
+    mail: Vec<Mail>,
+    fills: Vec<MakerFill>,
 }
 
 impl<'a> Shared<'a> {
@@ -235,7 +198,6 @@ impl<'a> Shared<'a> {
             }
         }
 
-        let idle = (0..n as u32).map(|i| Reverse((0, i))).collect();
         let check = cfg.schedule.check_interval;
         Ok(Shared {
             markets: rules
@@ -255,26 +217,19 @@ impl<'a> Shared<'a> {
                 .map(|stock| AtomicI64::new(stock.initial_price))
                 .collect(),
             mark_ticks: (0..n_stocks).map(|_| AtomicU32::new(0)).collect(),
+            book_versions: (0..n_stocks).map(|_| AtomicU64::new(1)).collect(),
             accounts: accounts.into_iter().map(Mutex::new).collect(),
             mailboxes: (0..n).map(|_| Mutex::new(Vec::new())).collect(),
             treasury: AtomicI64::new(0),
             burned: (0..n_stocks).map(|_| AtomicI64::new(0)).collect(),
             next_order_id: AtomicU64::new(1),
-            sched: Mutex::new(Sched {
-                idle,
-                running: Vec::new(),
-                progress: TickProgress::new(cfg.ticks, n),
-                finished: 0,
-                next_check: if check == 0 { Tick::MAX } else { check },
-                pausing: false,
-                error: None,
-            }),
-            cv: Condvar::new(),
+            finished: Mutex::new(false),
             cfg,
             rules,
             dividends,
             initial_cash,
             initial_shares,
+            audit_enabled: check > 0,
             audits: AtomicU64::new(0),
             book_samples: Mutex::new(Vec::new()),
             observer: None,
@@ -318,23 +273,21 @@ impl<'a> Shared<'a> {
             m.advance_to(tick);
             if m.mark != old_mark {
                 self.marks[s].store(m.mark, Ordering::Relaxed);
+                self.book_changed(s);
             }
             self.mark_ticks[s].store(m.mark_tick(), Ordering::Release);
         }
     }
 
-    // ---- scheduler -----------------------------------------------------
+    // ---- run and final delivery -----------------------------------------
 
     pub fn run(&self) -> Result<RunOutput> {
         let threads = self.cfg.schedule.worker_threads(self.n_accounts());
         let t0 = Instant::now();
-        std::thread::scope(|s| {
-            for _ in 0..threads {
-                s.spawn(|| self.worker());
-            }
-        });
-        if let Some(e) = self.sched.lock().error.take() {
-            bail!(e);
+        let mut finished = self.finished.lock();
+        if !*finished {
+            self.run_steps(threads)?;
+            *finished = true;
         }
         // deliver every remaining fill before scoring
         for i in 0..self.n_accounts() {
@@ -347,83 +300,33 @@ impl<'a> Shared<'a> {
                 observer.finish(&a);
             }
         }
-        self.audit()?;
+        if self.audit_enabled {
+            self.audit()?;
+        }
         Ok(RunOutput {
             wall_seconds: t0.elapsed().as_secs_f64(),
             threads,
         })
     }
 
-    fn worker(&self) {
-        let ticks = self.cfg.ticks;
-        let n = self.n_accounts();
-        let skew = self.cfg.schedule.max_tick_skew.max(1);
-        let mut obs = self.empty_observation();
-        // Complete one job and claim the next under the same scheduler guard.
-        // Dropping/reacquiring it between those operations doubles lock traffic.
-        let mut s = self.sched.lock();
-        loop {
-            let (idx, tick, reference) = loop {
-                if s.finished == n || s.error.is_some() {
-                    self.cv.notify_all();
-                    return;
-                }
-                let min = s.min_completed(ticks);
-                if !s.pausing && min >= s.next_check {
-                    s.pausing = true;
-                }
-                if s.pausing {
-                    if s.running.is_empty() {
-                        if let Err(e) = self.audit() {
-                            s.error = Some(e.to_string());
-                            continue;
-                        }
-                        s.next_check = s
-                            .next_check
-                            .saturating_add(self.cfg.schedule.check_interval.max(1));
-                        s.pausing = false;
-                        self.cv.notify_all();
-                        continue;
-                    }
-                } else if let Some(&Reverse((t, i))) = s.idle.peek() {
-                    if t - min < skew {
-                        s.idle.pop();
-                        s.running.push((i, t));
-                        let reference = s.progress.reference;
-                        break (i as usize, t, reference);
-                    }
-                }
-                self.cv.wait(&mut s);
-            };
-            drop(s);
-            let result = catch_unwind(AssertUnwindSafe(|| {
-                self.step_with_observation(
-                    idx,
-                    tick,
-                    reference,
-                    &mut obs,
-                    #[cfg(feature = "dividend-branch-audit")]
-                    None,
-                )
-            }));
-            s = self.sched.lock();
-            if result.is_err() {
-                s.error = Some(format!(
-                    "engine panic while stepping account {idx} at tick {tick}"
-                ));
-            }
-            s.running.retain(|r| r.0 as usize != idx);
-            s.progress.complete(tick);
-            if tick + 1 < ticks {
-                s.idle.push(Reverse((tick + 1, idx as u32)));
-            } else {
-                s.finished += 1;
-            }
-            self.cv.notify_all();
+    // ---- one personal tick ------------------------------------------------
+
+    fn prepare_tick(&self, tick: Tick) -> TickInputs<'_> {
+        self.advance_marks(tick);
+        TickInputs {
+            tick,
+            dividends: self.dividends.as_ref().map(|w| (w, w.frame(tick))),
         }
     }
 
-    // ---- one personal tick ------------------------------------------------
+    fn turn_buffers(&self) -> TurnBuffers {
+        TurnBuffers {
+            observation: self.empty_observation(),
+            public: vec![public_view::Cursor::default(); self.markets.len()],
+            mail: Vec::new(),
+            fills: Vec::new(),
+        }
+    }
 
     fn sample_books(&self, tick: Tick) {
         let mut out = Vec::with_capacity(self.markets.len());
@@ -463,36 +366,35 @@ impl<'a> Shared<'a> {
 
     #[cfg(test)]
     pub(crate) fn step(&self, idx: usize, tick: Tick, reference: Tick) {
-        self.step_with_observation(
+        self.step_account(
             idx,
-            tick,
+            &self.prepare_tick(tick),
             reference,
-            &mut self.empty_observation(),
+            &mut self.turn_buffers(),
             #[cfg(feature = "dividend-branch-audit")]
             None,
         );
     }
 
-    fn step_with_observation(
+    fn step_account(
         &self,
         idx: usize,
-        tick: Tick,
+        inputs: &TickInputs<'_>,
         reference: Tick,
-        obs: &mut Observation,
+        buffers: &mut TurnBuffers,
         #[cfg(feature = "dividend-branch-audit")] paused_order: Option<branch::OrderBlock<'_>>,
     ) {
-        self.advance_marks(tick);
+        let tick = inputs.tick;
         if idx == 0 && tick.is_multiple_of(10) {
             self.sample_books(tick);
         }
         let mut guard = self.accounts[idx].lock();
         let a = &mut *guard;
         let mut observed = false;
-        let mut traced_actions = Vec::new();
-        self.drain_mailbox(a);
-        let frame = if let Some(world) = &self.dividends {
-            let current = world.frame(tick);
-            world.settle(a, &current, &self.treasury);
+        let mut submitted = Vec::new();
+        self.deliver_mail(a, &mut buffers.mail);
+        let frame = if let Some((world, current)) = &inputs.dividends {
+            world.settle(a, current, &self.treasury);
             world.is_oracle(idx).then_some(current)
         } else {
             #[cfg(test)]
@@ -500,7 +402,7 @@ impl<'a> Shared<'a> {
             None
         };
         self.periodic_charges(a, tick);
-        self.check_liquidation(a, tick);
+        self.check_liquidation(a, tick, &mut buffers.fills);
 
         let lag = reference.saturating_sub(tick);
         let budget_us = self.cfg.schedule.decision_budget_us;
@@ -524,7 +426,8 @@ impl<'a> Shared<'a> {
             // A private trading session is closed. Settlement, passive learning
             // and order delivery still occurred. This is not a lag skip.
         } else {
-            self.observation(a, tick, reference, obs);
+            self.observation(a, tick, reference, buffers);
+            let obs = &buffers.observation;
             observed = true;
             let mut bot = a.bot.take().unwrap();
             let t0 = Instant::now();
@@ -547,12 +450,10 @@ impl<'a> Shared<'a> {
                         actions,
                         paused_order.and_then(|p| p.resolve(bot.as_ref())),
                     );
-                    if self.observer.is_some() {
-                        traced_actions.clone_from(&actions);
-                    }
                     a.bot = Some(bot);
                     a.consecutive_errors = 0;
-                    self.apply_actions(a, tick, actions);
+                    self.apply_actions(a, tick, &actions, &mut buffers.fills);
+                    submitted = actions;
                 }
                 Err(_) => {
                     a.stats.bot_errors += 1;
@@ -571,7 +472,13 @@ impl<'a> Shared<'a> {
         let gross = self.gross_at_marks(a);
         let equity = a.cash + gross;
         if let Some(observer) = self.observer {
-            observer.step(a, tick, observed.then_some(obs), &traced_actions, gross);
+            observer.step(
+                a,
+                tick,
+                observed.then_some(&buffers.observation),
+                &submitted,
+                gross,
+            );
         }
         a.equity_sum += equity.max(0) as i128;
         a.loan_sum += (-a.cash).max(0) as i128;
@@ -586,9 +493,20 @@ impl<'a> Shared<'a> {
     }
 
     pub fn drain_mailbox(&self, a: &mut Account) {
-        let mail = std::mem::take(&mut *self.mailboxes[a.idx].lock());
+        self.deliver_mail(a, &mut Vec::new());
+    }
+
+    fn deliver_mail(&self, a: &mut Account, mail: &mut Vec<Mail>) {
+        // Leave an empty buffer for later arrivals. Release the lock before
+        // applying receipts, so senders need not wait on account settlement.
+        let mut pending = self.mailboxes[a.idx].lock();
+        if pending.is_empty() {
+            return;
+        }
+        std::mem::swap(&mut *pending, mail);
+        drop(pending);
         let credit_maker = self.rules.credit_side != "taker";
-        for m in mail {
+        for m in mail.drain(..) {
             let notional = m.price * m.qty;
             match m.side {
                 Side::Buy => {
@@ -809,7 +727,7 @@ impl<'a> Shared<'a> {
         }
     }
 
-    fn check_liquidation(&self, a: &mut Account, tick: Tick) {
+    fn check_liquidation(&self, a: &mut Account, tick: Tick, fills: &mut Vec<MakerFill>) {
         let gross = self.gross_at_marks(a);
         let equity = a.cash + gross;
         let breach = if equity <= 0 {
@@ -864,7 +782,7 @@ impl<'a> Shared<'a> {
                 let q = q.min(a.sellable(s)).min(crate::config::MAX_SHARES);
                 if q > 0 {
                     let before = a.shares[s];
-                    self.place(a, tick, Action::market(s, Side::Sell, q), true);
+                    self.place_into(a, tick, &Action::market(s, Side::Sell, q), true, fills);
                     sold |= a.shares[s] < before;
                 }
             }
@@ -914,28 +832,15 @@ impl<'a> Shared<'a> {
         }
     }
 
-    fn observation(&self, a: &mut Account, tick: Tick, reference: Tick, obs: &mut Observation) {
-        let depth = self.rules.book_depth;
-        let limit = self.cfg.market.trade_tape_limit;
-        for (s, m) in self.markets.iter().enumerate() {
-            let m = m.read();
-            let book = &mut obs.books[s];
-            m.depth_into(Side::Buy, depth, &mut book.bids);
-            m.depth_into(Side::Sell, depth, &mut book.asks);
-            book.last = m.last;
-            book.mark = m.mark;
+    fn observation(&self, a: &mut Account, tick: Tick, reference: Tick, buffers: &mut TurnBuffers) {
+        let obs = &mut buffers.observation;
+        self.read_public(&mut a.tape_seen, obs, &mut buffers.public);
+        // The public view may be reused. A private sample must always be replaced.
+        for (s, book) in obs.books.iter_mut().enumerate() {
             book.dividend = match &a.private {
                 Some(wallet) => wallet.observed[s],
                 None => self.rules.stocks[s].initial_dividend,
             };
-            let recent = m.unseen_trades(&mut a.tape_seen[s], limit);
-            obs.trades[s].clear();
-            obs.trades[s].extend(recent.iter().map(|e| Trade {
-                tick: e.tick,
-                price: e.price,
-                qty: e.qty,
-                aggressor: e.aggressor,
-            }));
         }
         let gross: Money = a
             .shares
@@ -1018,30 +923,28 @@ impl<'a> Shared<'a> {
 
     // ---- actions -----------------------------------------------------------
 
-    fn apply_actions(&self, a: &mut Account, tick: Tick, actions: Vec<Action>) {
+    fn apply_actions(
+        &self,
+        a: &mut Account,
+        tick: Tick,
+        actions: &[Action],
+        fills: &mut Vec<MakerFill>,
+    ) {
         let max = self.rules.max_actions_per_tick;
-        for (i, act) in actions.into_iter().enumerate() {
+        for (i, act) in actions.iter().enumerate() {
             if i >= max {
-                a.stats.rejects += 1;
-                a.inbox.rejects.push(Reject {
-                    action: act,
-                    reason: RejectReason::TooManyActions,
-                });
+                self.reject(a, act, RejectReason::TooManyActions);
                 continue;
             }
-            match act {
+            match *act {
                 Action::Cancel { order_id } => match a.orders.get(&order_id) {
                     Some(o) if o.live => self.cancel_order(a, order_id, AckStatus::Cancelled),
-                    _ => {
-                        a.stats.rejects += 1;
-                        a.inbox.rejects.push(Reject {
-                            action: act,
-                            reason: RejectReason::UnknownOrder,
-                        });
-                    }
+                    _ => self.reject(a, act, RejectReason::UnknownOrder),
                 },
                 Action::CancelAll { stock } => self.cancel_all(a, stock, AckStatus::Cancelled),
-                Action::Limit { .. } | Action::Market { .. } => self.place(a, tick, act, false),
+                Action::Limit { .. } | Action::Market { .. } => {
+                    self.place_into(a, tick, act, false, fills)
+                }
             }
         }
     }
@@ -1063,7 +966,14 @@ impl<'a> Shared<'a> {
             let o = &a.orders[&id];
             (o.stock, o.side, o.reserve_per_share)
         };
-        let on_book = self.markets[stock].write().cancel(id);
+        let on_book = {
+            let mut book = self.markets[stock].write();
+            let removed = book.cancel(id);
+            if removed > 0 {
+                self.book_changed(stock);
+            }
+            removed
+        };
         match side {
             Side::Buy => a.reserved_buy -= on_book * rps,
             Side::Sell => a.reserved_sell[stock] -= on_book,
@@ -1083,13 +993,28 @@ impl<'a> Shared<'a> {
         });
     }
 
-    fn reject(&self, a: &mut Account, action: Action, reason: RejectReason) {
+    fn reject(&self, a: &mut Account, action: &Action, reason: RejectReason) {
         a.stats.rejects += 1;
-        a.inbox.rejects.push(Reject { action, reason });
+        a.inbox.rejects.push(Reject {
+            action: action.clone(),
+            reason,
+        });
     }
 
+    #[cfg(test)]
     fn place(&self, a: &mut Account, tick: Tick, act: Action, liquidation: bool) {
-        let (stock, side, limit, qty, tif, cid) = match act {
+        self.place_into(a, tick, &act, liquidation, &mut Vec::new());
+    }
+
+    fn place_into(
+        &self,
+        a: &mut Account,
+        tick: Tick,
+        act: &Action,
+        liquidation: bool,
+        fills: &mut Vec<MakerFill>,
+    ) {
+        let (stock, side, limit, qty, tif, cid) = match *act {
             Action::Limit {
                 stock,
                 side,
@@ -1161,7 +1086,7 @@ impl<'a> Shared<'a> {
         a.stats.orders += 1;
         let id = self.next_order_id.fetch_add(1, Ordering::Relaxed);
         let market_buy = side == Side::Buy && limit.is_none();
-        let mut cap = |price: Price, n: Qty| -> Qty {
+        let cap = |price: Price, n: Qty| -> Qty {
             if !market_buy {
                 return n;
             }
@@ -1172,10 +1097,10 @@ impl<'a> Shared<'a> {
             take
         };
         let idx = a.idx as u32;
-        let (fills, rested) = {
+        let (remaining, rested) = {
             let mut m = self.markets[stock].write();
             let old_mark = m.mark;
-            let fills = m.take(side, limit, qty, idx, tick, &mut cap);
+            m.take_into(side, limit, qty, idx, tick, cap, fills);
             if m.dividend_archive.is_some() && !fills.is_empty() {
                 self.dividends.as_ref().unwrap().compact(
                     stock,
@@ -1205,15 +1130,16 @@ impl<'a> Shared<'a> {
             if m.mark_tick() > self.mark_ticks[stock].load(Ordering::Relaxed) {
                 self.mark_ticks[stock].store(m.mark_tick(), Ordering::Release);
             }
-            (fills, rested)
+            if rested || !fills.is_empty() {
+                self.book_changed(stock);
+            }
+            (remaining, rested)
         };
 
         let credit_taker = self.rules.credit_side != "maker";
-        let mut filled = 0;
-        for f in &fills {
+        for f in fills.iter() {
             let notional = f.price * f.qty;
             let fee = self.rules.fill_fee(f.price, f.qty);
-            filled += f.qty;
             match side {
                 Side::Buy => {
                     a.cash -= notional + fee;
@@ -1258,7 +1184,6 @@ impl<'a> Shared<'a> {
                 reserve_per_share: f.reserve_per_share,
             });
         }
-        let remaining = qty - filled;
         if rested {
             a.orders.insert(
                 id,
@@ -1280,14 +1205,14 @@ impl<'a> Shared<'a> {
         }
         if !liquidation {
             let status = if rested {
-                if filled == 0 {
+                if remaining == qty {
                     AckStatus::Resting
                 } else {
                     AckStatus::PartialResting
                 }
             } else if remaining == 0 {
                 AckStatus::Filled
-            } else if filled > 0 {
+            } else if remaining < qty {
                 AckStatus::PartialCancelled
             } else {
                 AckStatus::NoFill
@@ -1446,43 +1371,6 @@ mod scheduling_tests {
         }
     }
 
-    #[test]
-    fn incremental_reference_matches_sorted_accounts_with_skew_and_early_finishes() {
-        use rand::{Rng, SeedableRng};
-        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(37);
-        for accounts in [1, 2, 3, 4, 52, 53] {
-            let ticks = 91;
-            let mut progress = TickProgress::new(ticks, accounts);
-            let mut completed = vec![0; accounts];
-            let mut active: Vec<_> = (0..accounts).collect();
-            while !active.is_empty() {
-                let pos = if rng.gen_bool(0.5) {
-                    0
-                } else {
-                    rng.gen_range(0..active.len())
-                };
-                let account = active[pos];
-                progress.complete(completed[account]);
-                completed[account] += 1;
-                if completed[account] == ticks {
-                    active.swap_remove(pos);
-                }
-                let mut sorted = completed.clone();
-                sorted.sort_unstable();
-                assert_eq!(progress.reference, sorted[(accounts - 1) / 2]);
-                assert_eq!(
-                    progress.at_or_below,
-                    completed
-                        .iter()
-                        .filter(|&&t| t <= progress.reference)
-                        .count()
-                );
-            }
-            assert_eq!(progress.reference, ticks);
-            assert_eq!(progress.counts[ticks as usize], accounts);
-        }
-    }
-
     struct Idle;
     impl Bot for Idle {
         fn on_tick(&mut self, _: &Observation) -> Vec<Action> {
@@ -1497,6 +1385,84 @@ mod scheduling_tests {
         c.bots.truncate(1);
         c.bots[0].count = 1;
         c
+    }
+
+    #[test]
+    fn conservation_checks_are_opt_in_even_after_final_delivery() {
+        for threads in [1, 3] {
+            for interval in [0, 10] {
+                let mut cfg = config();
+                cfg.bots[0].count = 3;
+                cfg.ticks = 4;
+                cfg.schedule.threads = threads;
+                cfg.schedule.check_interval = interval;
+                let shared = Shared::new(&cfg, 1, &|_, _| Some(Box::new(Idle))).unwrap();
+                // The interval exceeds the game, so only the final check can catch this.
+                shared.treasury.fetch_add(1, Ordering::Relaxed);
+                let result = shared.run();
+                assert_eq!(
+                    shared.audits.load(Ordering::Relaxed),
+                    u64::from(interval > 0)
+                );
+                if interval == 0 {
+                    result.unwrap();
+                } else {
+                    assert!(result
+                        .err()
+                        .unwrap()
+                        .to_string()
+                        .contains("cash not conserved"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn public_reuse_tracks_each_tape_cursor_private_sample_and_mark_expiry() {
+        let mut cfg = config();
+        cfg.bots[0].count = 4;
+        cfg.market.trade_tape_limit = 2;
+        cfg.margin.mark_window = 2;
+        let shared = Shared::new(&cfg, 1, &|_, _| Some(Box::new(Idle))).unwrap();
+        let mut buffers = shared.turn_buffers();
+        let mut seller = shared.accounts[0].lock();
+        let mut buyer = shared.accounts[1].lock();
+        let mut first = shared.accounts[2].lock();
+        let mut second = shared.accounts[3].lock();
+        for (a, sample) in [(&mut first, 123), (&mut second, -47)] {
+            let mut wallet = Wallet::new(cfg.stocks.len());
+            wallet.observed[0] = sample;
+            a.private = Some(Box::new(wallet));
+        }
+        for (tick, price) in [(0, 10000), (1, 12000)] {
+            shared.place(
+                &mut seller,
+                tick,
+                Action::limit(0, Side::Sell, price, 1),
+                false,
+            );
+            shared.place(&mut buyer, tick, Action::market(0, Side::Buy, 1), false);
+        }
+        shared.observation(&mut first, 1, 1, &mut buffers);
+        assert_eq!(buffers.observation.books[0].dividend, 123);
+        assert_eq!(buffers.observation.books[0].mark, 11000);
+        assert_eq!(buffers.observation.trades[0].len(), 2);
+        shared.observation(&mut second, 1, 1, &mut buffers);
+        assert_eq!(buffers.observation.books[0].dividend, -47);
+        assert_eq!(buffers.observation.trades[0].len(), 2);
+        assert_eq!(second.tape_seen[0], 2);
+        // A different cursor on the same book sees only the second execution.
+        buyer.tape_seen[0] = 1;
+        shared.observation(&mut buyer, 1, 1, &mut buffers);
+        assert_eq!(buffers.observation.trades[0].len(), 1);
+        assert_eq!(buffers.observation.trades[0][0].price, 12000);
+        shared.observation(&mut second, 1, 1, &mut buffers);
+        assert!(buffers.observation.trades[0].is_empty());
+        // The older trade expires without any order, cancellation or new fill.
+        shared.advance_marks(2);
+        shared.observation(&mut first, 2, 2, &mut buffers);
+        assert_eq!(buffers.observation.books[0].mark, 12000);
+        assert!(buffers.observation.trades[0].is_empty());
     }
 
     #[test]
@@ -1555,7 +1521,7 @@ mod scheduling_tests {
         cfg.market.trade_tape_limit = 1;
         let factory = |_: &str, _: &Start| -> Option<Box<dyn Bot>> { Some(Box::new(Idle)) };
         let shared = Shared::new(&cfg, 1, &factory).unwrap();
-        let mut obs = shared.empty_observation();
+        let mut buffers = shared.turn_buffers();
         {
             let mut seller = shared.accounts[0].lock();
             shared.place(&mut seller, 0, Action::limit(0, Side::Sell, 100, 10), false);
@@ -1573,7 +1539,8 @@ mod scheduling_tests {
         {
             let mut seller = shared.accounts[0].lock();
             shared.drain_mailbox(&mut seller);
-            shared.observation(&mut seller, 3, 3, &mut obs);
+            shared.observation(&mut seller, 3, 3, &mut buffers);
+            let obs = &buffers.observation;
             assert_eq!(obs.fills.len(), 2);
             assert_eq!(obs.acks.len(), 1);
             assert_eq!(obs.open_orders[0].remaining, 8);
@@ -1589,7 +1556,8 @@ mod scheduling_tests {
         }
         {
             let mut buyer = shared.accounts[1].lock();
-            shared.observation(&mut buyer, 3, 3, &mut obs);
+            shared.observation(&mut buyer, 3, 3, &mut buffers);
+            let obs = &buffers.observation;
             assert_eq!(obs.account.shares, buyer.shares);
             assert_eq!(obs.fills.len(), 2);
             assert!(obs.fills.iter().all(|fill| !fill.maker));
@@ -1600,14 +1568,16 @@ mod scheduling_tests {
         }
         {
             let mut seller = shared.accounts[0].lock();
-            shared.observation(&mut seller, 4, 4, &mut obs);
+            shared.observation(&mut seller, 4, 4, &mut buffers);
+            let obs = &buffers.observation;
             assert!(obs.fills.is_empty());
             assert!(obs.acks.is_empty());
             assert!(obs.income.is_empty());
             assert!(obs.trades.iter().all(Vec::is_empty));
             assert_eq!(obs.books[0].asks[0].qty, 8);
             shared.cancel_all(&mut seller, None, AckStatus::Cancelled);
-            shared.observation(&mut seller, 5, 5, &mut obs);
+            shared.observation(&mut seller, 5, 5, &mut buffers);
+            let obs = &buffers.observation;
             assert!(obs.books[0].asks.is_empty());
             assert!(obs.open_orders.is_empty());
             assert_eq!(obs.acks.len(), 1);

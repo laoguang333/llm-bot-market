@@ -444,6 +444,7 @@ impl Options {
         dir: Option<market::dividend_lab::Reports<'_>>,
         roster: Option<&Roster>,
         size: usize,
+        audit: bool,
     ) -> Result<()> {
         let floor = roster.map_or(size, |r| r.floor);
         let events = roster.map(|r| r.take_events()).unwrap_or_default();
@@ -466,11 +467,17 @@ impl Options {
                 match e.kind {
                     "review" => reviews += 1,
                     "hold" => {
-                        ensure!(open && waiting.insert(e.account), "duplicate hold");
+                        let added = waiting.insert(e.account);
+                        if audit {
+                            ensure!(open && added, "duplicate hold");
+                        }
                         holds += 1;
                     }
                     "resume" | "release" => {
-                        ensure!(waiting.remove(&e.account), "resumption without hold");
+                        let removed = waiting.remove(&e.account);
+                        if audit {
+                            ensure!(removed, "resumption without hold");
+                        }
                         resumed += usize::from(e.kind == "resume");
                         released += usize::from(e.kind == "release");
                     }
@@ -490,12 +497,14 @@ impl Options {
             if batch.iter().all(|e| e.kind == "review") {
                 continue;
             }
-            ensure!(
-                entries <= exits
-                    && exits <= stops
-                    && stops - entries + waiting.len() <= size - floor,
-                "invalid five-stock headcount"
-            );
+            if audit {
+                ensure!(
+                    entries <= exits
+                        && exits <= stops
+                        && stops - entries + waiting.len() <= size - floor,
+                    "invalid five-stock headcount"
+                );
+            }
             let unwinding = stops - exits;
             let vacant = exits - entries;
             let trading = size - unwinding - vacant - waiting.len();
