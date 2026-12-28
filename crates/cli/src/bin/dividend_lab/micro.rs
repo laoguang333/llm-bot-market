@@ -451,7 +451,7 @@ impl Levels {
         }
         .map_or((0, 0), |(&p, &q)| (p, q))
     }
-    fn change(&mut self, side: Side, price: Price, amount: Qty) {
+    fn change<const AUDIT: bool>(&mut self, side: Side, price: Price, amount: Qty) {
         let levels = if side == Side::Buy {
             &mut self.bids
         } else {
@@ -459,7 +459,9 @@ impl Levels {
         };
         let q = levels.entry(price).or_default();
         *q += amount;
-        assert!(*q >= 0);
+        if AUDIT {
+            assert!(*q >= 0);
+        }
         if *q == 0 {
             levels.remove(&price);
         }
@@ -557,7 +559,7 @@ impl Log {
             "cancel" | "pull" => -change.qty,
             _ => unreachable!(),
         };
-        self.book.change(change.side, change.price, amount);
+        self.book.change::<true>(change.side, change.price, amount);
         change.after = self.book.touch(change.side).0;
         (
             change.tick,
@@ -621,7 +623,7 @@ impl Log {
             fill_index: None,
             maker: None,
         };
-        changes(a, o, actions, |stock, id, kind, side, price, qty, age| {
+        changes::<true>(a, o, actions, |stock, id, kind, side, price, qty, age| {
             if stock == s {
                 self.apply(plan, make(id, kind, side, price, qty, age));
             }
@@ -629,9 +631,9 @@ impl Log {
     }
 }
 
-// Both audits see the same market events. Ignore rejects, unfilled IOC
+// Recording and auditing see the same events. Ignore rejects, unfilled IOC
 // balances and maker notifications from earlier submissions.
-fn changes(
+fn changes<const AUDIT: bool>(
     a: &Account,
     o: &Observation,
     actions: &[Action],
@@ -660,11 +662,15 @@ fn changes(
             continue;
         }
         for f in a.inbox.fills.iter().filter(|f| f.order_id == id) {
-            assert!(!f.maker && f.tick == o.tick);
+            if AUDIT {
+                assert!(!f.maker && f.tick == o.tick);
+            }
             emit(f.stock, id, "hit", f.side.opposite(), f.price, f.qty, 0);
         }
         if let Some(r) = a.orders.get(&id).filter(|x| x.live) {
-            assert_eq!(ack.remaining, r.remaining);
+            if AUDIT {
+                assert_eq!(ack.remaining, r.remaining);
+            }
             emit(r.stock, id, "post", r.side, r.price, r.remaining, 0);
         }
     }

@@ -28,10 +28,13 @@ struct Stock {
     rows: usize,
 }
 
+type Record = fn(&mut [Stock], &Account, &Observation, &[Action]) -> std::io::Result<()>;
+
 pub struct Audit<'a> {
     logs: Mutex<std::io::Result<Vec<Stock>>>,
     next: &'a dyn MatchObserver,
     parquet: Option<bool>,
+    record: Record,
 }
 
 impl<'a> Audit<'a> {
@@ -67,6 +70,12 @@ impl<'a> Audit<'a> {
             logs: Mutex::new(Ok(stocks)),
             next,
             parquet,
+            // Choose once. Ordinary recording has no per-event audit branches.
+            record: if audit {
+                record::<true>
+            } else {
+                record::<false>
+            },
         })
     }
 
@@ -150,17 +159,18 @@ impl<'a> Audit<'a> {
     }
 }
 
-// Little endian, 32 bytes per event. Quantity is signed by RESTING book
+// Little endian, 32 bytes per event plus an 8-byte order id for Parquet.
+// Quantity is signed by RESTING book
 // side (+ bid, - ask), including for hits. For a hit the actor is the taker.
 // Before/after are the affected side's best price, zero for empty.
-fn record(
+fn record<const AUDIT: bool>(
     stocks: &mut [Stock],
     a: &Account,
     o: &Observation,
     actions: &[Action],
 ) -> std::io::Result<()> {
     let mut result = Ok(());
-    changes(a, o, actions, |s, order, kind, side, price, qty, age| {
+    changes::<AUDIT>(a, o, actions, |s, order, kind, side, price, qty, age| {
         if result.is_err() {
             return;
         }
@@ -173,9 +183,9 @@ fn record(
             "cancel" => 1,
             "pull" => 2,
             "hit" => {
-                if let Some(hashes) = &mut stock.hashes {
+                if AUDIT {
                     assert_eq!(before, price);
-                    (o.tick, actor, price, signed).hash(hashes);
+                    (o.tick, actor, price, signed).hash(stock.hashes.as_mut().unwrap());
                 }
                 stock.fills += 1;
                 3
@@ -184,7 +194,7 @@ fn record(
         };
         stock
             .book
-            .change(side, price, if tag == 0 { qty } else { -qty });
+            .change::<AUDIT>(side, price, if tag == 0 { qty } else { -qty });
         let after = stock.book.touch(side).0;
         if stock.modern
             && (u32::try_from(price).is_err()
@@ -231,7 +241,7 @@ impl MatchObserver for Audit<'_> {
         if let Some(o) = o.filter(|_| !a.inbox.acks.is_empty()) {
             let mut logs = self.logs.lock().unwrap();
             if let Ok(stocks) = logs.as_mut() {
-                if let Err(e) = record(stocks, a, o, actions) {
+                if let Err(e) = (self.record)(stocks, a, o, actions) {
                     *logs = Err(e);
                 }
             }
