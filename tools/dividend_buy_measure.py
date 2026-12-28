@@ -229,14 +229,14 @@ def pair(row):
         yield sample
 
 
-def verify(seed, job, tape):
+def verify(seed, job, tape, *, binary=None, observe=None):
     base = folder(seed)
     out = base / job
     manifest = read(base / (job + ".manifest.json"))
     spec = read(out / "plan.json")
     meta = read(out / "verified.json")
     require(
-        digest(WORK / "pulse.exe") == manifest["binary"]
+        digest(WORK / "pulse.exe" if binary is None else binary) == manifest["binary"]
         and digest(out / "plan.json")
         == manifest["plan"]
         == digest(base / (job + ".json")),
@@ -281,6 +281,8 @@ def verify(seed, job, tape):
                         ),
                         "control disagrees with original",
                     )
+            if observe is not None:
+                observe(row, t)
             yield from pair(row)
         require(
             not f.read() and count == meta["trials"] and controls == meta["controls"],

@@ -1,0 +1,230 @@
+"""Small, synthetic tests for the box, price-path and linkage audit."""
+
+import unittest
+from copy import deepcopy
+
+import numpy as np
+
+from .dividend_buy_box import distance_match, label, same_box_examples, transitions
+from .dividend_buy_joint import BOOK, correlations, role_row
+from .dividend_buy_peers import within_centered
+from .dividend_buy_plan import MAIN, START
+from .dividend_buy_range_data import observe_natural, peer_stats, public_info, stocks
+from .dividend_buy_range_stats import world_stats
+from .dividend_buy_ranges import GAP, SESSION, boxes, selected
+from .dividend_center_study import scales
+
+
+def bars(c):
+    x = np.zeros((len(c), 8), dtype=np.int64)
+    x[:, :4] = np.asarray(c)[:, None]
+    x[:, 4] = 1
+    return x
+
+
+def box_fixture():
+    p = bars(np.tile([960, 1040, 1000, 1000], SESSION // 4))
+    x = np.vstack((p, bars([1030] * (GAP + 10))))
+    return x, SESSION + GAP - 1
+
+
+def scenario():
+    return {
+        "box3": [900, 1100, True],
+        "start": 1080,
+        "paid": 999000,
+        "max_floor": 1101,
+        "base_max_floor": 1100,
+        "late_price": 1100,
+        "base_late_price": 1101,
+        "stable": 1,
+        "stable_level": 100 * 20 / 1080,
+        "base_stable": 0,
+        "base_stable_level": None,
+        "long": 100 * 21 / 1080,
+        "base_long": 100 * 20 / 1080,
+        "rim": True,
+    }
+
+
+class Ranges(unittest.TestCase):
+    def test_width_and_lag_are_inclusive(self):
+        x, t = box_fixture()
+        actual = boxes(x, np.array([t]), 1)
+        self.assertEqual([z.item() for z in actual], [960, 1040, True, True, True])
+        # Extreme wicks in the approach do not redraw the boundary.
+        x[t, 1] = 1200
+        x[t + 1 :, :4] = 3000
+        self.assertEqual(
+            [z.item() for z in boxes(x, np.array([t]), 1)],
+            [960, 1040, True, True, True],
+        )
+        x[t - 1, :4] = 1041
+        self.assertFalse(boxes(x, np.array([t]), 1)[2][0])
+
+    def test_trend_or_one_excursion_is_not_a_box(self):
+        x, t = box_fixture()
+        x[: SESSION // 2, :4] = 1000
+        self.assertFalse(boxes(x, np.array([t]), 1)[2][0])
+        # With a single touch of each edge in each half the means can still drift.
+        x[: SESSION // 2, :4] = 960
+        x[0, :4] = 1040
+        x[SESSION // 2 : SESSION, :4] = 1040
+        x[SESSION - 1, :4] = 960
+        self.assertFalse(boxes(x, np.array([t]), 1)[2][0])
+        x[:, :4] = 1000
+        self.assertFalse(boxes(x, np.array([t]), 1)[2][0])
+
+    def test_batched_extrema_match_scalar_windows(self):
+        rng = np.random.default_rng(37)
+        x = bars(rng.integers(900, 1101, size=1300))
+        ts = np.arange(1000, 1280, 7)
+        for d in (1, 3, 5):
+            y = boxes(x, ts, d)
+            for i, t in enumerate(ts):
+                p = x[t - GAP + 1 - d * SESSION : t - GAP + 1, 3]
+                lo, hi = p.min(), p.max()
+                self.assertEqual((lo, hi), (y[0][i], y[1][i]))
+                a, b = np.split(p, 2)
+                valid = all(
+                    4 * (r.min() - lo) <= hi - lo and 4 * (hi - r.max()) <= hi - lo
+                    for r in (a, b)
+                )
+                valid &= 5 * abs(int(a.sum() - b.sum())) <= len(a) * (hi - lo)
+                valid &= all(lo <= z <= hi for z in x[t - GAP + 1 : t + 1, 3])
+                self.assertEqual(valid, y[2][i])
+
+    def test_pre_order_selection(self):
+        row = {"state": 0, "box1": None, "box3": None, "box5": None}
+        self.assertFalse(selected(row))
+        self.assertTrue(selected(dict(row, state=1)))
+        self.assertFalse(selected(dict(row, box1=[990, 1010, False])))
+        self.assertTrue(selected(dict(row, box3=[990, 1010, False])))
+        self.assertTrue(selected(dict(row, box5=[900, 1100, True])))
+
+    def test_breakout_and_retention_use_different_clocks(self):
+        a = label(scenario(), 3)
+        self.assertEqual((a["break80"], a["base_break80"], a["outside"]), (100, 0, 0))
+        self.assertEqual((a["change_outside"], a["change_outside960"]), (-100, 100))
+        self.assertEqual((a["flat_above"], a["still_out"]), (0, 0))
+        b = label(dict(scenario(), max_floor=1100, base_max_floor=1101), 3)
+        c = label(dict(scenario(), late_price=1101, base_long=3), 3)
+        v = transitions([a, b, c], True)
+        self.assertEqual(
+            (v["new"], v["prevented"], v["outside_lost"], v["outside_both"]),
+            (2, 1, 1, 1),
+        )
+        self.assertEqual((v["outside960_only"], v["outside960_both"]), (1, 1))
+
+    def test_matching_does_not_reuse_an_unrelated_opportunity(self):
+        a = {"seed": 2, "stock": 1, "dist": 0.4, "start": 1000, "state": 1}
+        b = dict(a, dist=0.49)
+        matched = distance_match(
+            [a, dict(a, dist=0.35)],
+            [b, dict(b, stock=4), dict(b, state=0), dict(b, dist=1)],
+        )
+        self.assertEqual(matched, ([a], [b]))
+
+    def test_same_box_example_requires_same_stock_time_order_and_edges(self):
+        a = dict(
+            scenario(),
+            seed=18,
+            stock=1,
+            t=3000,
+            at=18524,
+            day=16,
+            start=910,
+            clock=True,
+            rim=False,
+            end=2,
+            base_end=1,
+            position240=0.4,
+        )
+        b = dict(a, start=1090, t=3010, at=18574, clock=False, rim=True)
+        wrong = [
+            dict(b, seed=19),
+            dict(b, stock=0),
+            dict(b, t=2900),
+            dict(b, t=3400),
+            dict(b, box3=[901, 1100, True]),
+        ]
+        rows = same_box_examples([b, a, *wrong])
+        self.assertEqual([r["moment"] for r in rows], ["low", "near"])
+        self.assertEqual(rows[0]["rank_pct"], 5)
+
+
+class Peers(unittest.TestCase):
+    def test_fixed_mates_and_independent_fifth(self):
+        for s in range(4):
+            x = stocks(s)
+            self.assertEqual(x["mate"], (s ^ 1,))
+            self.assertEqual(sorted(x["outside"]), sorted({0, 1, 2, 3, 4} - {s, s ^ 1}))
+            self.assertEqual(len(x["other"]), 2)
+            for members in x.values():
+                self.assertNotIn(s, members)
+        self.assertNotIn("mate", stocks(4))
+        self.assertEqual(stocks(4)["peers"], (0, 1, 2, 3))
+
+    def test_positive_average_does_not_imply_four_advances(self):
+        t = START * SESSION
+        v = np.stack([bars([1000] * (t + 321)) for _ in range(5)])
+        v[:, t, 3] = [1000, 991, 995, 1000, 1020]
+        row = {"stock": 0, "t": t, "price": 1000}
+        z = public_info(5, row, v)
+        self.assertEqual(z["count_positive"], 1)
+        self.assertGreater(z["peers"], 0)
+        self.assertLess(z["mate"], 0)
+        self.assertGreater(z["outside"], 0)
+        self.assertLess(z["other"], 0)
+        y = observe_natural(v, 0, t)
+        v[:, t + 1 : t + 17, 3] = 1010
+        v[:, t + 17 :, 3] = 1030
+        self.assertEqual(z, public_info(5, row, v))
+        self.assertEqual(
+            (y["base_continued"], observe_natural(v, 0, t)["base_continued"]), (0, 1)
+        )
+
+    def test_peer_control_and_untraded_instrument(self):
+        t = 199
+        x = np.stack([bars([1000] * 300) for _ in range(5)])
+        y = {"case": {"stock": 2, "at": 1239}, "paths": []}
+        for budget in [MAIN, 0]:
+            by = [
+                [[1000, 1, 1, 0] for _ in range(64)] if s != 2 else None
+                for s in range(5)
+            ]
+            y["paths"].append({"budget": budget, "bars": [[]] * 64, "peers": by})
+        for row in y["paths"][0]["peers"][0][12:16]:
+            row[0] = 1010
+        levels = [scales(q) for q in x]
+        rows = []
+        peer_stats(y, t, x, x, np.ones(x.shape[:2]), levels, rows)
+        self.assertEqual([r["peer"] for r in rows], [0, 1, 3, 4])
+        self.assertEqual([r["extra_end"] for r in rows], [1, 0, 0, 0])
+        self.assertEqual([r["extra_next80"] for r in rows], [-1, 0, 0, 0])
+        for s in (0, 2):
+            bad = deepcopy(y)
+            bad["paths"][1]["peers"][s] = [[999, 1, 1, 0] for _ in range(64)]
+            with self.assertRaises(ValueError):
+                peer_stats(bad, t, x, x, np.ones(x.shape[:2]), levels, [])
+
+    def test_aggregation_and_group_centering(self):
+        a = np.arange(len(BOOK) * 2).reshape((len(BOOK), 2))
+        q = role_row(a, ["maker", "fund_tide"], "funds")
+        self.assertEqual(q["net"], q["taker"] + q["rest"])
+        x = np.array([[3, 5], [7, 5], [8, 1], [8, 1]])
+        ids = [[1, 0], [2, 0], [1, 0], [1, 1]]
+        np.testing.assert_allclose(
+            within_centered(x, ids), [[-2.5, 2], [0, 0], [2.5, -2], [0, 0]]
+        )
+        self.assertIsNone(world_stats([3, 4])["world_low"])
+        self.assertEqual(world_stats([2] * 8)["world_low"], 2)
+        self.assertIsNone(correlations(np.zeros((5, 20)))["other"])
+        r = np.arange(12)
+        self.assertEqual(
+            correlations(np.stack([r, r, -r, -r, r])), {"same": 1, "other": -1, "s5": 0}
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
