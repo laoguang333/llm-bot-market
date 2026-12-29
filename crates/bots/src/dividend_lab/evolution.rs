@@ -8,6 +8,7 @@ mod a5;
 mod a6;
 mod a7;
 mod a8;
+mod a9;
 
 use super::{Clock, Recorder, Settings};
 use bot_api::{Action, Bot, DividendPolicy, Observation, Start, Tick};
@@ -61,6 +62,10 @@ pub static REGISTRY: &[Strategy] = &[
     Strategy {
         name: "a8",
         create: || Box::new(a8::Dealer::default()),
+    },
+    Strategy {
+        name: "a9",
+        create: || Box::new(a9::Reader::default()),
     },
     Strategy {
         name: "hold",
