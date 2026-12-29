@@ -113,13 +113,16 @@ def read_bars(con, src, days, stocks):
 
 def collect(root, report):
     seeds, r, ticks = report["seeds"], report["round"], report["ticks"]
+    baseline = report.get("baseline", r - 1)
+    if not 0 <= baseline < r:
+        raise ValueError("对照轮次超出范围")
     if not seeds or len(set(seeds)) != len(seeds) or r < 1:
         raise ValueError("需要不同种子及前后两轮对照")
     records, first = [], []
     clock = None
     with duckdb.connect(config={"threads": 2}) as con:
         for seed in seeds:
-            for stage in (r - 1, r):
+            for stage in (baseline, r):
                 key = f"{seed}-r{stage}"
                 src = Source.read(root / key)
                 d = src.summary
@@ -142,7 +145,7 @@ def collect(root, report):
                     )
                 if seed == seeds[0]:
                     first.append(grids[360])
-    for stage in (r - 1, r):
+    for stage in (baseline, r):
         for width in WIDTHS:
             rows = [x for x in records if x["round"] == stage and x["width"] == width]
             stats = {k: mean(x[k] for x in rows) for k in list(rows[0])[3:]}
@@ -150,7 +153,7 @@ def collect(root, report):
     return records, np.array(first), days
 
 
-def plot(path, bars, days, seed, r):
+def plot(path, bars, days, seed, r, baseline=None):
     """Price and volume scales are shared within each before/after pair."""
     for name in ("msyh", "msyhbd"):
         font = Path("C:/Windows/Fonts", name + ".ttc")
@@ -176,7 +179,9 @@ def plot(path, bars, days, seed, r):
         label(x, .948, f"■  {name}", 12, color)
     ticks = np.unique(np.r_[1, np.arange(5, days + 1, 5), days])
     for col, left in enumerate((.083, .554)):
-        title = f"加入 A{r} 后    第 {r} 轮" if col else f"对照    第 {r-1} 轮"
+        previous = r - 1 if baseline is None else baseline
+        label_new = f"A{r}" if previous == r - 1 else f"A{previous+1}–A{r}"
+        title = f"加入 {label_new} 后    第 {r} 轮" if col else f"对照    第 {previous} 轮"
         label(left, .889, title, 15, ink, weight="bold")
         for i in range(5):
             top = .873 - i * .164
@@ -218,13 +223,13 @@ def plot(path, bars, days, seed, r):
     fig.savefig(path)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="已完成的成对 market 实验目录")
-    root = parser.parse_args().root
+    root = parser.parse_args(argv).root
     report = json.loads((root / "report.json").read_bytes())
     rows, first, days = collect(root, report)
-    plot(root / "comparison.png", first, days, report["seeds"][0], report["round"])
+    plot(root / "comparison.png", first, days, report["seeds"][0], report["round"], report.get("baseline"))
     with (root / "shape.csv").open("w", newline="", encoding="utf8") as f:
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(rows[0])
