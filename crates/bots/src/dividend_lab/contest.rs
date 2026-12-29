@@ -21,6 +21,7 @@ mod a16;
 mod a17;
 mod a18;
 mod a19;
+mod a20;
 mod a2;
 mod a3;
 mod a4;
@@ -51,7 +52,7 @@ const BUILDERS: [Option<Builder>; STYLES.len() - 3] = [
     Some(a17::build),
     Some(a18::build),
     Some(a19::build),
-    None, // A20
+    Some(a20::build),
 ];
 
 pub fn available(group: usize) -> bool {
