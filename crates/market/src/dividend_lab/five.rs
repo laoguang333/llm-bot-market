@@ -15,6 +15,9 @@ pub const MAX_FIVE_TICKS: Tick = 600_000;
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Five {
+    /// Only the fixed-account contest preset installs this assignment.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub contest_round: Option<usize>,
     pub regimes: Option<Regimes>,
     pub turnover: Option<DividendTurnover>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -25,7 +28,7 @@ pub struct Five {
     /// Two pauses and two declines in the low-frequency component only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub growth_waves: bool,
-    // Only the audited prefix runner can raise the horizon bound above cfg.ticks.
+    // Prefix experiments can raise the horizon bound above cfg.ticks.
     // Never accepted from a scenario or included in an ordinary observation.
     #[serde(skip)]
     replay_calendar: Option<Tick>,

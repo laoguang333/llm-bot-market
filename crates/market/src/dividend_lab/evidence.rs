@@ -264,7 +264,11 @@ pub fn report_with_sessions(
         roles,
         calendar,
     )?;
-    let cfg = shared.cfg;
+    write_legacy_bars(shared.cfg, dir, &bars)?;
+    Ok(result)
+}
+
+pub fn write_legacy_bars(cfg: &Config, dir: &Path, bars: &[Vec<Bar>]) -> Result<()> {
     let names: Vec<_> = cfg.stocks.iter().map(|s| &s.name).collect();
     if cfg.ticks > 100_000 {
         // Avoid a second JSON tree for hundreds of thousands of wide bars.
@@ -273,7 +277,7 @@ pub fn report_with_sessions(
         struct History<'a> {
             stocks: Vec<&'a String>,
             width: Tick,
-            bars: Vec<Vec<Bar>>,
+            bars: &'a [Vec<Bar>],
         }
         serde_json::to_writer(
             &mut output,
@@ -290,7 +294,7 @@ pub fn report_with_sessions(
             serde_json::to_vec(&json!({"stocks":names,"width":BAR,"bars":bars}))?,
         )?;
     }
-    Ok(result)
+    Ok(())
 }
 
 /// The CLI owns the columnar format. Reuse the exact same settled series for
@@ -336,16 +340,18 @@ pub fn report_selected(
                 .iter_mut()
                 .zip(by_role.bars(s).chunks_exact(by_role.width()))
             {
+                let slots = by_role.slots(net);
                 if shared.audit_enabled {
                     ensure!(
-                        net[..4].iter().sum::<i64>() == b.net_early + b.net_late + b.net_resilient
-                            && net[4..].iter().sum::<i64>() == b.net_public.unwrap_or(0),
+                        slots[..4].iter().sum::<i64>()
+                            == b.net_early + b.net_late + b.net_resilient
+                            && slots[4..].iter().sum::<i64>() == b.net_public.unwrap_or(0),
                         "role receipts disagree with the tape for stock {} at {}",
                         s,
                         b.end
                     );
                 }
-                b.net_slots = Some(by_role.slots(net));
+                b.net_slots = Some(slots);
                 b.net_roles = net.to_vec();
             }
         }

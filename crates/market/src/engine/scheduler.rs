@@ -126,6 +126,9 @@ impl Shared<'_> {
                         None,
                     );
                 }
+                if let Some(observer) = self.observer {
+                    observer.ordered_tick(self, tick);
+                }
             }));
             if result.is_err() {
                 bail!("engine panic while stepping account {idx} at tick {tick}");

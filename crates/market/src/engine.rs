@@ -27,6 +27,9 @@ pub type BotFactory<'f> = dyn Fn(&str, &Start) -> Option<Box<dyn Bot>> + Sync + 
 /// Observers must not trade or modify simulation state. I/O can change concurrent
 /// scheduling, so a traced match is a separate run, not a replay of another match.
 pub trait MatchObserver: Sync {
+    /// Single-worker runs only, after all accounts at this tick. Maker mail
+    /// can still be pending. Concurrent workers never wait for a snapshot.
+    fn ordered_tick(&self, _market: &Shared<'_>, _tick: Tick) {}
     fn step(
         &self,
         account: &Account,

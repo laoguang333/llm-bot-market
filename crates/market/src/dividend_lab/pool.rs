@@ -1,6 +1,6 @@
 //! Rank membership independently of the private dividend generator and the
 //! session calendar. Higher trading-only percentages convert a nested set.
-use super::{Settings, EARLY, LATE, RESILIENT};
+use super::{contest, Settings, EARLY, LATE, RESILIENT};
 use crate::config::Config;
 use anyhow::{ensure, Result};
 use rand::{seq::SliceRandom, SeedableRng};
@@ -34,6 +34,47 @@ pub struct Member {
     pub trading_only: bool,
     pub style_slot: usize,
     band: usize,
+}
+
+impl Settings {
+    /// The bot factory and the settlement engine must use the same assignment.
+    pub fn members(&self, cfg: &Config) -> Result<Option<Vec<Option<Member>>>> {
+        let Some(round) = self.five.as_ref().and_then(|f| f.contest_round) else {
+            return self.pool.map(|p| p.members(cfg)).transpose();
+        };
+        let pool = self
+            .pool
+            .ok_or_else(|| anyhow::anyhow!("contest needs a pool"))?;
+        ensure!(
+            round <= contest::ROUNDS
+                && pool.trader_pct as usize == round * 5
+                && pool.retire_shield
+                && pool.trend_share == 50,
+            "invalid contest assignment"
+        );
+        // Draw ordinary styles before conversion, so every remaining earner
+        // keeps the same assignment in all rounds with this seed.
+        let mut members = Pool {
+            trader_pct: 0,
+            ..pool
+        }
+        .members(cfg)?;
+        ensure!(
+            members.len() == contest::ACCOUNTS && members.iter().all(Option::is_some),
+            "contest requires 4000 ordinary accounts"
+        );
+        for (i, member) in members.iter_mut().enumerate() {
+            let m = member.as_mut().unwrap();
+            // Quotas protect a fixed fraction of each band. Keep entire
+            // replacement blocks together so all retained pools meet them.
+            m.band = (contest::ACCOUNTS - 1 - i) / contest::GROUP_SIZE;
+            if contest::group(round, i).is_some() {
+                m.trading_only = true;
+                m.style_slot = 0; // aggregate public slot, separate A labels in net_roles
+            }
+        }
+        Ok(Some(members))
+    }
 }
 
 impl Pool {

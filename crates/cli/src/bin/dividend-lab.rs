@@ -3,6 +3,8 @@
 mod balances;
 #[path = "dividend_lab/columnar.rs"]
 mod columnar;
+#[path = "dividend_lab/contest_metrics.rs"]
+mod contest_metrics;
 #[path = "dividend_lab/defense.rs"]
 mod defense;
 #[path = "dividend_lab/five.rs"]
@@ -34,7 +36,10 @@ use anyhow::{bail, ensure, Context, Result};
 use bots::dividend_lab::activity::Recorder;
 use bots::dividend_lab::five::{strategy_slot, LearnQuotes, Succession, BASE_STYLES, STYLES};
 use bots::dividend_lab::styles::{Adaptive, Assignment, Family};
-use market::{dividend_lab, engine::Shared};
+use market::{
+    dividend_lab::{self, contest, MAX_FIVE_TICKS},
+    engine::Shared,
+};
 use std::{path::PathBuf, time::Instant};
 
 #[cfg(feature = "dividend-branch-audit")]
@@ -48,6 +53,8 @@ enum BranchStudy {
 fn main() -> Result<()> {
     let mut scenario = None;
     let mut five = five::Options::default();
+    let mut contest_round: Option<usize> = None;
+    let mut contest_override = None;
     let mut world = false;
     let mut fund_size = None;
     let mut fund_rotation = 0;
@@ -100,6 +107,30 @@ fn main() -> Result<()> {
     let mut timing = timing::Options::default();
     let mut args = std::env::args().skip(1);
     while let Some(key) = args.next() {
+        // Compare only the cumulative entrant assignment. Do not silently
+        // mix it with a different market, legacy strategy or intervention.
+        if !matches!(
+            key.as_str(),
+            "--five-world"
+                | "--contest-round"
+                | "--ticks"
+                | "--seed"
+                | "--threads"
+                | "--out"
+                | "--output"
+                | "--audit"
+                | "--record-book"
+                | "--compression"
+                | "--purpose"
+                | "--retention"
+                | "--full-tape"
+                | "--balances"
+                | "--learners"
+                | "--calendar-ticks"
+                | "--growth-ticks"
+        ) {
+            contest_override.get_or_insert_with(|| key.clone());
+        }
         let mut next = || {
             args.next()
                 .with_context(|| format!("missing value for {key}"))
@@ -112,6 +143,10 @@ fn main() -> Result<()> {
             "--turtle-reset-pct" => turtle_reset = Some(next()?.parse()?),
             "--five-world-legacy" => frozen_world = true,
             "--five-world" => world = true,
+            "--contest-round" => {
+                ensure!(contest_round.is_none(), "choose one --contest-round");
+                contest_round = Some(next()?.parse().context("--contest-round requires 0..10")?);
+            }
             "--fund-size" => fund_size = Some(next()?.parse::<u32>()?),
             "--fund-probe" => fund_probe = Some(next()?),
             "--fund-intent" => fund_intent = true,
@@ -265,6 +300,7 @@ fn main() -> Result<()> {
             "--help" | "-h" => {
                 println!("Usage: dividend-lab --out NEW_DIR [--ticks N] [--learners N] [--threads N] [--seed N]");
                 println!("Default preset: --five-world. For a short run use --ticks 2400 --learners 800 --threads 1.");
+                println!("--contest-round 0..10 uses --threads 1, 4000 fixed equal accounts and a 600000-tick calendar. Round 0 is all private, each registered A group replaces 200 accounts.");
                 println!("--output summary|market (default)|research|full|legacy. Market adds 5-tick Parquet OHLCV and net flows. Research adds account, roster and balance records. Full includes the book.");
                 println!("--record-book adds a separate Parquet ledger at any modern level. Requires --five-world --threads 1. --audit independently checks correctness.");
                 println!("--compression zstd (default)|none. --purpose TEXT and --retention LABEL are searchable metadata, never automatic deletion.");
@@ -330,6 +366,25 @@ fn main() -> Result<()> {
         }
     }
     // Only an explicit scenario or preset can bypass the live market.
+    if let Some(round) = contest_round {
+        if let Some(key) = contest_override {
+            bail!("--contest-round cannot be combined with {key}");
+        }
+        ensure!(
+            learners.is_none_or(|n| n == contest::ACCOUNTS),
+            "contest requires 4000 accounts"
+        );
+        ensure!(
+            calendar_ticks.is_none_or(|t| t == MAX_FIVE_TICKS)
+                && five.growth_ticks.is_none_or(|t| t == MAX_FIVE_TICKS),
+            "contest requires a 600000-tick calendar and growth path"
+        );
+        ensure!(round <= contest::ROUNDS, "--contest-round requires 0..10");
+        calendar_ticks = Some(MAX_FIVE_TICKS);
+        trader_pct = Some(round as u32 * 5);
+        maker_pct = Some(0);
+        fund_size = Some(0);
+    }
     if !five.enabled && scenario.is_none() && !frozen_world && !old_world && !second_world {
         world = true;
     }
@@ -362,7 +417,15 @@ fn main() -> Result<()> {
             trader_pct != Some(0),
         );
     }
-    five.live_strategies(trader_pct != Some(0), classic, classic_trail, turtle_reset);
+    five.live_strategies(
+        contest_round.is_none() && trader_pct != Some(0),
+        classic,
+        classic_trail,
+        turtle_reset,
+    );
+    if let Some(round) = contest_round {
+        five.contest(round)?;
+    }
     timing.sessions = five.sessions;
     let special = attribution
         || pressure_log
@@ -422,6 +485,10 @@ fn main() -> Result<()> {
     if let Some(n) = threads {
         cfg.schedule.threads = n;
     }
+    ensure!(
+        contest_round.is_none() || cfg.schedule.threads == 1,
+        "contest scoring requires --threads 1"
+    );
     if let Some(n) = learners {
         let old: usize = cfg
             .bots
@@ -496,13 +563,13 @@ fn main() -> Result<()> {
     );
     ensure!(
         calendar_ticks.is_none_or(|n| {
-            (book_window.is_some() || fund_intent || (fund_probe.is_some() && multiple > 0 && audit && cfg.schedule.threads == 1))
+            (contest_round.is_some() || book_window.is_some() || fund_intent || (fund_probe.is_some() && multiple > 0 && audit && cfg.schedule.threads == 1))
                 && n >= cfg.ticks && n <= 600_000
         }),
         "--calendar-ticks requires a book or single-worker fund audit and ticks <= calendar <= 600000"
     );
     if let Some(calendar) = calendar_ticks {
-        // Only validated five-stock audits may request the full calendar in a prefix.
+        // Prefix experiments use the original calendar, including S5 growth.
         let market = settings.five.as_mut().unwrap();
         market.allow_book_prefix(calendar);
         if (fund_probe.is_some() || fund_intent) && market.growth.is_some() {
@@ -697,7 +764,7 @@ fn main() -> Result<()> {
         retire_shield: five.revised || defaults.retire_shield,
     };
     settings.pool = family.map(|_| pool);
-    let members = settings.pool.map(|p| p.members(&cfg)).transpose()?;
+    let members = settings.members(&cfg)?;
     let makers = members
         .as_ref()
         .map(|m| pool.makers(&cfg, m, maker_pct))
@@ -819,7 +886,7 @@ fn main() -> Result<()> {
         )
     });
     let flows = flows::Attribution::new(log_audit.then_some(&learning), study.as_ref());
-    let role_flows = (cycle && (output.bars() || audit)).then(|| {
+    let role_flows = ((cycle || contest_round.is_some()) && (output.bars() || audit)).then(|| {
         dividend_lab::RoleFlows::new(
             members.as_ref().unwrap().len(),
             cfg.ticks,
@@ -881,7 +948,17 @@ fn main() -> Result<()> {
         None
     };
     let ledger;
+    let scores;
     let mut shared = Shared::new_dividend_lab(&cfg, seed, &|name, start| {
+        if let Some(group) = contest_round.and_then(|r| contest::group(r, start.account_index)) {
+            return bots::dividend_lab::contest::participant(
+                group,
+                start,
+                timing,
+                &ordinary,
+                MAX_FIVE_TICKS,
+            );
+        }
         if let (Some(family), Some(m)) = (
             family,
             members.as_ref().and_then(|v| v[start.account_index]),
@@ -956,6 +1033,10 @@ fn main() -> Result<()> {
         }
         bots::dividend_lab::timed_factory(name, start, timing, &ordinary, &seats)
     })?;
+    if contest_round.is_some() {
+        // The engine stops at cfg.ticks, while participants see a full game.
+        shared.rules.ticks_total = MAX_FIVE_TICKS;
+    }
     if let Some(tape) = daily {
         tape.attach(&mut shared)?;
     }
@@ -1011,6 +1092,10 @@ fn main() -> Result<()> {
     if let Some(observer) = ledger.as_ref() {
         shared.observer = Some(observer);
     }
+    scores = contest_round.map(|round| contest_metrics::Scores::new(&shared, round));
+    if let Some(observer) = scores.as_ref() {
+        shared.observer = Some(observer);
+    }
     std::fs::copy(&path, dir.join("input.toml"))?;
     #[cfg(feature = "dividend-branch-audit")]
     if let Some((plan, kind)) = branch_study {
@@ -1049,35 +1134,23 @@ fn main() -> Result<()> {
     }
     let elapsed = start.elapsed().as_secs_f64();
     let sessions = timing.sessions.map(|s| (s.period, s.closed));
-    let mut summary = if output.legacy() {
-        dividend_lab::report_with_sessions(
-            &shared,
-            &run,
-            seed,
-            &dir,
-            role_flows.as_ref(),
-            sessions,
-        )?
-    } else {
-        let (summary, bars) = dividend_lab::report_selected(
-            &shared,
-            &run,
-            seed,
-            details,
-            role_flows.as_ref(),
-            sessions,
-        )?;
-        if output.bars() {
-            let names: Vec<_> = cfg.stocks.iter().map(|s| s.name.as_str()).collect();
-            let roles = if role_flows.is_some() {
-                five.role_names()
-            } else {
-                &[]
-            };
-            columnar::bars(&dir, &names, &bars, roles, output.details(), output.zstd)?;
-        }
-        summary
-    };
+    let (mut summary, bars) =
+        dividend_lab::report_selected(&shared, &run, seed, details, role_flows.as_ref(), sessions)?;
+    if let Some(scores) = scores.as_ref() {
+        summary["contest_metrics"] = scores.report(&shared, &summary, &bars, sessions)?;
+    }
+    if output.legacy() {
+        dividend_lab::write_legacy_bars(&cfg, &dir, &bars)?;
+    } else if output.bars() {
+        let names: Vec<_> = cfg.stocks.iter().map(|s| s.name.as_str()).collect();
+        let roles = if role_flows.is_some() {
+            five.role_names()
+        } else {
+            &[]
+        };
+        columnar::bars(&dir, &names, &bars, roles, output.details(), output.zstd)?;
+    }
+    drop(bars);
     if attribution {
         flows.save(
             &shared,

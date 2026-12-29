@@ -3,7 +3,10 @@ use super::pressure;
 use anyhow::{ensure, Result};
 use bots::dividend_lab::activity::Sessions;
 use bots::dividend_lab::five::{Behavior, LearnQuotes, Roster, Succession};
-use market::{config::Config, dividend_lab::Settings};
+use market::{
+    config::Config,
+    dividend_lab::{contest, Settings, MAX_FIVE_TICKS},
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -24,6 +27,7 @@ const LIVE_SESSION: Sessions = Sessions {
 pub struct Options {
     pub enabled: bool,
     pub revised: bool,
+    pub contest_round: Option<usize>,
     pub ticks: Option<u32>,
     pub rights: Option<market::dividend_lab::Rights>,
     pub growth: Option<String>,
@@ -73,6 +77,29 @@ struct Change {
 }
 
 impl Options {
+    /// Contest comparisons use the live dividend rules and trading behavior,
+    /// with the same original account and capital throughout a game.
+    pub fn contest(&mut self, round: usize) -> Result<()> {
+        ensure!(round <= contest::ROUNDS, "--contest-round requires 0..10");
+        for group in 1..=round {
+            ensure!(
+                bots::dividend_lab::contest::available(group),
+                "contest round {round} unavailable: A{group} is not registered"
+            );
+        }
+        self.contest_round = Some(round);
+        self.growth_ticks = Some(MAX_FIVE_TICKS);
+        self.fixed = true;
+        self.entry_cash = None;
+        self.stock_pct = None;
+        self.hold_pct = None;
+        self.investor_pct = None;
+        self.succession = None;
+        self.maker_budget = false;
+        self.maker_reserve = false;
+        Ok(())
+    }
+
     /// A direct route to the evolving five-stock world. Resolve defaults
     /// after parsing so explicit values win in either argument order.
     pub fn world(&mut self, trail_pct: &mut Option<u32>) {
@@ -234,6 +261,10 @@ impl Options {
             );
             return Ok(());
         };
+        if let Some(round) = self.contest_round {
+            contest::arrange(cfg)?;
+            five.contest_round = Some(round);
+        }
         ensure!(
             matches!(population, "mixed" | "adaptive"),
             "five uses mixed or adaptive strategies"
@@ -419,7 +450,9 @@ impl Options {
 
     pub fn role_names(&self) -> &'static [&'static str] {
         use bots::dividend_lab::five::{BASE_STYLES, STYLES};
-        if self.classic_pct > 0 {
+        if let Some(round) = self.contest_round {
+            &bots::dividend_lab::contest::STYLES[..3 + round]
+        } else if self.classic_pct > 0 {
             &STYLES
         } else {
             &STYLES[..BASE_STYLES]
@@ -538,6 +571,11 @@ impl Options {
             "reviews":reviews,"recent_only":recent_only,
             "end_trading":last.trading,"end_unwinding":last.unwinding,"end_vacant":last.vacant});
         summary["roster"] = stats;
+        if let Some(round) = self.contest_round {
+            summary["contest_round"] = round.into();
+            summary["population"]["role_order"] = json!(self.role_names());
+            summary["population"]["group_basis"] = "fixed account".into();
+        }
         if open {
             summary["roster"]["waits"] = json!({"started":holds,"recovered":resumed,"released":released,"stopped":expired,"peak":peak_waiting,"pending":waiting.len()});
         }
@@ -681,6 +719,35 @@ pub fn print_world(summary: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contest_zero_keeps_live_dividend_rules_without_replacement_or_capital() {
+        let mut p = Options {
+            revised: true,
+            ticks: Some(2400),
+            ..Default::default()
+        };
+        let mut trailing = None;
+        p.world(&mut trailing);
+        p.open_world(false);
+        p.live_strategies(false, None, None, None);
+        p.contest(0).unwrap();
+        assert!(p.fixed && !p.capital_enabled());
+        assert_eq!(p.role_names(), ["carry", "rotation", "discount"]);
+        assert_eq!(trailing, Some(40));
+        assert_eq!(p.behavior().income_ticks, 7200);
+        assert_eq!(p.growth_ticks, Some(600_000));
+        assert_eq!(p.ticks, Some(2400));
+        assert_eq!(p.rights.map(|r| (r.pct, r.tenure)), Some((60, 12_000)));
+        assert_eq!(p.sessions.unwrap().open_ticks(), 1080);
+        assert!(p.contest(11).is_err());
+        if let Some(first_missing) =
+            (1..=contest::ROUNDS).find(|&i| !bots::dividend_lab::contest::available(i))
+        {
+            assert!(p.contest(first_missing).is_err());
+            assert!(p.contest(contest::ROUNDS).is_err());
+        }
+    }
 
     #[test]
     fn sparse_rosters_keep_slots_and_repair_only_missing_siblings() {

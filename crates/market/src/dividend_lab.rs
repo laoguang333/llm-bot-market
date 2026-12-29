@@ -4,6 +4,7 @@ mod audit;
 pub use audit::enable_audit;
 use audit::Audit;
 mod capital;
+pub mod contest;
 mod investors;
 pub(crate) use capital::final_refund;
 pub(crate) use capital::issued;
@@ -27,7 +28,8 @@ pub use pool::{Member, Pool};
 mod tests;
 pub(crate) use evidence::TradeArchive;
 pub use evidence::{
-    enable_compaction, report, report_selected, report_with_roles, report_with_sessions, Bar, BAR,
+    enable_compaction, report, report_selected, report_with_roles, report_with_sessions,
+    write_legacy_bars, Bar, BAR,
 };
 mod reinvestment;
 pub use reinvestment::Reinvestment;
@@ -153,6 +155,7 @@ struct Contract {
 pub(crate) struct Wallet {
     rights: u8,
     notified_rights: u8,
+    negative_dividends: Money,
     remainder: Vec<i64>,
     pairs: Vec<five::Payment>,
     pub(crate) observed: Vec<Money>,
@@ -171,11 +174,25 @@ pub fn private_mask(a: &Account) -> Option<u8> {
         .filter(|&r| r != u8::MAX)
 }
 
+/// Actual debits, with negative signs. Stock payments can change sign between
+/// consecutive ticks, including while the account is resting. Each pair's
+/// bonus has a fixed sign throughout the run.
+pub fn negative_payments(a: &Account) -> (Money, Money) {
+    let Some(w) = &a.private else {
+        return (0, 0);
+    };
+    (
+        w.negative_dividends,
+        w.pairs.iter().map(|p| p.paid.min(0)).sum(),
+    )
+}
+
 impl Wallet {
     pub(crate) fn new(n: usize) -> Self {
         Self {
             rights: u8::MAX,
             notified_rights: u8::MAX,
+            negative_dividends: 0,
             remainder: vec![0; n],
             pairs: Vec::new(),
             observed: vec![0; n],
@@ -383,7 +400,7 @@ impl Settings {
         let ids: Vec<usize> = (0..roles.len())
             .filter(|&a| roles[a] == Role::Earner)
             .collect();
-        let members = s.pool.map(|p| p.members(cfg)).transpose()?;
+        let members = s.members(cfg)?;
         if let Some(plan) = &members {
             for &a in &ids {
                 if plan[a].unwrap().trading_only {
@@ -789,6 +806,7 @@ impl DividendWorld {
             }
             let amount = wallet.accrue(s, q, sample.realized, self.scale);
             if amount != 0 {
+                wallet.negative_dividends += amount.min(0);
                 if let Some(f) = &mut wallet.funding {
                     f.by_stock[s] += amount;
                 }
