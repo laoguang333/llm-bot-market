@@ -104,6 +104,25 @@ def study(r,ref,out,cases,exe,jobs,read_only):
     save(out/"study.csv",rows)
 
 
+def chart(r,ref,out,case):
+    import duckdb
+    import numpy as np
+    from .contest_charts import plot,read_bars
+    from .market.history import Source
+    d=e.read(receipt(r))
+    seed=d["seeds"][0]
+    amp,center=map(int,case.split(":"))
+    alternative=dict(d["rules"],amplitude=amp,center=center)
+    grids,titles=[],[]
+    with duckdb.connect(config={"threads":2}) as con:
+        for root,rules in ((ref,d["rules"]),(out/f"{amp}-{center}",alternative)):
+            m=e.load(root,r,seed,d["days"],rules=rules)
+            bars,_=read_bars(con,Source.read(root/f"{seed}-r{r}"),d["days"],m["stocks"])
+            grids.append(bars[360])
+            titles.append(f"幅度 {rules['amplitude']}　中心 {rules['center']}")
+    plot(out/f"compare-{amp}-{center}.png",np.array(grids),d["days"],seed,r,panel_titles=titles)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("round",type=int)
@@ -115,8 +134,11 @@ def main():
     p.add_argument("--exe",type=Path,default=e.EXE)
     p.add_argument("--jobs",type=int,default=15)
     p.add_argument("--read-only",action="store_true")
+    p.add_argument("--compare",metavar="AMPLITUDE:CENTER")
     a=p.parse_args()
-    if a.from_round:
+    if a.compare:
+        chart(a.round,a.reference or find(a.root,a.round),a.out,a.compare)
+    elif a.from_round:
         pair_history(a.root,a.from_round,a.round,a.out)
     else:
         study(a.round,a.reference or find(a.root,a.round),a.out,a.cases,a.exe,a.jobs,a.read_only)

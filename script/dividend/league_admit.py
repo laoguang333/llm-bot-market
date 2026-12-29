@@ -17,6 +17,7 @@ use super::desk::Decision;
 """
 FROZEN = [
     Path("script/dividend/league.py"),
+    Path("script/dividend/league_regime.py"),
     Path("script/dividend/league_admit.py"),
     Path("script/dividend/league_kit.py"),
     Path("script/dividend/contest_charts.py"),

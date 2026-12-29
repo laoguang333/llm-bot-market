@@ -1,12 +1,17 @@
 """Look forward in development data for diagnosis only. No signal feeds a participant."""
+import argparse
 from pathlib import Path
 import numpy as np
 
 
 def main():
-    root=Path("runs/evo/probe")
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root",type=Path,default=Path("runs/evo/probe"))
+    root=parser.parse_args().root
     arr=[np.fromfile(p,dtype='<i8') for p in [root/f'{seed}.bin' for seed in (811,812,813)]]
     length=min(len(a)//75 for a in arr)
+    if length!=32400:
+        raise ValueError("Need three complete 30-day public tapes")
     a=np.stack([v[:length*75].reshape(length,5,15) for v in arr],axis=1)
     t,i,m,last,bid,ask,bq,aq,b2,a2,lo,hi,vwap,buy,sell=np.moveaxis(a,-1,0)
     valid=(bid>0)&(ask>bid)&(ask-bid<=3)&(t>50)

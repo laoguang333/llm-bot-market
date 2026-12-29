@@ -153,7 +153,7 @@ def collect(root, report):
     return records, np.array(first), days
 
 
-def plot(path, bars, days, seed, r, baseline=None):
+def plot(path, bars, days, seed, r, baseline=None, *, panel_titles=None):
     """Price and volume scales are shared within each before/after pair."""
     for name in ("msyh", "msyhbd"):
         font = Path("C:/Windows/Fonts", name + ".ttc")
@@ -182,6 +182,8 @@ def plot(path, bars, days, seed, r, baseline=None):
         previous = r - 1 if baseline is None else baseline
         label_new = f"A{r}" if previous == r - 1 else f"A{previous+1}–A{r}"
         title = f"加入 {label_new} 后    第 {r} 轮" if col else f"对照    第 {previous} 轮"
+        if panel_titles is not None:
+            title = panel_titles[col]
         label(left, .889, title, 15, ink, weight="bold")
         for i in range(5):
             top = .873 - i * .164

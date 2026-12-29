@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from .league import DOC, read, outcome, stress
-from .league_report import audit, record
+from .league_report import audit, record, uncovered_zero
 
 
 def card(d,root):
@@ -23,7 +23,7 @@ def card(d,root):
         cases.append(dict(seed=str(seed), nav=[round(v/g["start"]*100,5) for v in g["daily_equity"]],
                           ret=outcome(g),fees=g["fees"]/100,vol=g["volume"],dd=g["max_drawdown"],
                           cost=g["exit_cost"]/100,left=g["exit_uncovered"],inventory=sum(g["closing_shares"]),
-                          impact=k["price_gap"],stress=stress(g)))
+                          impact=k["price_gap"],stress=stress(g),zero=uncovered_zero(g)))
     return {**x,"image":image,"samples":cases,"groups":d["group_net"],"candles":d["candles"]}
 
 

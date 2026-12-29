@@ -45,6 +45,7 @@ footer{font-size:13px;color:var(--sub);padding:10px 0 35px;line-height:1.9}
 <p>按组内总资产计算，开局为 100。每条线代表一场独立的 30 天复验，深色线为五局等权平均。</p>
 <div class="scroll"><svg id="chart" viewBox="0 0 1060 275" role="img" aria-label="五局逐日净值折线"></svg></div>
 <div class="scroll" id="cases"></div>
+<p id="zero"></p>
 </section>
 <div class="details">
 <section><h2>同场收益排名</h2><p>五个种子的平均净收益。D 为分红户，浅绿色为本轮新策略。</p><div class="scroll" id="rank"></div></section>
@@ -101,7 +102,8 @@ function show(i){
   $('setup').textContent='4,000 个账户　·　'+num(d.dividend_accounts)+' 名分红户　·　8 个新账户　·　每户初始 '+num(d.stake/100)+' 元';
   $('metrics').innerHTML=[['平均净收益',pct(d.net),d.positive+' / 5 局盈利'],['超被动持有',pct(d.excess),'全市场 '+pct(d.market)],['退出压力后',pct(d.stressed),'户均期末持股 '+num(d.stock/8)],['日收益夏普',d.sharpe.toFixed(2),'最深回撤 '+pct(d.worst_dd)],['成交量占比',pct(d.volume_share,3),'主动量占比 '+pct(d.taker_share,3)]].map(a=>'<div><small>'+a[0]+'</small><strong>'+a[1]+'</strong><small>'+a[2]+'</small></div>').join('');
   nav(d);
-  table('cases',['局次与种子','净收益','回撤','成交股数','费用 / 元','持股','退出成本 / 元','未覆盖股数','压力后'],d.samples.map((s,j)=>({v:[(j+1)+'　'+s.seed,pct(s.ret),pct(s.dd),num(s.vol),num(s.fees),num(s.inventory),num(s.cost),num(s.left),pct(s.stress)]})));
+  table('cases',['局次与种子','净收益','回撤','成交股数','费用 / 元','持股','退出成本 / 元','未覆盖股数','压力后','全损情景'],d.samples.map((s,j)=>({v:[(j+1)+'　'+s.seed,pct(s.ret),pct(s.dd),num(s.vol),num(s.fees),num(s.inventory),num(s.cost),num(s.left),pct(s.stress),pct(s.zero)]})));
+  $('zero').textContent='若所有盘口未覆盖的库存价值归零，平均净收益为 '+pct(d.uncovered_zero)+'，最差一局为 '+pct(d.uncovered_zero_worst)+'。此情景仅用于检查库存风险。';
   table('rank',['名次','组别','收益','与新组之差'],Object.entries(d.groups).sort((a,b)=>b[1]-a[1]).map(([k,v],j)=>({on:k==='A'+d.round,v:[j+1,k,pct(v),pct(v-d.net)]})));
   $('quote').textContent=d.review;
   table('impact',['五局平均','前一轮','本轮'],[['末价 / 元',d.close_pre.toFixed(2),d.close_post.toFixed(2)],['双边覆盖率',pct(d.two_sided_pre),pct(d.two_sided_post)],['价差 / 分',d.spread_pre.toFixed(2),d.spread_post.toFixed(2)],['薄侧深度 / 股',num(d.depth_pre),num(d.depth_post)],['平盘率',pct(d.flat_pre),pct(d.flat_post)],['反转率',pct(d.reversal_pre),pct(d.reversal_post)]].map(v=>({v})));

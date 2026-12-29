@@ -1,5 +1,7 @@
 """Create a read-only public quote history in an isolated source export of the calibration build."""
+import argparse
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -41,10 +43,20 @@ HOOK = r"""
 
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--round",type=int,default=20)
+    parser.add_argument("--revision",default="61b6b4e967694569150b9a97ddcf58c3b9723218")
+    parser.add_argument("--center",type=int,default=40)
+    parser.add_argument("--amplitude",type=int,default=58)
+    parser.add_argument("--root",type=Path,default=RUN/"probe")
+    args=parser.parse_args()
     prepare()
-    home=RUN/"probe"
+    home=args.root
     home.mkdir(parents=True)
-    revision="61b6b4e967694569150b9a97ddcf58c3b9723218"
+    revision=sp.check_output(["git","rev-parse","--verify","--end-of-options",
+                              args.revision+"^{commit}"],text=True).strip()
+    settings=dict(round=args.round,revision=revision,center=args.center,amplitude=args.amplitude)
+    (home/"source.json").write_text(json.dumps(settings,indent=2)+"\n",encoding="utf8")
     data=sp.check_output(["git","archive","--format=zip",revision,"crates","scenarios","Cargo.lock","Cargo.toml"])
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         archive.extractall(home)
@@ -65,7 +77,8 @@ def main():
         env=os.environ.copy()
         env["PUBLIC_TAPE"]=str(home/f"{seed}.bin")
         with (home/f"{seed}.log").open("xb") as f:
-            sp.run([str(exe),"--league","20","--league-center","40","--league-amplitude","58",
+            sp.run([str(exe),"--league",str(args.round),"--league-center",str(args.center),
+                    "--league-amplitude",str(args.amplitude),
                     "--threads","1","--ticks","36000","--output","summary","--seed",str(seed),
                     "--out",str(out)],stdout=f,stderr=f,check=True,env=env)
     parallel([811,812,813],3,run)

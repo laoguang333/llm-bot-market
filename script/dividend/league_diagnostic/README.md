@@ -1,5 +1,13 @@
 # 开发阶段的公开行情诊断
 
+A30 制度复核后可以另行生成更新的公开行情，仍使用相同的 3 个开发种子。校准版保留用于检查长期行为相似性。以下命令应按顺序执行，各轮 screen 用各自的行情文件，不能直接比较不同环境中的持仓向量。
+
+~~~text
+python -B -m script.dividend.league_diagnostic.probe --round 30 --revision fa651b099dad627608aa2d68ed99bbc8c873501c --amplitude 42 --center 50 --root runs/evo/probe30
+python -B -m script.dividend.league_diagnostic.signals --root runs/evo/probe30
+python -B -m script.dividend.league_diagnostic.screen 30 --root runs/evo/probe30
+~~~
+
 只为缩短开发反馈，所有入场判定都由 [league.py](../league.py) 在实时撮合的独立种子上完成。开发数据与验证分开。使用 Python 3.11 以上、Rust 和 numpy，从仓库根目录运行。首先人工审查提交的函数体，之后才可编译。
 
 ~~~text

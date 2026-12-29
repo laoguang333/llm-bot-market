@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import mean, stdev
 import subprocess
 import time
+from .league_regime import RULES
 
 DOC = Path("docs/dividend/research/league")
 BASE = Path("crates/bots/src/dividend_lab/contest")
@@ -16,7 +17,6 @@ DAYS = 30
 N = 5
 DEV = (811, 812, 813)
 SHORT = 4
-RULES = dict(founders=20, amplitude=58, center=40, order="shuffle")
 KEYS = ("count start pnl marked cash cash_change excess opening_shares closing_shares fees "
         "active trades volume notional taker_volume taker_notional exit_volume exit_cost "
         "exit_fees exit_uncovered exit_uncovered_mark exit_uncovered_by_stock max_drawdown "

@@ -18,6 +18,10 @@ def audit(row):
     return row
 
 
+def uncovered_zero(g):
+    return (g["pnl"] - max(0, g["exit_cost"]) - g["exit_uncovered_mark"]) / g["start"]
+
+
 def record(d):
     r=d["round"]
     samples=d["samples"]
@@ -37,6 +41,8 @@ def record(d):
                 cash_change=mean_g("cash_change"), cash=mean_g("cash"),
                 stock=mean(sum(g["closing_shares"]) for g in samples),
                 exit_uncovered=mean_g("exit_uncovered"), exit_cost=mean_g("exit_cost"),
+                uncovered_zero=mean(map(uncovered_zero,samples)),
+                uncovered_zero_worst=min(map(uncovered_zero,samples)),
                 trade_share=mean_i("trade_share"), volume_share=mean_i("volume_share"),
                 taker_share=mean_i("taker_share"), cash_share=mean_i("cash_share"),
                 stock_share=mean_i("stock_share"), price_gap=mean_i("price_gap"),
@@ -73,7 +79,8 @@ def export(out):
            "不同轮的行情和对手阵容会变化，不能将本表当作同一场排名。","",
            "[逐项指标](admissions.csv) 包含退出、费用、现金、库存、风险、价格路径、双边覆盖和 K 线复核。"
            "[各组同场净收益](returns.csv) 的空白项为尚未入场。货币为分，收益和占比为小数，五股末价以元计。"
-           "点击策略名可查看种子、逐局净值与开发记录。","",
+           "点击策略名可查看种子、逐局净值与开发记录。退出压力后采用未覆盖库存折价 10% 的入场口径。"
+           "详细表的 uncovered_zero 和 uncovered_zero_worst 额外给出未覆盖库存全损时的均值与最差局，这项敏感性检查不改变入场判据。","",
            "|轮次|策略|资金|净收益|同场市场|超持有|盈利局|夏普|最深回撤|退出压力后|成交量占比|价格路径差|",
            "|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for x in records:
