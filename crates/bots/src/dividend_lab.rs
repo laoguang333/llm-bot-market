@@ -2,6 +2,7 @@
 //! engine, scheduled shocks, dividend groups, or latent individual paths.
 pub mod activity;
 mod client_cash;
+pub mod evolution;
 pub mod five;
 pub mod funds;
 mod paired_quotes;

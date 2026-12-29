@@ -21,6 +21,33 @@ pub struct Shift {
 }
 
 impl Sessions {
+    /// Interleave shuffled shift strata by their within-stratum quantiles.
+    /// Each scenario group has one time budget and one opening endowment.
+    /// Return a priority list, never reorder execution or the account array.
+    pub fn seat_priority(self, seed: u64, groups: &[(usize, Tick)]) -> Vec<usize> {
+        use rand::seq::SliceRandom;
+        use std::collections::BTreeMap;
+        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0x4f4a_d324_59ce_5b28);
+        let mut base = 0;
+        let mut ranked = Vec::new();
+        for &(count, every) in groups {
+            let mut shifts = BTreeMap::new();
+            for id in base..base + count {
+                let shift = self.shift(seed, id, every, false);
+                shifts.entry(shift.group).or_insert_with(Vec::new).push(id);
+            }
+            for ids in shifts.values_mut() {
+                ids.shuffle(&mut rng);
+                for (i, &id) in ids.iter().enumerate() {
+                    ranked.push(((2 * i + 1) as u64, ids.len() as u64, id));
+                }
+            }
+            base += count;
+        }
+        ranked.sort_by(|&(a, b, i), &(c, d, j)| (a * d).cmp(&(c * b)).then(i.cmp(&j)));
+        ranked.into_iter().map(|(_, _, id)| id).collect()
+    }
+
     pub fn open_ticks(self) -> Tick {
         self.period - self.closed
     }
@@ -142,6 +169,42 @@ mod tests {
                 closed: 120,
                 limited_pct: 75,
             }),
+        }
+    }
+
+    #[test]
+    fn fixed_seat_prefixes_cover_every_time_budget_and_shift() {
+        let settings = config();
+        let calendar = settings.sessions.unwrap();
+        let groups = [(1000, 2), (2000, 3), (1000, 4)];
+        let order = calendar.seat_priority(settings.seed, &groups);
+        assert_eq!(order, calendar.seat_priority(settings.seed, &groups));
+        let mut sorted = order.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..4000).collect::<Vec<_>>());
+        let stratum = |id| {
+            let every = if id < 1000 {
+                2
+            } else if id < 3000 {
+                3
+            } else {
+                4
+            };
+            (every, calendar.shift(settings.seed, id, every, false).group)
+        };
+        let mut sizes = std::collections::BTreeMap::new();
+        for &id in &order {
+            *sizes.entry(stratum(id)).or_insert(0usize) += 1;
+        }
+        assert_eq!(sizes.len(), 12);
+        for start in (0..2000).step_by(200) {
+            for (&key, &size) in &sizes {
+                let count = order[start..start + 200]
+                    .iter()
+                    .filter(|&&id| stratum(id) == key)
+                    .count();
+                assert!(count.abs_diff(size / 20) <= 2);
+            }
         }
     }
 

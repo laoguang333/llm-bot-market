@@ -177,6 +177,7 @@ impl Pool {
 /// quotas from band 99 down so protected counts round up in every retained
 /// suffix, including very small custom scenarios.
 pub(super) struct Quotas {
+    private_only: bool,
     order: [usize; 100],
     protected: [usize; 100],
     early: [usize; 100],
@@ -185,13 +186,19 @@ pub(super) struct Quotas {
 impl Quotas {
     pub(super) fn new(members: &[Option<Member>], s: &Settings) -> Self {
         let mut result = Self {
+            private_only: s.public_ids.is_some(),
             order: [0; 100],
             protected: [0; 100],
             early: [0; 100],
         };
         let mut sizes = [0; 100];
         for m in members.iter().flatten() {
-            sizes[m.band] += 1usize;
+            // Exact public IDs can cut through any band. Count and consume
+            // only private members so every stock retains its protected quota.
+            // Historical percentage draws keep their full-population order.
+            if !result.private_only || !m.trading_only {
+                sizes[m.band] += 1;
+            }
         }
         let (mut count, mut prev_p, mut prev_e) = (0, 0, 0);
         for band in (0..100).rev() {
@@ -206,6 +213,10 @@ impl Quotas {
         result
     }
     pub(super) fn next(&mut self, m: Member) -> usize {
+        if self.private_only && m.trading_only {
+            // Placeholder for a public row. Its key is still drawn as usual.
+            return LATE;
+        }
         let b = m.band;
         let i = self.order[b];
         self.order[b] += 1;

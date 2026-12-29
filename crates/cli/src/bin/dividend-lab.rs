@@ -5,6 +5,8 @@ mod balances;
 mod columnar;
 #[path = "dividend_lab/defense.rs"]
 mod defense;
+#[path = "dividend_lab/evolution.rs"]
+mod evolution;
 #[path = "dividend_lab/five.rs"]
 mod five;
 #[path = "dividend_lab/flows.rs"]
@@ -46,6 +48,9 @@ enum BranchStudy {
 }
 
 fn main() -> Result<()> {
+    let mut evolution = false;
+    let mut incompatible = None;
+    let mut cohorts = Vec::new();
     let mut scenario = None;
     let mut five = five::Options::default();
     let mut world = false;
@@ -104,7 +109,23 @@ fn main() -> Result<()> {
             args.next()
                 .with_context(|| format!("missing value for {key}"))
         };
+        if !matches!(
+            key.as_str(),
+            "--evolution"
+                | "--cohort"
+                | "--out"
+                | "--seed"
+                | "--learners"
+                | "--ticks"
+                | "--threads"
+                | "--audit"
+                | "--help"
+        ) {
+            incompatible = Some(key.clone());
+        }
         match key.as_str() {
+            "--evolution" => evolution = true,
+            "--cohort" => cohorts.push(next()?),
             "--scenario" => scenario = Some(PathBuf::from(next()?)),
             "--five" => five.enabled = true,
             "--classic-pct" => classic = Some(next()?.parse()?),
@@ -264,6 +285,7 @@ fn main() -> Result<()> {
             }
             "--help" | "-h" => {
                 println!("Usage: dividend-lab --out NEW_DIR [--ticks N] [--learners N] [--threads N] [--seed N]");
+                println!("--evolution [--cohort NAME[:COUNT]] fixed ordinary seats, 60000 ticks, research output, default 200 per public cohort. Registered: {:?}", bots::dividend_lab::evolution::REGISTRY.iter().map(|s|s.name).collect::<Vec<_>>());
                 println!("Default preset: --five-world. For a short run use --ticks 2400 --learners 800 --threads 1.");
                 println!("--output summary|market (default)|research|full|legacy. Market adds 5-tick Parquet OHLCV and net flows. Research adds account, roster and balance records. Full includes the book.");
                 println!("--record-book adds a separate Parquet ledger at any modern level. Requires --five-world --threads 1. --audit independently checks correctness.");
@@ -329,6 +351,17 @@ fn main() -> Result<()> {
             _ => bail!("unknown option {key}"),
         }
     }
+    ensure!(
+        evolution || cohorts.is_empty(),
+        "--cohort requires --evolution"
+    );
+    if evolution {
+        if let Some(key) = incompatible {
+            bail!("incompatible option for fixed --evolution preset: {key}");
+        }
+        world = true;
+        five.ticks.get_or_insert(60_000);
+    }
     // Only an explicit scenario or preset can bypass the live market.
     if !five.enabled && scenario.is_none() && !frozen_world && !old_world && !second_world {
         world = true;
@@ -362,6 +395,21 @@ fn main() -> Result<()> {
             trader_pct != Some(0),
         );
     }
+    if evolution {
+        // Merit, admissions and open capital all require turnover.
+        // Leave live quotes, personal clocks and the rights calendar intact.
+        five.fixed = true;
+        five.succession = None;
+        five.entry_cash = None;
+        five.stock_pct = None;
+        five.hold_pct = None;
+        five.investor_pct = None;
+        trader_pct = Some(0);
+        maker_pct = Some(0);
+        full_tape = true;
+        storage.output = Some("research".into());
+        storage.compression = Some("none".into());
+    }
     five.live_strategies(trader_pct != Some(0), classic, classic_trail, turtle_reset);
     timing.sessions = five.sessions;
     let special = attribution
@@ -394,6 +442,9 @@ fn main() -> Result<()> {
     let start = Instant::now();
     let path = five.path(scenario)?;
     let (mut cfg, mut settings) = dividend_lab::load(&path)?;
+    if evolution {
+        cfg.bots.retain(|g| g.bot == "learner");
+    }
     let is_five = settings.five.is_some();
     ensure!(
         !balances || is_five,
@@ -697,7 +748,18 @@ fn main() -> Result<()> {
         retire_shield: five.revised || defaults.retire_shield,
     };
     settings.pool = family.map(|_| pool);
-    let members = settings.pool.map(|p| p.members(&cfg)).transpose()?;
+    let timing = timing.settings(
+        seed,
+        calendar_ticks.unwrap_or(cfg.ticks),
+        cfg.bots.iter().map(|g| g.count).sum(),
+    )?;
+    let plan = evolution
+        .then(|| evolution::Plan::new(&cfg, timing, &cohorts))
+        .transpose()?;
+    if let Some(plan) = &plan {
+        settings.public_ids = Some(plan.public_ids());
+    }
+    let members = settings.members(&cfg)?;
     let makers = members
         .as_ref()
         .map(|m| pool.makers(&cfg, m, maker_pct))
@@ -770,11 +832,6 @@ fn main() -> Result<()> {
         roster
     });
     cfg.dividend_lab = Some(settings);
-    let timing = timing.settings(
-        seed,
-        calendar_ticks.unwrap_or(cfg.ticks),
-        cfg.bots.iter().map(|g| g.count).sum(),
-    )?;
     if windows_only {
         ensure!(
             world
@@ -882,6 +939,9 @@ fn main() -> Result<()> {
     };
     let ledger;
     let mut shared = Shared::new_dividend_lab(&cfg, seed, &|name, start| {
+        if let Some(strategy) = plan.as_ref().and_then(|p| p.seats[start.account_index]) {
+            return Some(strategy.seat(start, timing, &ordinary));
+        }
         if let (Some(family), Some(m)) = (
             family,
             members.as_ref().and_then(|v| v[start.account_index]),
@@ -1059,7 +1119,7 @@ fn main() -> Result<()> {
             sessions,
         )?
     } else {
-        let (summary, bars) = dividend_lab::report_selected(
+        let (mut summary, bars) = dividend_lab::report_selected(
             &shared,
             &run,
             seed,
@@ -1067,6 +1127,9 @@ fn main() -> Result<()> {
             role_flows.as_ref(),
             sessions,
         )?;
+        if let Some(plan) = &plan {
+            summary["evolution"] = plan.report(&shared, &bars)?;
+        }
         if output.bars() {
             let names: Vec<_> = cfg.stocks.iter().map(|s| s.name.as_str()).collect();
             let roles = if role_flows.is_some() {
@@ -1163,6 +1226,10 @@ fn main() -> Result<()> {
     }
     summary["variant"] = variant.clone().into();
     summary["population"] = serde_json::json!({"name":population,"trader_pct":if family.is_some(){pool.trader_pct}else{0},"seed":family.map(|_|pool.seed),"common_prices":common_prices,"drawdown":risk});
+    if evolution {
+        summary["population"]["trader_pct"] =
+            (summary["trading_only"].as_u64().unwrap() as f64 * 100.0 / count as f64).into();
+    }
     if let Some(Family::Adaptive(opts)) = family {
         summary["population"]["adaptive"] = serde_json::to_value(opts)?;
         summary["population"]["maker_pct"] = maker_pct.into();

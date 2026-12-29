@@ -8,6 +8,7 @@
 
 | 想弄清楚的问题 | 可以直接看的材料 |
 | --- | --- |
+| 只有普通分红户时市场是否成交，如何设置同席位对照 | [固定名单实验](research/evolution.md) |
 | 同一时刻在 10、60、360 tick 上怎样表现，最低价是谁主动成交 | [五股复盘看板](replay/README.md) |
 | 中枢为什么出现，怎样离开、回试和迁移 | [行情分类和干预对照](research/center-study/README.md) |
 | 轮动户前面在卖，为什么后来又补买 | [跟踪 S4 的 101 号账户](research/center-study/motives.md) · [动机记录方法](research/center-study/motive-method.md) |

@@ -64,6 +64,10 @@ pub struct Settings {
     pub five: Option<Five>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<Pool>,
+    /// Exact IDs in fixed-roster experiments. Keep the original private
+    /// style draw for all other desks, even at fractional public percentages.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub public_ids: Option<Vec<usize>>,
     pub centers: Vec<i32>,
     pub permanent: i32,
     pub changing: i32,
@@ -297,6 +301,28 @@ struct Layout {
 }
 
 impl Settings {
+    /// The factory and settlement must agree before drawing any rights.
+    pub fn members(&self, cfg: &Config) -> Result<Option<Vec<Option<Member>>>> {
+        let mut members = self.pool.map(|p| p.members(cfg)).transpose()?;
+        if let Some(ids) = &self.public_ids {
+            ensure!(
+                self.pool.is_some_and(|p| p.trader_pct == 0)
+                    && self.five.as_ref().is_some_and(|f| f.turnover.is_none()),
+                "explicit public IDs require a fixed five-stock roster and no percentage draw"
+            );
+            let plan = members.as_mut().unwrap();
+            for &id in ids {
+                let m = plan
+                    .get_mut(id)
+                    .and_then(Option::as_mut)
+                    .context("public ID is not an ordinary account")?;
+                ensure!(!m.trading_only, "duplicate public ID");
+                m.trading_only = true;
+            }
+        }
+        Ok(members)
+    }
+
     pub(crate) fn validate(&self, cfg: &Config) -> Result<()> {
         self.layout(cfg).map(|_| ())
     }
@@ -383,7 +409,7 @@ impl Settings {
         let ids: Vec<usize> = (0..roles.len())
             .filter(|&a| roles[a] == Role::Earner)
             .collect();
-        let members = s.pool.map(|p| p.members(cfg)).transpose()?;
+        let members = s.members(cfg)?;
         if let Some(plan) = &members {
             for &a in &ids {
                 if plan[a].unwrap().trading_only {

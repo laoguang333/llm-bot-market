@@ -682,3 +682,40 @@ fn transfers_require_both_an_investor_and_a_trading_pool() {
     s.pool.as_mut().unwrap().trader_pct = 0;
     assert!(DividendWorld::new(&cfg, &s, 50).is_err());
 }
+
+#[test]
+fn exact_public_ids_keep_quotas_and_zero_private_rows() {
+    let (mut cfg, mut s) = scenario();
+    cfg.bots.retain(|g| g.bot == "learner");
+    s.pool.as_mut().unwrap().trader_pct = 0;
+    let five = s.five.as_mut().unwrap();
+    five.turnover = None;
+    five.rights = Some(crate::dividend_lab::Rights {
+        pct: 60,
+        tenure: 120,
+    });
+    cfg.ticks = 600;
+    for count in [1, 2, 7, 10, 20] {
+        let ids: Vec<_> = (0..count).map(|i| (i * 17) % 40).collect();
+        s.public_ids = Some(ids.clone());
+        let world = DividendWorld::new(&cfg, &s, 123).unwrap();
+        assert_eq!(world.earners, 40 - count);
+        for stock in 0..5 {
+            let protected = world
+                .earner_ids
+                .iter()
+                .filter(|&&id| world.contracts[id * 5 + stock].cohort == RESILIENT)
+                .count();
+            assert_eq!(protected, (40 - count).div_ceil(10));
+        }
+        let plan = world.five.as_ref().unwrap().rights.as_ref().unwrap();
+        for id in ids {
+            assert_eq!(plan.eligible_ticks[id], [0; 5]);
+            assert_eq!(plan.initial[id], 0);
+        }
+    }
+    for bad in [vec![4, 4], vec![40]] {
+        s.public_ids = Some(bad);
+        assert!(s.members(&cfg).is_err());
+    }
+}

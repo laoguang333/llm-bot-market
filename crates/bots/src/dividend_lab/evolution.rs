@@ -1,0 +1,71 @@
+//! Fixed public desks. Only the adapter owns the calendar and receives Start.
+//! Register reviewed strategies below. Never pass the seed or settlement to them.
+use super::{Clock, Recorder, Settings};
+use bot_api::{Action, Bot, DividendPolicy, Observation, Start, Tick};
+use std::sync::Arc;
+
+pub struct Strategy {
+    pub name: &'static str,
+    create: fn() -> Box<dyn Public>,
+}
+
+trait Public: Send {
+    fn decide(&mut self, obs: &Observation) -> Vec<Action>;
+}
+
+struct Hold;
+impl Public for Hold {
+    fn decide(&mut self, _: &Observation) -> Vec<Action> {
+        Vec::new()
+    }
+}
+
+pub static REGISTRY: &[Strategy] = &[Strategy {
+    name: "hold",
+    create: || Box::new(Hold),
+}];
+
+impl Strategy {
+    pub fn seat(
+        &'static self,
+        start: &Start,
+        settings: Settings,
+        recorder: &Arc<Recorder>,
+    ) -> Box<dyn Bot> {
+        Box::new(Seat {
+            name: self.name,
+            clock: Clock::new(start, settings, false, Arc::clone(recorder)),
+            strategy: (self.create)(),
+        })
+    }
+}
+
+struct Seat {
+    name: &'static str,
+    clock: Clock,
+    strategy: Box<dyn Public>,
+}
+
+impl Bot for Seat {
+    fn dividend_waiting(&mut self, tick: Tick) -> bool {
+        self.clock.waiting(tick)
+    }
+
+    fn on_tick(&mut self, obs: &Observation) -> Vec<Action> {
+        self.clock
+            .enter(obs.tick)
+            .expect("decision outside personal window");
+        let actions = self.strategy.decide(obs);
+        self.clock.record(obs.tick, !actions.is_empty(), false);
+        actions
+    }
+
+    fn dividend_policy(&self) -> Option<DividendPolicy> {
+        Some(DividendPolicy {
+            style: self.name,
+            source: "public",
+            trading_only: true,
+            ..Default::default()
+        })
+    }
+}
