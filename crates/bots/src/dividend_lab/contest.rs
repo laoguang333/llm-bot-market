@@ -9,9 +9,21 @@ pub const STYLES: [&str; 13] = [
 ];
 type Builder = fn(&Start) -> Box<dyn Bot>;
 
-// Register only reviewed modules, e.g. `mod a1;` and `Some(a1::build)`.
+mod a1;
+
 // An unregistered group must never silently inherit a legacy strategy.
-const BUILDERS: [Option<Builder>; 10] = [None; 10];
+const BUILDERS: [Option<Builder>; 10] = [
+    Some(a1::build),
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+];
 
 pub fn available(group: usize) -> bool {
     (1..=BUILDERS.len()).contains(&group) && BUILDERS[group - 1].is_some()
