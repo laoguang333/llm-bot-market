@@ -13,6 +13,7 @@ type Builder = fn(&Start) -> Box<dyn Bot>;
 mod a1;
 mod a10;
 mod a11;
+mod a12;
 mod a2;
 mod a3;
 mod a4;
@@ -35,7 +36,7 @@ const BUILDERS: [Option<Builder>; STYLES.len() - 3] = [
     Some(a9::build),
     Some(a10::build),
     Some(a11::build),
-    None, // A12
+    Some(a12::build),
     None, // A13
     None, // A14
     None, // A15
