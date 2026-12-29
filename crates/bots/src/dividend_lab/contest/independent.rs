@@ -10,6 +10,7 @@ mod a027;
 mod a028;
 mod a029;
 mod a030;
+mod a031;
 
 pub(super) const POLICIES: &[(Decision, i64)] = &[
     (a021::decide, 2),
@@ -22,4 +23,5 @@ pub(super) const POLICIES: &[(Decision, i64)] = &[
     (a028::decide, 2),
     (a029::decide, 2),
     (a030::decide, 1),
+    (a031::decide, 2),
 ];
