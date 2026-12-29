@@ -2,6 +2,7 @@
 //! Register reviewed strategies below. Never pass the seed or settlement to them.
 mod a1;
 mod a2;
+mod a3;
 
 use super::{Clock, Recorder, Settings};
 use bot_api::{Action, Bot, DividendPolicy, Observation, Start, Tick};
@@ -31,6 +32,10 @@ pub static REGISTRY: &[Strategy] = &[
     Strategy {
         name: "a2",
         create: || Box::new(a2::Pivot::default()),
+    },
+    Strategy {
+        name: "a3",
+        create: || Box::new(a3::Queue::default()),
     },
     Strategy {
         name: "hold",
