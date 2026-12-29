@@ -2,7 +2,7 @@
 const { vm, assert, html, ctx, ids, charts, events, WaveBoard, checkTape } = require("./wave_harness.js")(
   process.argv[2],
 );
-for (const id of ["pace", "tail", "pressure", "filter", "guide"]) {
+for (const id of ["pace", "tail", "pressure", "filter", "guide", "metric"]) {
   const input = html.match(new RegExp('<select id="' + id + '"[^>]*>([\\s\\S]*?)</select>'))[1];
   ids[id].replaceChildren(...[...input.matchAll(/<option value="(\w+)"/g)].map((m) => ({ value: m[1] })));
 }
@@ -15,6 +15,27 @@ WaveBoard.load = (r, a) => {
 vm.runInContext(html.match(/<script id="trend">([\s\S]*?)<\/script>/)[1], ctx);
 const { cases, key } = vm.runInContext("({cases,key})", ctx);
 assert(cases.length);
+for (const metric of ids.metric.options) {
+  const old = selected;
+  ids.metric.value = metric.value;
+  ids.metric.onchange();
+  assert.equal(selected, old);
+  assert.equal((ids.overview.innerHTML.match(/<button /g) || []).length, 4);
+  assert.doesNotMatch(ids.overview.innerHTML, /NaN|undefined|Infinity/);
+  const counts = [...ids.overview.innerHTML.matchAll(/<\/i>(\d+) \/ (\d+)/g)];
+  let j = 0;
+  for (const kind of ids.kind.options) {
+    const sub = cases.filter((r) => r.n === +ids.pop.value && r.kind === kind.value);
+    for (const dir of ["with", "against"]) {
+      const [, actual, total] = counts[j++];
+      assert.equal(+total, sub.length);
+      assert.equal(+actual, sub.filter((r) => r.results["large-pause"][dir][metric.value]).length);
+    }
+  }
+}
+ids.overview.onclick({ target: { closest: () => ({ value: "shortDown" }) } });
+assert.equal(ids.kind.value, "shortDown");
+assert.equal(ids.filter.value, "all");
 let views = 0;
 for (const pop of ids.pop.options)
   for (const kind of ids.kind.options) {

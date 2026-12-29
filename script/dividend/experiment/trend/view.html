@@ -22,20 +22,33 @@ button:disabled,select:disabled{opacity:.5;cursor:default}
 button:hover:not(:disabled),select:hover{border-color:#14806f}
 .block{background:white;border:1px solid #d9e3e0;border-radius:11px;padding:16px 20px;margin:14px 0}
 .summary{border-top:3px solid #087c6c}
+#overview{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 0 15px}
+#overview button{text-align:left;border-color:#d6e2df;padding:8px 12px}
+#overview button:hover,#overview button[aria-pressed=true]{background:#f2faf7;border-color:#14806f}
+#overview b{display:block;color:#193845;font-size:14px;margin-bottom:3px}
+#overview span{display:grid;grid-template-columns:2em 1fr 3.5em;align-items:center;gap:8px;color:#245988;font-size:13px;line-height:1.7}
+#overview span:last-child{color:#8b4d10}
+#overview i{display:block;background:#dfe7ed;border-radius:3px;overflow:hidden}
+#overview em{height:6px;background:#5286b9;display:block}
+#overview span:last-child em{background:#df8b37}
+@media(max-width:840px){#overview{grid-template-columns:repeat(2,1fr);gap:6px}#overview button{padding:6px 8px}}
 .scroll{overflow-x:auto}
 table{width:100%;border-spacing:0;text-align:right;white-space:nowrap;font-size:14px}
 th,td{padding:8px 9px;border-bottom:1px solid #e7eeeb}
 th{font-weight:500;color:#546c75;font-size:13px}
-td:first-child,th:first-child{text-align:left}
+td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:#fff}
 tbody td:first-child{font-weight:650}
-tbody tr:nth-child(1){color:#66808c}
-tbody tr:nth-child(2){background:#f3f8fc}
-tbody tr:nth-child(3){background:#fff7ed}
+tbody:not(#account) tr:nth-child(1){color:#66808c}
+tbody:not(#account) tr:nth-child(2),#account tr:first-child{background:#f3f8fc}
+tbody:not(#account) tr:nth-child(3),#account tr:last-child{background:#fff7ed}
+tbody tr:not(:first-child) td:first-child,#account td:first-child{background:inherit}
 td.em{font-weight:700}
 #stats{margin:12px 0}
 #states{margin:8px 0 4px}
 #reading{margin:12px 0 4px;color:#105951;font-weight:600}
 #which{min-width:240px}
+.picker{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:7px;max-width:100%}
+@media(max-width:720px){.picker{width:100%}.picker button,.picker select{padding:7px 5px;font-size:13px}td:first-child,th:first-child{box-shadow:3px 0 5px -4px #1336447d}}
 #caseLink{font-size:13px}
 #context{font-size:14px;color:#243e49}
 #ledger{margin:12px 0 0}
@@ -58,11 +71,16 @@ details[open] summary{margin-bottom:12px}
 <section class="block summary">
 <div class="controls">
 <label>普通户<select id="pop"></select></label>
-<label>此前行情<select id="kind"></select></label>
 <label>数量上限<select id="size"></select></label>
 <label>节奏<select id="pace"><option value="pause">赶上进度就暂停</option><option value="fixed">匀速下单</option></select></label>
+<label>全组对比<select id="metric"><option value="both">流畅且守半</option><option value="smooth">走出流畅波段</option><option value="continuous600">全程守半</option><option value="carry">停手后延续</option><option value="turn">扭转方向</option></select></label>
+</div>
+<div id="overview" role="group" aria-label="四种行情的成功次数与全部尝试，点击查看分组"></div>
+<div class="controls">
+<label>查看明细<select id="kind"></select></label>
 <label id="tailLabel">最近 120 tick<select id="tail"><option value="all">不限</option><option value="fast">沿原方向又走 ≥ 1%</option><option value="slowed">放慢或回头</option><optgroup label="细分"><option value="burst">沿原方向又走 ≥ 2%</option><option value="steady">沿原方向 1% 到不足 2%</option><option value="quiet">沿原方向 0 到不足 1%</option><option value="retracing">已经回头</option></optgroup></select></label>
 <label id="pressureLabel" hidden>主动成交<select id="pressure"><option value="all">不限</option><option value="opposed">反方向占比 ≥ 57.5%</option><option value="other">其余样本</option></select></label>
+<span class="hint">此处筛选只影响下方明细与 K 线。</span>
 </div>
 <div class="hint" id="rule"></div>
 <div class="scroll"><table id="states" aria-label="全部符合行情条件的起点">
@@ -75,7 +93,7 @@ details[open] summary{margin-bottom:12px}
 <div class="flex"><h2>同一起点的三条路径</h2><a id="caseLink" title="右键可复制这一例和当前方案">本例链接</a></div>
 <div class="controls">
 <label>逐例筛选<select id="filter"><option value="all">全部尝试</option><option value="turn">逆势扭转方向</option><option value="holds">逆势流畅且守半</option><option value="fades">逆势流畅但未守半</option><option value="failed">逆势不流畅</option><option value="natural">逆势守半且原局也到了半程</option><option value="with">仅顺势流畅且守半</option></select></label>
-<button id="prev">上一例</button><select id="which" aria-label="起点"></select><button id="next">下一例</button>
+<div class="picker"><button id="prev">上一例</button><select id="which" aria-label="起点"></select><button id="next">下一例</button></div>
 </div>
 <div id="context"></div>
 <section id="paired" data-paths="3" tabindex="0" hidden aria-label="原局、顺势与逆势联动 K 线">

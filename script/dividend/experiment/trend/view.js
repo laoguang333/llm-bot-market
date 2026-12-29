@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const kinds = { longDown: "长跌", longUp: "长涨", shortDown: "短跌", shortUp: "短涨" };
+const kinds = { longDown: "长跌", shortDown: "短跌", longUp: "长涨", shortUp: "短涨" };
 const options = (id, items) =>
   $(id).replaceChildren(...items.map(([key, label]) => new Option(label, String(key))));
 const format = (v, k = 2) => (v > 0 ? "+" : "") + v.toFixed(k);
@@ -34,7 +34,31 @@ function sizes() {
   if (prev) $("size").value = prev;
 }
 
+function overview() {
+  const metric = $("metric").value;
+  $("overview").innerHTML = Object.entries(kinds)
+    .map(([k, name]) => {
+      const sample = cases.filter((r) => r.n === +$("pop").value && r.kind === k);
+      const bars = both
+        .map(([way, dir]) => {
+          const count = sample.filter((r) => results(r)[way][metric]).length;
+          const width = sample.length ? ratio(count / sample.length) : "0%";
+          return (
+            "<span>" + (dir === 1 ? "顺势" : "逆势") +
+            '<i><em style="width:' + width + '"></em></i>' + count + " / " + sample.length + "</span>"
+          );
+        })
+        .join("");
+      return (
+        '<button value="' + k + '" aria-pressed="' + (k === $("kind").value) +
+        '"><b>' + name + "</b>" + bars + "</button>"
+      );
+    })
+    .join("");
+}
+
 function summarize() {
+  overview();
   const k = $("kind").value;
   const long = k.startsWith("long");
   $("tailLabel").hidden = !long;
@@ -235,6 +259,15 @@ options(
   [...new Set(cases.map((r) => r.n))].sort((a, b) => b - a).map((n) => [n, n + " 户"]),
 );
 options("kind", Object.entries(kinds));
+$("metric").onchange = overview;
+$("overview").onclick = (e) => {
+  const button = e.target.closest("button");
+  if (!button) return;
+  $("kind").value = button.value;
+  $("pressure").value = $("tail").value = $("filter").value = "all";
+  summarize();
+  populate();
+};
 $("pop").onchange = () => {
   sizes();
   summarize();
