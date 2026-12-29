@@ -119,7 +119,7 @@ def main():
     left, right = args.swap
     if not (1 <= left <= args.round and 1 <= right <= args.round and left != right):
         p.error("choose two distinct A groups in this round")
-    limit = max(1, (os.cpu_count() or 1) // 2)
+    limit = os.cpu_count() or 1
     if args.jobs < 1 or (os.name == "nt" and args.jobs > limit):
         p.error(f"choose positive jobs within the Windows limit of {limit}" if os.name == "nt"
                 else "choose positive jobs")
