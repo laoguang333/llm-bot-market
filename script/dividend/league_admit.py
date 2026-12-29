@@ -163,7 +163,9 @@ def finish(r,root,old,note):
                 item.update(stats=prior["stats"],problems=prior["problems"])
             failures.append(item)
     e.write(receipt(r),{**data,**scores,"review":note,"previous_attempts":failures})
-    paths=[REG,e.policy(r),receipt(r)]
+    from .league_report import export
+    export(e.DOC)
+    paths=[REG,e.policy(r),receipt(r),*(e.DOC/k for k in ("admissions.csv","returns.csv","results.md"))]
     subprocess.run(["git","add","--",*paths],check=True)
     e.check(set(git("diff","--cached","--name-only").splitlines())=={p.as_posix() for p in paths},"unexpected stage")
     subprocess.run(["git","diff","--cached","--check"],check=True)

@@ -36,6 +36,8 @@ python -B -m script.dividend.league_calibrate runs/p3 --exe target/aris/release/
 
 ## 复现
 
+[逐轮入场成绩](results.md) 汇总已生成的入场表。执行 `python -B -m script.dividend.league_report` 可按本地最新入场记录重建表格。每轮原始依据为 aNNN.json，历史对手同场回报见 [returns.csv](returns.csv)。[公开行情诊断](../../../../script/dividend/league_diagnostic/README.md) 说明开发阶段用到的历史报价统计和相似性检查。该诊断使用独立的校准版行情，无权接触盲测或决定录取。
+
 从仓库根目录执行，使用锁文件、Rust release 和可用的 Python 环境。图表需 duckdb、numpy、matplotlib、pyarrow 及中文字体。Windows 可用 py 作为 Python 启动器。建议检出对应提交到独立工作目录。以下以已入场的 A21 为例，输出目录需未使用。
 
 ~~~text
