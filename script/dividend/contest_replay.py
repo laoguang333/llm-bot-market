@@ -31,7 +31,8 @@ def compare(reference, actual):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rounds", nargs="+", type=int, choices=range(11), default=range(11))
+    parser.add_argument("--rounds", nargs="+", type=int, choices=range(21),
+                        default=[i for i in range(21) if (ROOT / f"aris-r{i}.csv").exists()])
     parser.add_argument("--replay", type=Path, help="new directory under runs for full replays")
     parser.add_argument("--jobs", type=int, default=5)
     parser.add_argument("--exe", default="target/release/dividend-lab")

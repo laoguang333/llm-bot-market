@@ -24,7 +24,8 @@ def read_game(path, r, seed, ticks):
     for key, val in m["checks"].items():
         require(not any(val if isinstance(val, list) else [val]), (path, key, val))
     groups = m["groups"]
-    expected = {"D": 4000 - 200*r, **{f"A{i+1}": 200 for i in range(r)}}
+    expected = {f"A{i}": 200 if i <= 10 else 40 for i in range(1, r + 1)}
+    expected["D"] = 4000 - sum(expected.values())
     require({k: v["count"] for k, v in groups.items()} == expected, path)
     rights = m["rights"]
     quota = expected["D"] * 3 // 5
@@ -91,7 +92,7 @@ def export(report, destination):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("round", type=int, choices=range(11))
+    p.add_argument("round", type=int, choices=range(21))
     p.add_argument("out", type=Path)
     p.add_argument("--ticks", type=int, default=36000)
     p.add_argument("--jobs", type=int, default=1)
@@ -110,7 +111,8 @@ def main():
         seed, r = pair
         path = a.out / f"{seed}-r{r}"
         cmd = [a.exe, "--contest-round", str(r), "--ticks", str(a.ticks), "--seed",
-               str(seed), "--threads", "1", "--output", "summary", "--out", str(path)]
+               str(seed), "--threads", "1", "--output", "market" if a.round > 10 else "summary",
+               "--out", str(path)]
         with path.with_suffix(".log").open("wb") as log:
             subprocess.run(cmd, check=True, stdout=log, stderr=subprocess.STDOUT)
         return read_game(path, r, seed, a.ticks)

@@ -47,7 +47,7 @@ impl Settings {
             .ok_or_else(|| anyhow::anyhow!("contest needs a pool"))?;
         ensure!(
             round <= contest::ROUNDS
-                && pool.trader_pct as usize == round * 5
+                && pool.trader_pct == contest::trader_pct(round)
                 && pool.retire_shield
                 && pool.trend_share == 50,
             "invalid contest assignment"
@@ -65,9 +65,7 @@ impl Settings {
         );
         for (i, member) in members.iter_mut().enumerate() {
             let m = member.as_mut().unwrap();
-            // Quotas protect a fixed fraction of each band. Keep entire
-            // replacement blocks together so all retained pools meet them.
-            m.band = (contest::ACCOUNTS - 1 - i) / contest::GROUP_SIZE;
+            m.band = contest::band(round, i);
             if contest::group(round, i).is_some() {
                 m.trading_only = true;
                 m.style_slot = 0; // aggregate public slot, separate A labels in net_roles

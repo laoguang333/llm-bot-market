@@ -80,7 +80,7 @@ impl Options {
     /// Contest comparisons use the live dividend rules and trading behavior,
     /// with the same original account and capital throughout a game.
     pub fn contest(&mut self, round: usize) -> Result<()> {
-        ensure!(round <= contest::ROUNDS, "--contest-round requires 0..10");
+        ensure!(round <= contest::ROUNDS, "--contest-round requires 0..20");
         for group in 1..=round {
             ensure!(
                 bots::dividend_lab::contest::available(group),
@@ -740,12 +740,25 @@ mod tests {
         assert_eq!(p.ticks, Some(2400));
         assert_eq!(p.rights.map(|r| (r.pct, r.tenure)), Some((60, 12_000)));
         assert_eq!(p.sessions.unwrap().open_ticks(), 1080);
-        assert!(p.contest(11).is_err());
+        assert!(p.contest(contest::ROUNDS + 1).is_err());
         if let Some(first_missing) =
             (1..=contest::ROUNDS).find(|&i| !bots::dividend_lab::contest::available(i))
         {
             assert!(p.contest(first_missing).is_err());
             assert!(p.contest(contest::ROUNDS).is_err());
+        }
+    }
+
+    #[test]
+    fn contest_role_names_cover_every_registered_and_reserved_group() {
+        let p = Options {
+            contest_round: Some(contest::ROUNDS),
+            ..Default::default()
+        };
+        let names = p.role_names();
+        assert_eq!(names.len(), 23);
+        for group in 1..=20 {
+            assert_eq!(names[2 + group], format!("A{group}"));
         }
     }
 

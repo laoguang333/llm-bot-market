@@ -111,12 +111,14 @@ def compare(baseline, games, mapping):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--round", type=int, choices=range(2, 11), required=True)
+    p.add_argument("--round", type=int, choices=range(2, 21), required=True)
     p.add_argument("--swap", type=int, nargs=2, required=True)
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--out", type=Path)
     args = p.parse_args()
     left, right = args.swap
+    if (left <= 10) != (right <= 10):
+        p.error("Only compare equal-size groups")
     if not (1 <= left <= args.round and 1 <= right <= args.round and left != right):
         p.error("choose two distinct A groups in this round")
     limit = os.cpu_count() or 1

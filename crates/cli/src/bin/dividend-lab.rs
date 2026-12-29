@@ -145,7 +145,7 @@ fn main() -> Result<()> {
             "--five-world" => world = true,
             "--contest-round" => {
                 ensure!(contest_round.is_none(), "choose one --contest-round");
-                contest_round = Some(next()?.parse().context("--contest-round requires 0..10")?);
+                contest_round = Some(next()?.parse().context("--contest-round requires 0..20")?);
             }
             "--fund-size" => fund_size = Some(next()?.parse::<u32>()?),
             "--fund-probe" => fund_probe = Some(next()?),
@@ -300,7 +300,7 @@ fn main() -> Result<()> {
             "--help" | "-h" => {
                 println!("Usage: dividend-lab --out NEW_DIR [--ticks N] [--learners N] [--threads N] [--seed N]");
                 println!("Default preset: --five-world. For a short run use --ticks 2400 --learners 800 --threads 1.");
-                println!("--contest-round 0..10 uses --threads 1, 4000 fixed equal accounts and a 600000-tick calendar. Round 0 is all private, each registered A group replaces 200 accounts.");
+                println!("--contest-round 0..20 uses --threads 1, 4000 fixed equal accounts and a 600000-tick calendar. Round 0 is all private. A1..A10 replace 200 accounts each, A11..A20 replace 40 each.");
                 println!("--output summary|market (default)|research|full|legacy. Market adds 5-tick Parquet OHLCV and net flows. Research adds account, roster and balance records. Full includes the book.");
                 println!("--record-book adds a separate Parquet ledger at any modern level. Requires --five-world --threads 1. --audit independently checks correctness.");
                 println!("--compression zstd (default)|none. --purpose TEXT and --retention LABEL are searchable metadata, never automatic deletion.");
@@ -379,9 +379,9 @@ fn main() -> Result<()> {
                 && five.growth_ticks.is_none_or(|t| t == MAX_FIVE_TICKS),
             "contest requires a 600000-tick calendar and growth path"
         );
-        ensure!(round <= contest::ROUNDS, "--contest-round requires 0..10");
+        ensure!(round <= contest::ROUNDS, "--contest-round requires 0..20");
         calendar_ticks = Some(MAX_FIVE_TICKS);
-        trader_pct = Some(round as u32 * 5);
+        trader_pct = Some(contest::trader_pct(round));
         maker_pct = Some(0);
         fund_size = Some(0);
     }

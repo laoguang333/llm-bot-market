@@ -4,8 +4,9 @@ use super::activity::{Clock, Recorder, Settings};
 use bot_api::{Action, Bot, DividendPolicy, Observation, Start, Tick};
 use std::sync::Arc;
 
-pub const STYLES: [&str; 13] = [
+pub const STYLES: [&str; 23] = [
     "carry", "rotation", "discount", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10",
+    "A11", "A12", "A13", "A14", "A15", "A16", "A17", "A18", "A19", "A20",
 ];
 type Builder = fn(&Start) -> Box<dyn Bot>;
 
@@ -21,7 +22,7 @@ mod a8;
 mod a9;
 
 // An unregistered group must never silently inherit a legacy strategy.
-const BUILDERS: [Option<Builder>; 10] = [
+const BUILDERS: [Option<Builder>; STYLES.len() - 3] = [
     Some(a1::build),
     Some(a2::build),
     Some(a3::build),
@@ -32,6 +33,16 @@ const BUILDERS: [Option<Builder>; 10] = [
     Some(a8::build),
     Some(a9::build),
     Some(a10::build),
+    None, // A11
+    None, // A12
+    None, // A13
+    None, // A14
+    None, // A15
+    None, // A16
+    None, // A17
+    None, // A18
+    None, // A19
+    None, // A20
 ];
 
 pub fn available(group: usize) -> bool {
