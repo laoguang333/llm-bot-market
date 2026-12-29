@@ -2,8 +2,10 @@
 use super::desk::Decision;
 mod a021;
 mod a022;
+mod a023;
 
 pub(super) const POLICIES: &[(Decision, i64)] = &[
     (a021::decide, 2),
     (a022::decide, 2),
+    (a023::decide, 2),
 ];
