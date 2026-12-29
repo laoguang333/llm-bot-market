@@ -54,6 +54,12 @@ fn main() -> Result<()> {
     let mut scenario = None;
     let mut five = five::Options::default();
     let mut contest_round: Option<usize> = None;
+    let mut league_mode = false;
+    let mut founders = None;
+    let mut amplitude = None;
+    let mut league_order = None;
+    let mut trial = None;
+    let mut center = None;
     let mut contest_override = None;
     let mut world = false;
     let mut fund_size = None;
@@ -113,6 +119,12 @@ fn main() -> Result<()> {
             key.as_str(),
             "--five-world"
                 | "--contest-round"
+                | "--league"
+                | "--founders"
+                | "--league-order"
+                | "--trial"
+                | "--league-amplitude"
+                | "--league-center"
                 | "--ticks"
                 | "--seed"
                 | "--threads"
@@ -143,6 +155,16 @@ fn main() -> Result<()> {
             "--turtle-reset-pct" => turtle_reset = Some(next()?.parse()?),
             "--five-world-legacy" => frozen_world = true,
             "--five-world" => world = true,
+            "--league" => {
+                ensure!(contest_round.is_none(), "choose just one contest");
+                contest_round = Some(next()?.parse()?);
+                league_mode = true;
+            }
+            "--founders" => founders = Some(next()?.parse::<usize>()?),
+            "--league-amplitude" => amplitude = Some(next()?.parse::<i32>()?),
+            "--league-center" => center = Some(next()?.parse::<i32>()?),
+            "--league-order" => league_order = Some(next()?),
+            "--trial" => trial = Some(next()?.parse::<i64>()?),
             "--contest-round" => {
                 ensure!(contest_round.is_none(), "choose one --contest-round");
                 contest_round = Some(next()?.parse().context("--contest-round requires 0..20")?);
@@ -301,6 +323,7 @@ fn main() -> Result<()> {
                 println!("Usage: dividend-lab --out NEW_DIR [--ticks N] [--learners N] [--threads N] [--seed N]");
                 println!("Default preset: --five-world. For a short run use --ticks 2400 --learners 800 --threads 1.");
                 println!("--contest-round 0..20 uses --threads 1, 4000 fixed equal accounts and a 600000-tick calendar. Round 0 is all private. A1..A10 replace 200 accounts each, A11..A20 replace 40 each.");
+                println!("--league 20..150 [--founders 20] [--league-order shuffle|fixed] [--league-amplitude 38] [--league-center 25]. Eight accounts per new group.");
                 println!("--output summary|market (default)|research|full|legacy. Market adds 5-tick Parquet OHLCV and net flows. Research adds account, roster and balance records. Full includes the book.");
                 println!("--record-book adds a separate Parquet ledger at any modern level. Requires --five-world --threads 1. --audit independently checks correctness.");
                 println!("--compression zstd (default)|none. --purpose TEXT and --retention LABEL are searchable metadata, never automatic deletion.");
@@ -366,6 +389,22 @@ fn main() -> Result<()> {
         }
     }
     // Only an explicit scenario or preset can bypass the live market.
+    ensure!(
+        league_mode
+            || (founders.is_none()
+                && amplitude.is_none()
+                && center.is_none()
+                && league_order.is_none()),
+        "league options require --league"
+    );
+    let mut league = None;
+    ensure!(
+        trial.is_none()
+            || (league_mode
+                && contest_round.is_some_and(|r| r > 20)
+                && trial.is_some_and(|t| (0..=2).contains(&t))),
+        "trial 0..2 requires a new league entrant"
+    );
     if let Some(round) = contest_round {
         if let Some(key) = contest_override {
             bail!("--contest-round cannot be combined with {key}");
@@ -379,9 +418,33 @@ fn main() -> Result<()> {
                 && five.growth_ticks.is_none_or(|t| t == MAX_FIVE_TICKS),
             "contest requires a 600000-tick calendar and growth path"
         );
-        ensure!(round <= contest::ROUNDS, "--contest-round requires 0..20");
+        if league_mode {
+            ensure!(
+                (contest::ROUNDS..=contest::LEAGUE_MAX).contains(&round),
+                "--league requires 20..150"
+            );
+            let spec = contest::League {
+                founders: founders.unwrap_or(20),
+                shuffle: match league_order.as_deref().unwrap_or("shuffle") {
+                    "shuffle" => true,
+                    "fixed" => false,
+                    _ => bail!("invalid league order"),
+                },
+                order_seed: 0,
+            };
+            ensure!(
+                (4..=120).contains(&spec.founders) && spec.founders.is_multiple_of(4),
+                "invalid founder size"
+            );
+            league = Some(spec);
+        } else {
+            ensure!(round <= contest::ROUNDS, "--contest-round requires 0..20");
+        }
         calendar_ticks = Some(MAX_FIVE_TICKS);
-        trader_pct = Some(contest::trader_pct(round));
+        trader_pct = Some(league.map_or_else(
+            || contest::trader_pct(round),
+            |l| (l.public_count(round) / 40) as u32,
+        ));
         maker_pct = Some(0);
         fund_size = Some(0);
     }
@@ -424,7 +487,14 @@ fn main() -> Result<()> {
         turtle_reset,
     );
     if let Some(round) = contest_round {
-        five.contest(round)?;
+        five.contest(round.min(contest::ROUNDS))?;
+        for group in 21..=round {
+            ensure!(
+                bots::dividend_lab::contest::available(group),
+                "A{group} is not registered"
+            );
+        }
+        five.contest_round = Some(round);
     }
     timing.sessions = five.sessions;
     let special = attribution
@@ -549,6 +619,23 @@ fn main() -> Result<()> {
         "--motive-audit requires --audit --fund-intent --output legacy"
     );
     let seed = seed.unwrap_or(cfg.seed);
+    if let Some(l) = &mut league {
+        l.order_seed = seed ^ 0xa194_7bc2_3dde_77e1;
+        l.fund(&mut cfg)?;
+        let f = settings
+            .five
+            .as_mut()
+            .context("league requires five stocks")?;
+        f.league = Some(*l);
+        if let Some(a) = amplitude {
+            ensure!((18..=120).contains(&a), "league amplitude outside 18..120");
+            f.regimes.as_mut().context("missing regimes")?.amplitude = a;
+        }
+        if let Some(c) = center {
+            ensure!((10..=100).contains(&c), "league center outside 10..100");
+            settings.centers.fill(c);
+        }
+    }
     ensure!(
         intervention.is_none() || book_window.is_some(),
         "--intervene requires --book-study"
@@ -950,13 +1037,16 @@ fn main() -> Result<()> {
     let ledger;
     let scores;
     let mut shared = Shared::new_dividend_lab(&cfg, seed, &|name, start| {
-        if let Some(group) = contest_round.and_then(|r| contest::group(r, start.account_index)) {
+        if let Some(group) =
+            contest_round.and_then(|r| contest::member(r, league, start.account_index))
+        {
             return bots::dividend_lab::contest::participant(
                 group,
                 start,
                 timing,
                 &ordinary,
                 MAX_FIVE_TICKS,
+                trial.filter(|_| Some(group) == contest_round),
             );
         }
         if let (Some(family), Some(m)) = (
@@ -1245,6 +1335,14 @@ fn main() -> Result<()> {
     }
     if is_five {
         five.save(&mut summary, details, roster.as_deref(), count, audit)?;
+        if let Some(l) = league {
+            summary["league"] = serde_json::json!(l);
+            if let Some(t) = trial {
+                summary["league"]["trial"] = t.into();
+            }
+            summary["population"]["trader_pct"] =
+                (l.public_count(contest_round.unwrap()) as f64 / 40.0).into();
+        }
     }
     let metadata = output.metadata(audit, liquidity);
     if output.legacy() {

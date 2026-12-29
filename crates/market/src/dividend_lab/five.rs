@@ -18,6 +18,8 @@ pub struct Five {
     /// Only the fixed-account contest preset installs this assignment.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub contest_round: Option<usize>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub league: Option<super::contest::League>,
     pub regimes: Option<Regimes>,
     pub turnover: Option<DividendTurnover>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

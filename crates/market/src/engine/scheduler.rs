@@ -6,6 +6,8 @@ use crate::dividend_lab::Passive;
 use anyhow::{bail, Result};
 use bot_api::Tick;
 use parking_lot::{Condvar, Mutex};
+use rand::{seq::SliceRandom, SeedableRng};
+use rand_chacha::ChaCha8Rng;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -105,6 +107,15 @@ impl Shared<'_> {
         let interval = self.cfg.schedule.check_interval;
         let mut buffers = self.turn_buffers();
         let mut passive = self.dividends.as_ref().map(|w| Passive::new(self, w));
+        let mut order: Vec<_> = (0..n).collect();
+        let mut shuffle = self
+            .cfg
+            .dividend_lab
+            .as_ref()
+            .and_then(|s| s.five.as_ref())
+            .and_then(|f| f.league)
+            .filter(|l| l.shuffle)
+            .map(|l| ChaCha8Rng::seed_from_u64(l.order_seed));
         for tick in 0..self.cfg.ticks {
             if interval > 0 && tick > 0 && tick.is_multiple_of(interval) {
                 self.audit()?;
@@ -115,12 +126,15 @@ impl Shared<'_> {
                 if let (Some(ledger), Some((world, frame))) = (&mut passive, &inputs.dividends) {
                     ledger.observe(world, frame);
                 }
-                for i in 0..n {
+                if let Some(rng) = &mut shuffle {
+                    order.shuffle(rng);
+                }
+                for (position, &i) in order.iter().enumerate() {
                     idx = i;
                     self.step_account(
                         i,
                         &inputs,
-                        ordered_reference(tick, i, n),
+                        ordered_reference(tick, position, n),
                         &mut buffers,
                         #[cfg(feature = "dividend-branch-audit")]
                         None,

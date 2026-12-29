@@ -45,10 +45,14 @@ impl Settings {
         let pool = self
             .pool
             .ok_or_else(|| anyhow::anyhow!("contest needs a pool"))?;
+        let league = self.five.as_ref().and_then(|f| f.league);
         ensure!(
-            round <= contest::ROUNDS
-                && pool.trader_pct == contest::trader_pct(round)
-                && pool.retire_shield
+            (match league {
+                Some(l) =>
+                    (contest::ROUNDS..=contest::LEAGUE_MAX).contains(&round)
+                        && l.public_count(round) / 40 == pool.trader_pct as usize,
+                None => round <= contest::ROUNDS && pool.trader_pct == contest::trader_pct(round),
+            }) && pool.retire_shield
                 && pool.trend_share == 50,
             "invalid contest assignment"
         );
@@ -65,8 +69,13 @@ impl Settings {
         );
         for (i, member) in members.iter_mut().enumerate() {
             let m = member.as_mut().unwrap();
-            m.band = contest::band(round, i);
-            if contest::group(round, i).is_some() {
+            let public = contest::member(round, league, i).is_some();
+            m.band = if league.is_some() {
+                usize::from(!public)
+            } else {
+                contest::band(round, i)
+            };
+            if public {
                 m.trading_only = true;
                 m.style_slot = 0; // aggregate public slot, separate A labels in net_roles
             }

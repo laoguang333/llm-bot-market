@@ -42,6 +42,8 @@ struct Group {
     taker_volume: Qty,
     taker_notional: Money,
     max_drawdown: f64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    daily_equity: Vec<Money>,
     #[serde(skip)]
     peak: Money,
     #[serde(skip)]
@@ -203,8 +205,14 @@ pub struct Scores<'a> {
 impl<'a> Scores<'a> {
     pub fn new(shared: &Shared<'a>, round: usize) -> Self {
         let marks = shared.marks();
+        let league = shared
+            .cfg
+            .dividend_lab
+            .as_ref()
+            .and_then(|s| s.five.as_ref())
+            .and_then(|f| f.league);
         let group: Vec<_> = (0..shared.n_accounts())
-            .map(|i| dividend_lab::contest::group(round, i).unwrap_or(0))
+            .map(|i| dividend_lab::contest::member(round, league, i).unwrap_or(0))
             .collect();
         let mut rows: Vec<Group> = (0..=round).map(|_| Group::default()).collect();
         for (i, account) in shared.accounts.iter().enumerate() {
@@ -212,6 +220,9 @@ impl<'a> Scores<'a> {
         }
         for g in &mut rows {
             g.sample(g.start);
+            if league.is_some() {
+                g.daily_equity.push(g.start);
+            }
         }
         Self {
             next: shared.observer,
@@ -283,6 +294,9 @@ impl<'a> Scores<'a> {
             g.excess = g.marked - g.passive;
             g.cash_change = g.cash - g.initial_cash;
             g.sample(g.marked);
+            if !g.daily_equity.is_empty() && shared.cfg.ticks.is_multiple_of(1200) {
+                g.daily_equity.push(g.marked);
+            }
         }
         estimate_exits(shared, &self.group, &marks, &mut rows);
         let stocks = stocks(shared, bars, period, closed);
@@ -359,6 +373,9 @@ impl MatchObserver for Scores<'_> {
         }
         for (g, v) in rows.iter_mut().zip(sample) {
             g.sample(v);
+            if !g.daily_equity.is_empty() && (tick + 1).is_multiple_of(1200) {
+                g.daily_equity.push(v);
+            }
         }
     }
 
