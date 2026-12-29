@@ -1,5 +1,7 @@
 //! Fixed public desks. Only the adapter owns the calendar and receives Start.
 //! Register reviewed strategies below. Never pass the seed or settlement to them.
+mod a1;
+
 use super::{Clock, Recorder, Settings};
 use bot_api::{Action, Bot, DividendPolicy, Observation, Start, Tick};
 use std::sync::Arc;
@@ -20,10 +22,16 @@ impl Public for Hold {
     }
 }
 
-pub static REGISTRY: &[Strategy] = &[Strategy {
-    name: "hold",
-    create: || Box::new(Hold),
-}];
+pub static REGISTRY: &[Strategy] = &[
+    Strategy {
+        name: "a1",
+        create: || Box::new(a1::Rider::default()),
+    },
+    Strategy {
+        name: "hold",
+        create: || Box::new(Hold),
+    },
+];
 
 impl Strategy {
     pub fn seat(
