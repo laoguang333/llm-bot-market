@@ -234,7 +234,7 @@ def read_cases(base, name):
             raise ValueError("unexpected extra arms")
 
 
-def measure(base, name):
+def measure(base, name, board=None):
     bars = [
         np.memmap(base / f"source/{s}.bin", dtype="<i8", mode="r").reshape(-1, 5)
         for s in range(5)
@@ -262,10 +262,20 @@ def measure(base, name):
             ix = np.searchsorted(b[:, 0], endticks[[-13, -1]], side="right") - 1
             peers.append(b[ix[1], 1] / b[ix[0], 1] - 1)
         peers.pop(int(r["stock"]))
+        if board is not None:
+            board.add(
+                seed,
+                records[-1],
+                tape0,
+                np.asarray(records[-1]["tape"], dtype=np.int64),
+                wait,
+            )
         for a in records[:-1]:
             d = 1 if a["arm"][0] > 0 else -1
             metrics, z, tape = path(a, n, d, wait)
             control, ref, _ = path(records[-1], n, d, wait)
+            if board is not None:
+                board.add(seed, a, tape0, tape, wait)
             extra = economics(a, tape, n, d, wait, initial_mark)
             edge = int(r["edge"])
             p = int(r["price"])

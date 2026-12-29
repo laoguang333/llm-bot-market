@@ -63,6 +63,14 @@
 
 状态差先在每个种子内取两组均值之差，再等权平均。区间使用种子差的样本标准误和双侧 95% t 临界值，6 局 2.571、4 局 3.182。开局很少，区间只作粗略尺度，多指标未做多重校正。重点检查三买相对回中枢以及长跌相对短跌和横盘。子集、成交量分层、案例均为探索性描述。流畅率衡量路径，含自然已达进度而零成交的尝试。另列 executed_smooth（有成交且流畅）和 new_smooth（操作达标而空白未达标）。成交均价和滑点在未成交时留空，滑点平均只计有成交的尝试，未退出部分不计算退出拖累。流畅达标是操作后的结果，不能只留达标组再据此推断哪种操作有因果优势。
 
+## 逐例回放
+
+[主实验](index.html)和[两日复验](long/index.html)均为独立的离线 HTML。上方原局和下方干预分支共用[五股 workbench](../../../../script/dividend/replay/workbench.py) 的 K 线面板、时间轴和指标计算。原局按完整逐笔记录重建，并逐起点核对空白分支的开高低收、成交量、笔数和成交区间。实验带没有完整的策略标签，图上只展示量价、均线和 MACD。
+
+[成交适配](../../../../script/dividend/experiment/wave/board.py)把分支相对时间还原成原局 T，跳过休市。每 10 tick 取首笔、最高、最低、末笔、绝对股数之和与笔数。先接入起点以前的原局历史，再聚合为 60、360 tick。跨起点的柱包含此前已经发生的成交，未收完的柱不会提前显示。指标用完整前史计算，展示保留两位小数。橙色、蓝色分别标出操作和退出波及的柱，确切起止时刻看图上方的 T。默认停在观察末，退出阶段另选。
+
+悬停显示同一根柱的收盘差，按两条路径共同的启动价换算成百分点。统计卡和分组表沿用每 10 tick 成交均价及原有取值窗口。回放到较早时刻只裁剪 K 线，统计卡仍是整段结果，不供交易决策。
+
 ## 复算
 
 原始数据在 `runs/dividend-lab/wave/普通户数/种子/`，每局有命令、二进制与计划摘要、参考成交带、干预计划、委托、逐笔成交、验证摘要和日志。五股参考文件为小端有符号 64 位整数，每笔顺序为个人 tick、价格、带方向股数、主动账号、被动账号。分支逐笔第一列改为相对开市 tick。现有局只需两条 summary 命令和页面检查。新复现用空的运行目录，禁止覆盖原局。以下各批串行执行，按本机 Windows 半核限额调低并发。
@@ -81,6 +89,7 @@ python -B -m script.dividend.experiment.wave.run long 78201 6 --jobs 3
 python -B -m script.dividend.experiment.wave.summary
 python -B -m script.dividend.experiment.wave.summary --long
 node script/tests/test_dividend_wave.js docs/dividend/research/wave/index.html
+node script/tests/test_dividend_wave.js docs/dividend/research/wave/long/index.html
 ```
 
 普通构建的额外核验用 `target/release/dividend-lab.exe --five-world --learners 800 --threads 1 --seed 78101 --ticks 120000 --calendar-ticks 600000 --fund-intent --output full --out runs/dividend-lab/wave/check120`，然后运行 `python -B -m script.dividend.experiment.wave.verify 800 78101 check120`。普通程序的记录只用于核验，不输入实验席。 复验默认规模时把人数、种子、局长、目录分别换成 4000、79100、48000、check48。

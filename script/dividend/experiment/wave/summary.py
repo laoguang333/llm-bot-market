@@ -298,18 +298,20 @@ if __name__ == "__main__":
     if a.long:
         jobs = [(800, i, "long") for i in range(78201, 78207)]
         a.dest = a.dest / "long"
+    from .board import Board
+
+    board = Board()
     rows = []
     for n, i, name in jobs:
-        rows.extend(measure(ROOT / str(n) / str(i), name))
+        rows.extend(measure(ROOT / str(n) / str(i), name, board))
         print(i, len(rows), flush=True)
     export(rows, a.dest)
     from .figures import examples, persistence
     from .viewer import render
 
+    render(rows, a.dest, board.chunks, long=a.long)
     if a.long:
         persistence(rows, a.dest)
-    else:
-        render(rows, a.dest)
-        if not a.main_only:
-            examples(rows, a.dest)
-            examples(rows, a.dest, 4000)
+    elif not a.main_only:
+        examples(rows, a.dest)
+        examples(rows, a.dest, 4000)

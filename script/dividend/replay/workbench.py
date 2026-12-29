@@ -209,6 +209,27 @@ def compact(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+def encode_chunk(data, *, level=2):
+    """Encode the offline payload read by Replay.unpack."""
+    raw = compact(data).encode()
+    return base64.b64encode(gzip.compress(raw, compresslevel=level, mtime=0)).decode()
+
+
+def chart_assets():
+    """Shared panel, model and offline renderer for replay and experiment views."""
+    notices = "\n".join(
+        (VENDOR / f"ECHARTS-{k}").read_text(encoding="utf8")
+        for k in ("NOTICE", "LICENSE")
+    )
+    return {
+        "PANEL": (WEB / "workbench-panel.html").read_text(encoding="utf8").rstrip(),
+        "LICENSE": html.escape(notices),
+        "VENDOR": (VENDOR / "echarts-5.6.0.min.js").read_text(encoding="utf8"),
+        "MODEL": (WEB / "workbench-model.js").read_text(encoding="utf8"),
+        "CHART": (WEB / "workbench-chart.js").read_text(encoding="utf8"),
+    }
+
+
 def render(sources, args):
     import duckdb
 
@@ -230,25 +251,15 @@ def render(sources, args):
             if info["book"] and not source.projection:
                 changes = incumbents(source, info["book"]["last"])
             for j, stock in enumerate(source.symbols):
-                raw = compact(stock_data(con, source, info, stock, changes)).encode()
-                zipped = base64.b64encode(
-                    gzip.compress(raw, compresslevel=2, mtime=0)
-                ).decode()
+                zipped = encode_chunk(stock_data(con, source, info, stock, changes))
                 chunks.append(
                     f'<script type="application/octet-stream" id="data-{i}-{j}">{zipped}</script>'
                 )
-    notices = "\n".join(
-        (VENDOR / f"ECHARTS-{k}").read_text(encoding="utf8")
-        for k in ("NOTICE", "LICENSE")
-    )
     parts = {
+        **chart_assets(),
         "CONFIG": compact(config).replace("<", "\\u003c"),
         "CHUNKS": "\n".join(chunks),
-        "LICENSE": html.escape(notices),
-        "VENDOR": (VENDOR / "echarts-5.6.0.min.js").read_text(encoding="utf8"),
         "STYLE": (WEB / "workbench.css").read_text(encoding="utf8"),
-        "MODEL": (WEB / "workbench-model.js").read_text(encoding="utf8"),
-        "CHART": (WEB / "workbench-chart.js").read_text(encoding="utf8"),
         "APP": (WEB / "workbench.js").read_text(encoding="utf8"),
     }
     template = (HERE / "workbench.html").read_text(encoding="utf8")

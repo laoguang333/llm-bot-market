@@ -111,6 +111,13 @@ def check(full):
     )
     run("node", "script/tests/test_dividend_fund_candles.js")
     run("node", "script/tests/test_dividend_workbench.js")
+    if full:
+        for report in ("index.html", "long/index.html"):
+            run(
+                "node",
+                "script/tests/test_dividend_wave.js",
+                f"docs/dividend/research/wave/{report}",
+            )
 
 
 def main():

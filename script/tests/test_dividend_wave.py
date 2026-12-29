@@ -1,11 +1,15 @@
 """Checks for the 1080-open-tick matched wave study."""
 
+import base64
+import gzip
+import json
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 
 from script.dividend.analysis.macd import Point
+from script.dividend.experiment.wave.board import Board, from_prints
 from script.dividend.experiment.wave.measure import (
     curve,
     economics,
@@ -17,6 +21,64 @@ from script.dividend.experiment.wave.select import candles, choose, thirds, tick
 
 
 class WaveTests(unittest.TestCase):
+    def test_paired_candle_clock_and_print_order(self):
+        # Age 11 is the next open. Same-tick executions retain tape order.
+        tape = np.array(
+            [
+                [1, 980, -4],
+                [2, 990, 6],
+                [2, 968, 3],
+                [10, 980, -1],
+                [11, 1002, -7],
+                [31, 1010, 9],
+            ]
+        )
+        bars = from_prints(tape, 1069)
+        self.assertEqual(
+            bars[:, :7].tolist(),
+            [
+                [1079, 980, 990, 968, 980, 14, 4],
+                [1209, 1002, 1002, 1002, 1002, 7, 1],
+                [1229, 1010, 1010, 1010, 1010, 9, 1],
+            ],
+        )
+        with self.assertRaisesRegex(ValueError, "misaligned"):
+            from_prints(tape, 1068)
+        with self.assertRaisesRegex(ValueError, "closed"):
+            from_prints(np.array([[1080, 900, 1]]))
+        with self.assertRaisesRegex(ValueError, "unordered"):
+            from_prints(tape[::-1])
+
+    def test_board_uses_prefix_for_spanning_candles_and_averages(self):
+        board = Board()
+        # Last natural close is T249. T239 and T249 contribute to MA5.
+        ref = np.array([[t, 1000 + t // 10, -1] for t in range(9, 1080, 10)])
+        blank = ref[25:67].copy()
+        blank[:, 0] -= 249
+        a = {"case": [249, 1, 1024], "arm": [0, 0]}
+        board.add(3, a, ref, blank, 120)
+        self.assertEqual(list(board.chunks), ["3-1"])
+        other = blank.copy()
+        other[0, 1:] = [980, 7]
+        with self.assertRaisesRegex(ValueError, "control candle"):
+            board.add(3, a, ref, other, 120)
+        a["arm"] = [-1800, 0]
+        with self.assertRaisesRegex(ValueError, "unequal traded"):
+            board.add(3, a, ref, other[1:], 120)
+        board.add(3, a, ref, other, 120)
+        packed = board.chunks["3-1-249--1800-0"]
+        data = json.loads(gzip.decompress(base64.b64decode(packed)))
+        self.assertEqual(
+            [c[0] for c in data["60"][:7]], [299, 1024, 1029, 980, 1029, 12, 6]
+        )
+        self.assertEqual(data["360"][0], [359])  # T719 has not closed yet.
+        self.assertEqual(data["10"][0][-1], 669)
+        self.assertEqual(
+            data["10"][-2][0], 100 * (1021 + 1022 + 1023 + 1024 + 980) // 5
+        )
+        self.assertIsNotNone(data["10"][-1][0])
+        self.assertNotEqual(data["10"][7][0], 0)
+
     def test_clock_and_empty_intervals(self):
         self.assertEqual(tick(1079), 1079)
         self.assertEqual(tick(1080), 1200)
