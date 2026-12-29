@@ -3,6 +3,7 @@
 mod a1;
 mod a2;
 mod a3;
+mod a4;
 
 use super::{Clock, Recorder, Settings};
 use bot_api::{Action, Bot, DividendPolicy, Observation, Start, Tick};
@@ -36,6 +37,10 @@ pub static REGISTRY: &[Strategy] = &[
     Strategy {
         name: "a3",
         create: || Box::new(a3::Queue::default()),
+    },
+    Strategy {
+        name: "a4",
+        create: || Box::new(a4::Displacement::default()),
     },
     Strategy {
         name: "hold",
