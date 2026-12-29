@@ -1,0 +1,14 @@
+<div class="bar flex">
+<div id="periods"><button value="10">10 tick</button><button value="60">60 tick</button><button value="360">360 tick</button></div>
+<div><button id="ma" aria-pressed="false">均线</button><button id="volume" aria-pressed="true">成交量</button><button id="macd" aria-pressed="true">MACD</button>
+<select id="preset" aria-label="MACD 参数"><option value="24,52,9">24 / 52 / 9</option><option value="12,26,9">12 / 26 / 9</option></select>
+<select id="guide" aria-label="三图共同的守半线" hidden><option value="against">逆势守半线</option><option value="with">顺势守半线</option><option value="none">不画守半线</option></select>
+<button id="whole" title="从操作前一日看到退出末">前一日至退出</button><button id="fit">复位</button></div>
+</div>
+<div class="bar timeline">
+<button id="back" aria-label="上一根">‹</button><input type="range" id="clock" step="1" aria-label="按开市 tick 回放"><button id="forth" aria-label="下一根">›</button>
+<b id="now"></b>
+<div><button id="jumpStart">操作前</button><button id="jumpHalf">操作过半</button><button id="jumpStop">停手</button><button id="jumpHold">观察末</button><button id="jumpExit">退出末</button></div>
+</div>
+<div class="events flex"><span id="loadstatus" role="status"></span><b id="spread"></b></div>
+<div id="plots"></div>

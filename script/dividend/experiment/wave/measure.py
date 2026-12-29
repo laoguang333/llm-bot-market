@@ -234,7 +234,7 @@ def read_cases(base, name):
             raise ValueError("unexpected extra arms")
 
 
-def measure(base, name, board=None):
+def measure(base, name, board=None, *, midpoint=False):
     bars = [
         np.memmap(base / f"source/{s}.bin", dtype="<i8", mode="r").reshape(-1, 5)
         for s in range(5)
@@ -277,6 +277,12 @@ def measure(base, name, board=None):
             if board is not None:
                 board.add(seed, a, tape0, tape, wait)
             extra = economics(a, tape, n, d, wait, initial_mark)
+            if midpoint:
+                # Only the desk's own fills through the first half of the wave.
+                selected = (tape[:, 0] <= PUSH // 2) & (tape[:, 3] == n)
+                extra["qty60"] = abs(tape[selected, 2]).sum()
+                extra["mid60"] = z[(PUSH // 2) // 10]
+                extra["base_mid60"] = ref[(PUSH // 2) // 10]
             edge = int(r["edge"])
             p = int(r["price"])
 

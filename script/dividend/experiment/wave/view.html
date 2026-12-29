@@ -23,34 +23,7 @@ a{color:#006859;text-underline-offset:3px}#caseLink{font-size:13px}
 .card{padding:10px 12px;background:#f4f7f6;border-radius:7px}.card b{font-size:21px;display:block}.card span{color:#455a62;font-size:13px}
 hr{border:0;border-top:1px solid #dae2df;margin:16px 0}summary{cursor:pointer}
 @media(max-width:760px){main{padding:16px 10px}.panel{padding:14px 10px}td,th{padding:6px}select{max-width:70vw}.controls{gap:6px}.cards{grid-template-columns:repeat(2,1fr)}}
-#paired{background:#0b1017;border-radius:12px;color:#e5edf6;margin:12px 0 0;font:13px/1.45 system-ui,"Microsoft YaHei UI",sans-serif;overflow:hidden;font-variant-numeric:tabular-nums}
-#paired button,#paired select{background:#182332;border-color:#2f435a;color:#c9d6e7;padding:5px 9px;margin:1px;border-radius:5px}
-#paired button:hover,#paired button[aria-pressed=true]{color:#81e5d2;border-color:#46877f;background:#123733}
-#paired button:disabled{opacity:.4}
-#paired .bar{padding:7px 12px 0}
-.timeline{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-#clock{flex:1;min-width:96px;accent-color:#65d8c7}
-#now{color:#8ee6d5;min-width:145px}
-#paired .events,#paired .note{font-size:12px;color:#aec0d6;padding:6px 14px}
-#spread{font-size:13px;color:#dce7fa}
-#plots article{background:#111923;border-top:1px solid #2d3e53;display:grid;grid-template-columns:auto 1fr;align-items:center;padding-top:4px}
-#plots .tiletop,#plots .read,#plots .pricerow,#plots .ohlc,#plots .indicators,#plots .macdrow{display:flex;align-items:baseline;flex-wrap:wrap;gap:9px}
-#plots .tiletop{padding:3px 14px;font-weight:600;color:#8ec4ff}
-#plots article+article .stock{color:#ffca85}
-#plots .period,#plots .max{display:none}
-#plots .warm{color:#eaba71;font-weight:400}
-#plots .asof,#plots .chg,#plots .vl,#plots i,#plots .closekey,#plots .u{font-style:normal;color:#a3b3c8;font-weight:400;margin-right:3px}
-#plots .read{justify-content:flex-end;padding:2px 14px}
-#plots .price{font-size:17px;font-weight:700}
-#plots .up{color:#ff7478}#plots .dn{color:#3fd0be}
-#plots .plot,#plots .indicators{grid-column:1/-1;min-width:0}
-#plots .plot{height:clamp(235px,30vh,380px);width:100%;touch-action:pan-y}
-#plots .indicators{font-size:12px;padding:0 14px 6px;gap:18px}
-#plots .dif{color:#80bbff}#plots .dea{color:#f4bc69}
-#paired .note{padding:9px 14px}
-#paired:focus-visible{outline:2px solid #2d9e92}
-#chart[hidden],[hidden]{display:none!important}
-@media(max-width:820px){#plots article{grid-template-columns:1fr}#plots .read{justify-content:flex-start}#plots .plot{height:255px}#plots .tiletop,#plots .read{padding:3px 10px}#paired button,#paired select{padding:5px 7px}#plots .indicators{gap:5px}}
+%%PANELSTYLE%%
 </style>
 <main>
 <div class="flex"><div class="eyebrow">五股复盘 WORKBENCH　/　%%STUDY%%</div><a href="%%LINK%%">%%OTHER%% →</a></div>
@@ -65,19 +38,7 @@ hr{border:0;border-top:1px solid #dae2df;margin:16px 0}summary{cursor:pointer}
 <button id="prev">上一例</button><select id="which" aria-label="起点"></select><button id="next">下一例</button><a id="caseLink" title="可右键复制此起点与下单方案的链接">本例链接</a></div>
 <div id="story" class="hint"></div>
 <section id="paired" tabindex="0" hidden aria-label="原局与操作分支联动 K 线">
-<div class="bar flex">
-<div id="periods"><button value="10">10 tick</button><button value="60">60 tick</button><button value="360">360 tick</button></div>
-<div><button id="ma" aria-pressed="false">均线</button><button id="volume" aria-pressed="true">成交量</button><button id="macd" aria-pressed="true">MACD</button>
-<select id="preset" aria-label="MACD 参数"><option value="24,52,9">24 / 52 / 9</option><option value="12,26,9">12 / 26 / 9</option></select>
-<button id="whole" title="从操作前一日看到退出末">前一日至退出</button><button id="fit">复位</button></div>
-</div>
-<div class="bar timeline">
-<button id="back" aria-label="上一根">‹</button><input type="range" id="clock" step="1" aria-label="按开市 tick 回放"><button id="forth" aria-label="下一根">›</button>
-<b id="now"></b>
-<div><button id="jumpStart">操作前</button><button id="jumpStop">停手</button><button id="jumpHold">观察末</button><button id="jumpExit">退出末</button></div>
-</div>
-<div class="events flex"><span id="loadstatus" role="status"></span><b id="spread"></b></div>
-<div id="plots"></div>
+%%TIMELINE%%
 <div class="note">两图共用时间与价格刻度，只显示已收的 K 线。橙色标出操作期，蓝色标出退出期，标记落在含该时点的柱上。滚轮缩放，拖动平移，悬停联读，点击 K 线回到收盘，← → 逐柱回放。收盘差按同一起价换算成百分点。下方统计用 10 tick 成交均价，可能与收盘价不同。</div>
 </section>
 <div id="lineView"><div class="scroll"><svg viewBox="0 0 1000 330" id="chart" role="img" aria-label="操作前和操作后两条价格路径"></svg></div>

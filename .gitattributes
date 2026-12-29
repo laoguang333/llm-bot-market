@@ -10,6 +10,7 @@ script/dividend/replay/web/s1-data.js -diff
 docs/dividend/research/episodes/v4-s1-438209/replay.html -diff
 docs/dividend/research/wave/index.html text eol=lf -diff
 docs/dividend/research/wave/long/index.html text eol=lf -diff
+docs/dividend/research/wave/trend/index.html text eol=lf -diff
 script/common/vendor/*.min.js -diff
 script/launcher/*.cmd text eol=crlf
 # Frozen S1 kit. Checksums cover the actual bytes, including LF on Windows.

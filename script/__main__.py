@@ -118,6 +118,11 @@ def check(full):
                 "script/tests/test_dividend_wave.js",
                 f"docs/dividend/research/wave/{report}",
             )
+        run(
+            "node",
+            "script/tests/test_dividend_trend.js",
+            "docs/dividend/research/wave/trend/index.html",
+        )
 
 
 def main():

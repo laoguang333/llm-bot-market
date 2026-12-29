@@ -6,7 +6,17 @@ const WaveBoard = (() => {
     slider = get("clock");
   const widths = [10, 60, 360];
   const game = { period: 1200, opened: 1080, first: 0 };
-  const state = { volume: true, macd: true, ma: false, preset: [24, 52, 9], signal: 11, flow: "none" };
+  const triple = root.dataset.paths === "3";
+  const guide = get("guide");
+  let levels;
+  const state = {
+    volume: !triple,
+    macd: !triple,
+    ma: false,
+    preset: [24, 52, 9],
+    signal: 11,
+    flow: "none",
+  };
   let version = 0,
     panels = [],
     pair = null,
@@ -23,7 +33,7 @@ const WaveBoard = (() => {
   const wall = (age) => Replay.wall(game, Replay.elapsed(game, anchor) + age);
   const relative = (t) => Replay.elapsed(game, t) - Replay.elapsed(game, anchor);
 
-  // The two tapes always have the same traded 10-tick intervals. Coarser
+  // The compared tapes have the same traded 10-tick intervals. Coarser
   // bars crossing the intervention use both the prefix and the new prints.
   function unpackRows(cols) {
     if (!cols.length) return [];
@@ -36,15 +46,18 @@ const WaveBoard = (() => {
       ...cols.slice(7).map((c) => (c[i] == null ? null : c[i] / 100)),
     ]);
   }
-  function combine(history, tail, at, last) {
+  function combine(history, tails, at, last) {
     const result = {};
     for (const w of widths) {
       const rows = unpackRows(history[w]);
       const control = rows.slice(0, Replay.lastIndex(rows, last) + 1);
-      const branch = control.slice(0, Replay.lastIndex(control, at) + 1).concat(unpackRows(tail[w]));
-      if (control.length !== branch.length || control.some((r, i) => r[0] !== branch[i][0]))
-        throw new Error("分支时间轴不一致");
-      result[w] = [control, branch].map((rows) => ({ rows, prior: null, skipped: 0 }));
+      const prefix = control.slice(0, Replay.lastIndex(control, at) + 1);
+      const branches = tails.map((t) => prefix.concat(unpackRows(t[w])));
+      for (const branch of branches) {
+        if (control.length !== branch.length || control.some((r, i) => r[0] !== branch[i][0]))
+          throw new Error("分支时间轴不一致");
+      }
+      result[w] = [control, ...branches].map((rows) => ({ rows, prior: null, skipped: 0 }));
     }
     return result;
   }
@@ -102,6 +115,24 @@ const WaveBoard = (() => {
       ];
       const areas = [],
         marks = [];
+      if (triple && relative(state.t) >= 120 && guide.value !== "none") {
+        const choice = levels[guide.value];
+        if (choice && choice.price >= b.min && choice.price <= b.max) {
+          const color = guide.value === "against" ? "#fdc987" : "#90c8ff";
+          marks.push({
+            yAxis: choice.price,
+            lineStyle: { color, type: "dotted", width: 1.3 },
+            label: {
+              formatter: choice.name + "守半 " + choice.price.toFixed(2),
+              position: "insideStartTop",
+              fontSize: 10,
+              backgroundColor: "#111923e6",
+              padding: [2, 4],
+              color,
+            },
+          });
+        }
+      }
       if (edge && edge / 100 >= b.min && edge / 100 <= b.max && state.t >= anchor) {
         marks.push({
           yAxis: edge / 100,
@@ -160,7 +191,7 @@ const WaveBoard = (() => {
     frame = requestAnimationFrame(paint);
   }
   function compare(t) {
-    const [base, trial] = pair[width];
+    const [base, trial, counter] = pair[width];
     const i = Replay.lastIndex(base.rows, t);
     const out = get("spread");
     if (i < 0) {
@@ -168,6 +199,18 @@ const WaveBoard = (() => {
       return;
     }
     const delta = trial.rows[i][4] - base.rows[i][4];
+    if (counter) {
+      const gap = counter.rows[i][4] - base.rows[i][4];
+      out.textContent =
+        "T" +
+        base.rows[i][0] +
+        " 收盘价比原局　顺势 " +
+        sign(delta / 100, 2) +
+        " 元　逆势 " +
+        sign(gap / 100, 2) +
+        " 元";
+      return;
+    }
     out.textContent =
       "T" +
       base.rows[i][0] +
@@ -239,7 +282,14 @@ const WaveBoard = (() => {
     pair = null;
     if (!r) return;
     const key = r.seed + "-" + r.stock;
-    const id = key + "-" + r.at + "-" + arm.q * arm.d + "-" + arm.s;
+    const sides = triple ? [arm.d, -arm.d] : [arm.d];
+    const ids = sides.map((side) => key + "-" + r.at + "-" + arm.q * side + "-" + arm.s);
+    const names = [
+      "原局",
+      ...sides.map(
+        (side, i) => (triple ? (i === 0 ? "顺势 · " : "逆势 · ") : "") + (side > 0 ? "拉升" : "打压"),
+      ),
+    ];
     plots.style.visibility = "hidden";
     get("loadstatus").textContent = "读取成交 K 线…";
     try {
@@ -247,22 +297,21 @@ const WaveBoard = (() => {
         cacheKey = key;
         cache = Replay.unpack(get("bars-" + key).textContent);
       }
-      const [hist, tail] = await Promise.all([cache, Replay.unpack(get("bars-" + id).textContent)]);
+      const [hist, ...tails] = await Promise.all([
+        cache,
+        ...ids.map((id) => Replay.unpack(get("bars-" + id).textContent)),
+      ]);
       if (v !== version) return;
       anchor = r.at;
       edge = r.edge;
       startPrice = r.price;
+      levels = arm.levels;
       wait = hold;
       end = wait + 300;
       game.last = wall(end);
-      pair = combine(hist, tail, anchor, game.last);
-      if (!panels.length) panels = [0, 1].map((i) => new PairedPanel(plots, i, width, handlers));
-      for (const p of panels)
-        p.configure(
-          game,
-          widths,
-          (p.index ? (arm.d > 0 ? "拉升" : "打压") : "原局") + " · S" + (r.stock + 1),
-        );
+      pair = combine(hist, tails, anchor, game.last);
+      if (!panels.length) panels = names.map((_, i) => new PairedPanel(plots, i, width, handlers));
+      for (const p of panels) p.configure(game, widths, names[p.index] + " · S" + (r.stock + 1));
       slider.min = -Math.min(Replay.elapsed(game, anchor), 2160);
       slider.max = end;
       get("loadstatus").textContent =
@@ -284,21 +333,28 @@ const WaveBoard = (() => {
   get("back").onclick = () => step(-1);
   get("forth").onclick = () => step(1);
   get("jumpStart").onclick = () => seek(anchor);
+  get("jumpHalf").onclick = () => seek(wall(60));
   get("jumpStop").onclick = () => seek(wall(120));
   get("jumpHold").onclick = () => seek(wall(120 + wait));
   get("jumpExit").onclick = () => seek(game.last);
+  if (triple) {
+    guide.hidden = false;
+    guide.onchange = repaint;
+  }
   get("fit").onclick = reset;
   get("whole").onclick = () => {
     if (!pair) return;
     span = Math.max(9, Math.ceil((1080 + end) / width) + 1);
     seek(game.last);
   };
-  for (const key of ["ma", "volume", "macd"])
+  for (const key of ["ma", "volume", "macd"]) {
+    get(key).setAttribute("aria-pressed", state[key]);
     get(key).onclick = () => {
       state[key] = !state[key];
       get(key).setAttribute("aria-pressed", state[key]);
       repaint();
     };
+  }
   get("preset").onchange = (e) => {
     state.preset = e.target.value.split(",").map(Number);
     state.signal = state.preset[0] === 24 ? 11 : 14;

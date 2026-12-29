@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>顺着推，还是反着推？ · 五股分红世界</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f5;color:#132e38;font:15px/1.55 system-ui,"Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1460px;margin:auto;padding:24px 4% 54px}
+h1{font-size:clamp(26px,3.1vw,38px);letter-spacing:-.035em;line-height:1.24;margin:12px 0 4px}
+h2{font-size:18px;margin:0}
+p{margin:4px 0 12px}
+a{color:#066a61;text-underline-offset:3px}
+small,.hint{font-size:13px;color:#526d75}
+.eyebrow{font-size:13px;font-weight:700;color:#07675c;letter-spacing:.1em}
+.flex,.controls,label{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.flex{justify-content:space-between}
+.controls{margin:12px 0;gap:10px 18px}
+label{font-size:14px;color:#465f69;gap:7px}
+button,select{font:inherit;color:#193845;background:white;border:1px solid #bccdc9;border-radius:6px;padding:7px 10px;cursor:pointer;max-width:100%}
+button:disabled,select:disabled{opacity:.5;cursor:default}
+button:hover:not(:disabled),select:hover{border-color:#14806f}
+.block{background:white;border:1px solid #d9e3e0;border-radius:11px;padding:16px 20px;margin:14px 0}
+.summary{border-top:3px solid #087c6c}
+.scroll{overflow-x:auto}
+table{width:100%;border-spacing:0;text-align:right;white-space:nowrap;font-size:14px}
+th,td{padding:8px 9px;border-bottom:1px solid #e7eeeb}
+th{font-weight:500;color:#546c75;font-size:13px}
+td:first-child,th:first-child{text-align:left}
+tbody td:first-child{font-weight:650}
+tbody tr:nth-child(1){color:#66808c}
+tbody tr:nth-child(2){background:#f3f8fc}
+tbody tr:nth-child(3){background:#fff7ed}
+td.em{font-weight:700}
+#stats{margin:12px 0}
+#states{margin:8px 0 4px}
+#reading{margin:12px 0 4px;color:#105951;font-weight:600}
+#which{min-width:240px}
+#caseLink{font-size:13px}
+#context{font-size:14px;color:#243e49}
+#ledger{margin:12px 0 0}
+summary{cursor:pointer;font-weight:600}
+details[open] summary{margin-bottom:12px}
+@media(max-width:720px){main{padding:14px 9px}.block{padding:12px 10px}.controls{gap:7px}td,th{padding:7px}.controls select{max-width:80vw}#which{min-width:0}}
+%%PANELSTYLE%%
+#plots .plot{height:clamp(164px,20vh,246px)}
+#plots article:nth-child(1) .stock{color:#b9c9da}
+#plots article:nth-child(2) .stock{color:#87c4fe}
+#plots article:nth-child(3) .stock{color:#fac17c}
+#paired:has(:is(#macd,#volume)[aria-pressed=true]) .plot{height:clamp(265px,31vh,356px)}
+#paired:not(:has(#macd[aria-pressed=true])) #preset{display:none}
+#plots .indicators:empty{display:none}
+</style>
+<main>
+<header class="flex"><span class="eyebrow">五股分红世界　 /　同局三路复盘</span><a href="../index.html">九种行情实验 →</a></header>
+<h1>顺着推，还是反着推？</h1>
+<p class="hint">同一只股票、同一时刻、同一批账户。额外席位连续操作 120 个开市 tick，停手观察 600 tick，再用 180 tick 尝试恢复仓位。</p>
+<section class="block summary">
+<div class="controls">
+<label>普通户<select id="pop"></select></label>
+<label>此前行情<select id="kind"></select></label>
+<label>数量上限<select id="size"></select></label>
+<label>节奏<select id="pace"><option value="pause">赶上进度就暂停</option><option value="fixed">匀速下单</option></select></label>
+<label id="tailLabel">最近 120 tick<select id="tail"><option value="all">不限</option><option value="fast">沿原方向又走 ≥ 1%</option><option value="slowed">放慢或回头</option><optgroup label="细分"><option value="burst">沿原方向又走 ≥ 2%</option><option value="steady">沿原方向 1% 到不足 2%</option><option value="quiet">沿原方向 0 到不足 1%</option><option value="retracing">已经回头</option></optgroup></select></label>
+<label id="pressureLabel" hidden>主动成交<select id="pressure"><option value="all">不限</option><option value="opposed">反方向占比 ≥ 57.5%</option><option value="other">其余样本</option></select></label>
+</div>
+<div class="hint" id="rule"></div>
+<div class="scroll"><table id="states" aria-label="全部符合行情条件的起点">
+<thead><tr><th>路径</th><th>平均成交股数</th><th>流畅率</th><th>停手涨跌</th><th>后段涨跌</th><th>后段差</th><th>流畅且守半</th><th>全程守半</th><th>延续</th><th>扭转方向</th><th>扣费超额</th></tr></thead>
+<tbody id="totals"></tbody></table></div>
+<p id="reading"></p>
+<small>涨跌按实际方向显示。后段差是操作减原局，单位为百分点。打压后为负表示低于原局。超额单位为元，按原仓持有计算。下方逐例筛选不改变此表。</small>
+</section>
+<section class="block">
+<div class="flex"><h2>同一起点的三条路径</h2><a id="caseLink" title="右键可复制这一例和当前方案">本例链接</a></div>
+<div class="controls">
+<label>逐例筛选<select id="filter"><option value="all">全部尝试</option><option value="turn">逆势扭转方向</option><option value="holds">逆势流畅且守半</option><option value="fades">逆势流畅但未守半</option><option value="failed">逆势不流畅</option><option value="natural">逆势守半且原局也到了半程</option><option value="with">仅顺势流畅且守半</option></select></label>
+<button id="prev">上一例</button><select id="which" aria-label="起点"></select><button id="next">下一例</button>
+</div>
+<div id="context"></div>
+<section id="paired" data-paths="3" tabindex="0" hidden aria-label="原局、顺势与逆势联动 K 线">
+%%TIMELINE%%
+<div class="note">三图共用时间和价格刻度。橙色为操作期，蓝色为退出期。停手同向至少 2% 才画守半线，三图看同一个价位。K 线显示实际成交，守半按 10 tick 成交均价统计。滚轮缩放，拖动平移，悬停联读，点击收盘，← → 逐柱回放。</div>
+</section>
+<div class="scroll" id="ledger"><table aria-label="本例结果">
+<thead><tr><th>路径</th><th>前半成交</th><th>半程涨跌</th><th>操作成交股数</th><th>同向步数</th><th>流畅</th><th>停手涨跌</th><th>早段涨跌</th><th>后段涨跌</th><th>后段差</th><th>守半</th><th>扭转方向</th></tr></thead>
+<tbody id="individual"></tbody></table>
+<table aria-label="退出成本和净值"><thead><tr><th>操作</th><th>退出股数</th><th>持股变化</th><th>手续费</th><th>现金变化</th><th>净值变化</th><th>扣费超额</th></tr></thead><tbody id="account"></tbody></table></div>
+<p id="trade" class="hint"></p>
+</section>
+<section class="block"><details><summary>怎么看这组实验</summary>
+<p>长趋势要求过去 1,080 个开市 tick 的净涨跌幅至少 4%，三个 360 tick 段同向，按 60 tick 收盘计算的净路程占比至少 40%。短趋势要求过去 1,080 tick 的净变化不到 2.5%，最近 120 tick 急涨或急跌至少 2%。这些分组在操作前已经确定。</p>
+<p>下单量按 120 tick 匀速释放。暂停版在最新成交价已经赶上 5% 匀速路径时跳过本次下单。前半成交统计前 60 tick，半程涨跌取第 51～60 tick 的成交均价。实际成交取决于盘口、持仓和资金。原账户按原策略自主响应。</p>
+<p>把操作分成 12 步，按每步的成交均价观察。流畅要求同向移动至少 2%，至少 8 步同向，净移动占总路程至少 65%，最大回撤和最大单步推进分别不超过净移动的 30% 和 45%。</p>
+<p>停手看末步成交均价，早段和后段分别取停手后第 1～120、481～600 tick 的 12 个均价的中位数。守半要求停手至少走出 2%，后段还保住一半。全程守半要求其间每步都守住。延续要求停手已同向，且后段比停手时走得更远。</p>
+<p>扭转方向要求操作流畅，后段仍往操作方向移动至少 2%，且原局后段没有往这一侧走。分母含所有尝试。这只描述观察期内的变化。回放到较早时刻，表中仍展示完整结果。</p>
+</details></section>
+<details><summary>图表组件与许可</summary><pre style="white-space:pre-wrap">%%LICENSE%%</pre></details>
+</main>
+%%PANEL%%
+%%CHUNKS%%
+<script>%%VENDOR%%</script>
+<script id="workbench">%%MODEL%%
+%%CHART%%
+%%PAIRED%%</script>
+<script id="trend">
+const cases=%%DATA%%;
+%%APP%%</script>
+</html>

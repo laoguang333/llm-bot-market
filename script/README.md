@@ -26,7 +26,7 @@ python -B -m script check --full
 | [dividend/market](dividend/market/) | 建立本地索引、批量开局、查询与历史缓存 |
 | [dividend/audit](dividend/audit/) | 核对分红权、每期收付、个人时钟、会话、资金和换人 |
 | [dividend/analysis](dividend/analysis/) | 流动性、背离、再入场、策略及[单段行情](dividend/analysis/episodes/) |
-| [dividend/experiment](dividend/experiment/) | [中枢和动机](dividend/experiment/center/)、[买入与区间](dividend/experiment/buy/)、[卖出与回补](dividend/experiment/sell/)和分支对照 |
+| [dividend/experiment](dividend/experiment/) | [中枢和动机](dividend/experiment/center/)、[买入与区间](dividend/experiment/buy/)、[卖出与回补](dividend/experiment/sell/)、[流畅波段](dividend/experiment/wave/)和[顺逆势对照](dividend/experiment/trend/) |
 | [dividend/replay](dividend/replay/) | 对战回放、S1 专题页面和绘图 |
 | [common](common/) · [tests](tests/) | 历史批次存储工具、离线图表依赖及回归用例 |
 
