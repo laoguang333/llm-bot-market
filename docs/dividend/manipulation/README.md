@@ -16,6 +16,7 @@
 
 ## 现有证据
 
+- [流畅拉升与打压](../research/wave/README.md)使用当前日历，分别看连续推进、停手后的全程守位、后段恢复与退出。
 - [同额买入](../research/buy-study/README.md)与[实验协议](../research/buy-study/protocol.md)分开测量冲击、延续、企稳和中枢背驰。
 - [大区间](../research/buy-study/ranges/README.md)进一步区分[价格位置](../research/buy-study/ranges/position.md)、[突破效果](../research/buy-study/ranges/breakout.md)和[跨股联动](../research/buy-study/ranges/links.md)。
 - [外部卖出与回补](../research/sell.md)和[自然卖盘的承接](../research/swing.md)分别讨论主动干预和原局演化。

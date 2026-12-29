@@ -27,12 +27,23 @@ mod sell;
 mod storage;
 #[path = "dividend_lab/timing.rs"]
 mod timing;
+#[cfg(feature = "dividend-branch-audit")]
+#[path = "dividend_lab/wave.rs"]
+mod wave;
 use anyhow::{bail, ensure, Context, Result};
 use bots::dividend_lab::activity::Recorder;
 use bots::dividend_lab::five::{strategy_slot, LearnQuotes, Succession, BASE_STYLES, STYLES};
 use bots::dividend_lab::styles::{Adaptive, Assignment, Family};
 use market::{dividend_lab, engine::Shared};
 use std::{path::PathBuf, time::Instant};
+
+#[cfg(feature = "dividend-branch-audit")]
+#[derive(Clone, Copy, PartialEq)]
+enum BranchStudy {
+    Buy,
+    Sell,
+    Wave,
+}
 
 fn main() -> Result<()> {
     let mut scenario = None;
@@ -41,7 +52,7 @@ fn main() -> Result<()> {
     let mut fund_size = None;
     let mut fund_rotation = 0;
     #[cfg(feature = "dividend-branch-audit")]
-    let mut branch_study: Option<(PathBuf, bool)> = None;
+    let mut branch_study: Option<(PathBuf, BranchStudy)> = None;
     let mut fund_probe = None;
     let mut fund_intent = false;
     #[cfg(feature = "dividend-motive-audit")]
@@ -107,9 +118,14 @@ fn main() -> Result<()> {
             #[cfg(feature = "dividend-motive-audit")]
             "--motive-audit" => motive_audit = true,
             #[cfg(feature = "dividend-branch-audit")]
-            "--sell-study" | "--buy-study" => {
+            "--sell-study" | "--buy-study" | "--wave-study" => {
                 ensure!(branch_study.is_none(), "one branch plan per run");
-                branch_study = Some((next()?.into(), key == "--buy-study"));
+                let kind = match key.as_str() {
+                    "--wave-study" => BranchStudy::Wave,
+                    "--buy-study" => BranchStudy::Buy,
+                    _ => BranchStudy::Sell,
+                };
+                branch_study = Some((next()?.into(), kind));
             }
             "--fund-rotation" => fund_rotation = next()?.parse::<usize>()?,
             "--five-world-v1" => old_world = true,
@@ -274,7 +290,7 @@ fn main() -> Result<()> {
                 println!("--motive-audit records private directional targets before execution. Requires --audit --fund-intent --output legacy.");
                 println!("Fund audit: --fund-probe hold, solo:tide|north|south or buy|sell|drop:S1:FIRST:LAST:CENTS_PER_FUND_OR_DROP_BPS. Requires --five-world --threads 1 --audit. Pulses require a short --calendar-ticks prefix. The dividend ramp uses this calendar unless --growth-ticks overrides it.");
                 #[cfg(feature = "dividend-branch-audit")]
-                println!("--sell-study PLAN.json or --buy-study PLAN.json runs independent V4 inventory or cash trials only with --five-world --audit --threads 1. Uses the historical --sessions 1200:240:70 calendar.");
+                println!("--sell-study PLAN.json or --buy-study PLAN.json runs independent V4 inventory or cash trials only with --five-world --audit --threads 1. Uses the historical --sessions 1200:240:70 calendar. --wave-study PLAN.json uses the current 1080-open-tick calendar.");
                 println!("--liquidity-audit writes per-stock book changes and passive account IDs. Requires --five-world --audit --threads 1.");
                 println!("--windows-only writes learner availability in windows.jsonl instead of running a game. Requires --five-world --audit with a full calendar.");
                 println!("--only-traders 68.0,35.2 limits a five-world ordinary --intervene to those ACCOUNT.GENERATION pairs (zero-based).");
@@ -330,7 +346,11 @@ fn main() -> Result<()> {
     }
     five.revised = world;
     #[cfg(feature = "dividend-branch-audit")]
-    if branch_study.is_some() && timing.activity.as_deref() != Some("fixed") {
+    if matches!(
+        &branch_study,
+        Some((_, BranchStudy::Buy | BranchStudy::Sell))
+    ) && timing.activity.as_deref() != Some("fixed")
+    {
         // These plans reference the original V4 tape in 960-open-tick time.
         five.sessions.get_or_insert(five::HISTORICAL_SESSION);
     }
@@ -993,17 +1013,22 @@ fn main() -> Result<()> {
     }
     std::fs::copy(&path, dir.join("input.toml"))?;
     #[cfg(feature = "dividend-branch-audit")]
-    if let Some((plan, buy)) = branch_study {
+    if let Some((plan, kind)) = branch_study {
         let session = timing
             .sessions
             .context("branch study needs daily sessions")?;
         ensure!(
-            (session.period, session.open_ticks()) == (1200, 960),
-            "V4 branch plans require the historical 960-open-tick calendar"
+            (session.period, session.open_ticks())
+                == (1200, if kind == BranchStudy::Wave { 1080 } else { 960 }),
+            "wave requires 1080 open ticks, V4 plans require 960"
         );
         // No aggregate observer is allowed to mix different branches.
         shared.observer = None;
-        let study = if buy { sell::buy::run } else { sell::run };
+        let study = match kind {
+            BranchStudy::Wave => wave::run,
+            BranchStudy::Buy => sell::buy::run,
+            BranchStudy::Sell => sell::run,
+        };
         return study(
             &mut shared,
             roster.as_ref().context("missing roster")?,

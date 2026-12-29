@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>停手后，行情走向哪里？ · 五股分红世界</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f2;color:#142e37;font:15px/1.62 system-ui,"Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1210px;margin:auto;padding:28px 4% 48px}h1{font-size:clamp(26px,4vw,42px);letter-spacing:-.04em;margin:8px 0 4px;line-height:1.3}
+h2{font-size:19px;margin:0}p{margin:6px 0;color:#48616b}.eyebrow{letter-spacing:.11em;font-size:13px;color:#006859;font-weight:700}
+.panel{background:white;border:1px solid #d9e1dc;border-radius:13px;margin-top:18px;padding:18px 22px}
+.controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0 8px}
+label{display:flex;align-items:center;gap:8px;color:#425664;font-size:14px}
+select,button{font:inherit;background:white;color:#183e46;border:1px solid #bdcdc7;border-radius:7px;padding:7px 11px;max-width:100%;cursor:pointer}
+button:hover,select:hover{background:#f3faf7}button:disabled{color:#829498;cursor:default}
+.flex{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px;text-align:right}
+td,th{padding:7px 10px;border-bottom:1px solid #eef1ee}th{color:#577076;font-size:13px;font-weight:500}td:first-child,th:first-child{text-align:left}
+tbody tr:hover,tbody tr.on{background:#e8f6f0}td button{font-weight:600;border:0;padding:0;color:#006759;background:none}
+svg{width:100%;display:block;min-width:620px}svg text{fill:#5a6d74;font-size:13px}
+small,.hint{color:#536c73;font-size:13px}.legend{display:flex;gap:20px;flex-wrap:wrap;font-size:13px}.legend span:before{content:"";width:19px;border-top:3px solid var(--c);display:inline-block;vertical-align:middle;margin-right:5px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(134px,1fr));gap:10px;padding:9px 0}
+.card{padding:10px 12px;background:#f4f7f6;border-radius:7px}.card b{font-size:21px;display:block}.card span{color:#455a62;font-size:13px}
+hr{border:0;border-top:1px solid #dae2df;margin:16px 0}summary{cursor:pointer}
+@media(max-width:760px){main{padding:16px 10px}.panel{padding:14px 10px}td,th{padding:6px}select{max-width:70vw}.controls{gap:6px}.cards{grid-template-columns:repeat(2,1fr)}}
+</style>
+<main>
+<div class="eyebrow">五股私人分红世界　/　同局分叉实验</div>
+<h1>停手后，行情走向哪里？</h1>
+<p>每个起点恢复同一盘口。额外席位分批交易 120 tick，完全停手 600 tick，再用 180 tick 尝试退出。其他账户独立响应。</p>
+<div class="controls">
+<label>普通户<select id="pop"></select></label><label>操作<select id="side"><option value="1">拉升</option><option value="-1">打压</option></select></label>
+<label>下单方案<select id="mode"></select></label></div>
+<section class="panel">
+<div class="flex"><h2>同一方案在九种行情中的表现</h2><small>点行情名称可切换下方图表</small></div>
+<p class="hint" id="unit"></p>
+<div class="scroll"><table><thead><tr><th>行情</th><th>起点</th><th>成交股数</th><th>流畅率</th><th>停手涨跌</th><th>后段涨跌</th><th>原局后段</th><th>后段差</th><th>后段守半</th><th>全程守半</th><th>延续</th><th>早期反向</th></tr></thead><tbody id="states"></tbody></table></div>
+<small>守半要求停手时同向至少 2%，后段仍保留一半。全程守半另要求停手后每个 10 tick 均价都未丢掉一半。延续要求停手时已同向，后段进一步同向。早期反向指早段相对停手位逆向至少 1 个百分点。分母均含未达标尝试。</small>
+</section>
+<section class="panel">
+<div class="flex"><h2 id="title"></h2><div class="legend"><span style="--c:#007b69">有操作</span><span style="--c:#92623c">无操作</span><span style="--c:#82949c">此前成交</span></div></div>
+<div class="controls"><label>行情<select id="kind"></select></label><label>查看<select id="filter"><option value="all">全部起点均值</option><option value="any">逐个查看</option><option value="ok">只看流畅</option><option value="fail">只看不流畅</option><option value="keep">流畅且守半</option><option value="lost">流畅但退回起点或更远</option></select></label>
+<button id="prev">上一例</button><select id="which" aria-label="起点"></select><button id="next">下一例</button></div>
+<div id="story" class="hint"></div>
+<div class="scroll"><svg viewBox="0 0 1000 330" id="chart" role="img" aria-label="操作前和操作后两条价格路径"></svg></div>
+<div class="hint">横轴为开市 tick，跳过休市。左侧是此前一日每 10 tick 收盘，右侧是每 10 tick 成交均价。纵轴为相对启动前最后一笔的涨跌幅。阴影标出下单期和后段取值期。均值曲线可能掩盖个体波动。</div>
+<div class="cards" id="stats"></div>
+<p id="ledger" class="hint"></p>
+</section>
+<section class="panel"><details><summary>时间、流畅度与统计口径</summary>
+<p>早段和后段分别取停手后第 1～120、481～600 个开市 tick 内 12 个成交均价的中位数。表中先对每例取中位数，再求样本均值。后段差直接用操作减原局，打压有效时通常为负。</p>
+<p>把下单期分成 12 小段。从起价起算，同向移动至少 2%，至少 8 步同向，净移动至少占总路程的 65%，最大回撤和最大单步推进分别不超过净移动的 30% 和 45%。剔除实验席后重算仅是成交检查，原局对照另跑。</p>
+<p>按进度暂停的方案只在当时最新成交尚未赶上匀速 5% 路径时尝试下单。两种方案均使用真实两档限价即时成交剩余取消单，800 户逐 tick 最多 40 股，4,000 户最多 200 股。无强制成交。分组和力度事先固定，不据后续走势选择起点。</p>
+<p>净额按实际成交方计算。退出后超额用末尾标记价相对原仓持有计算，包括费用和残仓。现金变化只有在仓位复原时才等于扣费超额。各股共享资金，同一开局的多个时点不独立。</p>
+</details></section>
+</main>
+<script>
+const data=/*DATA*/;
+const $=id=>document.getElementById(id);
+const options=(id,pairs)=>{$(id).replaceChildren(...pairs.map(([v,t])=>new Option(t,v)))};
+const fmt=(n,k=2)=>(n>0?'+':'')+n.toFixed(k), pct=v=>fmt(v)+'%', ratio=v=>(v*100).toFixed(1)+'%';
+const avg=(rs,k)=>rs.reduce((s,r)=>s+r[k],0)/rs.length;
+const arms=()=>data.arms.filter(a=>a.n===+$('pop').value&&a.d===+$('side').value);
+const current=()=>arms()[+$('mode').value];
+const state=()=>current().rows.filter(r=>r.kind===$('kind').value);
+function modes(){
+ const old=$('mode').value;
+ options('mode',arms().map((a,i)=>[i,(a.s?'按进度暂停 · 上限 ':'匀速 · 计划 ')+a.q+' 股']));
+ if(old&&+old<arms().length)$('mode').value=old;
+ reset();
+}
+function reset(){
+ const {rows,d}=current();
+ $('unit').textContent=rows.length+' 个起点 · 各项取该组全部尝试的平均值。价格按实际涨跌显示，后段差用百分点表示。';
+ $('states').innerHTML=Object.entries(data.labels).map(([k,name])=>{
+  const rs=rows.filter(r=>r.kind===k), m=x=>avg(rs,x);
+  if(!rs.length)return '';
+  const cells=[rs.length,m('qty').toFixed(0),ratio(m('smooth')),pct(d*m('stop')),pct(d*m('late')),pct(d*m('base_late')),fmt(d*m('delta_late')),ratio(m('half')),ratio(m('continuous600')),ratio(m('carry')),ratio(m('reverse1'))];
+  return '<tr class="'+(k===$('kind').value?'on':'')+'"><td><button data-kind="'+k+'">'+name+'</button></td>'+cells.map(x=>'<td>'+x+'</td>').join('')+'</tr>';
+ }).join('');
+ pick();
+}
+function pick(){
+ const f=$('filter').value;
+ const rs=state().filter(r=>({all:true,any:true,ok:r.smooth,fail:!r.smooth,keep:r.smooth&&r.half,lost:r.smooth&&r.late<=0})[f]);
+ options('which',f==='all'?[[-1,rs.length+' 个起点']]:rs.map((r,i)=>[i,(i+1)+' / '+rs.length+'　'+r.seed+' · S'+(r.stock+1)+' · T'+r.at]));
+ $('which').disabled=f==='all'||!rs.length;
+ draw(f==='all'?rs:rs.slice(0,1)); $('which').onchange=()=>draw([rs[+$('which').value]]);
+}
+function draw(rs){
+ const i=$('which').selectedIndex;
+ $('prev').disabled=i<=0;$('next').disabled=i<0||i+1>=$('which').options.length;
+ $('title').textContent=data.labels[$('kind').value]+' · '+($('filter').value==='all'?'全部起点均值':'单例复盘');
+ for(const id of ['chart','stats','story','ledger'])$(id).replaceChildren();
+ if(!rs.length){$('story').textContent='本组没有符合筛选的样本。';return}
+ const r=rs[0],d=current().d,m=k=>avg(rs,k),one=$('filter').value!=='all';
+ $('story').textContent=one?'起价 '+(r.price/100).toFixed(2)+' 元　前一日 '+pct(100*r.ret)+'　前 120 tick 成交 '+r.volume+' 股　'+(r.edge?'中枢边界 '+(r.edge/100).toFixed(2)+' 元　回试极值所在柱 T'+r.pivot+'　确认 T'+r.at:''):(new Set(rs.map(r=>r.seed))).size+' 个开局，含全部失败样本。';
+ const line=k=>r[k].map((_,j)=>rs.reduce((s,x)=>s+x[k][j],0)/rs.length);
+ const a=line('history'), b=line('path'), c=line('base_path');
+ const vals=[...a,...b,...c],limit=Math.max(2,Math.ceil(Math.max(...vals.map(Math.abs))));
+ const X=t=>t<=0?60+(t+1080)*.32:405.6+t*.79, Y=v=>165-v*124/limit;
+ const label=(x,y,t,anchor='middle')=>'<text text-anchor="'+anchor+'" x="'+x+'" y="'+y+'">'+t+'</text>';
+ let svg='';
+ for(const [u,v,col] of [[0,120,'#e2f4ed'],[600,720,'#f3eee6']])svg+='<rect x="'+X(u)+'" y="28" width="'+(X(v)-X(u))+'" height="264" fill="'+col+'"/>';
+ for(let j=-2;j<=2;j++){
+ const v=limit*j/2,y=Y(v);
+ svg+='<path d="M60 '+y+'H975" stroke="'+(j?'#dbe4e3':'#879da1')+'"/>'+label(50,y+5,v+'%','end');
+ }
+ for(const t of [-1080,-720,-360,0,120,240,360,480,600,720])svg+=label(X(t),313,t);
+ svg+=label(X(60),20,'下单')+label(X(660),20,'后段');
+ if(one&&r.edge){const y=Y((r.edge/r.price-1)*100);if(y>30&&y<290)svg+='<path d="M60 '+y+'H975" stroke="#7952a8" stroke-dasharray="4 4"/>'+label(67,y-4,'中枢边界','start')}
+ for(const [series,start,color] of [[a,-1080,'#82949c'],[c,0,'#92623c'],[b,0,'#007b69']]){
+ svg+='<polyline fill="none" stroke="'+color+'" stroke-width="2.6" stroke-linejoin="round" points="'+series.map((v,j)=>X(start+j*10)+','+Y(v)).join(' ')+'"/>';
+ }
+ $('chart').innerHTML=svg;
+ const cards=[['停手涨跌',pct(d*m('stop'))],['早段涨跌',pct(d*m('early'))],['后段涨跌',pct(d*m('late'))],['无操作后段',pct(d*m('base_late'))],['后段差 · 百分点',fmt(d*m('delta_late'))],['流畅率',ratio(m('smooth'))]];
+ $('stats').innerHTML=cards.map(([k,v])=>'<div class="card"><span>'+k+'</span><b>'+v+'</b></div>').join('');
+ $('ledger').textContent=(one?'':'每例平均　')+'同向 '+m('steps').toFixed(one?0:1)+' / 12 步　剔除实验席成交流畅率 '+ratio(m('native_smooth'))+'　停手后 120 tick 原账户主动买减卖 '+fmt(d*m('flow'),0)+' 股，原局 '+fmt(d*m('base_flow'),0)+' 股。操作成交 '+m('qty').toFixed(0)+' 股，退出 '+m('exit_qty').toFixed(0)+' 股，原仓偏差 '+fmt(m('net'),1)+' 股。手续费 '+m('fees').toFixed(2)+' 元，现金变化 '+fmt(m('cash'))+' 元，净值变化 '+fmt(m('absolute'))+' 元，扣费超额 '+fmt(m('excess'))+' 元。';
+}
+options('pop',[...new Set(data.arms.map(a=>a.n))].map(n=>[n,n+' 户']));
+options('kind',Object.entries(data.labels));
+$('states').onclick=e=>{const k=e.target.dataset.kind;if(k){$('kind').value=k;$('filter').value='all';reset()}};
+$('pop').onchange=$('side').onchange=modes;$('mode').onchange=$('kind').onchange=reset;$('filter').onchange=pick;
+for(const [id,d] of [['prev',-1],['next',1]])$(id).onclick=()=>{$('which').selectedIndex+=d;$('which').onchange()};
+modes();
+</script>
+</html>

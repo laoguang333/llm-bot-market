@@ -12,6 +12,7 @@
 | 中枢为什么出现，怎样离开、回试和迁移 | [行情分类和干预对照](research/center-study/README.md) |
 | 轮动户前面在卖，为什么后来又补买 | [跟踪 S4 的 101 号账户](research/center-study/motives.md) · [动机记录方法](research/center-study/motive-method.md) |
 | 什么样的背离容易反弹 | [MACD 背离](research/macd.md) · [成交与背离的形成](research/formation.md) · [退出和再入场](research/reentry.md) |
+| 三买拉升能守住多少，长跌再砸会不会反弹 | [流畅拉升与打压](research/wave/README.md) · [逐例对照](research/wave/index.html) |
 | 同样的钱能推多远，停手后是否站稳 | [八个开局的同额买入](research/buy-study/README.md) · [区间下沿、上沿与突破](research/buy-study/ranges/README.md) |
 | 没有固定配对的股票为什么也有关联 | [共同收入与跨股交易](research/buy-study/ranges/links.md) |
 | 大额卖单能否压住涨势，谁来承接 | [卖出与回补成本](research/sell.md) · [S1 谁接走了卖盘](research/swing.md) |
