@@ -6,6 +6,7 @@ mod a3;
 mod a4;
 mod a5;
 mod a6;
+mod a7;
 
 use super::{Clock, Recorder, Settings};
 use bot_api::{Action, Bot, DividendPolicy, Observation, Start, Tick};
@@ -51,6 +52,10 @@ pub static REGISTRY: &[Strategy] = &[
     Strategy {
         name: "a6",
         create: || Box::new(a6::Band::default()),
+    },
+    Strategy {
+        name: "a7",
+        create: || Box::new(a7::Basket::default()),
     },
     Strategy {
         name: "hold",
