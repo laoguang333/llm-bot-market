@@ -15,6 +15,7 @@ mod a10;
 mod a11;
 mod a12;
 mod a13;
+mod a14;
 mod a2;
 mod a3;
 mod a4;
@@ -39,7 +40,7 @@ const BUILDERS: [Option<Builder>; STYLES.len() - 3] = [
     Some(a11::build),
     Some(a12::build),
     Some(a13::build),
-    None, // A14
+    Some(a14::build),
     None, // A15
     None, // A16
     None, // A17
