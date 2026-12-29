@@ -1,0 +1,356 @@
+diff --git a/crates/bots/src/dividend_lab/evolution.rs b/crates/bots/src/dividend_lab/evolution.rs
+--- a/crates/bots/src/dividend_lab/evolution.rs
++++ b/crates/bots/src/dividend_lab/evolution.rs
+@@ -7,6 +7,7 @@
+ mod a5;
+ mod a6;
+ mod a7;
++mod a8;
+ 
+ use super::{Clock, Recorder, Settings};
+ use bot_api::{Action, Bot, DividendPolicy, Observation, Start, Tick};
+@@ -58,6 +59,10 @@
+         create: || Box::new(a7::Basket::default()),
+     },
+     Strategy {
++        name: "a8",
++        create: || Box::new(a8::Dealer::default()),
++    },
++    Strategy {
+         name: "hold",
+         create: || Box::new(Hold),
+     },
+diff --git a/crates/bots/src/dividend_lab/evolution/a8.rs b/crates/bots/src/dividend_lab/evolution/a8.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/bots/src/dividend_lab/evolution/a8.rs
+@@ -0,0 +1,250 @@
++//! Rest a short-lived order on the side supported by recent transaction
++//! returns. No bids or offers are crossed to reach the inventory limit.
++use super::Public;
++use bot_api::{Action, BookView, Observation, Side, Tick, Trade};
++
++#[derive(Default)]
++struct Impulse {
++    last: i64,
++    score: i64,
++    sampled: Tick,
++}
++
++impl Impulse {
++    fn observe(&mut self, tick: Tick, trades: &[Trade]) -> i64 {
++        let age = tick - self.sampled;
++        if age > 24 {
++            *self = Self::default();
++        }
++        self.sampled = tick;
++        self.score = self.score * 9 / (9 + i64::from(age));
++        // Process each fresh print once. Bound both single jumps and the
++        // accumulated signal so a reversal can displace an old move.
++        for t in trades {
++            if tick - t.tick > 4 {
++                continue;
++            }
++            if self.last > 0 {
++                let step = (t.price - self.last) * 10_000 / self.last;
++                self.score = (self.score + step.clamp(-35, 35)).clamp(-100, 100);
++            }
++            self.last = t.price;
++        }
++        self.score
++    }
++}
++
++fn quote(b: &BookView, buy: bool) -> Option<i64> {
++    // Join a one-cent spread, otherwise improve by one cent.
++    let price = match (b.best_bid(), b.best_ask()) {
++        (Some(bid), Some(ask)) if ask - bid <= 16 => {
++            if buy {
++                (bid + 1).min(ask - 1)
++            } else {
++                (ask - 1).max(bid + 1)
++            }
++        }
++
++        _ => return None,
++    };
++    (price > 0 && (price - b.last).abs() * 100 <= 2 * b.last).then_some(price)
++}
++
++#[derive(Default)]
++pub(super) struct Dealer {
++    signals: [Impulse; 5],
++}
++
++impl Public for Dealer {
++    fn decide(&mut self, o: &Observation) -> Vec<Action> {
++        let mut cash = o.account.buying_power;
++        let mut orders = Vec::new();
++        for (i, b) in o.books.iter().enumerate() {
++            let score = self.signals[i].observe(o.tick, &o.trades[i]);
++            let position = o.account.shares[i];
++            let gap = if score >= 14 {
++                ((o.account.equity / (4 * b.last)).min(350) - position).max(0)
++            } else if score <= -14 {
++                -position
++            } else {
++                0
++            };
++            let buy = gap > 0;
++            let side = if buy { Side::Buy } else { Side::Sell };
++            let price = quote(b, buy).filter(|_| gap != 0);
++            // Never replace a live quote before confirming it has left.
++            if let Some(old) = o.open_orders.iter().find(|x| x.stock == i) {
++                if old.side != side
++                    || price.is_none_or(|p| (p - old.price).abs() > 2)
++                    || o.tick - old.placed_tick >= 2
++                    || old.remaining > gap.abs()
++                {
++                    orders.push(Action::Cancel {
++                        order_id: old.order_id,
++                    });
++                }
++                continue;
++            }
++            let Some(p) = price else { continue };
++            let unit = p + 1 + 2 * p / 10_000;
++            let available = if buy {
++                cash / unit
++            } else {
++                o.account.sellable[i]
++            };
++            let size = gap.abs().min(available).min(18);
++            if size > 0 {
++                if buy {
++                    cash -= unit * size;
++                }
++                orders.push(Action::limit(i, side, p, size));
++            }
++        }
++        orders
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::test_support::observation;
++    use bot_api::{Level, OpenOrder};
++
++    fn print(tick: Tick, price: i64) -> Trade {
++        Trade {
++            tick,
++            price,
++            qty: 4,
++            aggressor: Side::Buy,
++        }
++    }
++
++    fn snapshot() -> Observation {
++        let mut o = observation(50, true);
++        o.account.shares = vec![100; 5];
++        o.account.sellable = o.account.shares.clone();
++        o.account.equity = 1_200_000;
++        o.account.buying_power = 600_000;
++        o.books.resize(5, o.books[0].clone());
++        o.trades = vec![vec![]; 5];
++        for b in &mut o.books {
++            b.bids = vec![Level {
++                price: 998,
++                qty: 30,
++            }];
++            b.asks = vec![Level {
++                price: 1002,
++                qty: 30,
++            }];
++            b.mark = 1000;
++            b.last = 1000;
++        }
++        o
++    }
++
++    #[test]
++    fn decay_clipping_and_breaks() {
++        let mut signal = Impulse::default();
++        assert_eq!(signal.observe(50, &[print(45, 960), print(50, 1000)]), 0);
++        assert_eq!(signal.observe(51, &[print(51, 1010)]), 35);
++        assert_eq!(signal.observe(60, &[]), 17);
++        assert_eq!(signal.observe(61, &[print(61, 990)]), -20);
++        assert_eq!(signal.observe(90, &[print(90, 1050)]), 0);
++        assert_eq!(
++            signal.observe(91, &[print(91, 1060), print(91, 1070), print(91, 1080)]),
++            100
++        );
++    }
++
++    #[test]
++    fn never_cross_and_refuse_remote_quotes() {
++        let mut b = snapshot().books.remove(0);
++        assert_eq!(quote(&b, true), Some(999));
++        assert_eq!(quote(&b, false), Some(1001));
++        b.asks[0].price = 999;
++        assert_eq!(quote(&b, true), Some(998));
++        assert_eq!(quote(&b, false), Some(999));
++        b.asks[0].price = 1015;
++        assert_eq!(quote(&b, true), None);
++        b.asks[0].price = 1002;
++        b.bids.clear();
++        assert_eq!(quote(&b, true), None);
++        assert_eq!(quote(&b, false), None);
++        b.last = 920;
++        b.bids.push(Level {
++            price: 998,
++            qty: 30,
++        });
++        assert_eq!(quote(&b, false), None);
++    }
++
++    #[test]
++    fn tape_drives_orders_without_mark_or_horizon_signal() {
++        for horizon in [51, 60_000] {
++            let mut o = snapshot();
++            o.ticks_total = horizon;
++            o.books[0].mark = if horizon == 51 { 1050 } else { 950 };
++            o.trades[0] = vec![print(49, 998), print(50, 1000)];
++            o.trades[1] = vec![print(49, 1002), print(50, 1000)];
++            o.trades[2] = vec![print(49, 999), print(50, 1000)];
++            o.account.sellable[1] = 3;
++            assert_eq!(
++                Dealer::default().decide(&o),
++                [
++                    Action::limit(0, Side::Buy, 999, 18),
++                    Action::limit(1, Side::Sell, 1001, 3),
++                ]
++            );
++        }
++    }
++
++    #[test]
++    fn cap_new_bids_and_do_not_count_pending_sales() {
++        let mut o = snapshot();
++        o.account.buying_power = 1000 * (18 + 2);
++        o.trades[0] = vec![print(49, 1003), print(50, 1000)];
++        for i in 1..5 {
++            o.trades[i] = vec![print(49, 997), print(50, 1000)];
++        }
++        o.account.shares[1] = 350;
++        assert_eq!(
++            Dealer::default().decide(&o),
++            [
++                Action::limit(0, Side::Sell, 1001, 18),
++                Action::limit(2, Side::Buy, 999, 18),
++                Action::limit(3, Side::Buy, 999, 2),
++            ]
++        );
++    }
++
++    #[test]
++    fn cancel_before_replacing_on_age_reversal_or_lost_signal() {
++        let mut o = snapshot();
++        o.open_orders.push(OpenOrder {
++            order_id: 7,
++            stock: 0,
++            side: Side::Buy,
++            price: 999,
++            remaining: 2,
++            placed_tick: 49,
++        });
++        o.trades[0] = vec![print(49, 997), print(50, 1000)];
++        assert!(Dealer::default().decide(&o).is_empty());
++        o.open_orders[0].placed_tick = 48;
++        assert_eq!(
++            Dealer::default().decide(&o),
++            [Action::Cancel { order_id: 7 }]
++        );
++        o.open_orders[0].placed_tick = 49;
++        o.trades[0].clear();
++        assert_eq!(
++            Dealer::default().decide(&o),
++            [Action::Cancel { order_id: 7 }]
++        );
++        o.trades[0] = vec![print(49, 1003), print(50, 1000)];
++        assert_eq!(
++            Dealer::default().decide(&o),
++            [Action::Cancel { order_id: 7 }]
++        );
++    }
++}
+diff --git a/script/tests/test_dividend_a8.py b/script/tests/test_dividend_a8.py
+new file mode 100644
+--- /dev/null
++++ b/script/tests/test_dividend_a8.py
+@@ -0,0 +1,74 @@
++"""Round eight keeps all original public cohorts and only replaces the last cohort."""
++
++import os
++import subprocess
++import tempfile
++import unittest
++from importlib.util import find_spec
++from pathlib import Path
++
++EXE = os.environ.get("DIVIDEND_TEST_EXE")
++
++
++@unittest.skipUnless(EXE and find_spec("pyarrow") and find_spec("numpy"), "release integrations")
++class A8(unittest.TestCase):
++    def test_same_roster_real_trades_no_private_income(self):
++        from script.dividend.experiment.evolution import compare, evaluate, load
++
++        with tempfile.TemporaryDirectory() as work:
++            def run(name, *flags):
++                path = Path(work) / name
++                subprocess.run(
++                    [EXE, "--evolution", "--threads", "1", "--learners", "800",
++                     "--ticks", "2400", "--seed", "552001", "--out", path,
++                     "--cohort", "a1:40", "--cohort", "a2:40", "--cohort", "a3:40",
++                     "--cohort", "a4:40", "--cohort", "a5:40", "--cohort", "a6:40",
++                     "--cohort", "a7:40", *flags],
++                    check=True, stdout=subprocess.PIPE,
++                )
++                return path
++
++            prior = run("prior")
++            arm = run("arm", "--cohort", "a8:40", "--audit")
++            repeat = run("repeat", "--cohort", "a8:40")
++            control = run("control", "--cohort", "hold:40", "--audit")
++            for file in ("accounts.jsonl", "bars.parquet", "balances.json", "rights.json"):
++                self.assertEqual((arm / file).read_bytes(), (repeat / file).read_bytes())
++            self.assertEqual(len(compare(arm, control, "a8")), 5)
++            self.assertEqual(evaluate(control)["groups"]["hold"]["traded"], 0)
++            report = evaluate(arm)
++            self.assertEqual(report["ranking_metric"], "mean_total_net_return")
++            self.assertEqual({k: g["accounts"] for k, g in report["groups"].items()},
++                             {"dividend": 480, "a1": 40, "a2": 40, "a3": 40, "a4": 40, "a5": 40, "a6": 40, "a7": 40, "a8": 40})
++            a = report["groups"]["a8"]
++            self.assertEqual(set(a["versus_groups"]), {"dividend", "a1", "a2", "a3", "a4", "a5", "a6", "a7"})
++            for group, delta in a["versus_groups"].items():
++                self.assertAlmostEqual(delta, a["mean_total_net_return"]
++                                       - report["groups"][group]["mean_total_net_return"])
++            self.assertAlmostEqual(a["versus_market"],
++                                   a["mean_total_net_return"] - report["market"]["mean_total_net_return"])
++            self.assertGreater(a["fees"], 0)
++            self.assertEqual(a["taker"], 0)
++            self.assertGreater(a["involved"], 0)
++            self.assertEqual(a["traded"], 40)
++            self.assertEqual(a["involved"], a["sides"])
++            self.assertEqual(a["net_inflow"], 0)
++            from script.dividend.experiment.evolution_risk import diagnostics
++
++            risk = diagnostics(arm)["a8"]
++            self.assertEqual(risk["sessions"], 2)
++            self.assertAlmostEqual(risk["terminal_net_return"], a["mean_total_net_return"])
++            summary, rows, _ = load(arm)
++            old, _, _ = load(prior)
++            self.assertEqual(summary["groups"]["a8"]["rejects"], 0)
++            self.assertEqual(summary["evolution"]["priority"], old["evolution"]["priority"])
++            for r, label in zip(rows, old["evolution"]["labels"], strict=True):
++                for public in ("a1", "a2", "a3", "a4", "a5", "a6", "a7"):
++                    self.assertEqual(r["group"] == public, label == public)
++                if r["group"] == "a8":
++                    self.assertEqual(label, "dividend")
++                    self.assertFalse(r["eligible"])
++                    self.assertFalse(any(r["eligible_ticks"]))
++                    self.assertEqual(r["dividends"], 0)
++                    self.assertEqual(r["combo_dividends"], 0)
++                    self.assertTrue(all(0 <= q <= 350 for q in r["closing_shares"]))

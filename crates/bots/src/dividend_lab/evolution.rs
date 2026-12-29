@@ -1,6 +1,7 @@
 //! Fixed public desks. Only the adapter owns the calendar and receives Start.
 //! Register reviewed strategies below. Never pass the seed or settlement to them.
 mod a1;
+mod a10;
 mod a2;
 mod a3;
 mod a4;
@@ -66,6 +67,10 @@ pub static REGISTRY: &[Strategy] = &[
     Strategy {
         name: "a9",
         create: || Box::new(a9::Reader::default()),
+    },
+    Strategy {
+        name: "a10",
+        create: || Box::new(a10::Auction::default()),
     },
     Strategy {
         name: "hold",
