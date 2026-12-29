@@ -10,6 +10,7 @@ pub const STYLES: [&str; 13] = [
 type Builder = fn(&Start) -> Box<dyn Bot>;
 
 mod a1;
+mod a10;
 mod a2;
 mod a3;
 mod a4;
@@ -30,7 +31,7 @@ const BUILDERS: [Option<Builder>; 10] = [
     Some(a7::build),
     Some(a8::build),
     Some(a9::build),
-    None,
+    Some(a10::build),
 ];
 
 pub fn available(group: usize) -> bool {
