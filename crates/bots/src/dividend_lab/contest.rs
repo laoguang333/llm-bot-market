@@ -17,6 +17,7 @@ mod a5;
 mod a6;
 mod a7;
 mod a8;
+mod a9;
 
 // An unregistered group must never silently inherit a legacy strategy.
 const BUILDERS: [Option<Builder>; 10] = [
@@ -28,7 +29,7 @@ const BUILDERS: [Option<Builder>; 10] = [
     Some(a6::build),
     Some(a7::build),
     Some(a8::build),
-    None,
+    Some(a9::build),
     None,
 ];
 
