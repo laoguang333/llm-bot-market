@@ -13,12 +13,24 @@ fn replay(data: &[i64], qty: i64, variant: i64, id: i64, exposure: &mut [f64]) -
     let mut dd = 0.0f64;
     let mut days = [0.; 30];
     let mut j = 0;
+    let mut history = History::default();
     for a in data.chunks_exact(75) {
         let t = a[0];
         if t % 1200 >= 1080 {
             continue;
         }
         let take = (t + id * 17 + id * id * 3) % (112 + id * 4) < (42 + id * 2);
+        let lags = if take {
+            history.observe(
+                t,
+                std::array::from_fn(|i| {
+                    let b = &a[i * 15..][..15];
+                    public_price(b[4], b[5], b[2])
+                }),
+            )
+        } else {
+            [[Lag::default(); 4]; 5]
+        };
         for i in 0..5 {
             let b = &a[i * 15..][..15];
             mark[i] = b[2];
@@ -37,6 +49,10 @@ fn replay(data: &[i64], qty: i64, variant: i64, id: i64, exposure: &mut [f64]) -
                     reserved += z.0.max(0) * (z.1 + 1)
                 }
                 let x = View {
+                    h30: lags[i][0],
+                    h90: lags[i][1],
+                    h300: lags[i][2],
+                    h900: lags[i][3],
                     t,
                     stock: i as i64,
                     id,

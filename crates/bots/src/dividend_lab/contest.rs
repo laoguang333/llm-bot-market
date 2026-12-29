@@ -94,7 +94,12 @@ pub fn participant(
         build(&opening)
     } else {
         let &(decide, variant) = independent::POLICIES.get(group - 21)?;
-        Box::new(desk::Desk::new(&opening, decide, trial.unwrap_or(variant)))
+        Box::new(desk::Desk::new(
+            &opening,
+            decide,
+            trial.unwrap_or(variant),
+            group >= 32,
+        ))
     };
     Some(Box::new(Entrant {
         clock,
