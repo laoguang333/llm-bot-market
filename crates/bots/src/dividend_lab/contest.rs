@@ -12,13 +12,14 @@ type Builder = fn(&Start) -> Box<dyn Bot>;
 mod a1;
 mod a2;
 mod a3;
+mod a4;
 
 // An unregistered group must never silently inherit a legacy strategy.
 const BUILDERS: [Option<Builder>; 10] = [
     Some(a1::build),
     Some(a2::build),
     Some(a3::build),
-    None,
+    Some(a4::build),
     None,
     None,
     None,
